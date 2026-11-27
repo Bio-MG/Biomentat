@@ -198,7 +198,7 @@ All 19 items reported by the operator on the live session are tracked below:
 | 13 | SC | Add loading notifications for Milo and scCODA | `FIXED (Jalon 8)` | Added persistent `showNotification(..., duration = NULL)` with `on.exit(removeNotification)` in `mod_sc_da_milo.R` and `mod_sc_da_sccoda.R`. |
 | 14 | RAM | `💾 5268 MB` — clarify if daemons/other sessions are included | `FIXED (Jalon 8)` | Clarified `output$mem_usage` in `app.R` as `💾 <RSS> MB (session R · <N> daemons)`. |
 | 15 | SC | `scCODA` MCMC warnings untranslated in EN | `FIXED (Jalon 8)` | Added `global_data$language` dependency and EN mapping in `mod_sc_da_sccoda.R` `sccoda_spec_note`. |
-| 16 | SC | `Navigation & filters` drawer — any ideation? | `IDEATION` | Candidate: quick-jump bookmarks + active-filter badges inside the drawer. |
+| 16 | SC | `Navigation & filters` drawer — any ideation? | `PINNED` | Contract frozen by `test-mod-sc-viz-drawer-ui.R` (live state summary only; no nav/navset inside drawer). |
 | 17 | SC | `1d. Markers`, `Rarity`, `Correlation`, `Pathway` not saved in pre-7B `.rds` | `EXPLAINED + FIXED (7B)` | Pre-7B `.rds` lacked those fields; Jalon 7B (`340311e`) now persists & restores all of them. |
 | 18 | SC | `5 · Control & Reports` — use for future session-retention testing | `NOTE` | Adopted as canonical verification target for `.rds` session round-trips. |
 | 19 | SC | Link `1 · Exploration > Plots` to `1c. Visualisation` in sidebar | `FIXED (Jalon 8)` | Opening `tab_viz` (`Plots`) now opens `grp_analyse` + `3_viz` (`1c. Visualisation`) in `mod_sc.R`. |
