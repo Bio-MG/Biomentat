@@ -112,6 +112,7 @@ integrate_spatial_sketches <- function(sketch_paths, npcs = 30, resolution = 0.8
         reduction_use <<- "harmony"
         m
       }, error = function(e) {
+        .log(sprintf("Harmony a echoue (%s) -- repli sur la PCA non corrigee.", conditionMessage(e)), 4, 6)
         warning("Harmony a echoue (", conditionMessage(e), ") -- UMAP/clustering sur la PCA non corrigee.")
         merged
       })
@@ -141,8 +142,9 @@ integrate_spatial_sketches <- function(sketch_paths, npcs = 30, resolution = 0.8
   emb$original_id <- substring(emb$id, nchar(emb$dataset) + 2)
 
   list(
-    embeddings     = emb[, c("id", "original_id", "dataset", "dim1", "dim2", "cluster")],
-    n_per_dataset  = table(merged$dataset),
-    reduction_used = reduction_use
+    embeddings       = emb[, c("id", "original_id", "dataset", "dim1", "dim2", "cluster")],
+    n_per_dataset    = table(merged$dataset),
+    reduction_used   = reduction_use,
+    harmony_fallback = isTRUE(use_harmony) && !identical(reduction_use, "harmony")
   )
 }

@@ -51,20 +51,24 @@ mod_sc_rarity_output_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    card_header(div(style = "display:flex;justify-content:space-between;align-items:center;",
+    card_header(div(style = "display:flex;justify-content:space-between;align-items:center;width:100%;gap:0.75rem;",
                     h5(i18n$t("Rareté par population (descriptif)"), class = "mb-0"),
                     downloadButton(ns("dl_rarity"), "Export CSV",
                                    class = "btn-sm btn-info"))),
-    layout_columns(
-      col_widths = c(6, 6),
-      tagList(
-        card(card_header(i18n$t("Règle déclarée et compteurs")),
-             tableOutput(ns("rarity_summary"))),
-        card(card_header(i18n$t("Populations et rareté déclarée")),
-             DTOutput(ns("rarity_table")))
-      ),
-      card(card_header(i18n$t("Composition par population (descriptif)")),
-           plotOutput(ns("rarity_plot"), height = "520px"))
+    card_body(
+      fillable = FALSE,
+      layout_columns(
+        col_widths = c(6, 6),
+        fill = FALSE,
+        tagList(
+          card(card_header(i18n$t("Règle déclarée et compteurs")),
+               card_body(fillable = FALSE, tableOutput(ns("rarity_summary")))),
+          card(card_header(i18n$t("Populations et rareté déclarée")),
+               card_body(fillable = FALSE, DTOutput(ns("rarity_table"))))
+        ),
+        card(card_header(i18n$t("Composition par population (descriptif)")),
+             card_body(fillable = FALSE, plotOutput(ns("rarity_plot"), height = "520px")))
+      )
     )
   )
 }
@@ -162,6 +166,18 @@ mod_sc_rarity_server <- function(id, global_data, shared_rv) {
     output$rarity_table <- renderDT({
       req(rarity_state$result)
       tab <- build_population_rarity_table_export(rarity_state$result)
+      if ("fraction" %in% colnames(tab) && is.numeric(tab$fraction)) {
+        tab$fraction <- round(tab$fraction, 4L)
+      }
+      if ("is_rare" %in% colnames(tab)) {
+        tab$is_rare <- ifelse(isTRUE(tab$is_rare) | (!is.na(tab$is_rare) & tab$is_rare), .tr("Oui"), .tr("Non"))
+      }
+      cn <- colnames(tab)
+      cn[cn == "population"] <- .tr("Population")
+      cn[cn == "n_cells"] <- .tr("Cellules")
+      cn[cn == "fraction"] <- .tr("Proportion")
+      cn[cn == "is_rare"] <- .tr("Rare")
+      colnames(tab) <- cn
       ts_datatable(tab, page_length = 15L, filename_base = "population_rarity")
     })
 
@@ -169,15 +185,17 @@ mod_sc_rarity_server <- function(id, global_data, shared_rv) {
       req(rarity_state$result)
       smry <- build_population_rarity_summary(rarity_state$result)
       data.frame(
-        Champ = c("analysis_id", "identity_column", "rule_type", "threshold",
-                  "declared_rule_label", "n_populations", "n_rare",
-                  "n_cells_total", "n_cells_counted", "n_labels_na",
-                  "n_levels_empty", "descriptive_only"),
-        Valeur = c(smry$analysis_id, smry$identity_column, smry$rule_type,
-                   smry$threshold, smry$declared_rule_label,
-                   smry$n_populations, smry$n_rare, smry$n_cells_total,
-                   smry$n_cells_counted, smry$n_labels_na, smry$n_levels_empty,
-                   smry$descriptive_only),
+        Champ = c(.tr("Identifiant analyse"), .tr("Colonne d'identité"), .tr("Type de règle"),
+                  .tr("Seuil"), .tr("Règle déclarée"), .tr("Populations"),
+                  .tr("Populations rares"), .tr("Cellules totales"), .tr("Cellules comptées"),
+                  .tr("Labels NA"), .tr("Niveaux vides"), .tr("Descriptif uniquement")),
+        Valeur = c(as.character(smry$analysis_id), as.character(smry$identity_column),
+                   as.character(smry$rule_type), as.character(smry$threshold),
+                   as.character(smry$declared_rule_label), as.character(smry$n_populations),
+                   as.character(smry$n_rare), as.character(smry$n_cells_total),
+                   as.character(smry$n_cells_counted), as.character(smry$n_labels_na),
+                   as.character(smry$n_levels_empty),
+                   if (isTRUE(smry$descriptive_only)) .tr("Oui") else .tr("Non")),
         stringsAsFactors = FALSE
       )
     }, striped = TRUE, bordered = TRUE)

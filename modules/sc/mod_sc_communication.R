@@ -347,11 +347,11 @@ mod_sc_communication_output_ui <- function(id) {
                                 width = "100%")),
                 plotOutput(ns("comm_lr_verify_plot"), height = "340px")),
       nav_panel(i18n$t("Heatmap pathways"), value = "ccc_tab_heatmap",
-                div(class = "m-2",
+                div(class = "d-flex flex-wrap align-items-end gap-3 m-2",
                     numericInput(ns("comm_heatmap_top_n"),
                                  i18n$t("Top N voies (Heatmap, 0 = toutes)"),
                                  value = 25L, min = 0L, max = 200L, step = 5L, width = "240px"),
-                    selectInput(ns("comm_pathway_role"), "role",
+                    selectInput(ns("comm_pathway_role"), i18n$t("Rôle (voie)"),
                                 choices = c("both", "outgoing", "incoming"),
                                 selected = "both", width = "240px")),
                 plotOutput(ns("comm_heatmap"), fill = TRUE),
@@ -512,7 +512,12 @@ mod_sc_communication_output_ui <- function(id) {
                   # défaut). Class scoping : retour à la ligne DANS le badge,
                   # jamais à travers.
                   tags$style(HTML(sprintf(
-                    "#%s .ts-attn-badge { display: inline-block; white-space: normal; text-align: left; line-height: 1.35; }",
+                    paste0(
+                      "#%1$s .ts-attn-badge { display: inline-block; white-space: normal; text-align: left; line-height: 1.35; } ",
+                      "#%1$s .ts-attn-badge.bg-warning { background-color: #fff3cd !important; color: #664d03 !important; border: 1px solid #ffecb5; } ",
+                      "#%1$s .ts-attn-badge.bg-info { background-color: #cff4fc !important; color: #055160 !important; border: 1px solid #b6effb; } ",
+                      "#%1$s .ts-attn-badge.bg-secondary { background-color: #e2e3e5 !important; color: #2b2f32 !important; border: 1px solid #d3d6d8; }"
+                    ),
                     ns("comm_attn_card")
                   ))),
                   card_body(

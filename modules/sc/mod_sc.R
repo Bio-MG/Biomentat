@@ -1841,10 +1841,9 @@ mod_sc_server <- function(id, global_data) {
       div(
         class = "ts-sc-progress-ribbon",
         style = paste0(
-          "display:flex;align-items:center;justify-content:space-between;gap:2px;",
+          "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;",
           "font-size:0.7rem;line-height:1.2;background:#f8f9fa;",
-          "border:1px solid #e3e6e8;border-radius:6px;padding:3px 5px;margin-top:4px;",
-          "white-space:nowrap;overflow:hidden;"
+          "border:1px solid #e3e6e8;border-radius:6px;padding:3px 5px;margin-top:4px;"
         ),
         lapply(items, function(it) {
           tip_lbl <- if (isTRUE(it$i18n_key)) .tr(it$label) else it$label
@@ -1853,7 +1852,7 @@ mod_sc_server <- function(id, global_data) {
             `data-step` = it$code,
             `data-done` = if (isTRUE(it$done)) "true" else "false",
             title = paste0(tip_lbl, " : ", it$symbol),
-            style = "padding:1px 2px;cursor:default;",
+            style = "padding:1px 2px;cursor:default;white-space:nowrap;",
             it$symbol, it$short
           )
         })
@@ -1871,7 +1870,7 @@ mod_sc_server <- function(id, global_data) {
       s_umap    <- if ("umap"            %in% names(obj@reductions))              "\u2705" else "\u26aa"
       s_annot   <- if (any(grepl(.singler_annotation_column_pattern(), colnames(meta))))          "\u2705" else "\u26aa"  # CQF-2 : motif unique
       s_markers <- if (!is.null(state_get(shared_rv, "markers_data")))                          "\u2705" else "\u26aa"
-      div(style=paste0("display:flex;justify-content:space-around;font-size:0.72em;",
+      div(style=paste0("display:flex;flex-wrap:wrap;justify-content:space-around;gap:2px;font-size:0.72em;",
                        "background:#f8f9fa;border:1px solid #e3e6e8;border-radius:6px;",
                        "padding:4px 2px;margin-bottom:8px;"),
           tags$span(style="padding:2px 4px;", s_qc,      .tr(" QC")),

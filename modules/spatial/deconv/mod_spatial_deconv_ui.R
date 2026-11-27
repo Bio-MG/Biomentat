@@ -120,10 +120,13 @@ mod_spatial_deconv_ui <- function(id) {
                                  plotOutput(ns("ref_viz_plot"), height = "600px"))),
 
       nav_panel(i18n$t("Colocalisation (types cellulaires)"),
-                div(class = "alert alert-light small mb-2",
-                    i18n$t(paste0(
-                     "Corrélation entre proportions de types cellulaires par spot/cellule -- deux types fortement ",
-                     "corrélés positivement tendent à co-localiser ; négativement, a s'exclure."))),
-                plotOutput(ns("deconv_coloc_plot"), height = "520px"))
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t(paste0(
+                       "Corrélation entre proportions de types cellulaires par spot/cellule -- deux types fortement ",
+                       "corrélés positivement tendent à co-localiser ; négativement, a s'exclure."))),
+                  plotOutput(ns("deconv_coloc_plot"), height = "640px")
+                ))
     )
 }

@@ -86,6 +86,15 @@ mod_sc_datasets_server <- function(id, global_data) {
       }
     }, ignoreNULL = FALSE)
 
+    observeEvent(global_data$sc_obj_epoch, {
+      obj <- shiny::isolate(global_data$sc_obj)
+      if (is.null(obj)) return()
+      proj <- tryCatch(as.character(obj@project.name), error = function(e) NULL)
+      if (!is.null(proj) && nzchar(trimws(proj))) {
+        updateTextInput(session, "ds_label", value = trimws(proj))
+      }
+    }, ignoreInit = TRUE)
+
     # ── Producer "pipeline_save" — read-only on sc_obj ───────────────────
     observeEvent(input$ds_save, {
       global_data$language  # i18n

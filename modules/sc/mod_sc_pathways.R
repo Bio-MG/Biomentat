@@ -73,6 +73,7 @@
   }
   if ("p_val_adj" %in% colnames(df)) {
     df <- df[!is.na(df$p_val_adj) & is.finite(df$p_val_adj), , drop = FALSE]
+    if (nrow(df) > 1L) df <- df[order(df$p_val_adj), , drop = FALSE]
   }
   if (nrow(df) == 0L) return(character(0))
   utils::head(as.character(df$gene), as.integer(n))
@@ -196,7 +197,7 @@ mod_sc_pathways_output_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen=TRUE,
-    card_header(div(style="display:flex;justify-content:space-between;align-items:center;",
+    card_header(div(style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:0.75rem;",
                     h5("Pathway Enrichment", class="mb-0"),
                     downloadButton(ns("dl_pathway_header"), "Export", class="btn-sm btn-info"))),
     navset_tab(

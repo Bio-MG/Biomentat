@@ -14980,6 +14980,78 @@
     {
       "fr": "UCSC hg19 (TxDb)",
       "en": "UCSC hg19 (TxDb)"
+    },
+    {
+      "fr": "Integration terminée avec repli sur PCA (Harmony indisponible ou en échec — voir le log).",
+      "en": "Integration finished with fallback to PCA (Harmony unavailable or failed — see log)."
+    },
+    {
+      "fr": "Note : Harmony était activé mais le calcul a basculé sur PCA brute (package absent ou échec de convergence).",
+      "en": "Note: Harmony was enabled but computation fell back to raw PCA (package missing or convergence failure)."
+    },
+    {
+      "fr": "Oui",
+      "en": "Yes"
+    },
+    {
+      "fr": "Population",
+      "en": "Population"
+    },
+    {
+      "fr": "Rare",
+      "en": "Rare"
+    },
+    {
+      "fr": "Identifiant analyse",
+      "en": "Analysis ID"
+    },
+    {
+      "fr": "Colonne d'identité",
+      "en": "Identity column"
+    },
+    {
+      "fr": "Type de règle",
+      "en": "Rule type"
+    },
+    {
+      "fr": "Seuil",
+      "en": "Threshold"
+    },
+    {
+      "fr": "Règle déclarée",
+      "en": "Declared rule"
+    },
+    {
+      "fr": "Populations",
+      "en": "Populations"
+    },
+    {
+      "fr": "Populations rares",
+      "en": "Rare populations"
+    },
+    {
+      "fr": "Cellules totales",
+      "en": "Total cells"
+    },
+    {
+      "fr": "Cellules comptées",
+      "en": "Counted cells"
+    },
+    {
+      "fr": "Labels NA",
+      "en": "NA labels"
+    },
+    {
+      "fr": "Niveaux vides",
+      "en": "Empty levels"
+    },
+    {
+      "fr": "Descriptif uniquement",
+      "en": "Descriptive only"
+    },
+    {
+      "fr": "Rôle (voie)",
+      "en": "Role (pathway)"
     }
   ]
 }

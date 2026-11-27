@@ -90,14 +90,18 @@ mod_spatial_multi_controls_ui <- function(id) {
 mod_spatial_multi_ui <- function(id) {
   ns <- NS(id)
     navset_card_underline(
+      id = ns("multi_tabs"),
+      selected = "section_maps",
       nav_panel(
         i18n$t("Cartes par section"),
+        value = "section_maps",
         div(class = "alert alert-light small mt-2 mb-2",
             i18n$t("Équivalent de SpatialDimPlot(brain.merge) : une carte par échantillon sélectionne, cote a cote, même metrique/coloration pour comparaison directe.")),
         uiOutput(ns("section_maps_ui"))
       ),
       nav_panel(
         i18n$t("UMAP conjoint"),
+        value = "joint_umap",
         div(class = "alert alert-light small mt-2 mb-2",
             i18n$t("Equivalent de DimPlot(brain.merge, group.by=c(\"ident\",\"orig.ident\")) : le panneau de gauche verifie l'effet de lot (les echantillons doivent bien se melanger si Harmony est actif) ; celui de droite montre les clusters biologiques resultants.")),
         layout_columns(
@@ -113,6 +117,7 @@ mod_spatial_multi_ui <- function(id) {
       ),
       nav_panel(
         i18n$t("Composition différentielle"),
+        value = "diff_comp",
         card_body(
           fillable = FALSE,
           div(class = "alert alert-light small mt-2 mb-2",
@@ -155,6 +160,7 @@ mod_spatial_multi_ui <- function(id) {
       ),
       nav_panel(
         i18n$t("Resume"),
+        value = "summary",
         uiOutput(ns("summary_ui")),
         DT::DTOutput(ns("n_per_dataset_table"))
       )
@@ -262,7 +268,14 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
           computed_at = Sys.time()
         )
         updateRadioButtons(session, "section_color_by", selected = "cluster")
-        showNotification(.tr("Integration terminée."), type = "message", duration = 5)
+        if (isTRUE(input$use_harmony) && identical(res$reduction_used, "pca")) {
+          showNotification(
+            .tr("Integration terminée avec repli sur PCA (Harmony indisponible ou en échec — voir le log)."),
+            type = "warning", duration = 8
+          )
+        } else {
+          showNotification(.tr("Integration terminée."), type = "message", duration = 5)
+        }
       } else if (integrate_task$status() == "error") {
         showNotification(
           .tr("Erreur (ou depassement du délai) pendant l'intégration multi-échantillons — voir le log. Essayez 'Reinitialiser les daemons' dans l'entete Spatial puis relancez."),
@@ -448,10 +461,19 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
         return(div(class = "alert alert-light",
                     .tr("Aucune integration calculee pour le moment. Selectionnez des echantillons et cliquez \"Lancer l'integration\".")))
       }
-      div(class = "alert alert-success",
+      msg_box <- div(class = "alert alert-success",
           .t_fmt(.tr("Integration terminée — reduction utilisee : {red} ; {n} elements au total sur {ds} échantillon(s)."),
                  red = res$reduction_used, n = nrow(res$embeddings),
                  ds = length(unique(res$embeddings$dataset))))
+      if (isTRUE(res$harmony_fallback) || (isTRUE(input$use_harmony) && identical(res$reduction_used, "pca"))) {
+        tagList(
+          msg_box,
+          div(class = "alert alert-warning mt-2",
+              .tr("Note : Harmony était activé mais le calcul a basculé sur PCA brute (package absent ou échec de convergence)."))
+        )
+      } else {
+        msg_box
+      }
     })
 
     output$n_per_dataset_table <- DT::renderDT({
