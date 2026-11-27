@@ -26,7 +26,7 @@ mod_sc_communication_velocity_ui <- function(id) {
                              value = TS_VELOCITY_OVERLAP_MIN, min = 0, max = 1, step = 0.05,
                              width = "100%")),
       column(6, div(class = "small text-muted mt-4",
-                    i18n$t("Défaut consommé de config/thresholds.R (TS_VELOCITY_OVERLAP_MIN).")))),
+                    i18n$t("Valeur par défaut de l'application (modifiable ci-contre).")))),
     actionButton(ns("vel_compute"), i18n$t("Calculer le contexte vélocité"),
                  class = "btn-primary w-100", icon = icon("tachometer-alt")),
     div(class = "small text-muted mt-1", textOutput(ns("vel_status"))),
@@ -121,7 +121,7 @@ mod_sc_communication_velocity_server <- function(id, comm_state, global_data, sh
     output$vel_info <- renderText({
       vr <- if (!is.null(shared_rv)) state_get(shared_rv, "velocity_result") else NULL
       if (is.null(vr)) {
-        .tr("Aucun résultat velocity importé : importez d'abord des vecteurs précalculés dans le panneau Vélocité (8.6).")
+        .tr("Aucun résultat velocity importé : importez d'abord des vecteurs précalculés dans l'onglet 4b. Vélocité ARN.")
       } else {
         sprintf(.tr("Résultat velocity consommé : statut « %s », %d cellule(s) alignée(s). Les vecteurs ne sont jamais ré-inférés."),
                 vr$status, length(vr$cell_names %||% character(0)))
@@ -153,7 +153,7 @@ mod_sc_communication_velocity_server <- function(id, comm_state, global_data, sh
       } else if (identical(vr$status, "valid_no_vectors")) {
         .tr("Le calcul de contexte nécessite des vecteurs de vélocité précalculés complets (absents dans l'import actuel).")
       } else {
-        sprintf(.tr("Statut velocity « %s » : vecteurs inutilisables — réimportez depuis le panneau Vélocité (8.6)."),
+        sprintf(.tr("Statut velocity « %s » : vecteurs inutilisables — réimportez depuis l'onglet 4b. Vélocité ARN."),
                 as.character(vr$status %||% "inconnu"))
       }
       div(class = "alert alert-info", style = "font-size:0.85em;padding:6px;",
@@ -203,7 +203,7 @@ mod_sc_communication_velocity_server <- function(id, comm_state, global_data, sh
       tryCatch({
         vr <- if (!is.null(shared_rv)) state_get(shared_rv, "velocity_result") else NULL
         if (is.null(vr)) {
-          stop("Aucun résultat velocity importé : utilisez d'abord le panneau Vélocité (8.6).", call. = FALSE)
+          stop("Aucun résultat velocity importé : utilisez d'abord l'onglet 4b. Vélocité ARN.", call. = FALSE)
         }
         idents <- .identities()
         if (is.null(idents)) {

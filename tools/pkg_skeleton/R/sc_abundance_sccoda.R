@@ -999,6 +999,7 @@ finalize_sccoda_result <- function(raw,
     condition = covariates$condition,
     batch = if (!is.null(covariates$batch)) covariates$batch else NA_character_,
     row.names = NULL,
+    check.names = FALSE,
     stringsAsFactors = FALSE
   )
 
@@ -1235,6 +1236,7 @@ build_sccoda_composition_export <- function(sccoda_result) {
     ct,
     analysis_id = rep(r$analysis_id %||% NA_character_, nrow(ct)),
     timestamp_utc = rep(r$timestamp_utc %||% NA_character_, nrow(ct)),
+    check.names = FALSE,
     stringsAsFactors = FALSE
   )
 }

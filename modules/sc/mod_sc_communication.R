@@ -800,12 +800,15 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
                           label_clusters = .tr("Clusters"),
                           label_rest = .tr("Autres colonnes")),
                         selected = if ("seurat_clusters" %in% meta_cols) "seurat_clusters" else meta_cols[1])
-      updateSelectInput(session, "comm_liana_sample_col", choices = meta_cols,
-                        selected = character(0))
-      updateSelectInput(session, "comm_liana_condition_col", choices = meta_cols,
-                        selected = character(0))
-      updateSelectInput(session, "comm_engine_condition_col", choices = meta_cols,
-                        selected = character(0))
+      opt_choices <- c(setNames("", .tr("(aucune)")), setNames(meta_cols, meta_cols))
+      default_sample <- if ("sample_id" %in% meta_cols) "sample_id" else if ("orig.ident" %in% meta_cols) "orig.ident" else ""
+      default_cond <- if ("condition" %in% meta_cols) "condition" else ""
+      updateSelectInput(session, "comm_liana_sample_col", choices = opt_choices,
+                        selected = default_sample)
+      updateSelectInput(session, "comm_liana_condition_col", choices = opt_choices,
+                        selected = default_cond)
+      updateSelectInput(session, "comm_engine_condition_col", choices = opt_choices,
+                        selected = default_cond)
     }, ignoreInit = TRUE)
 
     # ── CQF-2 : indice passif sous le sélecteur d'identités ─────────────────

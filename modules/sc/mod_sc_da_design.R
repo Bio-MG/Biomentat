@@ -72,7 +72,7 @@ mod_sc_da_design_output_ui <- function(id) {
                 div(class = "alert alert-info m-3", style = "font-size:0.9em;",
                     i18n$t("Un design bloqué produit un rapport explicatif mais n'est JAMAIS consommable par Milo ou scCODA.")),
                 div(class = "alert alert-light m-3", style = "font-size:0.9em;",
-                    i18n$t("Seuils : 2 réplicats minimum par condition (bloc), 10 cellules par échantillon et 5 cellules par identité (avertissements) — config/defaults.R.")))
+                    i18n$t("Seuils : 2 réplicats minimum par condition (bloc), 10 cellules par échantillon et 5 cellules par identité (avertissements).")))
     )
   )
 }

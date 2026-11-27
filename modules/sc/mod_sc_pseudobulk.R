@@ -287,11 +287,12 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
       cat_cols <- names(meta)[vapply(meta, function(x) is.factor(x) || is.character(x), logical(1))]
       cat_cols <- unique(c("orig.ident", cat_cols))
       cat_cols <- cat_cols[cat_cols %in% names(meta)]
+      default_sample <- if ("sample_id" %in% cat_cols) "sample_id" else if ("orig.ident" %in% cat_cols) "orig.ident" else cat_cols[1]
       updateSelectInput(session, "sample_col", choices = cat_cols,
-                        selected = if ("orig.ident" %in% cat_cols) "orig.ident" else cat_cols[1])
-      cond_default <- setdiff(cat_cols, "orig.ident")
+                        selected = default_sample)
+      cond_default <- setdiff(cat_cols, default_sample)
       updateSelectInput(session, "condition_col", choices = cat_cols,
-                        selected = if (length(cond_default)) cond_default[1] else cat_cols[1])
+                        selected = if ("condition" %in% cat_cols && !identical("condition", default_sample)) "condition" else if (length(cond_default)) cond_default[1] else cat_cols[1])
       split_choices <- c(setNames("none", .tr("Aucun (pseudobulk par échantillon entier)")),
                         setNames(cat_cols, cat_cols))
       updateSelectInput(session, "split_by", choices = split_choices, selected = "none")

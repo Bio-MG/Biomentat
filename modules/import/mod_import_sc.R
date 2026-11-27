@@ -376,7 +376,7 @@ mod_import_sc_ui <- function(id) {
             actionButton(ns("btn_cancel_import_a"), i18n$t("⛔ Annuler l'import"),
                          class = "btn-outline-danger w-100 mb-1"),
             shinyjs::disabled(
-              actionButton(ns("btn_load_dir"), i18n$t("🚀 Charger Tous les Échantillons"),
+              actionButton(ns("btn_load_dir"), i18n$t("Charger Tous les Échantillons"),
                            class = "btn-success w-100 mt-2", icon = icon("play"))
             )
           ),
@@ -439,7 +439,7 @@ mod_import_sc_ui <- function(id) {
             i18n$t("Datasets découverts"),
             value = "panel_datasets",
             icon = icon("folder-open"),
-            helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/gènes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
+            helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/genes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
             div(class = "d-flex align-items-center gap-2 mb-2",
                 actionButton(ns("btn_scan_datasets"), i18n$t("Scanner le répertoire"),
                              class = "btn-outline-secondary btn-sm"),
@@ -474,7 +474,7 @@ mod_import_sc_ui <- function(id) {
 
       card(
         card_header(i18n$t("Datasets découverts")),
-        helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/gènes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
+        helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/genes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
         div(class = "d-flex align-items-center gap-2 mb-2",
             actionButton(ns("btn_scan_datasets_main"), i18n$t("Scanner le répertoire"),
                          class = "btn-outline-secondary btn-sm"),

@@ -91,12 +91,12 @@ mod_sc_metadata_server <- function(id, global_data) {
       cat_cols <- colnames(meta)[vapply(colnames(meta), function(x) {
         is.factor(meta[[x]]) || is.character(meta[[x]])
       }, logical(1))]
+      default_sample_col <- if ("sample_id" %in% cat_cols) "sample_id" else if ("orig.ident" %in% cat_cols) "orig.ident" else cat_cols[1]
       updateSelectInput(session, "sample_col",
                         choices = cat_cols,
-                        selected = if ("orig.ident" %in% cat_cols) "orig.ident" else cat_cols[1])
+                        selected = default_sample_col)
       tbl <- tryCatch(
-        sc_metadata_sample_table(meta,
-                                 sample_col = if ("orig.ident" %in% cat_cols) "orig.ident" else cat_cols[1]),
+        sc_metadata_sample_table(meta, sample_col = default_sample_col),
         sc_metadata_error = function(e) e)
       if (inherits(tbl, "sc_metadata_error")) {
         map_rv(data.frame(sample = character(0), condition = character(0),
@@ -104,8 +104,8 @@ mod_sc_metadata_server <- function(id, global_data) {
         return()
       }
       # Reprendre le design déjà appliqué si l'objet le porte déjà.
-      if ("condition" %in% colnames(meta) && "orig.ident" %in% colnames(meta)) {
-        hit <- match(tbl$sample, as.character(meta$orig.ident))
+      if ("condition" %in% colnames(meta) && default_sample_col %in% colnames(meta)) {
+        hit <- match(tbl$sample, as.character(meta[[default_sample_col]]))
         # `hit` a UN ÉLÉMENT PAR ÉCHANTILLON : un `if (!is.na(hit))` serait une
         # condition de longueur > 1 (erreur R >= 4.2) dès 2 échantillons.
         # L'affectation sur un index vide est un no-op — pas de garde scalaire.

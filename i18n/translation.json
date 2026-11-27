@@ -4038,8 +4038,8 @@
       "en": "🗑️ Clear All"
     },
     {
-      "fr": "🚀 Charger Tous les Échantillons",
-      "en": "🚀 Load All Samples"
+      "fr": "Charger Tous les Échantillons",
+      "en": "Load All Samples"
     },
     {
       "fr": "Option B: Fichiers Multiples (.rds, .h5, .h5ad)",
@@ -5262,8 +5262,8 @@
       "en": "RNA Velocity — strict import of spliced/unspliced matrices aligned with the Seurat object."
     },
     {
-      "fr": "Aucune inference n'est effectuee dans l'application.",
-      "en": "No inference is performed in the application."
+      "fr": "Importez des vecteurs précalculés ou lancez le calcul scVelo (opt-in) ci-dessous.",
+      "en": "Import pre-computed vectors or run scVelo (opt-in) below."
     },
     {
       "fr": "Source d'import",
@@ -7526,8 +7526,8 @@
       "en": "A blocked design produces an explanatory report but is NEVER consumable by Milo or scCODA."
     },
     {
-      "fr": "Seuils : 2 réplicats minimum par condition (bloc), 10 cellules par échantillon et 5 cellules par identité (avertissements) — config/defaults.R.",
-      "en": "Thresholds: 2 replicates minimum per condition (block), 10 cells per sample and 5 cells per identity (warnings) — config/defaults.R."
+      "fr": "Seuils : 2 réplicats minimum par condition (bloc), 10 cellules par échantillon et 5 cellules par identité (avertissements).",
+      "en": "Thresholds: minimum 2 replicates per condition (block), 10 cells per sample and 5 cells per identity (warnings)."
     },
     {
       "fr": "En attente de validation du design...",
@@ -7678,8 +7678,8 @@
       "en": "Cells are not biological replicates: the composition context remains at the sample level."
     },
     {
-      "fr": "Milo n'interprète PAS la composition d'un type cellulaire — pour la DA compositionnelle par échantillon, voir scCODA (4E-2, à venir).",
-      "en": "Milo does NOT interpret cell-type composition — for sample-level compositional DA, see scCODA (4E-2, upcoming)."
+      "fr": "Milo n'interprète PAS la composition d'un type cellulaire — pour la DA compositionnelle par échantillon, voir l'onglet 2d. scCODA.",
+      "en": "Milo does NOT interpret cell-type composition — for sample-level compositional DA, see tab 2d. scCODA."
     },
     {
       "fr": "(définie par le design)",
@@ -9186,8 +9186,8 @@
       "en": "Assay"
     },
     {
-      "fr": "Aucun résultat velocity importé : importez d'abord des vecteurs précalculés dans le panneau Vélocité (8.6).",
-      "en": "No imported velocity result: import precomputed vectors in the Velocity panel (8.6) first."
+      "fr": "Aucun résultat velocity importé : importez d'abord des vecteurs précalculés dans l'onglet 4b. Vélocité ARN.",
+      "en": "No velocity result imported: first import pre-computed vectors in tab 4b. RNA Velocity."
     },
     {
       "fr": "Aucune coordonnée disponible dans le bundle spatial courant.",
@@ -9254,8 +9254,8 @@
       "en": "Velocity context unavailable (status: %s) — see the warnings."
     },
     {
-      "fr": "Défaut consommé de config/thresholds.R (TS_VELOCITY_OVERLAP_MIN).",
-      "en": "Default consumed from config/thresholds.R (TS_VELOCITY_OVERLAP_MIN)."
+      "fr": "Valeur par défaut de l'application (modifiable ci-contre).",
+      "en": "Application default value (editable alongside)."
     },
     {
       "fr": "Erreur contexte spatial :",
@@ -11390,8 +11390,8 @@
       "en": "The context computation requires complete pre-computed velocity vectors (absent from the current import)."
     },
     {
-      "fr": "Statut velocity « %s » : vecteurs inutilisables — réimportez depuis le panneau Vélocité (8.6).",
-      "en": "Velocity status '%s': unusable vectors — re-import from the Velocity panel (8.6)."
+      "fr": "Statut velocity « %s » : vecteurs inutilisables — réimportez depuis l'onglet 4b. Vélocité ARN.",
+      "en": "Velocity status '%s': unusable vectors — re-import from tab 4b. RNA Velocity."
     },
     {
       "fr": "Calcul du contexte vélocité...",
@@ -13850,7 +13850,7 @@
       "en": "Comparison unavailable: at least 2 complete CellChat (engine) runs in this session are required. Use 'Run CellChat by condition (CC-2)' on a multi-condition object or run CellChat on two separate objects."
     },
     {
-      "fr": "Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/gènes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.",
+      "fr": "Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/genes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.",
       "en": "Drop 10X folders (matrix.mtx + barcodes.tsv + features/genes.tsv) or SC files (.rds, .h5, .h5ad, .loom) into the directory, then scan: nothing is read at startup and nothing is loaded without your click."
     },
     {
@@ -14932,6 +14932,22 @@
     {
       "fr": "Calculez d'abord l'autocorrélation spatiale (Moran's I) avant d'afficher la grille des top SVGs.",
       "en": "Compute spatial autocorrelation (Moran's I) first before displaying the top SVGs grid."
+    },
+    {
+      "fr": "Aucune donnée de vélocité chargée. Importez des matrices spliced/unspliced ou lancez scVelo (opt-in) dans la barre latérale.",
+      "en": "No velocity data loaded. Import spliced/unspliced matrices or run scVelo (opt-in) in the sidebar."
+    },
+    {
+      "fr": "ESS min",
+      "en": "Min ESS"
+    },
+    {
+      "fr": "Avertissement convergence MCMC : ",
+      "en": "MCMC convergence warning: "
+    },
+    {
+      "fr": "ESS minimal %.0f < %.0f — interprétation prudente des effets.",
+      "en": "Minimum ESS %.0f < %.0f — interpret effects with caution."
     }
   ]
 }

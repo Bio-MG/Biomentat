@@ -10,9 +10,9 @@ dataset_dirs_options_ui <- function(ns, i18n) {
   div(
     class = "border rounded p-2 mb-2 bg-light",
     div(
-      class = "d-flex align-items-center gap-2 mb-1",
+      class = "d-flex flex-wrap align-items-center gap-2 mb-1",
       div(
-        style = "flex: 1 1 auto;",
+        style = "flex: 1 1 160px; min-width: 140px;",
         textInput(
           ns("custom_dataset_dir"),
           label = NULL,

@@ -54,7 +54,7 @@ mod_sc_velocity_ui <- function(id) {
   tagList(
     div(class = "alert alert-light", style = "font-size:0.9em;border-left:3px solid #2980B9;",
         i18n$t("RNA Velocity — import strict des matrices spliced/unspliced alignees sur l'objet Seurat. "),
-        i18n$t("Aucune inference n'est effectuee dans l'application.")),
+        i18n$t("Importez des vecteurs précalculés ou lancez le calcul scVelo (opt-in) ci-dessous.")),
 
     radioButtons(ns("velocity_import_mode"), i18n$t("Source d'import"),
                   choices = setNames(c("rds", "mtx", "loom"),
@@ -617,6 +617,8 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
       velocity_state$vector_validation <- NULL
       velocity_state$plot_cache <- list()
       velocity_state$export_cache <- list()
+      had_vel <- !is.null(shiny::isolate(velocity_state$result))
+      velocity_state$result <- NULL
       velocity_state$object_fingerprint <- NULL
       velocity_state$has_vectors <- FALSE
       velocity_state$optin_status <- "idle"
@@ -626,9 +628,11 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
       # Lane 3b : l'état publié pour le snapshot est périmé avec l'objet.
       shared_rv$velocity_panel_state <- NULL
 
-      reset_msg <- .tr("Objet Seurat modifie : réimportez et validez les données velocity.")
-      velocity_state$status_msg <- reset_msg
-      velocity_status_rv(reset_msg)
+      if (had_vel) {
+        reset_msg <- .tr("Objet Seurat modifie : réimportez et validez les données velocity.")
+        velocity_state$status_msg <- reset_msg
+        velocity_status_rv(reset_msg)
+      }
 
       updateSelectizeInput(
         session,
@@ -1537,7 +1541,8 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
     # Phase portrait (Stage 9 : consommateur pur du resultat canonique ;
     # apercu avec cap declare et affiche)
     output$velocity_phase_plot <- renderPlot({
-      req(velocity_state$result)
+      shiny::validate(shiny::need(!is.null(velocity_state$result),
+                                  .tr("Aucune donnée de vélocité chargée. Importez des matrices spliced/unspliced ou lancez scVelo (opt-in) dans la barre latérale.")))
       req(input$velocity_gene)
       .check_fingerprint()
       if (ncol(velocity_state$result$spliced) == 0L) {
@@ -1560,7 +1565,8 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
     # RDS partielles prioritaires, sinon reduction Seurat. Reduction absente
     # => message de validation exploitable, jamais de substitution.
     output$velocity_embedding_plot <- renderPlot({
-      req(velocity_state$result)
+      shiny::validate(shiny::need(!is.null(velocity_state$result),
+                                  .tr("Aucune donnée de vélocité chargée. Importez des matrices spliced/unspliced ou lancez scVelo (opt-in) dans la barre latérale.")))
       .check_fingerprint()
       red <- input$velocity_reduction %||% "umap"
 
@@ -1588,7 +1594,8 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
 
     # Vue densite/couverture des vecteurs valides (Stage 9)
     output$velocity_coverage_plot <- renderPlot({
-      req(velocity_state$result)
+      shiny::validate(shiny::need(!is.null(velocity_state$result),
+                                  .tr("Aucune donnée de vélocité chargée. Importez des matrices spliced/unspliced ou lancez scVelo (opt-in) dans la barre latérale.")))
       .check_fingerprint()
       tryCatch(
         plot_velocity_coverage(velocity_state$result,
@@ -1599,7 +1606,8 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
 
     # Vue QC d'alignement (Stage 9)
     output$velocity_qc_plot <- renderPlot({
-      req(velocity_state$result)
+      shiny::validate(shiny::need(!is.null(velocity_state$result),
+                                  .tr("Aucune donnée de vélocité chargée. Importez des matrices spliced/unspliced ou lancez scVelo (opt-in) dans la barre latérale.")))
       .check_fingerprint()
       tryCatch(
         plot_velocity_alignment_qc(velocity_state$result,

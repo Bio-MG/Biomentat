@@ -105,7 +105,7 @@ mod_sc_da_milo_output_ui <- function(id) {
                 div(class = "alert alert-light m-3", style = "font-size:0.9em;",
                     uiOutput(ns("milo_contrast_note"))),
                 div(class = "alert alert-light m-3", style = "font-size:0.9em;",
-                    i18n$t("Milo n'interprète PAS la composition d'un type cellulaire — pour la DA compositionnelle par échantillon, voir scCODA (4E-2, à venir).")))
+                    i18n$t("Milo n'interprète PAS la composition d'un type cellulaire — pour la DA compositionnelle par échantillon, voir l'onglet 2d. scCODA.")))
     ),
     # Tiroir offcanvas (DEUXIÈME enfant de la carte — motif comm_drawer ;
     # résumé d'état aria-live + sauts directs SANS replier la sidebar ni

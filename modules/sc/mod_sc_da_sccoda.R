@@ -169,6 +169,9 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
                        tags$li(sccoda_status_rv())))
       }
       prm <- r$parameters %||% list()
+      cd <- r$convergence_diagnostics %||% list()
+      ess_min <- cd$ess_min %||% NA_real_
+      ess_lbl <- if (is.finite(ess_min)) sprintf("%.0f", ess_min) else "\u2014"
       tags$ul(class = "list-unstyled mb-0",
               style = "column-count:2;column-gap:1.5rem;",
               li(.status_label(r$status %||% ""), .tr("Statut")),
@@ -176,7 +179,8 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
                         prm$reference_condition %||% "\u2014"),
                  .tr("Contraste")),
               li(length(r$credible_effects %||% list()), .tr("Effets crédibles")),
-              li(r$reference_identity %||% "\u2014", .tr("Référence d'identité")))
+              li(r$reference_identity %||% "\u2014", .tr("Référence d'identité")),
+              li(ess_lbl, .tr("ESS min")))
     })
 
     # Navigation du tiroir rendue DYNAMIQUEMENT (motif P1+P2 comm_drawer) :
@@ -372,7 +376,11 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
       req(sccoda_state$result)
       ms <- sccoda_state$result$model_specification %||% list()
       cd <- sccoda_state$result$convergence_diagnostics %||% list()
-      tags$span(sprintf(
+      ess_min <- cd$ess_min %||% NA_real_
+      ess_thr <- if (exists("TS_DA_SCCODA_ESS_MIN", inherits = TRUE)) TS_DA_SCCODA_ESS_MIN else 100
+      warns <- as.character(sccoda_state$result$warnings %||% character(0))
+      low_ess <- is.finite(ess_min) && ess_min < ess_thr
+      spec_span <- tags$span(sprintf(
         paste0("Effets : cible '%s' vs référence '%s' — formule : %s ; référence d'identité : %s (condition de base : %s) ; ",
                "MCMC HMC %d résultat(s) / %d burnin, %d leapfrog, step size %s, graine %s ; ",
                "ESS min : %s ; taux d'acceptation : %s."),
@@ -384,9 +392,21 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
         ms$num_results %||% NA_integer_, ms$num_burnin %||% NA_integer_,
         ms$num_leapfrog_steps %||% NA_integer_, ms$step_size %||% NA_character_,
         ms$seed %||% NA_integer_,
-        if (is.finite(cd$ess_min %||% NA_real_)) sprintf("%.0f", cd$ess_min) else "n/a",
+        if (is.finite(ess_min)) sprintf("%.0f", ess_min) else "n/a",
         if (is.finite(cd$acc_rate %||% NA_real_)) sprintf("%.1f%%", 100 * cd$acc_rate) else "n/a"
       ))
+      if (!low_ess && length(warns) == 0L) return(spec_span)
+      tagList(
+        spec_span,
+        div(
+          class = "alert alert-warning mt-2 mb-0 py-1 px-2",
+          style = "font-size:0.85em;",
+          if (low_ess) tags$div(tags$strong(.tr("Avertissement convergence MCMC : ")),
+                                sprintf(.tr("ESS minimal %.0f < %.0f — interprétation prudente des effets."),
+                                        ess_min, ess_thr)),
+          if (length(warns) > 0L) tags$ul(class = "mb-0 ps-3", lapply(warns, tags$li))
+        )
+      )
     })
     # ── Exports (traces par analysis_id ; figures = vues pures) ────────────
     # P0-3 (fix 2026-11-08, règle chantier 5) : un export cliquable sans

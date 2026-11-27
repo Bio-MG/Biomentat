@@ -120,7 +120,7 @@ mod_sc_report_consolidated_server <- function(id, global_data, shared_rv = NULL)
              valid = "success", valid_legacy = "success",
              stale = "warning", unknown = "warning",
              invalid = "danger", blocked = "danger",
-             "secondary")  # absent
+             "light text-dark border")  # absent
     }
 
     # ── Aperçu des verdicts (onglet de sortie) ────────────────────────────────
