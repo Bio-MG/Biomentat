@@ -268,4 +268,26 @@ if (launch_browser) {
 # `launch.browser` is passed EXPLICITLY rather than left to `runApp()`'s default
 # (`interactive()`): the mode is a decision this launcher made, and a decision
 # that is only implied is a decision that drifts.
+pidfile <- Sys.getenv("BIOMENTAT_SESSION_PIDFILE", unset = "")
+if (!nzchar(pidfile)) {
+  drive_dir <- file.path(root, "tools", "_drive")
+  dir.create(drive_dir, recursive = TRUE, showWarnings = FALSE)
+  pidfile <- file.path(drive_dir, sprintf("session_%d.pid", Sys.getpid()))
+  Sys.setenv(BIOMENTAT_SESSION_PIDFILE = pidfile)
+}
+try(writeLines(c(
+  paste0("pid=", Sys.getpid()),
+  paste0("started_at=", format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
+  paste0("viewer=", viewer)
+), pidfile), silent = TRUE)
+message("[launch_dev_drive] session pidfile: ", pidfile)
+on.exit({
+  if (requireNamespace("mirai", quietly = TRUE)) {
+    try(mirai::daemons(0), silent = TRUE)
+  }
+  if (nzchar(pidfile) && file.exists(pidfile)) {
+    try(unlink(pidfile), silent = TRUE)
+  }
+}, add = TRUE)
+
 shiny::runApp(appDir = root, launch.browser = launch_browser)

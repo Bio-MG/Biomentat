@@ -57,6 +57,27 @@ classify_r_processes <- function(proc_df,
   proc_df
 }
 
+#' Read active launcher session PIDs from `session_<pid>.pid` files
+#'
+#' @param drive_dir Directory containing `session_*.pid` files.
+#' @return Integer vector of unique valid positive PIDs.
+read_active_session_pids <- function(drive_dir = "tools/_drive") {
+  if (!dir.exists(drive_dir)) return(integer(0L))
+  files <- list.files(drive_dir, pattern = "^session_[0-9]+\\.pid$", full.names = TRUE)
+  if (length(files) == 0L) return(integer(0L))
+  pids <- integer(0L)
+  for (f in files) {
+    l1 <- tryCatch(readLines(f, n = 1L, warn = FALSE), error = function(e) character(0L))
+    if (length(l1) == 0L) next
+    raw <- sub("^pid=", "", trimws(l1[[1L]]))
+    v <- suppressWarnings(as.integer(raw))
+    if (length(v) == 1L && !is.na(v) && v > 0L) {
+      pids <- c(pids, v)
+    }
+  }
+  unique(pids)
+}
+
 .query_windows_r_processes <- function() {
   tf <- tempfile(fileext = ".ps1")
   csv_out <- tempfile(fileext = ".csv")
@@ -104,8 +125,9 @@ classify_r_processes <- function(proc_df,
 if (sys.nframe() == 0L) {
   args <- commandArgs(trailingOnly = TRUE)
   apply_kill <- "--apply" %in% args
+  ignore_pidfiles <- "--ignore-pidfiles" %in% args
   min_age <- 30
-  keep_pids <- integer(0L)
+  keep_pids <- if (ignore_pidfiles) integer(0L) else read_active_session_pids()
 
   for (a in args) {
     if (grepl("^--min-age=", a)) {

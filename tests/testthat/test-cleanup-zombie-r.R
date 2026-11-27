@@ -51,3 +51,23 @@ test_that("classify_r_processes protects self/parent/keep PIDs and flags stale w
   expect_equal(nrow(empty_res), 0L)
   expect_true(all(c("is_candidate", "reason") %in% colnames(empty_res)))
 })
+
+test_that("read_active_session_pids parses pid= and bare integer pidfiles and ignores malformed ones", {
+  source(.zombie_test_root("tools/cleanup_zombie_r.R"), local = TRUE)
+
+  expect_identical(read_active_session_pids(file.path(tempdir(), "nonexistent_dir_xyz")), integer(0L))
+
+  d <- tempfile("pidtest_")
+  dir.create(d, recursive = TRUE)
+  on.exit(unlink(d, recursive = TRUE), add = TRUE)
+
+  writeLines(c("pid=4242", "started_at=2026-11-27T00:00:00Z", "viewer=headless"),
+             file.path(d, "session_4242.pid"))
+  writeLines("5151", file.path(d, "session_5151.pid"))
+  writeLines("pid=4242", file.path(d, "session_9999.pid"))
+  writeLines("not_a_pid", file.path(d, "session_7777.pid"))
+  writeLines("pid=8888", file.path(d, "unrelated.pid"))
+
+  got <- read_active_session_pids(d)
+  expect_identical(sort(got), c(4242L, 5151L))
+})
