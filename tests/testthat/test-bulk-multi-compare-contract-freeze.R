@@ -146,7 +146,8 @@ test_that("app.R anchors: source, session snapshot, restore, reset", {
 # ── Câblage module Bulk (contrat §10.5) ────────────────────────────────────
 test_that("mod_bulk.R wires the comparison tab and server", {
   mb <- .ts_read("modules/bulk/mod_bulk.R")
-  expect_match(mb, 'mod_bulk_multi_ui(ns("multi"))', fixed = TRUE)
+  expect_match(mb, 'mod_bulk_multi_controls_ui(ns("multi"))', fixed = TRUE)
+  expect_match(mb, 'mod_bulk_multi_output_ui(ns("multi"))', fixed = TRUE)
   expect_match(mb, 'mod_bulk_multi_server("multi", global_data)', fixed = TRUE)
 })
 

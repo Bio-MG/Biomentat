@@ -39,6 +39,7 @@ suppressPackageStartupMessages(library(shiny))
     "mod_bulk_wgcna_output_ui", "mod_bulk_pattern_output_ui",
     "mod_bulk_dose_response_output_ui", "mod_bulk_survival_output_ui",
     "mod_bulk_network_output_ui", "mod_bulk_multi_ui",
+    "mod_bulk_multi_controls_ui", "mod_bulk_multi_output_ui",
     "mod_bulk_merge_output_ui"
   )
   for (fn in child_uis) {
@@ -99,7 +100,7 @@ test_that("mod_bulk_server breadcrumb renders step counter and navigates prev/ne
 
     ui1 <- as.character(output$active_step_breadcrumb_ui$html)
     expect_true(grepl("Bulk RNA", ui1, fixed = TRUE))
-    expect_true(grepl("1 / 12", ui1, fixed = TRUE))
+    expect_true(grepl("1 / 13", ui1, fixed = TRUE))
     expect_true(grepl("btn_prev_step", ui1, fixed = TRUE))
     expect_true(grepl("btn_next_step", ui1, fixed = TRUE))
     expect_true(grepl("btn-sm btn-outline-secondary py-0 px-2 disabled", ui1, fixed = TRUE))
@@ -113,7 +114,7 @@ test_that("mod_bulk_server breadcrumb renders step counter and navigates prev/ne
     expect_identical(current_step_rv(), "panel_de")
     expect_identical(shared_rv$active_tab, "tab_volcano")
     ui2 <- as.character(output$active_step_breadcrumb_ui$html)
-    expect_true(grepl("2 / 12", ui2, fixed = TRUE))
+    expect_true(grepl("2 / 13", ui2, fixed = TRUE))
 
     # Simulate client nav_select updating input$main_tabs, then click prev
     session$setInputs(main_tabs = "tab_volcano")
@@ -121,6 +122,6 @@ test_that("mod_bulk_server breadcrumb renders step counter and navigates prev/ne
     expect_identical(current_step_rv(), "panel_filter")
     expect_identical(shared_rv$active_tab, "tab_pca")
     ui3 <- as.character(output$active_step_breadcrumb_ui$html)
-    expect_true(grepl("1 / 12", ui3, fixed = TRUE))
+    expect_true(grepl("1 / 13", ui3, fixed = TRUE))
   })
 })

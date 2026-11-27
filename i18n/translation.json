@@ -12942,8 +12942,8 @@
       "en": "Select one or more libraries"
     },
     {
-      "fr": "Aucun pack de librairies installé — déposez un dossier dans data_sc/packs/ (effectif à la session suivante).",
-      "en": "No library pack installed — drop a folder into data_sc/packs/ (active next session)."
+      "fr": "Aucun pack de librairies installé — déposez un dossier dans datasets/packs/ (effectif à la session suivante).",
+      "en": "No library pack installed — drop a folder into datasets/packs/ (active next session)."
     },
     {
       "fr": "Packs : sélectionnez au moins une librairie.",
@@ -15176,6 +15176,10 @@
     {
       "fr": "Réseau PCSF ignoré:",
       "en": "PCSF network skipped:"
+    },
+    {
+      "fr": "6c. Multi-jeux — Comparaison multi-jeux",
+      "en": "6c. Multi-dataset — Multi-dataset comparison"
     }
   ]
 }

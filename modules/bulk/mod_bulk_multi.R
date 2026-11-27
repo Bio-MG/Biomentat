@@ -13,94 +13,105 @@
 # plot_volcano_bulk(), ts_datatable() — jamais ré-implémentés ici.
 # =============================================================================
 
-mod_bulk_multi_ui <- function(id) {
+mod_bulk_multi_controls_ui <- function(id) {
   ns <- NS(id)
+  tagList(
+    div(class = "alert alert-light", style = "font-size:0.8rem;",
+        bsicons::bs_icon("info-circle"),
+        " ", i18n$t("Comparez des jeux enregistrés (import nommé ou bouton « Enregistrer l'état courant ») partageant un même nom de contraste. Les seuils choisis s'appliquent à TOUS les jeux comparés.")),
+    selectInput(ns("datasets"), i18n$t("Datasets à comparer (>= 2)"),
+                choices = NULL, multiple = TRUE),
+    # BULK-3 / P1-23 (fix 2026-11-06) : le registre se peuple via un SAVE
+    # EXPLICITE (H35) — sans hint, le sélecteur vide + le no-op du run
+    # ressemblaient à un module mort. Guide visible tant que < 2 jeux.
+    uiOutput(ns("datasets_hint")),
+    uiOutput(ns("contrast_ui")),
+    numericInput(ns("lfc_thresh"), i18n$t("Seuil |Log2FC|"), 1,
+                 min = 0, step = 0.25),
+    numericInput(ns("padj_thresh"), i18n$t("Seuil p-adj"), 0.05,
+                 min = 1e-04, max = 1, step = 0.01),
+    selectInput(ns("meta_method"), i18n$t("Méthode méta-analyse (BK-07)"),
+                choices = stats::setNames(
+                  c("stouffer", "fisher", "maxP", "minP"),
+                  c("Stouffer (Z-score)", "Fisher (chi2)", "maxP (Wilkinson)", "minP (Tippett)")
+                ),
+                selected = "stouffer"),
+    actionButton(ns("run"), i18n$t("Lancer la comparaison"),
+                 icon = icon("layer-group"), class = "btn-primary w-100 mb-2"),
+    verbatimTextOutput(ns("status"), placeholder = TRUE)
+  )
+}
+
+mod_bulk_multi_output_ui <- function(id) {
+  ns <- NS(id)
+  navset_card_underline(
+    id = ns("multi_tabs"), title = i18n$t("Résultats de la comparaison"),
+    nav_panel(i18n$t("Volcanos côte à côte"), value = "tab_volcanos",
+              plotOutput(ns("volcano_grid"), height = "640px")),
+    nav_panel(i18n$t("Recouvrement des DEGs"), value = "tab_overlap",
+              plotOutput(ns("upset"), height = "480px"),
+              h6(i18n$t("Gènes par intersection"), style = "font-weight:bold; margin-top:12px;"),
+              DTOutput(ns("intersection_table"))),
+    nav_panel(i18n$t("Concordance de direction"), value = "tab_concordance",
+              div(class = "alert alert-light", style = "font-size:0.8rem;",
+                  i18n$t("Jaccard = recouvrement des ensembles Up (resp. Down) entre deux jeux. « % même direction » = proportion des gènes significatifs communs qui varient dans le même sens.")),
+              DTOutput(ns("concordance_table"))),
+    nav_panel(i18n$t("Détail des datasets"), value = "tab_detail",
+              DTOutput(ns("per_dataset_table"))),
+    nav_panel(i18n$t("Méta-analyse (BK-07)"), value = "tab_meta",
+              div(class = "alert alert-light", style = "font-size:0.8rem;",
+                  i18n$t("Combinaison horizontale inter-études sans fusion des matrices brutes (Stouffer / Fisher / maxP / minP).")),
+              verbatimTextOutput(ns("meta_summary"), placeholder = TRUE),
+              DTOutput(ns("meta_table"))),
+    nav_panel(i18n$t("Intégration multi-blocs (BK-06)"), value = "tab_multiblock",
+              div(class = "alert alert-light", style = "font-size:0.8rem;",
+                  i18n$t("Intégration verticale multi-blocs sur les datasets sélectionnés : NEMO (non-supervisé, tolère les blocs partiels) ou DIABLO (supervisé sur échantillons communs).")),
+              fluidRow(
+                column(6, radioButtons(
+                  ns("multiblock_mode"), i18n$t("Méthode multi-blocs"),
+                  choices = stats::setNames(
+                    c("nemo", "diablo"),
+                    c(.tr_plain("NEMO (non-supervisé, blocs partiels)"),
+                      .tr_plain("DIABLO (supervisé, échantillons communs)"))
+                  ),
+                  selected = "nemo", inline = TRUE)),
+                column(4, selectInput(ns("multiblock_y_col"),
+                                      i18n$t("Variable cible (DIABLO)"),
+                                      choices = NULL)),
+                column(2, div(style = "margin-top:24px;",
+                              actionButton(ns("run_multiblock"), i18n$t("Intégrer"),
+                                           icon = icon("diagram-project"),
+                                           class = "btn-secondary w-100")))
+              ),
+              verbatimTextOutput(ns("multiblock_summary"), placeholder = TRUE),
+              DTOutput(ns("multiblock_table"))),
+    nav_panel(i18n$t("Protéomique subcellulaire (BK-14)"), value = "tab_subcellular",
+              div(class = "alert alert-light", style = "font-size:0.8rem;",
+                  i18n$t("Assignation d'organites par similarité cosinus sur profils de fractionnement (protéomique subcellulaire).")),
+              fluidRow(
+                column(6, fileInput(ns("subcell_markers_file"),
+                                    i18n$t("Marqueurs d'organites (CSV/TSV : protein, organelle)"),
+                                    accept = c(".csv", ".tsv", ".txt"))),
+                column(3, numericInput(ns("subcell_min_score"),
+                                       i18n$t("Score cosinus min."),
+                                       value = 0.5, min = 0, max = 1, step = 0.05)),
+                column(3, div(style = "margin-top:24px;",
+                              actionButton(ns("run_subcell"), i18n$t("Assigner les organites"),
+                                           icon = icon("microscope"),
+                                           class = "btn-secondary w-100")))
+              ),
+              verbatimTextOutput(ns("subcell_summary"), placeholder = TRUE),
+              DTOutput(ns("subcell_table")))
+  )
+}
+
+mod_bulk_multi_ui <- function(id) {
   layout_sidebar(
     sidebar = sidebar(
       title = i18n$t("Comparaison multi-jeux"), width = 360,
-      div(class = "alert alert-light", style = "font-size:0.8rem;",
-          bsicons::bs_icon("info-circle"),
-          " ", i18n$t("Comparez des jeux enregistrés (import nommé ou bouton « Enregistrer l'état courant ») partageant un même nom de contraste. Les seuils choisis s'appliquent à TOUS les jeux comparés.")),
-      selectInput(ns("datasets"), i18n$t("Datasets à comparer (>= 2)"),
-                  choices = NULL, multiple = TRUE),
-      # BULK-3 / P1-23 (fix 2026-11-06) : le registre se peuple via un SAVE
-      # EXPLICITE (H35) — sans hint, le sélecteur vide + le no-op du run
-      # ressemblaient à un module mort. Guide visible tant que < 2 jeux.
-      uiOutput(ns("datasets_hint")),
-      uiOutput(ns("contrast_ui")),
-      numericInput(ns("lfc_thresh"), i18n$t("Seuil |Log2FC|"), 1,
-                   min = 0, step = 0.25),
-      numericInput(ns("padj_thresh"), i18n$t("Seuil p-adj"), 0.05,
-                   min = 1e-04, max = 1, step = 0.01),
-      selectInput(ns("meta_method"), i18n$t("Méthode méta-analyse (BK-07)"),
-                  choices = stats::setNames(
-                    c("stouffer", "fisher", "maxP", "minP"),
-                    c("Stouffer (Z-score)", "Fisher (chi2)", "maxP (Wilkinson)", "minP (Tippett)")
-                  ),
-                  selected = "stouffer"),
-      actionButton(ns("run"), i18n$t("Lancer la comparaison"),
-                   icon = icon("layer-group"), class = "btn-primary w-100 mb-2"),
-      verbatimTextOutput(ns("status"), placeholder = TRUE)
+      mod_bulk_multi_controls_ui(id)
     ),
-    navset_card_underline(
-      id = ns("multi_tabs"), title = i18n$t("Résultats de la comparaison"),
-      nav_panel(i18n$t("Volcanos côte à côte"), value = "tab_volcanos",
-                plotOutput(ns("volcano_grid"), height = "640px")),
-      nav_panel(i18n$t("Recouvrement des DEGs"), value = "tab_overlap",
-                plotOutput(ns("upset"), height = "480px"),
-                h6(i18n$t("Gènes par intersection"), style = "font-weight:bold; margin-top:12px;"),
-                DTOutput(ns("intersection_table"))),
-      nav_panel(i18n$t("Concordance de direction"), value = "tab_concordance",
-                div(class = "alert alert-light", style = "font-size:0.8rem;",
-                    i18n$t("Jaccard = recouvrement des ensembles Up (resp. Down) entre deux jeux. « % même direction » = proportion des gènes significatifs communs qui varient dans le même sens.")),
-                DTOutput(ns("concordance_table"))),
-      nav_panel(i18n$t("Détail des datasets"), value = "tab_detail",
-                DTOutput(ns("per_dataset_table"))),
-      nav_panel(i18n$t("Méta-analyse (BK-07)"), value = "tab_meta",
-                div(class = "alert alert-light", style = "font-size:0.8rem;",
-                    i18n$t("Combinaison horizontale inter-études sans fusion des matrices brutes (Stouffer / Fisher / maxP / minP).")),
-                verbatimTextOutput(ns("meta_summary"), placeholder = TRUE),
-                DTOutput(ns("meta_table"))),
-      nav_panel(i18n$t("Intégration multi-blocs (BK-06)"), value = "tab_multiblock",
-                div(class = "alert alert-light", style = "font-size:0.8rem;",
-                    i18n$t("Intégration verticale multi-blocs sur les datasets sélectionnés : NEMO (non-supervisé, tolère les blocs partiels) ou DIABLO (supervisé sur échantillons communs).")),
-                fluidRow(
-                  column(6, radioButtons(
-                    ns("multiblock_mode"), i18n$t("Méthode multi-blocs"),
-                    choices = stats::setNames(
-                      c("nemo", "diablo"),
-                      c(.tr_plain("NEMO (non-supervisé, blocs partiels)"),
-                        .tr_plain("DIABLO (supervisé, échantillons communs)"))
-                    ),
-                    selected = "nemo", inline = TRUE)),
-                  column(4, selectInput(ns("multiblock_y_col"),
-                                        i18n$t("Variable cible (DIABLO)"),
-                                        choices = NULL)),
-                  column(2, div(style = "margin-top:24px;",
-                                actionButton(ns("run_multiblock"), i18n$t("Intégrer"),
-                                             icon = icon("diagram-project"),
-                                             class = "btn-secondary w-100")))
-                ),
-                verbatimTextOutput(ns("multiblock_summary"), placeholder = TRUE),
-                DTOutput(ns("multiblock_table"))),
-      nav_panel(i18n$t("Protéomique subcellulaire (BK-14)"), value = "tab_subcellular",
-                div(class = "alert alert-light", style = "font-size:0.8rem;",
-                    i18n$t("Assignation d'organites par similarité cosinus sur profils de fractionnement (protéomique subcellulaire).")),
-                fluidRow(
-                  column(6, fileInput(ns("subcell_markers_file"),
-                                      i18n$t("Marqueurs d'organites (CSV/TSV : protein, organelle)"),
-                                      accept = c(".csv", ".tsv", ".txt"))),
-                  column(3, numericInput(ns("subcell_min_score"),
-                                         i18n$t("Score cosinus min."),
-                                         value = 0.5, min = 0, max = 1, step = 0.05)),
-                  column(3, div(style = "margin-top:24px;",
-                                actionButton(ns("run_subcell"), i18n$t("Assigner les organites"),
-                                             icon = icon("microscope"),
-                                             class = "btn-secondary w-100")))
-                ),
-                verbatimTextOutput(ns("subcell_summary"), placeholder = TRUE),
-                DTOutput(ns("subcell_table")))
-    )
+    mod_bulk_multi_output_ui(id)
   )
 }
 

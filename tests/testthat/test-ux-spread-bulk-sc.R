@@ -35,6 +35,7 @@ suppressPackageStartupMessages(library(shiny))
     "mod_bulk_wgcna_output_ui", "mod_bulk_pattern_output_ui",
     "mod_bulk_dose_response_output_ui", "mod_bulk_survival_output_ui",
     "mod_bulk_network_output_ui", "mod_bulk_multi_ui",
+    "mod_bulk_multi_controls_ui", "mod_bulk_multi_output_ui",
     "mod_bulk_merge_output_ui"
   )
   for (fn in child_uis) {

@@ -21,9 +21,9 @@
   tab_survival     = list(step = "4c", panel = "panel_survival",   key = "4c. Survie & association clinique"),
   tab_pattern      = list(step = "4d", panel = "panel_pattern",    key = "4d. Clustering de profils"),
   tab_dose         = list(step = "4e", panel = "panel_dose",       key = "4e. Dose–réponse / série temporelle"),
-  tab_bulk_network = list(step = "5",  panel = "panel_network",    key = "5. Réseau PCSF (interactome)"),
-  tab_bulk_multi   = list(step = "6a", panel = "panel_datasets",   key = "6a. Multi-jeux — Datasets enregistrés"),
-  tab_bulk_merge   = list(step = "6b", panel = "panel_merge",      key = "6b. Multi-jeux — Fusion de jeux"),
+  tab_bulk_network = list(step = "5",  panel = "panel_network",       key = "5. Réseau PCSF (interactome)"),
+  tab_bulk_multi   = list(step = "6c", panel = "panel_multi_compare", key = "6c. Multi-jeux — Comparaison multi-jeux"),
+  tab_bulk_merge   = list(step = "6b", panel = "panel_merge",         key = "6b. Multi-jeux — Fusion de jeux"),
   tab_resume       = list(step = "7",  panel = "panel_report",     key = "7. Livrables — Rapport & Script R")
 )
 # P2-ÉTAPE 2 (proposal PROPOSAL_UX_UI_HARMONISATION_WORKFLOW_2026-11-15,
@@ -184,6 +184,9 @@ mod_bulk_ui <- function(id) {
           # optionnel, produit chargé comme jeu actif).
           accordion_panel(i18n$t("6b. Multi-jeux — Fusion de jeux"), value = "panel_merge",
                           icon = icon("object-group"), mod_bulk_merge_ui(ns("merge"))),
+          # MD-2 : comparaison multi-jeux (contrôles déplacés dans la sidebar principale).
+          accordion_panel(i18n$t("6c. Multi-jeux \u2014 Comparaison multi-jeux"), value = "panel_multi_compare",
+                          icon = icon("code-compare"), mod_bulk_multi_controls_ui(ns("multi"))),
           # LOT 3A (V1.x UX): deliverables come after the analysis steps
           # (B1-D : report + reproducible R script already live together in
           # mod_bulk_report.R — renamed only).
@@ -258,7 +261,7 @@ mod_bulk_ui <- function(id) {
           # MD-2 : comparaison multi-jeux (consomme global_data$bulk_datasets,
           # n'écrit que global_data$bulk_multi_comparison).
           nav_panel(i18n$t("Comparaison multi-jeux"), value = "tab_bulk_multi",
-                    mod_bulk_multi_ui(ns("multi"))),
+                    mod_bulk_multi_output_ui(ns("multi"))),
           # NEW-2 : fusion de jeux (consomme global_data$bulk_datasets,
           # n'écrit que global_data$bulk_obj — comportement d'un import).
           nav_panel(i18n$t("Fusion de jeux"), value = "tab_bulk_merge",
@@ -332,9 +335,10 @@ mod_bulk_server <- function(id, global_data) {
       panel_pattern    = "tab_pattern",
       panel_dose       = "tab_dose",
       panel_network    = "tab_bulk_network",
-      panel_datasets   = "tab_bulk_multi",
-      panel_merge      = "tab_bulk_merge",
-      panel_report     = "tab_resume"
+      panel_datasets      = "tab_bulk_multi",
+      panel_merge         = "tab_bulk_merge",
+      panel_multi_compare = "tab_bulk_multi",
+      panel_report        = "tab_resume"
     )
     .step_labels <- c(
       panel_filter     = "1. Pipeline Bulk — Contrôle qualité & filtrage",
@@ -346,9 +350,10 @@ mod_bulk_server <- function(id, global_data) {
       panel_pattern    = "4d. Clustering de profils",
       panel_dose       = "4e. Dose–réponse / série temporelle",
       panel_network    = "5. Réseau PCSF (interactome)",
-      panel_datasets   = "6a. Multi-jeux — Datasets enregistrés",
-      panel_merge      = "6b. Multi-jeux — Fusion de jeux",
-      panel_report     = "7. Livrables — Rapport & Script R"
+      panel_datasets      = "6a. Multi-jeux — Datasets enregistrés",
+      panel_merge         = "6b. Multi-jeux — Fusion de jeux",
+      panel_multi_compare = "6c. Multi-jeux — Comparaison multi-jeux",
+      panel_report        = "7. Livrables — Rapport & Script R"
     )
     .step_order <- names(.step_results)
     current_step_rv <- reactiveVal("panel_filter")

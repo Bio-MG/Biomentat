@@ -191,7 +191,7 @@ All 19 items reported by the operator on the live session are tracked below:
 | 6 | Bulk | `Heatmap` parameter rows take vertical space | `FIXED (Jalon 8)` | Wrapped Heatmap parameters in collapsible `tags$details` (`Paramètres Heatmap (cliquer pour afficher / masquer)`). |
 | 7 | Bulk | No more scrollbars in plot boxes (`Volcano`, `MA`, `Heatmap`, `Venn`, `DTU`, `WGCNA`) | `FIXED (Jalon 8)` | Removed `max_height` clamps and added `fill = FALSE` on all Bulk plot cards. |
 | 8 | Bulk | `4 · Signatures & profils`: include all missing features in autopipeline | `FIXED (Jalon 10)` | Added opt-in checkboxes (`ap_run_wgcna`, `ap_run_pattern`, `ap_run_network`) with individual `tryCatch` + provenance logging in `mod_bulk.R`. |
-| 9 | Bulk | `Comparaison multi-jeux` controls should be in left sidebar | `BACKLOG` | Requires refactoring `mod_bulk_multi.R` inner `layout_sidebar()` into main sidebar. |
+| 9 | Bulk | `Comparaison multi-jeux` controls should be in left sidebar | `FIXED (Jalon 13)` | Split `mod_bulk_multi_controls_ui()` / `mod_bulk_multi_output_ui()` in `mod_bulk_multi.R` and mounted controls as `6c` in `mod_bulk.R` left sidebar. |
 | 10 | Bulk | Full autonomous ZCode test covering all Bulk features | `FIXED (Jalon 11)` | Added `tests/testthat/test-bulk-e2e-autonomous.R` and `docs/audits/BULK_AUTONOMOUS_TEST_PLAN.md`. |
 | 11 | SC | `Au moins 2 datasets enregistrés...` untranslated in EN | `FIXED (Jalon 8)` | Added `global_data$language` dependency to `output$ds_compare_ui` in `mod_sc_datasets.R`. |
 | 12 | SC | `Milo DA` lock card untranslated in EN | `FIXED (Jalon 8)` | Added `global_data$language` dependency to `pseudobulk_*` / `da_*_guarded` outputs in `mod_sc.R`. |
