@@ -45,19 +45,22 @@ mod_bulk_survival_ui <- function(id) {
 mod_bulk_survival_output_ui <- function(id) {
   ns <- NS(id)
   card(
-    full_screen = TRUE, max_height = "900px",
+    full_screen = TRUE, fill = FALSE,
     card_header(i18n$t("Survie & association clinique")),
-    navset_tab(
-      id = ns("survival_tabs"),
-      nav_panel("Kaplan-Meier", value = "surv_km_tab", uiOutput(ns("surv_km_ui"))),
-      nav_panel("Cox", value = "surv_cox_tab", DTOutput(ns("surv_cox_table"))),
-      nav_panel(i18n$t("Notes"), uiOutput(ns("surv_notes_ui")))
-    ),
-    fluidRow(
-      column(6, downloadButton(ns("dl_surv_cox"), i18n$t("Export CSV (Cox)"),
-                               class = "btn-sm btn-info w-100 mt-2")),
-      column(6, downloadButton(ns("dl_surv_rds"), i18n$t("Export RDS (résultats complets)"),
-                               class = "btn-sm btn-secondary w-100 mt-2"))
+    card_body(
+      fillable = FALSE,
+      navset_tab(
+        id = ns("survival_tabs"),
+        nav_panel("Kaplan-Meier", value = "surv_km_tab", uiOutput(ns("surv_km_ui"))),
+        nav_panel("Cox", value = "surv_cox_tab", DTOutput(ns("surv_cox_table"))),
+        nav_panel(i18n$t("Notes"), uiOutput(ns("surv_notes_ui")))
+      ),
+      fluidRow(
+        column(6, downloadButton(ns("dl_surv_cox"), i18n$t("Export CSV (Cox)"),
+                                 class = "btn-sm btn-info w-100 mt-2")),
+        column(6, downloadButton(ns("dl_surv_rds"), i18n$t("Export RDS (résultats complets)"),
+                                 class = "btn-sm btn-secondary w-100 mt-2"))
+      )
     )
   )
 }

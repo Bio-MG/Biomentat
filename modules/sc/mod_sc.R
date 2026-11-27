@@ -1243,17 +1243,20 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
       ),
       nav_menu(i18n$t("5 · Contrôle & Rapports"),
         nav_panel(i18n$t("QC"), value = "tab_qc",
-          card(max_height = 750,
+          card(fill = FALSE, full_screen = TRUE,
             div(class = "card-header bg-light", h5(i18n$t("Contrôle Qualité"), class = "card-title mb-0")),
-            # 3A (O28) : rappel des seuils RÉELLEMENT appliqués par le dernier
-            # QC (UX-1 : « les seuils appliqués ne sont rappelés nulle part »)
-            # + violons avec lignes de seuil tracées (SC-1).
-            uiOutput(ns("qc_threshold_recall")),
-            plotOutput(ns("plot_qc"), height = "650px"),
-            # V1.x UX multi-échantillons : sous-panneau léger, visible seulement
-            # quand >= 2 échantillons (orig.ident) — barplots méta.data +
-            # projections sur réductions EXISTANTES (aucun calcul nouveau).
-            uiOutput(ns("multisample_overview_ui")))),
+            card_body(
+              fillable = FALSE,
+              # 3A (O28) : rappel des seuils RÉELLEMENT appliqués par le dernier
+              # QC (UX-1 : « les seuils appliqués ne sont rappelés nulle part »)
+              # + violons avec lignes de seuil tracées (SC-1).
+              uiOutput(ns("qc_threshold_recall")),
+              plotOutput(ns("plot_qc"), height = "650px"),
+              # V1.x UX multi-échantillons : sous-panneau léger, visible seulement
+              # quand >= 2 échantillons (orig.ident) — barplots méta.data +
+              # projections sur réductions EXISTANTES (aucun calcul nouveau).
+              uiOutput(ns("multisample_overview_ui"))
+            ))),
         nav_panel(i18n$t("Résumé Pipeline"), value = "tab_summary",
           card(card_header(i18n$t("Résumé du Pipeline Single-Cell")),
                uiOutput(ns("pipeline_summary_panel")))),

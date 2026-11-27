@@ -56,13 +56,15 @@ mod_spatial_lr_ui <- function(id) {
       nav_panel(i18n$t("Top paires par spot"),
                 div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
                      i18n$t("Les paires sont triees par |z_score|. Les lignes avec NS ne sont pas considerees ")),
-                card(full_screen = TRUE, plotOutput(ns("lr_spot_map"), height = "500px")),
+                card(full_screen = TRUE, fill = FALSE,
+                     card_body(fillable = FALSE, plotOutput(ns("lr_spot_map"), height = "500px"))),
                 DT::DTOutput(ns("lr_pairs_table"))),
 
       nav_panel(i18n$t("Repartition des paires par spot"),
                 div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
                      i18n$t("Distribution des Hotspot/Coldspot/NS par spot.")),
-                card(full_screen = TRUE, plotOutput(ns("lr_signif_hist"), height = "450px")))
+                card(full_screen = TRUE, fill = FALSE,
+                     card_body(fillable = FALSE, plotOutput(ns("lr_signif_hist"), height = "450px"))))
     )
   )
 }

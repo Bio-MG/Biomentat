@@ -181,14 +181,18 @@ mod_bulk_network_output_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
+    fill = FALSE,
     card_header(div(style = "display:flex;justify-content:space-between;align-items:center;width:100%;gap:0.75rem;",
                     h5(i18n$t("Sous-réseau PCSF (heuristique)"), class = "mb-0"),
                     downloadButton(ns("dl_network"), i18n$t("Export CSV"),
                                    class = "btn-sm btn-info"))),
-    navset_tab(
-      nav_panel(i18n$t("Réseau"), plotOutput(ns("network_plot"), height = "600px")),
-      nav_panel(i18n$t("Nœuds"), DTOutput(ns("network_table"))),
-      nav_panel(i18n$t("Paramètres & QC"), DTOutput(ns("network_qc")))
+    card_body(
+      fillable = FALSE,
+      navset_tab(
+        nav_panel(i18n$t("Réseau"), plotOutput(ns("network_plot"), height = "600px")),
+        nav_panel(i18n$t("Nœuds"), DTOutput(ns("network_table"))),
+        nav_panel(i18n$t("Paramètres & QC"), DTOutput(ns("network_qc")))
+      )
     )
   )
 }

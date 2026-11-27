@@ -299,41 +299,44 @@ mod_bulk_signatures_ui <- function(id) {
 mod_bulk_signatures_output_ui <- function(id) {
   ns <- NS(id)
   card(
-    full_screen = TRUE, max_height = "900px",
+    full_screen = TRUE, fill = FALSE,
     card_header(i18n$t("Signatures cellulaires")),
-    # GARDE §M3 — l'avertissement voyage aussi avec les vues.
-    div(class = "alert alert-light", style = "font-size:0.78em;margin-bottom:4px;",
-        icon("info-circle"), " ", i18n$t("Scores de signatures relatifs : estimation d'abondance relative ne rempla\u00e7ant pas une quantification cytom\u00e9trique.")),
-    navset_tab(
-      id = ns("sig_tabs"),
-      nav_panel(i18n$t("Heatmap"), value = "sig_heatmap_tab", plotOutput(ns("sig_heatmap"), height = "640px")),
-      nav_panel("PCA",              plotOutput(ns("sig_pca"), height = "420px")),
-      nav_panel(i18n$t("Table"),    DTOutput(ns("sig_table"))),
-      nav_panel(i18n$t("Rejets"),   uiOutput(ns("sig_dropped_ui"))),
-      nav_panel(
-        i18n$t("Connectivité CMAP (hors-ligne)"),
-        value = "sig_cmap_tab",
-        div(class = "small text-muted mt-2 mb-2",
-            i18n$t("Scoreur hors-ligne par rang KS comparant le contraste DE actif à un pack local de signatures perturbateurs.")),
-        fluidRow(
-          column(7, fileInput(ns("cmap_pack_file"), i18n$t("Pack signatures perturbateurs (.rds / .csv)"),
-                              accept = c(".rds", ".RDS", ".csv", ".tsv"),
-                              buttonLabel = i18n$t("Parcourir..."))),
-          column(3, numericInput(ns("cmap_top_k"), i18n$t("Top K gènes"),
-                                 value = 150L, min = 10L, max = 1000L, step = 10L)),
-          column(2, div(class = "pt-4",
-                        actionButton(ns("run_cmap"), i18n$t("Scorer CMAP"),
-                                     class = "btn-outline-primary w-100", icon = icon("pills"))))
-        ),
-        div(class = "small text-muted mb-2", textOutput(ns("cmap_status"))),
-        DTOutput(ns("cmap_table"))
+    card_body(
+      fillable = FALSE,
+      # GARDE §M3 — l'avertissement voyage aussi avec les vues.
+      div(class = "alert alert-light", style = "font-size:0.78em;margin-bottom:4px;",
+          icon("info-circle"), " ", i18n$t("Scores de signatures relatifs : estimation d'abondance relative ne rempla\u00e7ant pas une quantification cytom\u00e9trique.")),
+      navset_tab(
+        id = ns("sig_tabs"),
+        nav_panel(i18n$t("Heatmap"), value = "sig_heatmap_tab", plotOutput(ns("sig_heatmap"), height = "640px")),
+        nav_panel("PCA",              plotOutput(ns("sig_pca"), height = "420px")),
+        nav_panel(i18n$t("Table"),    DTOutput(ns("sig_table"))),
+        nav_panel(i18n$t("Rejets"),   uiOutput(ns("sig_dropped_ui"))),
+        nav_panel(
+          i18n$t("Connectivité CMAP (hors-ligne)"),
+          value = "sig_cmap_tab",
+          div(class = "small text-muted mt-2 mb-2",
+              i18n$t("Scoreur hors-ligne par rang KS comparant le contraste DE actif à un pack local de signatures perturbateurs.")),
+          fluidRow(
+            column(7, fileInput(ns("cmap_pack_file"), i18n$t("Pack signatures perturbateurs (.rds / .csv)"),
+                                accept = c(".rds", ".RDS", ".csv", ".tsv"),
+                                buttonLabel = i18n$t("Parcourir..."))),
+            column(3, numericInput(ns("cmap_top_k"), i18n$t("Top K gènes"),
+                                   value = 150L, min = 10L, max = 1000L, step = 10L)),
+            column(2, div(class = "pt-4",
+                          actionButton(ns("run_cmap"), i18n$t("Scorer CMAP"),
+                                       class = "btn-outline-primary w-100", icon = icon("pills"))))
+          ),
+          div(class = "small text-muted mb-2", textOutput(ns("cmap_status"))),
+          DTOutput(ns("cmap_table"))
+        )
+      ),
+      fluidRow(
+        column(6, downloadButton(ns("dl_sig_csv"), i18n$t("Export CSV"),
+                                 class = "btn-sm btn-info w-100 mt-2")),
+        column(6, downloadButton(ns("dl_sig_rds"), i18n$t("Export RDS (résultat complet)"),
+                                 class = "btn-sm btn-secondary w-100 mt-2"))
       )
-    ),
-    fluidRow(
-      column(6, downloadButton(ns("dl_sig_csv"), i18n$t("Export CSV"),
-                               class = "btn-sm btn-info w-100 mt-2")),
-      column(6, downloadButton(ns("dl_sig_rds"), i18n$t("Export RDS (résultat complet)"),
-                               class = "btn-sm btn-secondary w-100 mt-2"))
     )
   )
 }

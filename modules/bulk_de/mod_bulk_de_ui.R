@@ -287,6 +287,7 @@ mod_bulk_de_summary_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
+    fill = FALSE,
     card_header(i18n$t("R\u00e9sum\u00e9 Up/Down")),
     card_body(
       fillable = FALSE,
@@ -351,29 +352,32 @@ mod_bulk_de_multimethod_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    max_height  = "950px",
+    fill = FALSE,
     card_header(i18n$t("Multi-m\u00e9thodes (DESeq2 / edgeR / limma-voom)")),
-    div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #F39C12;",
-       bsicons::bs_icon("info-circle"),
-       " ", i18n$t("Compare le M\u00caME contraste (Cible/R\u00e9f\u00e9rence du panneau \u00c9tape 2) avec les 3 moteurs statistiques disponibles. Le consensus de rang moyenne le classement p-value de chaque m\u00e9thode \u2014 un g\u00e8ne coh\u00e9rent entre m\u00e9thodes (rang faible, m\u00eame sens du Log2FC) est un candidat plus robuste qu'un g\u00e8ne significatif sur une seule m\u00e9thode.")),
+    card_body(
+      fillable = FALSE,
+      div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #F39C12;",
+         bsicons::bs_icon("info-circle"),
+         " ", i18n$t("Compare le M\u00caME contraste (Cible/R\u00e9f\u00e9rence du panneau \u00c9tape 2) avec les 3 moteurs statistiques disponibles. Le consensus de rang moyenne le classement p-value de chaque m\u00e9thode \u2014 un g\u00e8ne coh\u00e9rent entre m\u00e9thodes (rang faible, m\u00eame sens du Log2FC) est un candidat plus robuste qu'un g\u00e8ne significatif sur une seule m\u00e9thode.")),
 
-    uiOutput(ns("multimethod_status_ui")),
+      uiOutput(ns("multimethod_status_ui")),
 
-    navset_tab(
-      nav_panel(
-        i18n$t("Venn / UpSet (m\u00e9thodes)"),
-        radioButtons(ns("mm_venn_type"), i18n$t("Type de diagramme"),
-                    choices = stats::setNames(c("upset","venn"),
-                      c(.tr_plain("UpSet (recommand\u00e9)"), .tr_plain("Venn (2-3 m\u00e9thodes)"))),
-                    selected = "upset", inline = TRUE),
-        plotOutput(ns("mm_venn_plot"), height = "480px"),
-        downloadButton(ns("dl_mm_venn_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
-      ),
-      nav_panel(
-        i18n$t("Table consensus"),
-        helpText(i18n$t("Tri\u00e9e par rang moyen (mean_rank) \u2014 les g\u00e8nes les plus consistants entre m\u00e9thodes apparaissent en premier.")),
-        DTOutput(ns("mm_consensus_table")),
-        downloadButton(ns("dl_mm_consensus_csv"), i18n$t("Export CSV"), class = "btn-sm btn-info mt-2")
+      navset_tab(
+        nav_panel(
+          i18n$t("Venn / UpSet (m\u00e9thodes)"),
+          radioButtons(ns("mm_venn_type"), i18n$t("Type de diagramme"),
+                      choices = stats::setNames(c("upset","venn"),
+                        c(.tr_plain("UpSet (recommand\u00e9)"), .tr_plain("Venn (2-3 m\u00e9thodes)"))),
+                      selected = "upset", inline = TRUE),
+          plotOutput(ns("mm_venn_plot"), height = "480px"),
+          downloadButton(ns("dl_mm_venn_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
+        ),
+        nav_panel(
+          i18n$t("Table consensus"),
+          helpText(i18n$t("Tri\u00e9e par rang moyen (mean_rank) \u2014 les g\u00e8nes les plus consistants entre m\u00e9thodes apparaissent en premier.")),
+          DTOutput(ns("mm_consensus_table")),
+          downloadButton(ns("dl_mm_consensus_csv"), i18n$t("Export CSV"), class = "btn-sm btn-info mt-2")
+        )
       )
     )
   )

@@ -6310,8 +6310,8 @@
       "en": "Bulk RNA: Differential analysis with DESeq2/edgeR"
     },
     {
-      "fr": "Spatial: Pipeline auto (1 clic) OU QC → Clustering (BANKSY, asynchrone) → Deconvolution (RCTD/Label Transfer/STdeconvolve, asynchrone) → Visualisation spatiale (WebGL optionnel via leafgl) → Multi-échantillons (intégration Harmony conjointe, asynchrone) → Export (paquet .zip / script R reproductible)",
-      "en": "Spatial: Auto pipeline (1 click) OR QC → Clustering (BANKSY, async) → Deconvolution (RCTD/Label Transfer/STdeconvolve, async) → Spatial visualization (optional WebGL via leafgl) → Multi-sample (Harmony joint integration, async) → Export (.zip bundle / reproducible R script)"
+      "fr": "Spatial: Pipeline auto (1 clic) OU QC → Clustering (BANKSY, asynchrone) → Deconvolution (RCTD/Label Transfer/STdeconvolve, asynchrone) → Visualisation spatiale (WebGL optionnel) → Multi-échantillons (intégration Harmony conjointe, asynchrone) → Export (paquet .zip / script R reproductible)",
+      "en": "Spatial: Auto pipeline (1 click) OR QC → Clustering (BANKSY, async) → Deconvolution (RCTD/Label Transfer/STdeconvolve, async) → Spatial visualization (optional WebGL) → Multi-sample (Harmony joint integration, async) → Export (.zip bundle / reproducible R script)"
     },
     {
       "fr": "💾 Gestion de la Mémoire",
@@ -15180,6 +15180,10 @@
     {
       "fr": "6c. Multi-jeux — Comparaison multi-jeux",
       "en": "6c. Multi-dataset — Multi-dataset comparison"
+    },
+    {
+      "fr": "📄 Cette page n'est pas la session pilotée (le drive pilote un autre onglet).",
+      "en": "📄 This page is not the driven session (drive is piloting another tab)."
     }
   ]
 }

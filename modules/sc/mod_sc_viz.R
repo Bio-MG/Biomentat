@@ -237,7 +237,7 @@ mod_sc_viz_output_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    max_height  = "750px",
+    fill = FALSE,
     div(
       class = "card-header bg-light",
       div(
@@ -276,7 +276,7 @@ mod_sc_viz_output_ui <- function(id) {
     ),
     uiOutput(ns("preview_badge")),
     uiOutput(ns("viz_category_badge")),
-    div(style="height:650px;overflow:auto;",
+    div(style="min-height:650px;",
         uiOutput(ns("plot_container"))),
     # Tiroir état (CCC_NAV_DRAWER clôture C6, 2026-11-12) — le panneau Viz est
     # un CONTENEUR UNIQUE (aucune cible de saut) : le tiroir porte la seule

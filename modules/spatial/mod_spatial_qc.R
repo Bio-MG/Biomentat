@@ -555,10 +555,10 @@ mod_spatial_qc_ui <- function(id) {
                   # `row_heights_css_vars()`.
                   row_heights = "min-content",
                   class = "ts-qc-hotspot-grid",
-                  card(full_screen = TRUE, card_header(i18n$t("Carte des hotspots")),
-                       plotOutput(ns("hotspot_map"), height = "520px")),
-                  card(full_screen = TRUE, card_header(i18n$t("Distribution du Gi*")),
-                       plotOutput(ns("hotspot_hist"), height = "520px"))
+                  card(full_screen = TRUE, fill = FALSE, card_header(i18n$t("Carte des hotspots")),
+                       card_body(fillable = FALSE, plotOutput(ns("hotspot_map"), height = "520px"))),
+                  card(full_screen = TRUE, fill = FALSE, card_header(i18n$t("Distribution du Gi*")),
+                       card_body(fillable = FALSE, plotOutput(ns("hotspot_hist"), height = "520px")))
                 ),
                 DT::DTOutput(ns("hotspot_table")),
                 # ── Export (Phase F) ───────────────────────────────────────
