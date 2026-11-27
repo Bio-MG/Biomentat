@@ -1684,19 +1684,36 @@ server <- function(input, output, session) {
     global_data$session_results_pending <- NULL  # one-shot
     if (!is.list(pay)) return()
     shared <- global_data$sc_shared
-    if (is.null(shared)) return()
-    if (!is.null(pay$velocity_restore)) {
-      shared$velocity_restore <- pay$velocity_restore
+    if (!is.null(shared)) {
+      if (!is.null(pay$velocity_restore)) {
+        shared$velocity_restore <- pay$velocity_restore
+      }
+      if (!is.null(pay$communication_restore)) {
+        shared$communication_restore <- pay$communication_restore
+      }
+      if (!is.null(pay$provenance)) shared$provenance <- pay$provenance
+      # P4.1b (gap n°3) : panier de viz du rapport SC — ré-appliqué TEL QUEL.
+      # Affectation INCONDITIONNELLE : un snapshot antérieur sans panier le
+      # laisse VIDE (le bump d'epoch l'a déjà purgé — jamais de panier d'un
+      # ancien monde mélangé au monde restauré).
+      shared$report_viz_list <- pay$report_viz_list %||% list()
+      if (is.list(pay$sc_extra)) {
+        for (nm in names(pay$sc_extra)) {
+          val <- pay$sc_extra[[nm]]
+          if (!is.null(val)) shared[[nm]] <- val
+        }
+      }
     }
-    if (!is.null(pay$communication_restore)) {
-      shared$communication_restore <- pay$communication_restore
+    bulk_rv <- global_data$bulk_shared_rv
+    if (!is.null(bulk_rv) && is.list(pay$bulk_restore)) {
+      for (nm in names(pay$bulk_restore)) {
+        val <- pay$bulk_restore[[nm]]
+        if (!is.null(val)) bulk_rv[[nm]] <- val
+      }
+      if (length(pay$bulk_restore$contrasts %||% list()) > 0L) {
+        bulk_rv$de_decl_valid <- TRUE
+      }
     }
-    if (!is.null(pay$provenance)) shared$provenance <- pay$provenance
-    # P4.1b (gap n°3) : panier de viz du rapport SC — ré-appliqué TEL QUEL.
-    # Affectation INCONDITIONNELLE : un snapshot antérieur sans panier le
-    # laisse VIDE (le bump d'epoch l'a déjà purgé — jamais de panier d'un
-    # ancien monde mélangé au monde restauré).
-    shared$report_viz_list <- pay$report_viz_list %||% list()
   })
 
   # Lane 3 (2026-11-14) : poids estimé du snapshot AVANT écriture — le panneau
@@ -1752,6 +1769,23 @@ server <- function(input, output, session) {
       # CC-2 + journal de provenance. Référence partagée publiée par
       # mod_sc_server (global_data$sc_shared — NULL avant init du module sc).
       shared <- global_data$sc_shared
+      bulk_rv <- global_data$bulk_shared_rv
+      bulk_allow <- c(
+        "counts_mapped", "counts_original", "mapping_applied", "mapping_summary",
+        "mapping_summary_data", "filtered_counts", "vst_mat", "contrasts",
+        "active_contrast", "active_condition_col", "pathway_results",
+        "pathway_scores", "pathway_db", "pathway_mode", "pathway_padj_method",
+        "pathway_dir_results", "pathway_comp_results", "multimethod_de",
+        "multimethod_consensus", "wgcna_power", "wgcna_modules",
+        "signature_scores", "pattern_result", "dose_result", "survival_km",
+        "survival_cox", "network_result", "de_bypass", "de_decl_valid",
+        "lfc_thresh", "padj_thresh", "heatmap_top_n", "heatmap_annot",
+        "pca_color_by", "pca_shape_by", "pca_manual_colors",
+        "volcano_role_colors", "bulk_palette", "provenance"
+      )
+      bulk_results_snap <- if (!is.null(bulk_rv)) {
+        stats::setNames(lapply(bulk_allow, function(k) bulk_rv[[k]]), bulk_allow)
+      } else NULL
 
       session_snapshot <- list(
 
@@ -1764,6 +1798,8 @@ server <- function(input, output, session) {
         bulk_datasets = global_data$bulk_datasets,
 
         bulk_multi_comparison = global_data$bulk_multi_comparison,
+
+        bulk_results = bulk_results_snap,
 
         spatial_obj = global_data$spatial_obj,
 
@@ -1785,18 +1821,23 @@ server <- function(input, output, session) {
           active_communication_sample = shared$active_communication_sample,
           ccc_registry                = shared$communication_ccc_registry,
           ccc_comparison              = shared$communication_ccc_comparison,
-          # PAS 1 (idéation saves 2026-11-17) : état LÉGER des contextes CCC
-          # (params de vue + sélections de paire des tiroirs
-          # velocity/spatial/trajectory) — au restore, les tiroirs se
-          # re-paramètrent et l'auto-calc recompose les contextes depuis les
-          # résultats déjà embarqués. Jamais d'objet plot.
           communication_ctx_view      = shared$communication_ctx_view,
-          # P4.1b (gap n°3) : panier de viz du rapport SC — configs légères
-          # (mod_sc_viz « Ajouter au Rapport »), consommées par le rendu
-          # rapport (param saved_viz_list). Ré-appliqué par le payload
-          # pending ; purgé au bump d'epoch (world-scoped).
           report_viz_list             = shared$report_viz_list,
-          provenance                  = shared$provenance
+          provenance                  = shared$provenance,
+          markers_data                = shared$markers_data,
+          correlated_genes            = shared$correlated_genes,
+          corr_target_gene            = shared$corr_target_gene,
+          pathway_results             = shared$pathway_results,
+          pathway_db                  = shared$pathway_db,
+          qc_snapshot                 = shared$qc_snapshot,
+          pseudobulk_result           = shared$pseudobulk_result,
+          population_rarity_result    = shared$population_rarity_result,
+          da_design_result            = shared$da_design_result,
+          da_milo_result              = shared$da_milo_result,
+          da_sccoda_result            = shared$da_sccoda_result,
+          traj_reduction              = shared$traj_reduction,
+          traj_method                 = shared$traj_method,
+          traj_genes                  = shared$traj_genes
         ) else NULL,
 
         saved_at    = Sys.time(),
@@ -1927,7 +1968,18 @@ server <- function(input, output, session) {
       # silencieuse partielle).
       shared <- global_data$sc_shared
       res <- snapshot$results
-      if (!is.null(shared) && is.list(res)) {
+      bulk_res <- snapshot$bulk_results
+      if ((!is.null(shared) && is.list(res)) || is.list(bulk_res)) {
+        sc_extra_keys <- c(
+          "markers_data", "correlated_genes", "corr_target_gene",
+          "pathway_results", "pathway_db", "qc_snapshot", "pseudobulk_result",
+          "population_rarity_result", "da_design_result", "da_milo_result",
+          "da_sccoda_result", "traj_reduction", "traj_method", "traj_genes"
+        )
+        sc_extra_pay <- if (is.list(res)) {
+          stats::setNames(lapply(sc_extra_keys, function(k) res[[k]]), sc_extra_keys)
+        } else NULL
+        if (!is.list(res)) res <- list()
         global_data$session_results_pending <- list(
           velocity_restore = list(
             velocity_result = res$velocity_result,
@@ -1946,7 +1998,9 @@ server <- function(input, output, session) {
           # P4.1b (gap n°3) : panier de viz du rapport SC — absent du snapshot
           # (format antérieur) = NULL → ré-appliqué vide (dégradation honnête).
           report_viz_list = res$report_viz_list,
-          provenance = res$provenance
+          provenance = res$provenance,
+          sc_extra = sc_extra_pay,
+          bulk_restore = bulk_res
         )
         showNotification(
           paste0(

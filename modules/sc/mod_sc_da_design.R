@@ -92,6 +92,17 @@ mod_sc_da_design_server <- function(id, global_data, shared_rv = NULL) {
     }
 
     da_state <- reactiveValues(result = NULL, object_fingerprint = NULL)
+    if (!is.null(shared_rv)) {
+      observeEvent(state_get(shared_rv, "da_design_result"), {
+        r <- state_get(shared_rv, "da_design_result")
+        if (!is.null(r) && is.null(da_state$result)) {
+          da_state$result <- r
+          obj <- shiny::isolate(global_data$sc_obj)
+          if (!is.null(obj)) da_state$object_fingerprint <- velocity_object_fingerprint(obj)
+          da_status_rv(.status_label(r$status %||% "valid"))
+        }
+      }, ignoreInit = TRUE)
+    }
     # i18n-safe STATE : rv NULL tant qu'aucun statut métier n'a été écrit — le
     # placeholder est rendu à l'affichage dans la langue COURANTE.
     da_status_rv <- reactiveVal(NULL)

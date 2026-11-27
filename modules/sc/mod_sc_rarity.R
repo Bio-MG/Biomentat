@@ -83,6 +83,12 @@ mod_sc_rarity_server <- function(id, global_data, shared_rv) {
     }
 
     rarity_state <- reactiveValues(result = NULL)
+    if (!is.null(shared_rv)) {
+      observeEvent(state_get(shared_rv, "population_rarity_result"), {
+        r <- state_get(shared_rv, "population_rarity_result")
+        if (!is.null(r)) rarity_state$result <- r
+      }, ignoreInit = TRUE)
+    }
 
     # UN SEUL observateur par declencheur (garde anti-duplication) : reset +
     # synchronisation des choix depuis l'objet Seurat courant.

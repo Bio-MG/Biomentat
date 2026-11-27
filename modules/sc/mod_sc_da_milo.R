@@ -151,6 +151,17 @@ mod_sc_da_milo_server <- function(id, global_data, shared_rv = NULL) {
     }
 
     milo_state <- reactiveValues(result = NULL, object_fingerprint = NULL)
+    if (!is.null(shared_rv)) {
+      observeEvent(state_get(shared_rv, "da_milo_result"), {
+        r <- state_get(shared_rv, "da_milo_result")
+        if (!is.null(r) && is.null(milo_state$result)) {
+          milo_state$result <- r
+          obj <- shiny::isolate(global_data$sc_obj)
+          if (!is.null(obj)) milo_state$object_fingerprint <- velocity_object_fingerprint(obj)
+          milo_status_rv(.status_label(r$status %||% "valid"))
+        }
+      }, ignoreInit = TRUE)
+    }
     milo_status_rv <- reactiveVal(.tr("En attente : validez d'abord le design (panel 8c), puis lancez Milo."))
 
     output$milo_status <- renderText({ milo_status_rv() })
@@ -253,8 +264,14 @@ mod_sc_da_milo_server <- function(id, global_data, shared_rv = NULL) {
     # synchronisation des choix (reduction depuis l'objet ; conditions depuis
     # le design valide).
     observeEvent(c(global_data$sc_obj, .design_result()), {
-      milo_state$result <- NULL
-      milo_state$object_fingerprint <- NULL
+      restored_milo <- if (!is.null(shared_rv)) state_get(shared_rv, "da_milo_result") else NULL
+      if (is.null(restored_milo)) {
+        milo_state$result <- NULL
+        milo_state$object_fingerprint <- NULL
+      } else {
+        milo_state$result <- restored_milo
+        if (!is.null(global_data$sc_obj)) milo_state$object_fingerprint <- velocity_object_fingerprint(global_data$sc_obj)
+      }
       obj <- global_data$sc_obj
       des <- .design_result()
       if (is.null(obj)) {

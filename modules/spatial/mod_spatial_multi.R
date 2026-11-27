@@ -258,6 +258,9 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
     })
 
     integration_result <- reactiveVal(NULL)
+    observeEvent(global_data$spatial_multi_integration, {
+      integration_result(global_data$spatial_multi_integration)
+    }, ignoreNULL = FALSE)
     observeEvent(integrate_task$status(), {
       if (integrate_task$status() == "success") {
         res <- integrate_task$result()

@@ -139,6 +139,17 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
     }
 
     sccoda_state <- reactiveValues(result = NULL, object_fingerprint = NULL)
+    if (!is.null(shared_rv)) {
+      observeEvent(state_get(shared_rv, "da_sccoda_result"), {
+        r <- state_get(shared_rv, "da_sccoda_result")
+        if (!is.null(r) && is.null(sccoda_state$result)) {
+          sccoda_state$result <- r
+          obj <- shiny::isolate(global_data$sc_obj)
+          if (!is.null(obj)) sccoda_state$object_fingerprint <- velocity_object_fingerprint(obj)
+          sccoda_status_rv(.status_label(r$status %||% "valid"))
+        }
+      }, ignoreInit = TRUE)
+    }
     sccoda_status_rv <- reactiveVal(.tr("En attente : validez d'abord le design (panel 8c), puis lancez scCODA."))
 
     output$sccoda_status <- renderText({ sccoda_status_rv() })
@@ -257,8 +268,14 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
     # synchronisation des choix (conditions depuis le design ; identites de
     # reference depuis la couverture d'identites du design).
     observeEvent(c(global_data$sc_obj, .design_result()), {
-      sccoda_state$result <- NULL
-      sccoda_state$object_fingerprint <- NULL
+      restored_sc <- if (!is.null(shared_rv)) state_get(shared_rv, "da_sccoda_result") else NULL
+      if (is.null(restored_sc)) {
+        sccoda_state$result <- NULL
+        sccoda_state$object_fingerprint <- NULL
+      } else {
+        sccoda_state$result <- restored_sc
+        if (!is.null(global_data$sc_obj)) sccoda_state$object_fingerprint <- velocity_object_fingerprint(global_data$sc_obj)
+      }
       des <- .design_result()
       if (is.null(des) || is.null(des$condition_summary) ||
           nrow(des$condition_summary) == 0L) {
