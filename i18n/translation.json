@@ -15108,6 +15108,74 @@
     {
       "fr": "isoformes testées",
       "en": "tested isoforms"
+    },
+    {
+      "fr": "WGCNA — co-expression (power + modules) sur la matrice VST",
+      "en": "WGCNA — co-expression (power + modules) on VST matrix"
+    },
+    {
+      "fr": "Clustering de profils d'expression (gènes DE significatifs)",
+      "en": "Expression profile clustering (significant DE genes)"
+    },
+    {
+      "fr": "Sous-réseau PCSF (Reactome) sur les gènes DE significatifs",
+      "en": "PCSF subnetwork (Reactome) on significant DE genes"
+    },
+    {
+      "fr": "WGCNA (power + modules)...",
+      "en": "WGCNA (power + modules)..."
+    },
+    {
+      "fr": "WGCNA (co-expression, auto)...",
+      "en": "WGCNA (co-expression, auto)..."
+    },
+    {
+      "fr": "✓ WGCNA — power {p}, {k} modules",
+      "en": "✓ WGCNA — power {p}, {k} modules"
+    },
+    {
+      "fr": "WGCNA ignoré:",
+      "en": "WGCNA skipped:"
+    },
+    {
+      "fr": "Clustering de profils...",
+      "en": "Profile clustering..."
+    },
+    {
+      "fr": "Clustering de profils (auto)...",
+      "en": "Profile clustering (auto)..."
+    },
+    {
+      "fr": "✓ Clustering de profils — {n} clusters",
+      "en": "✓ Profile clustering — {n} clusters"
+    },
+    {
+      "fr": "Profils ignorés:",
+      "en": "Profiles skipped:"
+    },
+    {
+      "fr": "Réseau PCSF...",
+      "en": "PCSF network..."
+    },
+    {
+      "fr": "Sous-réseau PCSF (Reactome, auto)...",
+      "en": "PCSF subnetwork (Reactome, auto)..."
+    },
+    {
+      "fr": "Aucun résultat DE actif.",
+      "en": "No active DE result."
+    },
+    {
+      "fr": "Aucun gène significatif pour PCSF.",
+      "en": "No significant gene for PCSF."
+    },
+    {
+      "fr": "✓ Réseau PCSF — {n} nœuds",
+      "en": "✓ PCSF network — {n} nodes"
+    },
+    {
+      "fr": "Réseau PCSF ignoré:",
+      "en": "PCSF network skipped:"
     }
   ]
 }

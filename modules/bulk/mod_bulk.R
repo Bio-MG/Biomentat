@@ -715,6 +715,15 @@ mod_bulk_server <- function(id, global_data) {
             checkboxInput(ns_m("ap_run_ssgsea"),
                           .tr("Signatures cellulaires ssGSEA (Hallmark) sur la matrice VST"),
                           value = FALSE),
+            checkboxInput(ns_m("ap_run_wgcna"),
+                          .tr("WGCNA \u2014 co-expression (power + modules) sur la matrice VST"),
+                          value = FALSE),
+            checkboxInput(ns_m("ap_run_pattern"),
+                          .tr("Clustering de profils d'expression (g\u00e8nes DE significatifs)"),
+                          value = FALSE),
+            checkboxInput(ns_m("ap_run_network"),
+                          .tr("Sous-r\u00e9seau PCSF (Reactome) sur les g\u00e8nes DE significatifs"),
+                          value = FALSE),
             checkboxInput(ns_m("ap_run_report"),
                           .tr("G\u00e9n\u00e9rer le rapport HTML automatique"),
                           value = FALSE),
@@ -1102,6 +1111,105 @@ mod_bulk_server <- function(id, global_data) {
           }, error = function(e) {
             log(paste("\u26a0\ufe0f", .tr("Signatures ignor\u00e9es:"), e$message))
             showNotification(paste(.tr("Signatures ignor\u00e9es:"), e$message),
+                             type = "warning", duration = 8)
+          })
+        }
+        if (isTRUE(input$ap_run_wgcna)) {
+          p$set(0.94, .tr("WGCNA (power + modules)..."))
+          log(.tr("WGCNA (co-expression, auto)..."))
+          tryCatch({
+            pw <- bulk_wgcna_pick_power(shared_rv$vst_mat)
+            shared_rv$wgcna_power <- pw
+            md <- bulk_wgcna_build_modules(shared_rv$vst_mat, power = pw$chosen$power)
+            shared_rv$wgcna_modules <- md
+            if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+              provenance_append(shared_rv, new_provenance_entry(
+                analysis_id = paste0("bulk-ap-wgcna-", format(Sys.time(), "%Y%m%d%H%M%S")),
+                method = md$provenance$method %||% "WGCNA::blockwiseModules",
+                parameters = list(power = md$power, n_modules = md$n_modules, n_genes_used = md$n_genes_used),
+                dataset = shared_rv$vst_mat
+              ))
+            }
+            log(.t_fmt(.tr("\u2713 WGCNA \u2014 power {p}, {k} modules"),
+                       p = format(md$power), k = md$n_modules))
+          }, error = function(e) {
+            log(paste("\u26a0\ufe0f", .tr("WGCNA ignor\u00e9:"), e$message))
+            showNotification(paste(.tr("WGCNA ignor\u00e9:"), e$message),
+                             type = "warning", duration = 8)
+          })
+        }
+        if (isTRUE(input$ap_run_pattern)) {
+          p$set(0.95, .tr("Clustering de profils..."))
+          log(.tr("Clustering de profils (auto)..."))
+          tryCatch({
+            de_res <- shared_rv$contrasts[[shared_rv$active_contrast]]
+            pat_res <- run_pattern_profile(
+              vst_mat = shared_rv$vst_mat,
+              metadata = global_data$bulk_obj$metadata,
+              de_result = de_res,
+              group_column = cond_col
+            )
+            shared_rv$pattern_result <- pat_res$record
+            if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+              provenance_append(shared_rv, new_provenance_entry(
+                analysis_id = paste0("bulk-ap-pattern-", format(Sys.time(), "%Y%m%d%H%M%S")),
+                method = "kmeans_pattern_clustering",
+                parameters = list(k = pat_res$k, n_clusters = pat_res$n_results),
+                dataset = shared_rv$vst_mat
+              ))
+            }
+            log(.t_fmt(.tr("\u2713 Clustering de profils \u2014 {n} clusters"),
+                       n = pat_res$n_results %||% 0L))
+          }, error = function(e) {
+            log(paste("\u26a0\ufe0f", .tr("Profils ignor\u00e9s:"), e$message))
+            showNotification(paste(.tr("Profils ignor\u00e9s:"), e$message),
+                             type = "warning", duration = 8)
+          })
+        }
+        if (isTRUE(input$ap_run_network)) {
+          p$set(0.955, .tr("R\u00e9seau PCSF..."))
+          log(.tr("Sous-r\u00e9seau PCSF (Reactome, auto)..."))
+          tryCatch({
+            de_res <- shared_rv$contrasts[[shared_rv$active_contrast]]
+            if (is.null(de_res) || !is.data.frame(de_res) || !nrow(de_res)) {
+              stop(errorCondition(.tr("Aucun r\u00e9sultat DE actif."), class = "bulk_network_error"))
+            }
+            padj_t <- input$ap_padj %||% 0.05
+            lfc_t  <- input$ap_lfc  %||% 1
+            sig <- !is.na(de_res$padj) & de_res$padj < padj_t &
+              !is.na(de_res$log2FoldChange) & abs(de_res$log2FoldChange) > lfc_t
+            genes <- unique(trimws(as.character(de_res$gene[sig])))
+            genes <- genes[nzchar(genes)]
+            if (!length(genes)) {
+              stop(errorCondition(.tr("Aucun g\u00e8ne significatif pour PCSF."), class = "bulk_network_error"))
+            }
+            pri <- bulk_network_prize_from_padj(de_res$padj[match(genes, as.character(de_res$gene))])
+            prizes <- stats::setNames(pri, genes)
+            prizes <- prizes[!is.na(prizes)]
+            net <- load_bulk_network(species = "hsapiens")
+            out <- run_bulk_network_pcsf(
+              prizes = prizes,
+              network = net,
+              species = "hsapiens",
+              threshold = 1.3,
+              params = list(omega = 10, beta = 1, mu = 1),
+              convert_ids = TRUE
+            )
+            assert_bulk_network_result(out, context = "auto-pipeline PCSF")
+            shared_rv$network_result <- out
+            if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+              provenance_append(shared_rv, new_provenance_entry(
+                analysis_id = paste0("bulk-ap-network-", format(Sys.time(), "%Y%m%d%H%M%S")),
+                method = "PCSF_Reactome",
+                parameters = list(n_nodes = out$qc$n_nodes %||% 0L, species = "hsapiens"),
+                dataset = shared_rv$vst_mat
+              ))
+            }
+            log(.t_fmt(.tr("\u2713 R\u00e9seau PCSF \u2014 {n} n\u0153uds"),
+                       n = out$qc$n_nodes %||% 0L))
+          }, error = function(e) {
+            log(paste("\u26a0\ufe0f", .tr("R\u00e9seau PCSF ignor\u00e9:"), e$message))
+            showNotification(paste(.tr("R\u00e9seau PCSF ignor\u00e9:"), e$message),
                              type = "warning", duration = 8)
           })
         }

@@ -601,3 +601,14 @@ test_that("IMP-B3-C : le slot de_allowed a un lecteur (fin de l'état écrit-jam
   expect_true(any(grepl("de_allowed[[:space:]]*=[[:space:]]*result\\$de_ok", imp)),
               info = "mod_import_bulk.R : l'écriture de_allowed = result$de_ok a disparu")
 })
+
+test_that("B1-F+ : autopipeline modal exposes WGCNA, Pattern, and PCSF opt-in toggles defaulting to FALSE", {
+  bulk_txt <- paste(readLines(file.path(ts_project_root(), .MBK_FILE), warn = FALSE, encoding = "UTF-8"),
+                    collapse = "\n")
+  for (id in c("ap_run_wgcna", "ap_run_pattern", "ap_run_network")) {
+    expect_true(grepl(sprintf('ns_m\\("%s"\\)', id), bulk_txt),
+                info = paste("Missing autopipeline opt-in checkbox:", id))
+    expect_true(grepl(sprintf('isTRUE\\(input\\$%s\\)', id), bulk_txt),
+                info = paste("Missing autopipeline opt-in handler:", id))
+  }
+})
