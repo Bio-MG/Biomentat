@@ -170,6 +170,7 @@
         c(.trl("Tous (par p-adj)"), .trl("Significatifs (Up+Down)"),
           .trl("Up-r\u00e9gul\u00e9s"), .trl("Down-r\u00e9gul\u00e9s"), .trl("Non-significatifs"))))
     updateSelectInput(session, "heatmap_export_fmt", label = .trl("Format export"))
+    updateCheckboxInput(session, "heatmap_clip_quantiles", label = .trl("Borner les couleurs (q1-q99)"))
     # venn tab
     updateSelectizeInput(session, "venn_contrasts", label = .trl("Contrastes \u00e0 comparer"),
       options = list(maxItems = 6, placeholder = .trl("2 \u00e0 6 contrastes")))

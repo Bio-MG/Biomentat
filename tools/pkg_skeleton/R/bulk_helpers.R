@@ -1600,7 +1600,7 @@ plot_heatmap_bulk <- function(vst_matrix, genes, metadata, annotation_col = NULL
                               palette = "default", manual_colors = NULL, subtitle = NULL,
                               theme_choice = TS_THEME_DEFAULT, base_size = TS_BASE_SIZE_DEFAULT,
                               clustering_distance = "euclidean", clustering_method = "complete",
-                              k_row = NULL, tr = NULL) {
+                              k_row = NULL, clip_quantiles = FALSE, tr = NULL) {
 
   tr <- tr %||% function(x) x
 
@@ -1611,6 +1611,17 @@ plot_heatmap_bulk <- function(vst_matrix, genes, metadata, annotation_col = NULL
   mat <- vst_matrix[genes, , drop = FALSE]
 
   if (scale_rows) mat <- t(scale(t(mat)))
+
+  if (isTRUE(clip_quantiles)) {
+    fin <- mat[is.finite(mat)]
+    if (length(fin) >= 2L) {
+      qs <- stats::quantile(fin, probs = c(0.01, 0.99), na.rm = TRUE, names = FALSE)
+      if (length(qs) == 2L && all(is.finite(qs)) && qs[2L] > qs[1L]) {
+        mat[mat < qs[1L]] <- qs[1L]
+        mat[mat > qs[2L]] <- qs[2L]
+      }
+    }
+  }
 
 
 

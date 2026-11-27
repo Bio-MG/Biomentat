@@ -449,6 +449,7 @@
                       clustering_distance = input$heatmap_clust_distance %||% "euclidean",
                       clustering_method   = input$heatmap_clust_method %||% "complete",
                       k_row               = k_row,
+                      clip_quantiles      = isTRUE(input$heatmap_clip_quantiles),
                       tr = .tr_fn(global_data))
   }
 

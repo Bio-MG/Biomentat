@@ -63,6 +63,11 @@ mod_sc_velocity_ui <- function(id) {
                                 .tr_plain("Loom / H5AD (velocyto, scVelo)"))),
                   selected = "rds"),
 
+    div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
+        actionButton(ns("btn_scan_velocity_ds"), i18n$t("Scanner les fichiers velocity (datasets/)"),
+                     class = "btn-outline-secondary btn-sm")),
+    uiOutput(ns("velocity_ds_picker_ui")),
+
     conditionalPanel(
       condition = "input.velocity_import_mode == 'rds'", ns = ns,
       fileInput(ns("velocity_rds_file"), i18n$t("Fichier RDS velocity (liste spliced/unspliced)"),
@@ -335,13 +340,16 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
     # Fichiers sources declares (NOMS ORIGINAUX uniquement — jamais les
     # chemins locaux complets) + options de lecture, pour input_summary.
     .collect_input_files <- function(mode) {
+      sel_ds <- tryCatch(shiny::isolate(input$velocity_ds_select), error = function(e) NULL)
       if (identical(mode, "rds")) {
-        if (is.null(input$velocity_rds_file)) return(list())
-        return(list(rds = input$velocity_rds_file$name))
+        if (!is.null(input$velocity_rds_file)) return(list(rds = input$velocity_rds_file$name))
+        if (!is.null(sel_ds) && nzchar(sel_ds)) return(list(rds = basename(sel_ds)))
+        return(list())
       }
       if (identical(mode, "loom")) {
-        if (is.null(input$velocity_loom_file)) return(list())
-        return(list(loom = input$velocity_loom_file$name))
+        if (!is.null(input$velocity_loom_file)) return(list(loom = input$velocity_loom_file$name))
+        if (!is.null(sel_ds) && nzchar(sel_ds)) return(list(loom = basename(sel_ds)))
+        return(list())
       }
       files <- list()
       for (slot in c("velocity_mtx_spliced", "velocity_mtx_spliced_barcodes",
@@ -1424,6 +1432,42 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
                              state = drive_velocity_state)
     }
 
+    velocity_ds_rv <- reactiveVal(NULL)
+    observeEvent(input$btn_scan_velocity_ds, {
+      dirs <- if (exists("ts_datasets_dirs", mode = "function")) {
+        ts_datasets_dirs(modality = "sc")
+      } else if (exists("ts_datasets_dir", mode = "function")) {
+        ts_datasets_dir(modality = "sc")
+      } else character(0)
+      dirs <- unique(dirs[nzchar(dirs) & dir.exists(dirs)])
+      found <- character(0)
+      for (d in dirs) {
+        hits <- list.files(d, pattern = "\\.(rds|loom|h5ad)$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
+        found <- c(found, hits)
+      }
+      found <- unique(normalizePath(found[file.exists(found)], winslash = "/", mustWork = FALSE))
+      if (length(found) > 0L) {
+        is_vel <- grepl("veloc|velocyto|scvelo|loom", basename(found), ignore.case = TRUE)
+        found <- c(sort(found[is_vel]), sort(found[!is_vel]))
+      }
+      velocity_ds_rv(found)
+    })
+
+    output$velocity_ds_picker_ui <- renderUI({
+      global_data$language
+      files <- velocity_ds_rv()
+      if (is.null(files)) return(NULL)
+      if (!length(files)) {
+        return(tags$div(class = "small text-muted mb-2",
+                        .tr("Aucun fichier .rds / .loom / .h5ad trouvé dans les dossiers scRNA-seq.")))
+      }
+      labels <- paste0(basename(files), " (", basename(dirname(files)), ")")
+      choices <- c(stats::setNames("", .tr("Upload manuel")), stats::setNames(files, labels))
+      selectInput(ns("velocity_ds_select"),
+                  .tr("Ou choisir un fichier découvert (disque)"),
+                  choices = choices, selected = "", width = "100%")
+    })
+
     # Validation button (BUG 1-8, 10)
     observeEvent(drive_trigger_validate(), {
       req(global_data$sc_obj)
@@ -1451,9 +1495,15 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
         mode <- input$velocity_import_mode %||% "rds"
         if (identical(mode, "rds")) {
           read_fn <- function() {
-            req(input$velocity_rds_file)
+            sel_ds <- input$velocity_ds_select %||% ""
+            rds_path <- if (!is.null(input$velocity_rds_file)) {
+              input$velocity_rds_file$datapath
+            } else if (nzchar(sel_ds) && file.exists(sel_ds) && grepl("\\.rds$", sel_ds, ignore.case = TRUE)) {
+              sel_ds
+            } else NULL
+            req(rds_path)
             # read_velocity_rds() enforces the whitelist AND validates metadata
-            velocity_input <- read_velocity_rds(input$velocity_rds_file$datapath)
+            velocity_input <- read_velocity_rds(rds_path)
             vf <- NULL; vm <- NULL
             # BUG 3/BUG 8: ONLY these fields are dx/dy vectors in embedding
             # space. umap_embedding is coordinates and is NEVER routed here.
@@ -1472,12 +1522,18 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
           # validate_velocity_matrices() s'applique tel quel dans
           # .velocity_ingest.
           read_fn <- function() {
-            req(input$velocity_loom_file)
-            lname <- input$velocity_loom_file$name %||% ""
+            sel_ds <- input$velocity_ds_select %||% ""
+            loom_path <- if (!is.null(input$velocity_loom_file)) {
+              input$velocity_loom_file$datapath
+            } else if (nzchar(sel_ds) && file.exists(sel_ds) && grepl("\\.(loom|h5ad)$", sel_ds, ignore.case = TRUE)) {
+              sel_ds
+            } else NULL
+            req(loom_path)
+            lname <- if (!is.null(input$velocity_loom_file)) (input$velocity_loom_file$name %||% "") else basename(loom_path)
             velocity_input <- if (grepl("\\.h5ad$", lname, ignore.case = TRUE)) {
-              read_velocity_h5ad(input$velocity_loom_file$datapath)
+              read_velocity_h5ad(loom_path)
             } else {
-              read_velocity_loom(input$velocity_loom_file$datapath)
+              read_velocity_loom(loom_path)
             }
             vf <- NULL; vm <- NULL
             for (f in c("umap_velocity", "embedding_velocity", "umap_vectors", "vectors")) {

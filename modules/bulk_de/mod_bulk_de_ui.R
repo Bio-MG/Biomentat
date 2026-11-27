@@ -251,7 +251,8 @@ mod_bulk_de_heatmap_ui <- function(id) {
             column(4, numericInput(ns("heatmap_k_row"),
                                    i18n$t("Découpage en k groupes de lignes (0 = aucun)"),
                                    value = 0, min = 0, max = 20, step = 1))
-          )
+          ),
+          checkboxInput(ns("heatmap_clip_quantiles"), i18n$t("Borner les couleurs (q1-q99)"), value = FALSE)
         )
       ),
       plotOutput(ns("plot_heatmap"), height = "660px"),

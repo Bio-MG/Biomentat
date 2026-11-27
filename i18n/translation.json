@@ -15292,6 +15292,22 @@
     {
       "fr": "⛔ Clustering spatial annulé.",
       "en": "⛔ Spatial clustering cancelled."
+    },
+    {
+      "fr": "Scanner les fichiers velocity (datasets/)",
+      "en": "Scan velocity files (datasets/)"
+    },
+    {
+      "fr": "Ou choisir un fichier découvert (disque)",
+      "en": "Or pick a discovered file (disk)"
+    },
+    {
+      "fr": "Upload manuel",
+      "en": "Manual upload"
+    },
+    {
+      "fr": "Aucun fichier .rds / .loom / .h5ad trouvé dans les dossiers scRNA-seq.",
+      "en": "No .rds / .loom / .h5ad file found in scRNA-seq folders."
     }
   ]
 }
