@@ -357,6 +357,7 @@
     shared_rv$de_bypass <- ctx$bypass_info
     helpers$register_contrast(ctx$cname, res, engine = ctx$engine)
     shared_rv$active_contrast <- ctx$cname
+    shared_rv$de_decl_valid <- TRUE
     if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
       provenance_append(shared_rv, new_provenance_entry(
         analysis_id = paste0("bulk-de-", ctx$cname, "-", format(Sys.time(), "%Y%m%d%H%M%S")),
@@ -756,6 +757,7 @@
     res <- out$res
     helpers$register_contrast(ctx$cname, res, engine = ctx$engine)
     shared_rv$active_contrast <- ctx$cname
+    shared_rv$de_decl_valid <- TRUE
     if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
       provenance_append(shared_rv, new_provenance_entry(
         analysis_id = paste0("bulk-de-adhoc-", ctx$cname, "-", format(Sys.time(), "%Y%m%d%H%M%S")),

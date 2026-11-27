@@ -162,16 +162,19 @@ mod_bulk_de_volcano_ui <- function(id) {
     full_screen = TRUE,
     max_height  = "850px",
     card_header("Volcano Plot"),
-    uiOutput(ns("sync_warning_banner")),
-    checkboxInput(ns("volcano_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE),
-    uiOutput(ns("volcano_manual_palette_ui")),
-    uiOutput(ns("volcano_container")),
-    fluidRow(
-      column(6, selectInput(ns("volcano_export_fmt"), i18n$t("Format export"),
-                            choices = ts_export_format_choices_ui())),
-      column(6, div(style = "margin-top:25px;",
-                    downloadButton(ns("dl_volcano_png"), i18n$t("Export Volcano (statique)"),
-                                   class = "btn-sm btn-secondary w-100")))
+    card_body(
+      fillable = FALSE,
+      uiOutput(ns("sync_warning_banner")),
+      checkboxInput(ns("volcano_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE),
+      uiOutput(ns("volcano_manual_palette_ui")),
+      uiOutput(ns("volcano_container")),
+      fluidRow(
+        column(6, selectInput(ns("volcano_export_fmt"), i18n$t("Format export"),
+                              choices = ts_export_format_choices_ui())),
+        column(6, div(style = "margin-top:25px;",
+                      downloadButton(ns("dl_volcano_png"), i18n$t("Export Volcano (statique)"),
+                                     class = "btn-sm btn-secondary w-100")))
+      )
     )
   )
 }
@@ -185,16 +188,19 @@ mod_bulk_de_ma_ui <- function(id) {
     full_screen = TRUE,
     max_height  = "850px",
     card_header("MA-Plot"),
-    checkboxInput(ns("ma_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE),
-    helpText(style = "font-size:0.8em;",
-            i18n$t("Couleurs (Significatif / Non-sig.) r\u00e9glables depuis l'onglet Volcano Plot (palette \"Manuel\" dans la barre lat\u00e9rale \u00c9tape 1).")),
-    uiOutput(ns("ma_container")),
-    fluidRow(
-      column(6, selectInput(ns("ma_export_fmt"), i18n$t("Format export"),
-                            choices = ts_export_format_choices_ui())),
-      column(6, div(style = "margin-top:25px;",
-                    downloadButton(ns("dl_ma_png"), i18n$t("Export MA-Plot (statique)"),
-                                   class = "btn-sm btn-secondary w-100")))
+    card_body(
+      fillable = FALSE,
+      checkboxInput(ns("ma_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE),
+      helpText(style = "font-size:0.8em;",
+              i18n$t("Couleurs (Significatif / Non-sig.) : rouge = significatif selon les seuils log2FC / padj actifs, gris = non significatif.")),
+      uiOutput(ns("ma_container")),
+      fluidRow(
+        column(6, selectInput(ns("ma_export_fmt"), i18n$t("Format export"),
+                              choices = ts_export_format_choices_ui())),
+        column(6, div(style = "margin-top:25px;",
+                      downloadButton(ns("dl_ma_png"), i18n$t("Export MA-Plot (statique)"),
+                                     class = "btn-sm btn-secondary w-100")))
+      )
     )
   )
 }
@@ -207,38 +213,41 @@ mod_bulk_de_heatmap_ui <- function(id) {
   card(
     full_screen = TRUE, max_height = "900px",
     card_header("Heatmap"),
-    uiOutput(ns("sync_warning_banner_heatmap")),
-    fluidRow(
-      column(4, numericInput(ns("heatmap_top_n"), i18n$t("Top N g\u00e8nes (par p-adj)"), value = 30, min = 2, max = 200)),
-      column(4, selectizeInput(ns("heatmap_annot"), i18n$t("Annotation colonnes"), choices = NULL,
-                               options = list(placeholder = "\u2014", allowEmptyOption = TRUE))),
-      column(4, selectInput(ns("heatmap_direction"), i18n$t("Sous-ensemble"),
-                            choices = stats::setNames(c("all","sig","up","down","ns"),
-                              c(.tr_plain("Tous (par p-adj)"), .tr_plain("Significatifs (Up+Down)"),
-                                .tr_plain("Up-r\u00e9gul\u00e9s"), .tr_plain("Down-r\u00e9gul\u00e9s"), .tr_plain("Non-significatifs")))))
-    ),
-    uiOutput(ns("heatmap_manual_palette_ui")),
-    # PLOT-S4 — reglages de clustering exposes par ts_complex_heatmap().
-    # Les libelles de choix sont des termes techniques (euclidean, ward.D2…)
-    # identiques en FR et EN : pas de cle i18n a ajouter pour eux.
-    fluidRow(
-      column(4, selectInput(ns("heatmap_clust_distance"), i18n$t("Distance de clustering"),
-                            choices = stats::setNames(TS_HEATMAP_DISTANCES, TS_HEATMAP_DISTANCES),
-                            selected = "euclidean")),
-      column(4, selectInput(ns("heatmap_clust_method"), i18n$t("Méthode de clustering"),
-                            choices = stats::setNames(TS_HEATMAP_METHODS, TS_HEATMAP_METHODS),
-                            selected = "complete")),
-      column(4, numericInput(ns("heatmap_k_row"),
-                             i18n$t("Découpage en k groupes de lignes (0 = aucun)"),
-                             value = 0, min = 0, max = 20, step = 1))
-    ),
-    plotOutput(ns("plot_heatmap"), height = "660px"),
-    fluidRow(
-      column(6, selectInput(ns("heatmap_export_fmt"), i18n$t("Format export"),
-                            choices = ts_export_format_choices_ui())),
-      column(6, div(style = "margin-top:25px;",
-                    downloadButton(ns("dl_heatmap"), tagList("\U0001f4e5", i18n$t("Export Heatmap")),
-                                   class = "btn-sm btn-secondary w-100")))
+    card_body(
+      fillable = FALSE,
+      uiOutput(ns("sync_warning_banner_heatmap")),
+      fluidRow(
+        column(4, numericInput(ns("heatmap_top_n"), i18n$t("Top N g\u00e8nes (par p-adj)"), value = 30, min = 2, max = 200)),
+        column(4, selectizeInput(ns("heatmap_annot"), i18n$t("Annotation colonnes"), choices = NULL,
+                                 options = list(placeholder = "\u2014", allowEmptyOption = TRUE))),
+        column(4, selectInput(ns("heatmap_direction"), i18n$t("Sous-ensemble"),
+                              choices = stats::setNames(c("all","sig","up","down","ns"),
+                                c(.tr_plain("Tous (par p-adj)"), .tr_plain("Significatifs (Up+Down)"),
+                                  .tr_plain("Up-r\u00e9gul\u00e9s"), .tr_plain("Down-r\u00e9gul\u00e9s"), .tr_plain("Non-significatifs")))))
+      ),
+      uiOutput(ns("heatmap_manual_palette_ui")),
+      # PLOT-S4 — reglages de clustering exposes par ts_complex_heatmap().
+      # Les libelles de choix sont des termes techniques (euclidean, ward.D2…)
+      # identiques en FR et EN : pas de cle i18n a ajouter pour eux.
+      fluidRow(
+        column(4, selectInput(ns("heatmap_clust_distance"), i18n$t("Distance de clustering"),
+                              choices = stats::setNames(TS_HEATMAP_DISTANCES, TS_HEATMAP_DISTANCES),
+                              selected = "euclidean")),
+        column(4, selectInput(ns("heatmap_clust_method"), i18n$t("Méthode de clustering"),
+                              choices = stats::setNames(TS_HEATMAP_METHODS, TS_HEATMAP_METHODS),
+                              selected = "complete")),
+        column(4, numericInput(ns("heatmap_k_row"),
+                               i18n$t("Découpage en k groupes de lignes (0 = aucun)"),
+                               value = 0, min = 0, max = 20, step = 1))
+      ),
+      plotOutput(ns("plot_heatmap"), height = "660px"),
+      fluidRow(
+        column(6, selectInput(ns("heatmap_export_fmt"), i18n$t("Format export"),
+                              choices = ts_export_format_choices_ui())),
+        column(6, div(style = "margin-top:25px;",
+                      downloadButton(ns("dl_heatmap"), tagList("\U0001f4e5", i18n$t("Export Heatmap")),
+                                     class = "btn-sm btn-secondary w-100")))
+      )
     )
   )
 }
@@ -292,32 +301,35 @@ mod_bulk_de_venn_ui <- function(id) {
   card(
     full_screen = TRUE,
     card_header("Venn / UpSet"),
-    div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #9B59B6;",
-       bsicons::bs_icon("info-circle"),
-       " ", i18n$t("Compare les g\u00e8nes significatifs ENTRE plusieurs contrastes (utile apr\u00e8s un run Pairwise auto). Seuils utilis\u00e9s : ceux du panneau \u00c9tape 2 (|Log2FC| / p-adj) \u2014 se mettent \u00e0 jour en direct si vous les changez, sans recalcul DE.")),
-    uiOutput(ns("venn_gate_message")),
-    fluidRow(
-      column(7, selectizeInput(ns("venn_contrasts"), i18n$t("Contrastes \u00e0 comparer"),
-                               choices = NULL, multiple = TRUE,
-                               options = list(maxItems = 6, placeholder = .tr_plain("2 \u00e0 6 contrastes")))),
-      column(5, radioButtons(ns("venn_type"), i18n$t("Type de diagramme"),
-                             choices = stats::setNames(c("upset","venn"),
-                               c(.tr_plain("UpSet (recommand\u00e9)"), .tr_plain("Venn (2-4 contrastes)"))),
-                             selected = "upset"))
-    ),
-    checkboxInput(ns("venn_direction_aware"),
-                 i18n$t("Distinguer Up / Down (chaque contraste devient 2 ensembles)"), value = FALSE),
-    div(style = "min-width:600px;overflow-x:auto;height:580px;",
-       plotOutput(ns("venn_plot"), height = "560px")),
-    fluidRow(
-      column(6, downloadButton(ns("dl_venn_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary w-100")),
-      column(6, downloadButton(ns("dl_venn_genes_csv"), i18n$t("Export g\u00e8nes par intersection (CSV)"),
-                               class = "btn-sm btn-info w-100"))
-    ),
-    hr(),
-    h6(i18n$t("Table des intersections"), style = "font-weight:bold;"),
-    div(style = "min-height:200px;overflow-y:auto;",
-        DTOutput(ns("venn_intersection_table")))
+    card_body(
+      fillable = FALSE,
+      div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #9B59B6;",
+         bsicons::bs_icon("info-circle"),
+         " ", i18n$t("Compare les g\u00e8nes significatifs ENTRE plusieurs contrastes (utile apr\u00e8s un run Pairwise auto). Seuils utilis\u00e9s : ceux du panneau \u00c9tape 2 (|Log2FC| / p-adj) \u2014 se mettent \u00e0 jour en direct si vous les changez, sans recalcul DE.")),
+      uiOutput(ns("venn_gate_message")),
+      fluidRow(
+        column(7, selectizeInput(ns("venn_contrasts"), i18n$t("Contrastes \u00e0 comparer"),
+                                 choices = NULL, multiple = TRUE,
+                                 options = list(maxItems = 6, placeholder = .tr_plain("2 \u00e0 6 contrastes")))),
+        column(5, radioButtons(ns("venn_type"), i18n$t("Type de diagramme"),
+                               choices = stats::setNames(c("upset","venn"),
+                                 c(.tr_plain("UpSet (recommand\u00e9)"), .tr_plain("Venn (2-4 contrastes)"))),
+                               selected = "upset"))
+      ),
+      checkboxInput(ns("venn_direction_aware"),
+                   i18n$t("Distinguer Up / Down (chaque contraste devient 2 ensembles)"), value = FALSE),
+      div(style = "min-width:600px;overflow-x:auto;height:580px;",
+         plotOutput(ns("venn_plot"), height = "560px")),
+      fluidRow(
+        column(6, downloadButton(ns("dl_venn_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary w-100")),
+        column(6, downloadButton(ns("dl_venn_genes_csv"), i18n$t("Export g\u00e8nes par intersection (CSV)"),
+                                 class = "btn-sm btn-info w-100"))
+      ),
+      hr(),
+      h6(i18n$t("Table des intersections"), style = "font-weight:bold;"),
+      div(style = "min-height:200px;overflow-y:auto;",
+          DTOutput(ns("venn_intersection_table")))
+    )
   )
 }
 
@@ -365,55 +377,58 @@ mod_bulk_de_dtu_ui <- function(id) {
     full_screen = TRUE,
     max_height  = "950px",
     card_header(i18n$t("DTU \u2014 Usage diff\u00e9rentiel de transcrits (Isoformes)")),
-    div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #18BC9C;",
-        bsicons::bs_icon("info-circle"),
-        " ", i18n$t("D\u00e9tecte les basculements d'isoformes (edgeR::diffSpliceDGE) sur une matrice de comptages au niveau transcrit avec une table de correspondance transcript_id -> gene_id.")),
-    fluidRow(
-      column(5, fileInput(ns("dtu_tx2gene_file"),
-                          i18n$t("Table tx2gene (CSV/TSV : transcript_id, gene_id)"),
-                          accept = c(".csv", ".tsv", ".txt"))),
-      column(4, selectInput(ns("dtu_test_method"),
-                            i18n$t("Test statistique DTU"),
-                            choices = stats::setNames(
-                              c("Simes", "F", "t"),
-                              c(.tr_plain("Simes (g\u00e8ne)"),
-                                .tr_plain("F-test (g\u00e8ne)"),
-                                .tr_plain("t-test (transcrit)"))
-                            ),
-                            selected = "Simes")),
-      column(3, div(style = "margin-top:24px;",
-                    actionButton(ns("run_dtu"), i18n$t("Lancer l'analyse DTU"),
-                                 icon = icon("dna"), class = "btn-primary w-100")))
-    ),
-    fluidRow(
-      class = "mt-2 align-items-center",
-      column(5, radioButtons(
-        ns("dtu_tx2gene_source"), i18n$t("Source tx2gene int\u00e9gr\u00e9e"),
-        choices = stats::setNames(
-          c("auto", "org_hs", "org_mm", "txdb", "gtf"),
-          c(.tr_plain("Auto-d\u00e9tection hors-ligne (ENST / ENSMUST / RefSeq / UCSC)"),
-            .tr_plain("Humain (org.Hs.eg.db)"),
-            .tr_plain("Souris (org.Mm.eg.db)"),
-            .tr_plain("UCSC hg19 (TxDb)"),
-            .tr_plain("Fichier GTF/GFF"))
-        ),
-        selected = "auto", inline = TRUE
-      )),
-      column(4, conditionalPanel(
-        condition = sprintf("input['%s'] == 'gtf'", ns("dtu_tx2gene_source")),
-        fileInput(ns("dtu_gtf_file"), i18n$t("Fichier GTF/GFF"),
-                  accept = c(".gtf", ".gff", ".gff3", ".gz"))
-      )),
-      column(3, actionButton(
-        ns("btn_build_tx2gene"), i18n$t("G\u00e9n\u00e9rer la table tx2gene"),
-        icon = icon("wand-magic-sparkles"), class = "btn-outline-primary btn-sm w-100"
-      ))
-    ),
-    verbatimTextOutput(ns("dtu_tx2gene_preview"), placeholder = TRUE),
-    verbatimTextOutput(ns("dtu_status"), placeholder = TRUE),
-    navset_tab(
-      nav_panel(i18n$t("G\u00e8nes DTU"), DTOutput(ns("dtu_gene_table"))),
-      nav_panel(i18n$t("Transcrits / Isoformes"), DTOutput(ns("dtu_tx_table")))
+    card_body(
+      fillable = FALSE,
+      div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #18BC9C;",
+          bsicons::bs_icon("info-circle"),
+          " ", i18n$t("D\u00e9tecte les basculements d'isoformes (edgeR::diffSpliceDGE) sur une matrice de comptages au niveau transcrit avec une table de correspondance transcript_id -> gene_id.")),
+      fluidRow(
+        column(5, fileInput(ns("dtu_tx2gene_file"),
+                            i18n$t("Table tx2gene (CSV/TSV : transcript_id, gene_id)"),
+                            accept = c(".csv", ".tsv", ".txt"))),
+        column(4, selectInput(ns("dtu_test_method"),
+                              i18n$t("Test statistique DTU"),
+                              choices = stats::setNames(
+                                c("Simes", "F", "t"),
+                                c(.tr_plain("Simes (g\u00e8ne)"),
+                                  .tr_plain("F-test (g\u00e8ne)"),
+                                  .tr_plain("t-test (transcrit)"))
+                              ),
+                              selected = "Simes")),
+        column(3, div(style = "margin-top:24px;",
+                      actionButton(ns("run_dtu"), i18n$t("Lancer l'analyse DTU"),
+                                   icon = icon("dna"), class = "btn-primary w-100")))
+      ),
+      fluidRow(
+        class = "mt-2 align-items-center",
+        column(5, radioButtons(
+          ns("dtu_tx2gene_source"), i18n$t("Source tx2gene int\u00e9gr\u00e9e"),
+          choices = stats::setNames(
+            c("auto", "org_hs", "org_mm", "txdb", "gtf"),
+            c(.tr_plain("Auto-d\u00e9tection hors-ligne (ENST / ENSMUST / RefSeq / UCSC)"),
+              .tr_plain("Humain (org.Hs.eg.db)"),
+              .tr_plain("Souris (org.Mm.eg.db)"),
+              .tr_plain("UCSC hg19 (TxDb)"),
+              .tr_plain("Fichier GTF/GFF"))
+          ),
+          selected = "auto", inline = TRUE
+        )),
+        column(4, conditionalPanel(
+          condition = sprintf("input['%s'] == 'gtf'", ns("dtu_tx2gene_source")),
+          fileInput(ns("dtu_gtf_file"), i18n$t("Fichier GTF/GFF"),
+                    accept = c(".gtf", ".gff", ".gff3", ".gz"))
+        )),
+        column(3, actionButton(
+          ns("btn_build_tx2gene"), i18n$t("G\u00e9n\u00e9rer la table tx2gene"),
+          icon = icon("wand-magic-sparkles"), class = "btn-outline-primary btn-sm w-100"
+        ))
+      ),
+      verbatimTextOutput(ns("dtu_tx2gene_preview"), placeholder = TRUE),
+      verbatimTextOutput(ns("dtu_status"), placeholder = TRUE),
+      navset_tab(
+        nav_panel(i18n$t("G\u00e8nes DTU"), DTOutput(ns("dtu_gene_table"))),
+        nav_panel(i18n$t("Transcrits / Isoformes"), DTOutput(ns("dtu_tx_table")))
+      )
     )
   )
 }

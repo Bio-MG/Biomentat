@@ -1378,8 +1378,8 @@
       "en": "Interactive (Plotly — hover for gene details)"
     },
     {
-      "fr": "Couleurs (Significatif / Non-sig.) réglables depuis l'onglet Volcano Plot (palette \"Manuel\" dans la barre latérale Étape 1).",
-      "en": "Colors (Significant / Non-sig.) adjustable from the Volcano Plot tab (\"Manual\" palette in the Step 1 sidebar)."
+      "fr": "Couleurs (Significatif / Non-sig.) : rouge = significatif selon les seuils log2FC / padj actifs, gris = non significatif.",
+      "en": "Colors (Significant / Non-sig.): red = significant under active log2FC / padj thresholds, grey = non-significant."
     },
     {
       "fr": "Table récapitulative",
@@ -14948,6 +14948,38 @@
     {
       "fr": "ESS minimal %.0f < %.0f — interprétation prudente des effets.",
       "en": "Minimum ESS %.0f < %.0f — interpret effects with caution."
+    },
+    {
+      "fr": "Complet",
+      "en": "Complete"
+    },
+    {
+      "fr": "Partiel (DE prêt, Pathways en attente)",
+      "en": "Partial (DE ready, Pathways pending)"
+    },
+    {
+      "fr": "Partiel (Filtrage/VST prêt)",
+      "en": "Partial (Filtering/VST ready)"
+    },
+    {
+      "fr": "En attente",
+      "en": "Pending"
+    },
+    {
+      "fr": "Auto-détection hors-ligne (ENST / ENSMUST / RefSeq / UCSC)",
+      "en": "Offline auto-detection (ENST / ENSMUST / RefSeq / UCSC)"
+    },
+    {
+      "fr": "Humain (org.Hs.eg.db)",
+      "en": "Human (org.Hs.eg.db)"
+    },
+    {
+      "fr": "Souris (org.Mm.eg.db)",
+      "en": "Mouse (org.Mm.eg.db)"
+    },
+    {
+      "fr": "UCSC hg19 (TxDb)",
+      "en": "UCSC hg19 (TxDb)"
     }
   ]
 }

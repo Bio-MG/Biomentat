@@ -335,11 +335,12 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
         if (length(cc) == 0) names(meta) else cc
       }
 
+      opt_cols <- c("", cat_cols)
       updateSelectizeInput(session, "pca_color_by",  choices = cat_cols, server = FALSE)
-      updateSelectizeInput(session, "pca_shape_by",  choices = cat_cols, server = FALSE)
+      updateSelectizeInput(session, "pca_shape_by",  choices = opt_cols, selected = "", server = FALSE)
       updateSelectizeInput(session, "qc_corr_annot", choices = cat_cols, server = FALSE)
       updateSelectizeInput(session, "batch_col", choices = cat_cols, server = FALSE)
-      updateSelectizeInput(session, "batch_cond_col", choices = cat_cols, server = FALSE)
+      updateSelectizeInput(session, "batch_cond_col", choices = opt_cols, selected = "", server = FALSE)
     }, ignoreNULL = TRUE)
 
     # ── Mirror PCA inputs + palette choice to shared_rv (read by mod_bulk_report) ─

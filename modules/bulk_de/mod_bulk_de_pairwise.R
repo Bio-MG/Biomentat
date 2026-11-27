@@ -120,6 +120,7 @@
       if (ok > 0 && is.null(shared_rv$active_contrast)) {
         shared_rv$active_contrast <- names(shared_rv$contrasts)[1]
       }
+      if (ok > 0) shared_rv$de_decl_valid <- TRUE
       updateSelectInput(session, "active_contrast_view",
                         choices = names(shared_rv$contrasts), selected = shared_rv$active_contrast)
 

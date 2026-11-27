@@ -82,9 +82,9 @@ test_that("mod_bulk.R construit l'état partagé via la fabrique et purge sur bu
 test_that("l'epoch est bumpée aux SEULS remplacements de dataset (imports/GEO/fusion)", {
   bump <- "bulk_obj_epoch <-"  # l'ASSIGNATION (le token nu apparaît 2× par site : écriture + lecture)
   imp  <- .ts_src("modules/import/mod_import_bulk.R")
-  # 3 points d'import bulk : widget matrice, one file per sample, import piloté
-  # par l'agent (import_file, G3) — aligné sur le contrat .register_multi_dataset.
-  expect_identical(lengths(gregexpr(bump, imp, fixed = TRUE)), 3L)
+  # 4 points d'import bulk : widget matrice, one file per sample, import piloté
+  # par l'agent (import_file, G3), et chargeur démo 1-clic (btn_load_demo).
+  expect_identical(lengths(gregexpr(bump, imp, fixed = TRUE)), 4L)
   expect_match(.ts_src("modules/import/mod_geo.R"), bump, fixed = TRUE)
   expect_match(.ts_src("modules/bulk/mod_bulk_merge.R"), bump, fixed = TRUE)
 

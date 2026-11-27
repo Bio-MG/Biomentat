@@ -561,10 +561,10 @@ mod_bulk_server <- function(id, global_data) {
       global_data$language  # re-render on language switch
       obj    <- global_data$bulk_obj
       counts <- shared_rv$counts_mapped %||% obj$counts
-      status <- if (!is.null(shared_rv$pathway_results)) "✅"
-                else if (length(shared_rv$contrasts) > 0) "🟡"
-                else if (!is.null(shared_rv$filtered_counts)) "🟡"
-                else "⚪"
+      status <- if (!is.null(shared_rv$pathway_results)) paste("\u2705", .tr("Complet"))
+                else if (length(shared_rv$contrasts) > 0) paste("\U0001F7E1", .tr("Partiel (DE pr\u00eat, Pathways en attente)"))
+                else if (!is.null(shared_rv$filtered_counts)) paste("\U0001F7E1", .tr("Partiel (Filtrage/VST pr\u00eat)"))
+                else paste("\u26aa", .tr("En attente"))
       row <- function(label, value) tags$tr(tags$td(strong(label)), tags$td(value))
       # B1-E (round 5, §2.3) : trois lectures de PLUS, toutes dans des champs
       # DÉJÀ calculés — le contrat affiché ci-dessus reste vrai mot pour mot :
@@ -951,6 +951,7 @@ mod_bulk_server <- function(id, global_data) {
                      n = sum(res$padj < input$ap_padj & abs(res$log2FoldChange) > input$ap_lfc, na.rm=TRUE),
                      a = grp_target, b = grp_ref))
         }
+        shared_rv$de_decl_valid <- TRUE
         if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
           provenance_append(shared_rv, new_provenance_entry(
             analysis_id = paste0("bulk-ap-de-", format(Sys.time(), "%Y%m%d%H%M%S")),
