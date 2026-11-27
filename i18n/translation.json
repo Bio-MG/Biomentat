@@ -15072,6 +15072,42 @@
     {
       "fr": "⏳ Calcul scCODA (échantillonnage MCMC) en cours — cela peut prendre 15 à 45 secondes…",
       "en": "⏳ Computing scCODA (MCMC sampling) — this may take 15 to 45 seconds…"
+    },
+    {
+      "fr": "Graphiques DTU",
+      "en": "DTU Plots"
+    },
+    {
+      "fr": "Gène à inspecter (isoformes)",
+      "en": "Gene to inspect (isoforms)"
+    },
+    {
+      "fr": "Volcano DTU (isoformes)",
+      "en": "DTU Volcano (isoforms)"
+    },
+    {
+      "fr": "isoformes significatives",
+      "en": "significant isoforms"
+    },
+    {
+      "fr": "Hausse (FDR < seuil)",
+      "en": "Up (FDR < threshold)"
+    },
+    {
+      "fr": "Baisse (FDR < seuil)",
+      "en": "Down (FDR < threshold)"
+    },
+    {
+      "fr": "Basculement d'isoformes",
+      "en": "Isoform switch"
+    },
+    {
+      "fr": "Basculement d'isoformes opposé détecté",
+      "en": "Opposite-sign isoform switch detected"
+    },
+    {
+      "fr": "isoformes testées",
+      "en": "tested isoforms"
     }
   ]
 }

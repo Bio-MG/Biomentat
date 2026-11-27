@@ -488,3 +488,203 @@ build_tx2gene <- function(counts,
     source = effective_source
   )
 }
+
+#' Plot transcript-level DTU Volcano (logFC vs -log10(FDR))
+#'
+#' @param dtu_res Result list returned by `run_bulk_dtu()`.
+#' @param fdr_thresh Numeric FDR significance threshold (default `0.05`).
+#' @param top_n Integer number of top significant isoforms to label (default `10L`).
+#' @param tr Translation function `function(key) key` (default `identity`).
+#' @return A `ggplot2` object.
+plot_bulk_dtu_volcano <- function(dtu_res,
+                                  fdr_thresh = 0.05,
+                                  top_n = 10L,
+                                  tr = identity) {
+  .stop <- function(msg) {
+    errorCondition(msg, class = "bulk_dtu_error")
+  }
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    stop(.stop("Package 'ggplot2' is required to plot DTU results."))
+  }
+  if (!is.list(dtu_res) || is.null(dtu_res$transcript_table) ||
+      !is.data.frame(dtu_res$transcript_table)) {
+    stop(.stop("dtu_res must be a valid result list from run_bulk_dtu() containing transcript_table."))
+  }
+  tt <- dtu_res$transcript_table
+  if (nrow(tt) == 0L) {
+    stop(.stop("transcript_table is empty; nothing to plot."))
+  }
+  if (!all(c("logFC", "FDR") %in% colnames(tt)) ||
+      !is.numeric(tt$logFC) || !is.numeric(tt$FDR)) {
+    stop(.stop("transcript_table must contain numeric 'logFC' and 'FDR' columns."))
+  }
+
+  tx_col <- if ("ExonID" %in% colnames(tt)) {
+    "ExonID"
+  } else if ("TranscriptID" %in% colnames(tt)) {
+    "TranscriptID"
+  } else {
+    NULL
+  }
+  gene_col <- if ("GeneID" %in% colnames(tt)) {
+    "GeneID"
+  } else if ("gene_id" %in% colnames(tt)) {
+    "gene_id"
+  } else {
+    NULL
+  }
+
+  df <- data.frame(
+    logFC = as.numeric(tt$logFC),
+    FDR = as.numeric(tt$FDR),
+    stringsAsFactors = FALSE
+  )
+  tx_lbl <- if (!is.null(tx_col)) as.character(tt[[tx_col]]) else rownames(tt)
+  gn_lbl <- if (!is.null(gene_col)) as.character(tt[[gene_col]]) else rep("", nrow(tt))
+  df$label <- ifelse(nzchar(gn_lbl), paste0(gn_lbl, ":", tx_lbl), tx_lbl)
+  df <- df[is.finite(df$logFC) & is.finite(df$FDR), , drop = FALSE]
+  if (nrow(df) == 0L) {
+    stop(.stop("transcript_table has no finite logFC/FDR values to plot."))
+  }
+
+  df$neg_log10_fdr <- -log10(pmax(df$FDR, 1e-300))
+  up_lbl <- tr("Hausse (FDR < seuil)")
+  dn_lbl <- tr("Baisse (FDR < seuil)")
+  ns_lbl <- tr("NS")
+  df$status <- factor(
+    ifelse(df$FDR < fdr_thresh & df$logFC > 0, up_lbl,
+           ifelse(df$FDR < fdr_thresh & df$logFC < 0, dn_lbl, ns_lbl)),
+    levels = c(up_lbl, dn_lbl, ns_lbl)
+  )
+
+  pal <- stats::setNames(c("#D55E00", "#0072B2", "#BDBDBD"), c(up_lbl, dn_lbl, ns_lbl))
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$logFC, y = .data$neg_log10_fdr, color = .data$status)) +
+    ggplot2::geom_point(alpha = 0.75, size = 2) +
+    ggplot2::geom_hline(yintercept = -log10(fdr_thresh), linetype = "dashed", color = "#555555") +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#777777") +
+    ggplot2::scale_color_manual(values = pal, drop = FALSE) +
+    ggplot2::labs(
+      title = tr("Volcano DTU (isoformes)"),
+      subtitle = sprintf("FDR < %g | %d %s", fdr_thresh, sum(df$FDR < fdr_thresh), tr("isoformes significatives")),
+      x = "logFC",
+      y = "-log10(FDR)",
+      color = NULL
+    ) +
+    ggplot2::theme_minimal(base_size = 12) +
+    ggplot2::theme(legend.position = "bottom")
+
+  sig_df <- df[df$FDR < fdr_thresh, , drop = FALSE]
+  if (nrow(sig_df) > 0L && as.integer(top_n) > 0L) {
+    sig_df <- sig_df[order(sig_df$FDR, -abs(sig_df$logFC)), , drop = FALSE]
+    sig_df <- utils::head(sig_df, n = as.integer(top_n))
+    if (requireNamespace("ggrepel", quietly = TRUE)) {
+      p <- p + ggrepel::geom_text_repel(
+        data = sig_df,
+        ggplot2::aes(label = .data$label),
+        size = 3,
+        max.overlaps = 15,
+        show.legend = FALSE
+      )
+    } else {
+      p <- p + ggplot2::geom_text(
+        data = sig_df,
+        ggplot2::aes(label = .data$label),
+        size = 3,
+        vjust = -0.6,
+        show.legend = FALSE
+      )
+    }
+  }
+  p
+}
+
+#' Plot per-gene isoform logFC bars for a selected DTU gene
+#'
+#' @param dtu_res Result list returned by `run_bulk_dtu()`.
+#' @param gene_id Character scalar specifying the gene ID to inspect.
+#' @param fdr_thresh Numeric FDR significance threshold (default `0.05`).
+#' @param tr Translation function `function(key) key` (default `identity`).
+#' @return A `ggplot2` object.
+plot_bulk_dtu_gene <- function(dtu_res,
+                               gene_id,
+                               fdr_thresh = 0.05,
+                               tr = identity) {
+  .stop <- function(msg) {
+    errorCondition(msg, class = "bulk_dtu_error")
+  }
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    stop(.stop("Package 'ggplot2' is required to plot DTU results."))
+  }
+  sub <- summarize_dtu_gene(dtu_res, gene_id)
+  if (nrow(sub) == 0L) {
+    stop(.stop(sprintf("No transcripts found in transcript_table for gene '%s'.", gene_id)))
+  }
+  if (!all(c("logFC", "FDR") %in% colnames(sub)) ||
+      !is.numeric(sub$logFC) || !is.numeric(sub$FDR)) {
+    stop(.stop("transcript_table must contain numeric 'logFC' and 'FDR' columns."))
+  }
+
+  tx_col <- if ("ExonID" %in% colnames(sub)) {
+    "ExonID"
+  } else if ("TranscriptID" %in% colnames(sub)) {
+    "TranscriptID"
+  } else {
+    NULL
+  }
+  tx_id <- if (!is.null(tx_col)) as.character(sub[[tx_col]]) else rownames(sub)
+
+  df <- data.frame(
+    transcript = tx_id,
+    logFC = as.numeric(sub$logFC),
+    FDR = as.numeric(sub$FDR),
+    stringsAsFactors = FALSE
+  )
+  df <- df[is.finite(df$logFC), , drop = FALSE]
+  if (nrow(df) == 0L) {
+    stop(.stop(sprintf("No finite logFC values found for gene '%s'.", gene_id)))
+  }
+
+  df <- df[order(df$logFC), , drop = FALSE]
+  df$transcript <- factor(df$transcript, levels = df$transcript)
+  up_lbl <- tr("Hausse (FDR < seuil)")
+  dn_lbl <- tr("Baisse (FDR < seuil)")
+  ns_lbl <- tr("NS")
+  df$status <- factor(
+    ifelse(df$FDR < fdr_thresh & df$logFC > 0, up_lbl,
+           ifelse(df$FDR < fdr_thresh & df$logFC < 0, dn_lbl, ns_lbl)),
+    levels = c(up_lbl, dn_lbl, ns_lbl)
+  )
+  df$fdr_lbl <- sprintf("FDR=%.2g", df$FDR)
+
+  has_switch <- any(df$FDR < fdr_thresh & df$logFC > 0) &&
+    any(df$FDR < fdr_thresh & df$logFC < 0)
+  sub_txt <- if (has_switch) {
+    tr("Basculement d'isoformes oppos\u00e9 d\u00e9tect\u00e9")
+  } else {
+    sprintf("%d %s", nrow(df), tr("isoformes test\u00e9es"))
+  }
+
+  pal <- stats::setNames(c("#D55E00", "#0072B2", "#BDBDBD"), c(up_lbl, dn_lbl, ns_lbl))
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$transcript, y = .data$logFC, fill = .data$status)) +
+    ggplot2::geom_col(width = 0.65) +
+    ggplot2::geom_hline(yintercept = 0, color = "#333333", linewidth = 0.5) +
+    ggplot2::geom_text(
+      ggplot2::aes(
+        label = .data$fdr_lbl,
+        hjust = ifelse(.data$logFC >= 0, -0.1, 1.1)
+      ),
+      size = 3
+    ) +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_manual(values = pal, drop = FALSE) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.18, 0.22))) +
+    ggplot2::labs(
+      title = paste0(tr("Basculement d'isoformes"), " \u2014 ", gene_id),
+      subtitle = sub_txt,
+      x = NULL,
+      y = "logFC",
+      fill = NULL
+    ) +
+    ggplot2::theme_minimal(base_size = 12) +
+    ggplot2::theme(legend.position = "bottom")
+}

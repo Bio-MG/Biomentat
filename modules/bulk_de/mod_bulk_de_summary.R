@@ -207,4 +207,39 @@
     r <- req(dtu_res_rv())
     ts_datatable(.format_dtu_display_df(r$transcript_table), page_length = 15L, filename_base = "bulk_dtu_transcripts")
   })
+
+  observeEvent(dtu_res_rv(), {
+    r <- dtu_res_rv()
+    if (is.null(r) || !is.data.frame(r$gene_table) || nrow(r$gene_table) == 0L) {
+      updateSelectInput(session, "dtu_plot_gene", choices = character(0L), selected = character(0L))
+      return()
+    }
+    gt <- r$gene_table
+    gcol <- if ("GeneID" %in% colnames(gt)) "GeneID" else if ("gene_id" %in% colnames(gt)) "gene_id" else NULL
+    if (is.null(gcol)) return()
+    if ("FDR" %in% colnames(gt)) {
+      gt <- gt[order(gt$FDR, na.last = TRUE), , drop = FALSE]
+    }
+    genes <- unique(as.character(gt[[gcol]]))
+    genes <- genes[!is.na(genes) & nzchar(genes)]
+    updateSelectInput(session, "dtu_plot_gene", choices = genes,
+                      selected = if (length(genes) > 0L) genes[1L] else character(0L))
+  })
+
+  observeEvent(global_data$language, {
+    updateSelectInput(session, "dtu_plot_gene", label = .tr("G\u00e8ne \u00e0 inspecter (isoformes)"))
+  }, ignoreInit = TRUE)
+
+  output$dtu_volcano_plot <- renderPlot({
+    global_data$language
+    r <- req(dtu_res_rv())
+    plot_bulk_dtu_volcano(r, fdr_thresh = 0.05, tr = .tr)
+  })
+
+  output$dtu_gene_plot <- renderPlot({
+    global_data$language
+    r <- req(dtu_res_rv())
+    g <- req(input$dtu_plot_gene)
+    plot_bulk_dtu_gene(r, gene_id = g, fdr_thresh = 0.05, tr = .tr)
+  })
 }

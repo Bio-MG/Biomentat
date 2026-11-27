@@ -30,6 +30,9 @@ test_that("mod_bulk_de_dtu_ui exposes DTU controls and tables", {
   expect_true(grepl("de_dtu-run_dtu", ui_html, fixed = TRUE))
   expect_true(grepl("de_dtu-dtu_gene_table", ui_html, fixed = TRUE))
   expect_true(grepl("de_dtu-dtu_tx_table", ui_html, fixed = TRUE))
+  expect_true(grepl("de_dtu-dtu_volcano_plot", ui_html, fixed = TRUE))
+  expect_true(grepl("de_dtu-dtu_plot_gene", ui_html, fixed = TRUE))
+  expect_true(grepl("de_dtu-dtu_gene_plot", ui_html, fixed = TRUE))
 })
 
 test_that(".de_dtu_server runs DTU on transcript counts + tx2gene", {

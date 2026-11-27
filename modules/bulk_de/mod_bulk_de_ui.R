@@ -438,7 +438,19 @@ mod_bulk_de_dtu_ui <- function(id) {
       verbatimTextOutput(ns("dtu_status"), placeholder = TRUE),
       navset_tab(
         nav_panel(i18n$t("G\u00e8nes DTU"), DTOutput(ns("dtu_gene_table"))),
-        nav_panel(i18n$t("Transcrits / Isoformes"), DTOutput(ns("dtu_tx_table")))
+        nav_panel(i18n$t("Transcrits / Isoformes"), DTOutput(ns("dtu_tx_table"))),
+        nav_panel(
+          i18n$t("Graphiques DTU"),
+          layout_columns(
+            col_widths = c(6, 6),
+            fill = FALSE,
+            div(plotOutput(ns("dtu_volcano_plot"), height = "460px")),
+            div(
+              selectInput(ns("dtu_plot_gene"), i18n$t("G\u00e8ne \u00e0 inspecter (isoformes)"), choices = NULL),
+              plotOutput(ns("dtu_gene_plot"), height = "400px")
+            )
+          )
+        )
       )
     )
   )

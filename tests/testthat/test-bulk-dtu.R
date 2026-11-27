@@ -157,3 +157,29 @@ test_that("run_bulk_dtu validates inputs cleanly", {
     class = "bulk_dtu_error"
   )
 })
+
+test_that("plot_bulk_dtu_volcano and plot_bulk_dtu_gene return ggplot objects and validate inputs", {
+  skip_if_not_installed("ggplot2")
+  set.seed(42)
+  n_tx <- 12L
+  tx_ids <- paste0("TX", seq_len(n_tx))
+  gene_ids <- rep(paste0("G", seq_len(4L)), each = 3L)
+  samples <- paste0("S", seq_len(6L))
+  counts <- matrix(rpois(n_tx * 6L, lambda = 80), nrow = n_tx, ncol = 6L,
+                   dimnames = list(tx_ids, samples))
+  counts[1, 1:3] <- c(250, 260, 240)
+  counts[1, 4:6] <- c(20, 25, 30)
+  counts[2, 1:3] <- c(25, 30, 20)
+  counts[2, 4:6] <- c(260, 245, 255)
+  tx2gene <- data.frame(transcript_id = tx_ids, gene_id = gene_ids, stringsAsFactors = FALSE)
+  res <- run_bulk_dtu(counts, tx2gene, rep(c("ctrl", "case"), each = 3L))
+
+  p_volc <- plot_bulk_dtu_volcano(res)
+  expect_s3_class(p_volc, "ggplot")
+
+  p_gene <- plot_bulk_dtu_gene(res, gene_id = "G1")
+  expect_s3_class(p_gene, "ggplot")
+
+  expect_error(plot_bulk_dtu_volcano(list()), class = "bulk_dtu_error")
+  expect_error(plot_bulk_dtu_gene(res, gene_id = "UNKNOWN_GENE"), class = "bulk_dtu_error")
+})
