@@ -615,10 +615,8 @@ mod_import_bulk_ui <- function(id) {
               helpText(i18n$t("Déposez des datasets conformes biomentat-exchange/v1 dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic."))),
             div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
                 actionButton(ns("btn_scan_datasets"), i18n$t("Scanner le répertoire"),
-                             class = "btn-outline-secondary btn-sm"),
-                uiOutput(ns("datasets_dir_txt"))
-            ),
-            if (exists("dataset_dirs_options_ui", mode = "function")) dataset_dirs_options_ui(ns, i18n)
+                             class = "btn-outline-secondary btn-sm")
+            )
           )
         ),
         uiOutput(ns("import_mode_style")),
@@ -692,7 +690,14 @@ mod_import_bulk_ui <- function(id) {
             actionButton(ns("btn_load_selected"), .tr_plain("Charger la sélection"),
                          class = "btn-outline-primary btn-sm"),
             actionButton(ns("btn_load_demo"), i18n$t("\U0001F3AF Charger la d\u00e9mo"),
-                         class = "btn-outline-info btn-sm")),
+                         class = "btn-outline-info btn-sm"),
+            uiOutput(ns("datasets_dir_txt"))),
+        if (exists("dataset_dirs_options_ui", mode = "function")) tags$details(class = "ts-import-details",
+          tags$summary(i18n$t("Dossiers sauvegardés")),
+          dataset_dirs_options_ui(ns, i18n)),
+        div(class = "d-flex flex-wrap align-items-center gap-3 mb-2",
+            textInput(ns("ds_filter_query"), label = NULL, placeholder = .tr_plain("Filtrer les datasets..."), width = "220px"),
+            checkboxInput(ns("ds_filter_valid_only"), i18n$t("Valides uniquement"), value = FALSE)),
         uiOutput(ns("datasets_table_ui")),
         uiOutput(ns("dataset_health_ui"))
       )
@@ -1547,6 +1552,16 @@ mod_import_bulk_server <- function(id, global_data) {
       if (length(sc) == 0L) {
         return(tags$div(class = "text-muted",
                         .tr("Aucun dataset découvert — cliquez sur « Scanner le répertoire ».")))
+      }
+      q <- tolower(trimws(as.character(input$ds_filter_query %||% "")))
+      vo <- isTRUE(input$ds_filter_valid_only)
+      sc <- sc[vapply(names(sc), function(nm) {
+        en <- sc[[nm]]
+        (!vo || identical(en$status, "valid")) &&
+          (!nzchar(q) || grepl(q, tolower(paste(nm, en$raison %||% "")), fixed = TRUE))
+      }, logical(1))]
+      if (length(sc) == 0L) {
+        return(tags$div(class = "text-muted", .tr("Aucun dataset ne correspond au filtre.")))
       }
       rows <- .bulk_datasets_table_rows(sc, ns, .tr)
       shiny::tags$table(

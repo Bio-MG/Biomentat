@@ -377,8 +377,10 @@ mod_import_sc_ui <- function(id) {
                       placeholder = .tr_plain("ex : Dose_2026 — sinon MultiSample")),
             verbatimTextOutput(ns("path_display"), placeholder = TRUE),
             # Roadmap 3.4 : annulation coopérative de la boucle d'import.
-            actionButton(ns("btn_cancel_import_a"), i18n$t("⛔ Annuler l'import"),
-                         class = "btn-outline-danger w-100 mb-1"),
+            shinyjs::hidden(
+              actionButton(ns("btn_cancel_import_a"), i18n$t("⛔ Annuler l'import"),
+                           class = "btn-outline-danger w-100 mb-1")
+            ),
             shinyjs::disabled(
               actionButton(ns("btn_load_dir"), i18n$t("Charger Tous les Échantillons"),
                            class = "btn-success w-100 mt-2", icon = icon("play"))
@@ -402,8 +404,10 @@ mod_import_sc_ui <- function(id) {
             uiOutput(ns("file_list_display")),
             # Roadmap 3.4 : sélection par fichier avant chargement.
             uiOutput(ns("file_select_ui")),
-            actionButton(ns("btn_cancel_import_b"), i18n$t("⛔ Annuler l'import"),
-                         class = "btn-outline-danger w-100 mb-1"),
+            shinyjs::hidden(
+              actionButton(ns("btn_cancel_import_b"), i18n$t("⛔ Annuler l'import"),
+                           class = "btn-outline-danger w-100 mb-1")
+            ),
             actionButton(ns("btn_load_file"), i18n$t("🚀 Charger"), class = "btn-primary w-100", icon = icon("play"))
           ),
           accordion_panel(
@@ -446,9 +450,7 @@ mod_import_sc_ui <- function(id) {
             helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/genes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
             div(class = "d-flex align-items-center gap-2 mb-2",
                 actionButton(ns("btn_scan_datasets"), i18n$t("Scanner le répertoire"),
-                             class = "btn-outline-secondary btn-sm"),
-                uiOutput(ns("datasets_dir_txt"))),
-            if (exists("dataset_dirs_options_ui", mode = "function")) dataset_dirs_options_ui(ns, i18n)
+                             class = "btn-outline-secondary btn-sm"))
           )
         )
       ),
@@ -492,7 +494,14 @@ mod_import_sc_ui <- function(id) {
             actionButton(ns("btn_scan_datasets_main"), i18n$t("Scanner le répertoire"),
                          class = "btn-outline-secondary btn-sm"),
             actionButton(ns("btn_load_demo"), i18n$t("\U0001F3AF Charger la d\u00e9mo"),
-                         class = "btn-outline-info btn-sm")),
+                         class = "btn-outline-info btn-sm"),
+            uiOutput(ns("datasets_dir_txt"))),
+        if (exists("dataset_dirs_options_ui", mode = "function")) tags$details(class = "ts-import-details",
+          tags$summary(i18n$t("Dossiers sauvegardés")),
+          dataset_dirs_options_ui(ns, i18n)),
+        div(class = "d-flex flex-wrap align-items-center gap-3 mb-2",
+            textInput(ns("ds_filter_query"), label = NULL, placeholder = .tr_plain("Filtrer les datasets..."), width = "220px"),
+            checkboxInput(ns("ds_filter_valid_only"), i18n$t("Valides uniquement"), value = FALSE)),
         uiOutput(ns("datasets_table_ui"))
       )
     )
@@ -840,6 +849,8 @@ mod_import_sc_server <- function(id, global_data) {
       p <- shiny::Progress$new(); on.exit(p$close())
       p$set(message = .tr("Chargement..."), value = 0)
       import_cancel(FALSE)
+      shinyjs::show("btn_cancel_import_a")
+      on.exit(shinyjs::hide("btn_cancel_import_a"), add = TRUE)
       tryCatch({
         obj_list <- list()
         for (i in seq_along(samples)) {
@@ -997,6 +1008,8 @@ mod_import_sc_server <- function(id, global_data) {
       p <- shiny::Progress$new(); on.exit(p$close())
       p$set(message = .tr("Chargement..."), value = 0)
       import_cancel(FALSE)
+      shinyjs::show("btn_cancel_import_b")
+      on.exit(shinyjs::hide("btn_cancel_import_b"), add = TRUE)
       tryCatch({
         obj_list <- list()
         for (i in which(files$name %in% selected)) {
@@ -1250,6 +1263,16 @@ mod_import_sc_server <- function(id, global_data) {
       if (length(sc) == 0L) {
         return(tags$div(class = "text-muted",
                         .tr("Aucun dataset découvert — cliquez sur « Scanner le répertoire ».")))
+      }
+      q <- tolower(trimws(as.character(input$ds_filter_query %||% "")))
+      vo <- isTRUE(input$ds_filter_valid_only)
+      sc <- sc[vapply(names(sc), function(nm) {
+        en <- sc[[nm]]
+        (!vo || identical(en$status, "valid")) &&
+          (!nzchar(q) || grepl(q, tolower(paste(nm, en$format %||% "", en$raison %||% "")), fixed = TRUE))
+      }, logical(1))]
+      if (length(sc) == 0L) {
+        return(tags$div(class = "text-muted", .tr("Aucun dataset ne correspond au filtre.")))
       }
       rows <- .sc_datasets_table_rows(sc, ns, .tr)
       shiny::tags$table(

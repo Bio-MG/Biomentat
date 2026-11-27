@@ -15196,6 +15196,78 @@
     {
       "fr": "Aperçu et validation GEO",
       "en": "GEO preview and validation"
+    },
+    {
+      "fr": "Filtrer les datasets...",
+      "en": "Filter datasets..."
+    },
+    {
+      "fr": "Valides uniquement",
+      "en": "Valid only"
+    },
+    {
+      "fr": "Aucun dataset ne correspond au filtre.",
+      "en": "No dataset matches the filter."
+    },
+    {
+      "fr": "Scanner les références SC",
+      "en": "Scan SC references"
+    },
+    {
+      "fr": "Utiliser l'objet SC actif",
+      "en": "Use active SC object"
+    },
+    {
+      "fr": "Charger cette référence",
+      "en": "Load this reference"
+    },
+    {
+      "fr": "Scanner SC indisponible.",
+      "en": "SC scanner unavailable."
+    },
+    {
+      "fr": "Aucune référence SC valide trouvée dans les dossiers scRNA-seq.",
+      "en": "No valid SC reference found in scRNA-seq folders."
+    },
+    {
+      "fr": "Aucune référence SC valide détectée.",
+      "en": "No valid SC reference detected."
+    },
+    {
+      "fr": "Aucun objet Single-Cell actif en mémoire — importez un jeu SC ou scannez les références.",
+      "en": "No active Single-Cell object in memory — import an SC dataset or scan references."
+    },
+    {
+      "fr": "Résumé de l'import GEO",
+      "en": "GEO import summary"
+    },
+    {
+      "fr": "Source / Accession",
+      "en": "Source / Accession"
+    },
+    {
+      "fr": "Résumé de l'objet spatial chargé",
+      "en": "Loaded spatial object summary"
+    },
+    {
+      "fr": "Sélectionnez le dossier racine contenant les fichiers bruts (ex : dossier 'outs' pour Visium/Xenium 10X, ou dossier CosMx AtoMx). Visium HD (dossier contenant 'binned_outputs/') est détecté automatiquement. Chaque import s'ajoute à la liste des échantillons (onglet Spatial > \"5. Multi-échantillons\") plutôt que de remplacer le précédent.",
+      "en": "Select the root folder containing raw files (e.g. 'outs' folder for 10X Visium/Xenium, or CosMx AtoMx folder). Visium HD (folder containing 'binned_outputs/') is auto-detected. Each import is added to the sample list (Spatial tab > \"5. Multi-samples\") instead of overwriting the previous one."
+    },
+    {
+      "fr": "Charge EN PLUS 'raw_feature_bc_matrix.h5' (tous les barcodes, y compris hors-tissu) dans une matrice BPCells séparée — réservée à un futur usage (ex : correction de bruit ambiant). N'affecte AUCUN calcul actuel (QC/clustering/déconvolution continuent d'utiliser uniquement la matrice filtrée). Non disponible pour Visium HD.",
+      "en": "Also loads 'raw_feature_bc_matrix.h5' (all barcodes, including off-tissue) into a separate BPCells matrix — reserved for future use (e.g. ambient noise correction). Does NOT affect any current calculation (QC/clustering/deconvolution continue using only the filtered matrix). Not available for Visium HD."
+    },
+    {
+      "fr": "Déjà disponibles après import, sans code supplémentaire (ces onglets sont génériques à toutes les technologies) : SCTransform (case ci-dessous) ; clustering spatial onglet 2 (Lambda = 0 → équivalent PCA/UMAP/clusters \"classique\", sans terme de voisinage) ; indice de Moran onglet 1 (options avancées x.cuts/y.cuts pour accélérer sur un gros puck) ; déconvolution RCTD et transfert d'annotations scRNA-seq onglet 3 ; multi-pucks onglet 5.",
+      "en": "Already available after import with no extra code (these tabs are technology-agnostic): SCTransform (checkbox below); spatial clustering tab 2 (Lambda = 0 -> standard PCA/UMAP/clusters without neighborhood term); Moran's I tab 1 (advanced x.cuts/y.cuts options to speed up large pucks); RCTD deconvolution and scRNA-seq label transfer tab 3; multi-pucks tab 5."
+    },
+    {
+      "fr": "SCTransform est significativement plus lourd que LogNormalize et s'exécute de manière SYNCHRONE pendant l'import (pas de mirai à cette étape) — réduisez la taille du sketch ci-dessus (ex : 10 000–20 000) si l'import devient trop long. N'affecte que le sketch (visualisation gène/UMAP) : le clustering spatial (BANKSY-lite) et l'indice de Moran restent en LogNormalize rapide sur les données complètes, inchangés.",
+      "en": "SCTransform is significantly heavier than LogNormalize and runs SYNCHRONOUSLY during import (no mirai at this step) — reduce the sketch size above (e.g. 10,000-20,000) if import becomes too slow. Only affects the sketch (gene/UMAP visualization): spatial clustering (BANKSY-lite) and Moran's I keep fast LogNormalize on full data, unchanged."
+    },
+    {
+      "fr": "Chargez et préparez UNE FOIS une référence scRNA-seq annotée ici pour la réutiliser directement dans l'onglet \"Spatial > 3. Déconvolution\" (RCTD et Label Transfer), sans avoir à la ré-uploader ou la ré-préparer à chaque échantillon ou à chaque session (tant que l'artefact reste sur ce disque — voir sauvegarde de session dans le panneau latéral).",
+      "en": "Load and prepare an annotated scRNA-seq reference ONCE here to reuse it directly in \"Spatial > 3. Deconvolution\" (RCTD and Label Transfer), without re-uploading or re-preparing per sample or per session (as long as the artifact remains on disk — see session save in the side panel)."
     }
   ]
 }

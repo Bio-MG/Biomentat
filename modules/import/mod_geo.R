@@ -68,14 +68,36 @@ mod_geo_ui <- function(id) {
       )
     ),
 
-    card(
-      fill = FALSE,
-      card_header(i18n$t("Aperçu et validation GEO")),
-      card_body(
-        fillable = FALSE,
-        uiOutput(ns("ui_online_status")),
-        uiOutput(ns("ui_preview")),
-        uiOutput(ns("ui_confirm"))
+    tagList(
+      card(
+        fill = FALSE,
+        card_header(i18n$t("Résumé de l'import GEO")),
+        layout_columns(
+          fill = FALSE,
+          value_box(title = i18n$t("Source / Accession"), value = textOutput(ns("geo_kpi_source")),
+                    showcase = bsicons::bs_icon("cloud-download"), theme = "primary", fill = FALSE),
+          value_box(title = i18n$t("Gènes"), value = textOutput(ns("geo_kpi_genes")),
+                    showcase = bsicons::bs_icon("diagram-3"), theme = "secondary", fill = FALSE),
+          value_box(title = i18n$t("Échantillons"), value = textOutput(ns("geo_kpi_samples")),
+                    showcase = bsicons::bs_icon("grid-3x3"), theme = "info", fill = FALSE)
+        ),
+        card_body(
+          fillable = FALSE,
+          tags$details(class = "ts-import-details", open = NA,
+            tags$summary(i18n$t("Console de Log")),
+            div(class = "ts-import-log-pre",
+                verbatimTextOutput(ns("console_log"), placeholder = TRUE)))
+        )
+      ),
+      card(
+        fill = FALSE,
+        card_header(i18n$t("Aperçu et validation GEO")),
+        card_body(
+          fillable = FALSE,
+          uiOutput(ns("ui_online_status")),
+          uiOutput(ns("ui_preview")),
+          uiOutput(ns("ui_confirm"))
+        )
       )
     )
   )
@@ -121,6 +143,19 @@ mod_geo_server <- function(id, global_data) {   # FIXED: was (id, shared_rv)
       fetch_ok      = FALSE,
       accession     = NULL   # was shared_rv$geo_accession
     )
+    geo_logs <- reactiveVal("En attente d'import GEO...")
+    add_geo_log <- function(msg) geo_logs(paste0("[", format(Sys.time(), "%H:%M:%S"), "] ", msg, "\n", geo_logs()))
+
+    output$geo_kpi_source <- renderText({
+      rv$accession %||% (if (identical(input$mode, "offline") && !is.null(rv$counts)) "Local" else "—")
+    })
+    output$geo_kpi_genes <- renderText({
+      if (is.null(rv$counts)) "—" else format(nrow(rv$counts), big.mark = " ")
+    })
+    output$geo_kpi_samples <- renderText({
+      if (is.null(rv$counts)) "—" else as.character(ncol(rv$counts))
+    })
+    output$console_log <- renderText({ geo_logs() })
 
     # ── ONLINE: fetch GEO ─────────────────────────────────────────────────────
     observeEvent(input$btn_fetch, {

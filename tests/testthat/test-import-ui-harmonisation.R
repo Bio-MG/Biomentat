@@ -95,4 +95,22 @@ test_that("All 4 import UIs render layout_sidebar without collapsed KPI summarie
     expect_false(grepl("ds-collapse", html, fixed = TRUE))
     expect_false(grepl("ds-chip-grid", html, fixed = TRUE))
   }
+
+  for (fn in list(mod_import_sc_ui, mod_import_bulk_ui, mod_import_spatial_ui)) {
+    html <- paste(as.character(fn("test_id")), collapse = "\n")
+    expect_match(html, 'id="test_id-ds_filter_query"', fixed = TRUE)
+    expect_match(html, 'id="test_id-ds_filter_valid_only"', fixed = TRUE)
+  }
+
+  sp_html <- paste(as.character(mod_import_spatial_ui("test_id")), collapse = "\n")
+  expect_match(sp_html, 'id="test_id-btn_scan_shared_ref_ds"', fixed = TRUE)
+  expect_match(sp_html, 'id="test_id-btn_use_active_sc_ref"', fixed = TRUE)
+
+  geo_html <- paste(as.character(mod_geo_ui("test_id")), collapse = "\n")
+  expect_match(geo_html, 'id="test_id-geo_kpi_source"', fixed = TRUE)
+  expect_match(geo_html, 'id="test_id-console_log"', fixed = TRUE)
+
+  sc_html <- paste(as.character(mod_import_sc_ui("test_id")), collapse = "\n")
+  expect_match(sc_html, 'shinyjs-hide[^>]*id="test_id-btn_cancel_import_a"|id="test_id-btn_cancel_import_a"[^>]*shinyjs-hide', perl = TRUE)
+  expect_match(sc_html, 'shinyjs-hide[^>]*id="test_id-btn_cancel_import_b"|id="test_id-btn_cancel_import_b"[^>]*shinyjs-hide', perl = TRUE)
 })

@@ -164,7 +164,7 @@ mod_import_spatial_ui <- function(id) {
         
         div(class = "alert alert-light", style = "font-size:0.8rem;",
             bsicons::bs_icon("lightbulb"),
-            " ", i18n$t("Selectionnez le dossier racine contenant les fichiers bruts (ex: dossier 'outs' pour Visium/Xenium 10X, ou dossier CosMx AtoMx). Visium HD (dossier contenant 'binned_outputs/') est detecte automatiquement. Chaque import s'ajoute a la liste des echantillons (onglet Spatial > \"5. Multi-echantillons\") plutot que de remplacer le precedent.")),
+            " ", i18n$t("Sélectionnez le dossier racine contenant les fichiers bruts (ex : dossier 'outs' pour Visium/Xenium 10X, ou dossier CosMx AtoMx). Visium HD (dossier contenant 'binned_outputs/') est détecté automatiquement. Chaque import s'ajoute à la liste des échantillons (onglet Spatial > \"5. Multi-échantillons\") plutôt que de remplacer le précédent.")),
         
         textInput(ns("sample_name"), i18n$t("Nom de l'échantillon"), placeholder = "Ex: Tumor_slice1"),
         
@@ -189,7 +189,7 @@ mod_import_spatial_ui <- function(id) {
             condition = sprintf("input['%s']", ns("load_raw_also")),
             div(class = "alert alert-light", style = "font-size:0.8rem;",
                 bsicons::bs_icon("info-circle"),
-                " ", i18n$t("Charge EN PLUS 'raw_feature_bc_matrix.h5' (tous les barcodes, y compris hors-tissu) dans une matrice BPCells separee — reservee a un futur usage (ex: correction de bruit ambiant). N'affecte AUCUN calcul actuel (QC/clustering/deconvolution continuent d'utiliser uniquement la matrice filtree). Non disponible pour Visium HD."))
+                " ", i18n$t("Charge EN PLUS 'raw_feature_bc_matrix.h5' (tous les barcodes, y compris hors-tissu) dans une matrice BPCells séparée — réservée à un futur usage (ex : correction de bruit ambiant). N'affecte AUCUN calcul actuel (QC/clustering/déconvolution continuent d'utiliser uniquement la matrice filtrée). Non disponible pour Visium HD."))
           ),
           
           hr(),
@@ -227,7 +227,7 @@ mod_import_spatial_ui <- function(id) {
           ),
           div(class = "alert alert-light", style = "font-size:0.8rem;",
               bsicons::bs_icon("check2-circle"),
-              " ", i18n$t("Deja disponibles apres import, sans code supplementaire (ces onglets sont generiques a toutes les technologies) : SCTransform (case ci-dessous) ; clustering spatial onglet 2 (Lambda = 0 \u2192 equivalent PCA/UMAP/clusters \"classique\", sans terme de voisinage) ; indice de Moran onglet 1 (options avancees x.cuts/y.cuts pour accelerer sur un gros puck) ; deconvolution RCTD et transfert d'annotations scRNA-seq onglet 3 ; multi-pucks onglet 5.")),
+              " ", i18n$t("Déjà disponibles après import, sans code supplémentaire (ces onglets sont génériques à toutes les technologies) : SCTransform (case ci-dessous) ; clustering spatial onglet 2 (Lambda = 0 → équivalent PCA/UMAP/clusters \"classique\", sans terme de voisinage) ; indice de Moran onglet 1 (options avancées x.cuts/y.cuts pour accélérer sur un gros puck) ; déconvolution RCTD et transfert d'annotations scRNA-seq onglet 3 ; multi-pucks onglet 5.")),
           numericInput(ns("min_counts_ss"), i18n$t("nCount minimum"), 100, min = 0, step = 10),
           numericInput(ns("min_features_ss"), i18n$t("nFeature minimum"), 200, min = 0, step = 10)
         ),
@@ -265,7 +265,7 @@ mod_import_spatial_ui <- function(id) {
           condition = sprintf("input['%s'] == 'sct'", ns("norm_method")),
           div(class = "alert alert-warning", style = "font-size:0.8rem;",
               bsicons::bs_icon("exclamation-triangle"),
-              " ", i18n$t("SCTransform est significativement plus lourd que LogNormalize et s'exécute de manière SYNCHRONE pendant l'import (pas de mirai a cette étape) — reduisez la taille du sketch ci-dessus (ex: 10 000-20 000) si l'import devient trop long. N'affecte que le sketch (visualisation gène/UMAP) : le clustering spatial (BANKSY-lite) et l'indice de Moran restent en LogNormalize rapide sur les données completes, inchanges."))
+              " ", i18n$t("SCTransform est significativement plus lourd que LogNormalize et s'exécute de manière SYNCHRONE pendant l'import (pas de mirai à cette étape) — réduisez la taille du sketch ci-dessus (ex : 10 000–20 000) si l'import devient trop long. N'affecte que le sketch (visualisation gène/UMAP) : le clustering spatial (BANKSY-lite) et l'indice de Moran restent en LogNormalize rapide sur les données complètes, inchangés."))
         ),
         
         actionButton(ns("btn_import"), i18n$t("\U0001F680 Importer + convertir (BPCells)"),
@@ -274,7 +274,7 @@ mod_import_spatial_ui <- function(id) {
       
       card(
         fill = FALSE,
-        card_header(i18n$t("Resume de l'objet spatial charge")),
+        card_header(i18n$t("Résumé de l'objet spatial chargé")),
         layout_columns(
           fill = FALSE,
           value_box(title = i18n$t("Spots / Cellules (total disque)"), value = textOutput(ns("nb_total")),
@@ -310,6 +310,9 @@ mod_import_spatial_ui <- function(id) {
         if (exists("dataset_dirs_options_ui", mode = "function")) tags$details(class = "ts-import-details",
           tags$summary(i18n$t("Dossiers sauvegardés")),
           dataset_dirs_options_ui(ns, i18n)),
+        div(class = "d-flex flex-wrap align-items-center gap-3 mb-2",
+            textInput(ns("ds_filter_query"), label = NULL, placeholder = .tr_plain("Filtrer les datasets..."), width = "220px"),
+            checkboxInput(ns("ds_filter_valid_only"), i18n$t("Valides uniquement"), value = FALSE)),
         uiOutput(ns("datasets_table_ui"))
       ),
 
@@ -328,7 +331,13 @@ mod_import_spatial_ui <- function(id) {
           fillable = FALSE,
           div(class = "alert alert-light", style = "font-size:0.8rem;",
               bsicons::bs_icon("info-circle"),
-              " ", i18n$t("Chargez et preparez UNE FOIS une reference scRNA-seq annotee ici pour la reutiliser directement dans l'onglet \"Spatial > 3. Deconvolution\" (RCTD ET Label Transfer), sans avoir a la re-uploader/re-preparer a chaque echantillon ou a chaque session (tant que l'artefact reste sur ce disque — voir sauvegarde de session dans le panneau lateral).")),
+              " ", i18n$t("Chargez et préparez UNE FOIS une référence scRNA-seq annotée ici pour la réutiliser directement dans l'onglet \"Spatial > 3. Déconvolution\" (RCTD et Label Transfer), sans avoir à la ré-uploader ou la ré-préparer à chaque échantillon ou à chaque session (tant que l'artefact reste sur ce disque — voir sauvegarde de session dans le panneau latéral).")),
+          div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
+              actionButton(ns("btn_scan_shared_ref_ds"), i18n$t("Scanner les références SC"),
+                           class = "btn-outline-secondary btn-sm"),
+              actionButton(ns("btn_use_active_sc_ref"), i18n$t("Utiliser l'objet SC actif"),
+                           class = "btn-outline-info btn-sm")),
+          uiOutput(ns("shared_ref_ds_picker_ui")),
           fileInput(ns("shared_ref_file"), i18n$t("Fichier référence (.rds Seurat, .h5ad, .h5, .loom)"),
                     accept = c(".rds", ".h5ad", ".h5", ".loom", ".rda", ".RData"),
                     buttonLabel = i18n$t("Parcourir...")),
@@ -397,6 +406,7 @@ mod_import_spatial_server <- function(id, global_data) {
                                     .tr("SCTransform (vignette Seurat, plus lourd)"))))
       updateActionButton(session, "btn_import",
         label = .tr("\U0001F680 Importer + convertir (BPCells)"))
+      updateTextInput(session, "ds_filter_query", placeholder = .tr("Filtrer les datasets..."))
     }, ignoreInit = TRUE)
 
     logs <- reactiveVal("En attente d'import...")
@@ -908,32 +918,30 @@ mod_import_spatial_server <- function(id, global_data) {
     # via app.R's save/load session, across sessions) and can be offered as
     # a ready-to-use option by mod_spatial_deconv.R (its "Source de la
     # reference" radio) without any re-parsing.
-    shared_ref_state         <- reactiveValues(obj = NULL, status = "empty", message = NULL)
+    shared_ref_state         <- reactiveValues(obj = NULL, status = "empty", message = NULL, source_label = NULL)
     shared_ref_meta_cols     <- reactiveVal(character(0))
+    shared_ref_ds_rv         <- reactiveVal(NULL)
 
-    observeEvent(input$shared_ref_file, {
-      req(input$shared_ref_file)
-      orig_ext <- tolower(tools::file_ext(input$shared_ref_file$name))
+    .set_shared_ref_obj <- function(ref_obj, source_label = "reference") {
+      if (is.null(ref_obj) || !inherits(ref_obj, "Seurat")) return(invisible(FALSE))
+      shared_ref_state$obj          <- ref_obj
+      shared_ref_state$status       <- "loaded"
+      shared_ref_state$message      <- NULL
+      shared_ref_state$source_label <- source_label
+      shared_ref_meta_cols(colnames(ref_obj@meta.data))
+      showNotification(.t_fmt(.tr("Référence partagée lue : {cells} cellules x {genes} gènes."),
+                              cells = ncol(ref_obj), genes = nrow(ref_obj)),
+                       type = "message", duration = 5)
+      invisible(TRUE)
+    }
+
+    .load_shared_ref_path <- function(staged_path, source_label = basename(staged_path)) {
       shared_ref_state$obj     <- NULL
       shared_ref_state$status  <- "loading"
       shared_ref_state$message <- NULL
       shared_ref_meta_cols(character(0))
-
       withProgress(message = .tr("Lecture de la référence partagée..."), value = 0, {
-        incProgress(0.15, detail = sprintf("Lecture (.%s)...", if (nzchar(orig_ext)) orig_ext else "?"))
-        staged_path <- tryCatch({
-          if (nzchar(orig_ext)) {
-            p <- tempfile(fileext = paste0(".", orig_ext))
-            file.copy(input$shared_ref_file$datapath, p, overwrite = TRUE)
-            p
-          } else input$shared_ref_file$datapath
-        }, error = function(e) NULL)
-        if (is.null(staged_path)) {
-          shared_ref_state$status  <- "error"
-          shared_ref_state$message <- .tr("Copie du fichier uploadé impossible.")
-          return(invisible(FALSE))
-        }
-
+        incProgress(0.25, detail = sprintf("%s...", source_label))
         raw_ref <- tryCatch(read_reference_scrna(staged_path), error = function(e) {
           shared_ref_state$status  <- "error"
           shared_ref_state$message <- paste("Lecture :", conditionMessage(e))
@@ -942,7 +950,6 @@ mod_import_spatial_server <- function(id, global_data) {
           NULL
         })
         if (is.null(raw_ref)) return(invisible(FALSE))
-
         incProgress(0.5, detail = "Conversion en objet Seurat...")
         ref_obj <- tryCatch(prepare_reference_seurat(raw_ref, project_name = "SharedReference"),
                             error = function(e) {
@@ -952,17 +959,73 @@ mod_import_spatial_server <- function(id, global_data) {
                            type = "error", duration = 12)
           NULL
         })
-        if (is.null(ref_obj) || !inherits(ref_obj, "Seurat")) return(invisible(FALSE))
-
-        shared_ref_state$obj     <- ref_obj
-        shared_ref_state$status  <- "loaded"
-        shared_ref_state$message <- NULL
-        shared_ref_meta_cols(colnames(ref_obj@meta.data))
-        incProgress(0.35, detail = .tr("Termine."))
-        showNotification(.t_fmt(.tr("Référence partagée lue : {cells} cellules x {genes} gènes."),
-                                cells = ncol(ref_obj), genes = nrow(ref_obj)),
-                         type = "message", duration = 5)
+        incProgress(0.25, detail = .tr("Termine."))
+        .set_shared_ref_obj(ref_obj, source_label = source_label)
       })
+    }
+
+    observeEvent(input$btn_scan_shared_ref_ds, {
+      if (!exists("ts_sc_dataset_dir_scan", mode = "function")) {
+        showNotification(.tr("Scanner SC indisponible."), type = "warning")
+        return()
+      }
+      sc_dir <- if (exists("ts_datasets_dir", mode = "function")) ts_datasets_dir(modality = "sc") else NULL
+      sc_res <- tryCatch(ts_sc_dataset_dir_scan(datasets_dir = sc_dir), error = function(e) list())
+      valid_res <- sc_res[vapply(sc_res, function(e) identical(e$status, "valid") && nzchar(e$path %||% ""), logical(1))]
+      shared_ref_ds_rv(valid_res)
+      if (!length(valid_res)) {
+        showNotification(.tr("Aucune référence SC valide trouvée dans les dossiers scRNA-seq."), type = "warning", duration = 5)
+      }
+    })
+
+    output$shared_ref_ds_picker_ui <- renderUI({
+      global_data$language
+      ds <- shared_ref_ds_rv()
+      if (is.null(ds)) return(NULL)
+      if (!length(ds)) {
+        return(tags$div(class = "small text-muted mb-2", .tr("Aucune référence SC valide détectée.")))
+      }
+      choices <- stats::setNames(names(ds), paste0(names(ds), " (", vapply(ds, function(e) e$format %||% "?", character(1)), ")"))
+      div(class = "d-flex flex-wrap align-items-end gap-2 mb-2",
+          div(style = "flex: 1 1 240px;",
+              selectInput(ns("shared_ref_ds_select"), label = NULL, choices = choices, width = "100%")),
+          actionButton(ns("btn_load_shared_ref_ds"), .tr("Charger cette référence"),
+                       class = "btn-outline-primary btn-sm mb-3"))
+    })
+
+    observeEvent(input$btn_load_shared_ref_ds, {
+      ds <- shared_ref_ds_rv()
+      sel <- input$shared_ref_ds_select %||% ""
+      req(length(ds) > 0L, nzchar(sel), sel %in% names(ds))
+      .load_shared_ref_path(ds[[sel]]$path, source_label = sel)
+    })
+
+    observeEvent(input$btn_use_active_sc_ref, {
+      obj <- global_data$sc_obj
+      if (is.null(obj) || !inherits(obj, "Seurat")) {
+        showNotification(.tr("Aucun objet Single-Cell actif en mémoire — importez un jeu SC ou scannez les références."),
+                         type = "warning", duration = 5)
+        return()
+      }
+      .set_shared_ref_obj(obj, source_label = "Active SC object")
+    })
+
+    observeEvent(input$shared_ref_file, {
+      req(input$shared_ref_file)
+      orig_ext <- tolower(tools::file_ext(input$shared_ref_file$name))
+      staged_path <- tryCatch({
+        if (nzchar(orig_ext)) {
+          p <- tempfile(fileext = paste0(".", orig_ext))
+          file.copy(input$shared_ref_file$datapath, p, overwrite = TRUE)
+          p
+        } else input$shared_ref_file$datapath
+      }, error = function(e) NULL)
+      if (is.null(staged_path)) {
+        shared_ref_state$status  <- "error"
+        shared_ref_state$message <- .tr("Copie du fichier uploadé impossible.")
+        return(invisible(FALSE))
+      }
+      .load_shared_ref_path(staged_path, source_label = input$shared_ref_file$name %||% "reference")
     })
 
     output$shared_ref_status_badge_ui <- renderUI({
@@ -1091,7 +1154,7 @@ mod_import_spatial_server <- function(id, global_data) {
           global_data$spatial_reference <- list(
             path = result$path, n_cells = result$n_cells, n_genes = result$n_genes,
             backend = result$backend, celltype_col = input$shared_ref_celltype_col,
-            source_label = input$shared_ref_file$name %||% "reference",
+            source_label = shared_ref_state$source_label %||% input$shared_ref_file$name %||% "reference",
             n_dropped_rare = result$n_dropped_rare, created_at = Sys.time()
           )
           showNotification(.t_fmt(.tr("Référence partagée prete : {cells} cellules x {genes} gènes — disponible dans Spatial > 3. Deconvolution (RCTD/Label Transfer)."),
@@ -1278,6 +1341,16 @@ mod_import_spatial_server <- function(id, global_data) {
       if (is.null(sc_res)) return(NULL)
       if (!length(sc_res)) {
         return(div(class = "small text-muted", .tr("Aucun dataset spatial détecté dans ce répertoire.")))
+      }
+      q <- tolower(trimws(as.character(input$ds_filter_query %||% "")))
+      vo <- isTRUE(input$ds_filter_valid_only)
+      sc_res <- sc_res[vapply(names(sc_res), function(nm) {
+        en <- sc_res[[nm]]
+        (!vo || identical(en$status, "valid")) &&
+          (!nzchar(q) || grepl(q, tolower(paste(nm, en$format %||% "", en$raison %||% "")), fixed = TRUE))
+      }, logical(1))]
+      if (!length(sc_res)) {
+        return(div(class = "small text-muted", .tr("Aucun dataset ne correspond au filtre.")))
       }
       ns <- session$ns
       mp <- shiny::isolate(ds_btn_map_rv())
