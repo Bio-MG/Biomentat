@@ -46,7 +46,7 @@ mod_bulk_wgcna_ui <- function(id) {
 mod_bulk_wgcna_output_ui <- function(id) {
   ns <- NS(id)
   card(
-    full_screen = TRUE, max_height = "900px",
+    full_screen = TRUE, fill = FALSE,
     card_header("WGCNA"),
     card_body(
       fillable = FALSE,

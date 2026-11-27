@@ -232,6 +232,7 @@ mod_sc_datasets_server <- function(id, global_data) {
     })
 
     output$ds_compare_ui <- renderUI({
+      global_data$language  # i18n
       mks <- .collect_ds_markers()
       if (length(mks) < 2L) {
         return(tags$div(class = "small text-muted",

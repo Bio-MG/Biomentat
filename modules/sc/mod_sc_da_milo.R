@@ -347,6 +347,9 @@ mod_sc_da_milo_server <- function(id, global_data, shared_rv = NULL) {
           )
         }
         milo_status_rv(.tr("Calcul Milo en cours..."))
+        nid <- showNotification(.tr("\u23f3 Calcul Milo DA en cours \u2014 cela peut prendre quelques dizaines de secondes\u2026"),
+                                type = "message", duration = NULL, closeButton = FALSE)
+        on.exit(try(removeNotification(nid), silent = TRUE), add = TRUE)
 
         res <- run_job(
           run_milo_da,

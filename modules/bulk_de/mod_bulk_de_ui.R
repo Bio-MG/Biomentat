@@ -160,7 +160,7 @@ mod_bulk_de_volcano_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    max_height  = "850px",
+    fill = FALSE,
     card_header("Volcano Plot"),
     card_body(
       fillable = FALSE,
@@ -186,7 +186,7 @@ mod_bulk_de_ma_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    max_height  = "850px",
+    fill = FALSE,
     card_header("MA-Plot"),
     card_body(
       fillable = FALSE,
@@ -211,34 +211,44 @@ mod_bulk_de_ma_ui <- function(id) {
 mod_bulk_de_heatmap_ui <- function(id) {
   ns <- NS(id)
   card(
-    full_screen = TRUE, max_height = "900px",
+    full_screen = TRUE, fill = FALSE,
     card_header("Heatmap"),
     card_body(
       fillable = FALSE,
       uiOutput(ns("sync_warning_banner_heatmap")),
-      fluidRow(
-        column(4, numericInput(ns("heatmap_top_n"), i18n$t("Top N g\u00e8nes (par p-adj)"), value = 30, min = 2, max = 200)),
-        column(4, selectizeInput(ns("heatmap_annot"), i18n$t("Annotation colonnes"), choices = NULL,
-                                 options = list(placeholder = "\u2014", allowEmptyOption = TRUE))),
-        column(4, selectInput(ns("heatmap_direction"), i18n$t("Sous-ensemble"),
-                              choices = stats::setNames(c("all","sig","up","down","ns"),
-                                c(.tr_plain("Tous (par p-adj)"), .tr_plain("Significatifs (Up+Down)"),
-                                  .tr_plain("Up-r\u00e9gul\u00e9s"), .tr_plain("Down-r\u00e9gul\u00e9s"), .tr_plain("Non-significatifs")))))
-      ),
-      uiOutput(ns("heatmap_manual_palette_ui")),
-      # PLOT-S4 — reglages de clustering exposes par ts_complex_heatmap().
-      # Les libelles de choix sont des termes techniques (euclidean, ward.D2…)
-      # identiques en FR et EN : pas de cle i18n a ajouter pour eux.
-      fluidRow(
-        column(4, selectInput(ns("heatmap_clust_distance"), i18n$t("Distance de clustering"),
-                              choices = stats::setNames(TS_HEATMAP_DISTANCES, TS_HEATMAP_DISTANCES),
-                              selected = "euclidean")),
-        column(4, selectInput(ns("heatmap_clust_method"), i18n$t("Méthode de clustering"),
-                              choices = stats::setNames(TS_HEATMAP_METHODS, TS_HEATMAP_METHODS),
-                              selected = "complete")),
-        column(4, numericInput(ns("heatmap_k_row"),
-                               i18n$t("Découpage en k groupes de lignes (0 = aucun)"),
-                               value = 0, min = 0, max = 20, step = 1))
+      tags$details(
+        class = "mb-2 border rounded p-2 bg-light",
+        tags$summary(
+          style = "cursor:pointer;font-weight:600;font-size:0.85em;",
+          i18n$t("Paramètres Heatmap (cliquer pour afficher / masquer)")
+        ),
+        div(
+          class = "mt-2",
+          fluidRow(
+            column(4, numericInput(ns("heatmap_top_n"), i18n$t("Top N g\u00e8nes (par p-adj)"), value = 30, min = 2, max = 200)),
+            column(4, selectizeInput(ns("heatmap_annot"), i18n$t("Annotation colonnes"), choices = NULL,
+                                     options = list(placeholder = "\u2014", allowEmptyOption = TRUE))),
+            column(4, selectInput(ns("heatmap_direction"), i18n$t("Sous-ensemble"),
+                                  choices = stats::setNames(c("all","sig","up","down","ns"),
+                                    c(.tr_plain("Tous (par p-adj)"), .tr_plain("Significatifs (Up+Down)"),
+                                      .tr_plain("Up-r\u00e9gul\u00e9s"), .tr_plain("Down-r\u00e9gul\u00e9s"), .tr_plain("Non-significatifs")))))
+          ),
+          uiOutput(ns("heatmap_manual_palette_ui")),
+          # PLOT-S4 — reglages de clustering exposes par ts_complex_heatmap().
+          # Les libelles de choix sont des termes techniques (euclidean, ward.D2…)
+          # identiques en FR et EN : pas de cle i18n a ajouter pour eux.
+          fluidRow(
+            column(4, selectInput(ns("heatmap_clust_distance"), i18n$t("Distance de clustering"),
+                                  choices = stats::setNames(TS_HEATMAP_DISTANCES, TS_HEATMAP_DISTANCES),
+                                  selected = "euclidean")),
+            column(4, selectInput(ns("heatmap_clust_method"), i18n$t("Méthode de clustering"),
+                                  choices = stats::setNames(TS_HEATMAP_METHODS, TS_HEATMAP_METHODS),
+                                  selected = "complete")),
+            column(4, numericInput(ns("heatmap_k_row"),
+                                   i18n$t("Découpage en k groupes de lignes (0 = aucun)"),
+                                   value = 0, min = 0, max = 20, step = 1))
+          )
+        )
       ),
       plotOutput(ns("plot_heatmap"), height = "660px"),
       fluidRow(
@@ -300,6 +310,7 @@ mod_bulk_de_venn_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
+    fill = FALSE,
     card_header("Venn / UpSet"),
     card_body(
       fillable = FALSE,
@@ -375,7 +386,7 @@ mod_bulk_de_dtu_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    max_height  = "950px",
+    fill = FALSE,
     card_header(i18n$t("DTU \u2014 Usage diff\u00e9rentiel de transcrits (Isoformes)")),
     card_body(
       fillable = FALSE,

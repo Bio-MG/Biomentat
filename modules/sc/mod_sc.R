@@ -1360,7 +1360,7 @@ mod_sc_server <- function(id, global_data) {
           p(strong(.tr("Pourquoi ce blocage ?")),
             .tr("L'abondance différentielle compare des conditions ENTRE échantillons biologiques : il faut au moins 2 échantillons RÉELS par condition. Les cellules ne sont pas des réplicats — un jeu mono-échantillon, aussi volumineux soit-il, ne peut pas alimenter un test (aucune pseudoreplication tolérée).")),
           tags$ul(class = "small",
-            tags$li(sprintf(.tr("Échantillons détectés (orig.ident) : %d"), st$n_samples)),
+            tags$li(sprintf(.tr("Échantillons détectés : %d"), st$n_samples)),
             tags$li(sprintf(.tr("Conditions déclarées dans le design : %d"), st$n_conditions)),
             tags$li(sprintf(.tr("Design expérimental : %s"), design_lab))),
           p(strong(.tr("La voie réelle (existante) :"))),
@@ -1401,9 +1401,11 @@ mod_sc_server <- function(id, global_data) {
       try(accordion_panel_open(ns("acc_prep"), values = "0_metadata"), silent = TRUE)
     }, ignoreInit = TRUE)
     output$pseudobulk_tab_title <- renderUI({
+      global_data$language  # i18n
       .sc_da_tab_title(.tr("Pseudobulk DE"))
     })
     output$pseudobulk_guarded <- renderUI({
+      global_data$language  # i18n
       if (isTRUE(.da_eligible())) {
         mod_sc_pseudobulk_output_ui(ns("pseudobulk"))
       } else {
@@ -1422,11 +1424,13 @@ mod_sc_server <- function(id, global_data) {
     # closure capture son PROPRE da_pfx (idiome R standard anti-capture).
     lapply(c("da_milo", "da_sccoda", "da_cross"), function(da_pfx) {
       output[[paste0(da_pfx, "_tab_title")]] <- renderUI({
+        global_data$language  # i18n
         .sc_da_tab_title(switch(da_pfx,
           da_milo = .tr("Milo DA"), da_sccoda = .tr("scCODA DA"),
           da_cross = .tr("DA croisées")))
       })
       output[[paste0(da_pfx, "_guarded")]] <- renderUI({
+        global_data$language  # i18n
         if (isTRUE(.da_eligible())) {
           switch(da_pfx,
             da_milo = mod_sc_da_milo_output_ui(ns("da_milo")),
@@ -1558,10 +1562,14 @@ mod_sc_server <- function(id, global_data) {
     # open_step en est la variante manuelle). COMPLET : comportement
     # historique (aucune ouverture forcée).
     observeEvent(input$main_tabs, {
+      tab <- input$main_tabs
+      if (identical(tab, "tab_viz")) {
+        try(bslib::accordion_panel_open(id = "acc_workflow", values = "grp_analyse", session = session), silent = TRUE)
+        try(bslib::accordion_panel_open(id = "acc_analyse", values = "3_viz", session = session), silent = TRUE)
+      }
       if (!identical(global_data$workflow_display_mode %||% "specialise", "specialise")) {
         return(invisible(NULL))
       }
-      tab <- input$main_tabs
       if (is.null(tab) || length(tab) != 1L || is.na(tab) || !nzchar(tab)) return(invisible(NULL))
       info <- .sc_tab_to_step_info(tab)
       if (is.null(info)) return(invisible(NULL))

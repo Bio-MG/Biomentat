@@ -200,7 +200,8 @@ mod_bulk_ui <- function(id) {
         # sticky se monte EN TÊTE des onglets de visualisation DE (slot header
         # du navset). Miroir bidirectionnel de `active_contrast_view` (sidebar
         # Étape 2, source de vérité) — synchro dans mod_bulk_de_run.R.
-        header = tagList(
+        header = div(
+          style = "overflow:visible;flex-shrink:0;",
           mod_bulk_de_contrast_bar_ui(ns("de")),
           uiOutput(ns("active_step_breadcrumb_ui")),
           uiOutput(ns("bulk_step_sync_bar")),

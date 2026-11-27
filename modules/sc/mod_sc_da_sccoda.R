@@ -316,6 +316,9 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
             identical(input$sccoda_target, input$sccoda_reference)) {
           stop("Choisissez deux conditions DISTINCTES (cible ≠ référence).", call. = FALSE)
         }
+        nid <- showNotification(.tr("\u23f3 Calcul scCODA (\u00e9chantillonnage MCMC) en cours \u2014 cela peut prendre 15 \u00e0 45 secondes\u2026"),
+                                type = "message", duration = NULL, closeButton = FALSE)
+        on.exit(try(removeNotification(nid), silent = TRUE), add = TRUE)
         res <- run_sccoda_da(
           seurat_obj          = obj,
           da_design_result    = des,
@@ -390,12 +393,28 @@ mod_sc_da_sccoda_server <- function(id, global_data, shared_rv = NULL) {
     })
 
     output$sccoda_spec_note <- renderUI({
+      global_data$language  # i18n
       req(sccoda_state$result)
       ms <- sccoda_state$result$model_specification %||% list()
       cd <- sccoda_state$result$convergence_diagnostics %||% list()
       ess_min <- cd$ess_min %||% NA_real_
       ess_thr <- if (exists("TS_DA_SCCODA_ESS_MIN", inherits = TRUE)) TS_DA_SCCODA_ESS_MIN else 100
       warns <- as.character(sccoda_state$result$warnings %||% character(0))
+      if (identical(tolower(global_data$language %||% "fr"), "en") && length(warns) > 0L) {
+        warns <- vapply(warns, function(w) {
+          w <- sub("^Desequilibre d'effectifs entre echantillons \\(([^)]+)\\) : les comparaisons restent valides mais les puissances sont heterogenes\\.$",
+                   "Sample size imbalance (\\1): comparisons remain valid but statistical power is heterogeneous.", w)
+          w <- sub("^([0-9]+) identite\\(s\\) avec moins de 5 cellules dans au moins un echantillon \\(([^)]+)\\) : effectifs d'identite faibles\\.$",
+                   "\\1 identity/ies with fewer than 5 cells in at least one sample (\\2): low identity counts.", w)
+          w <- sub("^Rhat indisponible \\(chaines MCMC uniques dans le backend HMC tensorflow\\).*$",
+                   "Rhat unavailable (single MCMC chain in tensorflow HMC backend) — convergence could not be verified by Rhat.", w)
+          w <- sub("^Divergences non applicables \\(backend HMC, pas NUTS\\).*$",
+                   "Divergences not applicable (HMC backend, not NUTS) — acceptance rate recorded instead.", w)
+          w <- sub("^ESS minimal ([0-9.]+) < ([0-9.]+) : le prior spike-and-slab.*$",
+                   "Minimum ESS \\1 < \\2: the spike-and-slab prior depresses HMC ESS — interpret effects with caution.", w)
+          w
+        }, character(1L), USE.NAMES = FALSE)
+      }
       low_ess <- is.finite(ess_min) && ess_min < ess_thr
       spec_span <- tags$span(sprintf(
         paste0("Effets : cible '%s' vs référence '%s' — formule : %s ; référence d'identité : %s (condition de base : %s) ; ",

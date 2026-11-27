@@ -15056,6 +15056,22 @@
     {
       "fr": "Aucune condition assignée pour le moment.",
       "en": "No condition assigned yet."
+    },
+    {
+      "fr": "Paramètres Heatmap (cliquer pour afficher / masquer)",
+      "en": "Heatmap parameters (click to show / hide)"
+    },
+    {
+      "fr": "Échantillons détectés : %d",
+      "en": "Detected samples: %d"
+    },
+    {
+      "fr": "⏳ Calcul Milo DA en cours — cela peut prendre quelques dizaines de secondes…",
+      "en": "⏳ Computing Milo DA — this may take a few dozen seconds…"
+    },
+    {
+      "fr": "⏳ Calcul scCODA (échantillonnage MCMC) en cours — cela peut prendre 15 à 45 secondes…",
+      "en": "⏳ Computing scCODA (MCMC sampling) — this may take 15 to 45 seconds…"
     }
   ]
 }

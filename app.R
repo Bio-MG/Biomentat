@@ -2390,7 +2390,12 @@ server <- function(input, output, session) {
     mem_mb <- ts_process_rss_mb()
     if (is.na(mem_mb)) mem_mb <- round(sum(gc(full = FALSE)[, 2]))  # repli : tas R seul — gc()[, 2] est DÉJÀ en Mo, ne PAS diviser
 
-    paste0("💾 ", mem_mb, " MB")
+    n_d <- tryCatch(if (requireNamespace("mirai", quietly = TRUE) && isTRUE(mirai::daemons_set())) mirai::status()$connections else 0L, error = function(e) 0L)
+    if (is.numeric(n_d) && length(n_d) == 1L && is.finite(n_d) && n_d > 0L) {
+      paste0("💾 ", mem_mb, " MB (session R · ", n_d, " daemons)")
+    } else {
+      paste0("💾 ", mem_mb, " MB (session R)")
+    }
 
   })
   
