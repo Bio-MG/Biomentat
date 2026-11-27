@@ -255,7 +255,9 @@
     updateSelectInput(session, "group_target",
                       choices = lvls,
                       selected = if (keep) input$group_target else lvls[min(2, length(lvls))])
-    if (!keep) shared_rv$de_decl_valid <- FALSE
+    if (!keep && (nzchar(input$group_ref %||% "") || nzchar(input$group_target %||% ""))) {
+      shared_rv$de_decl_valid <- FALSE
+    }
     # ── GEMS PA v1 (D2) : auto-détection du bloc apparié ──────────────────────
     # Candidat = colonne des métadonnées dont chaque niveau porte exactement
     # 2 échantillons de CONDITIONS DISTINCTES (motif patient contrôle/traité).
@@ -286,7 +288,9 @@
   # contraste. Le sélecteur « Active contrast » est déjà réinitialisé par
   # l'observer shared_rv$contrasts ci-dessous (purge -> choices vides).
   observeEvent(global_data$bulk_obj_epoch, {
-    shared_rv$de_decl_valid <- FALSE
+    if ((global_data$bulk_obj_epoch %||% 0L) > 1L) {
+      shared_rv$de_decl_valid <- FALSE
+    }
   }, ignoreInit = TRUE)
 
   # BULK-6 : canaux EXPLICITES de re-déclaration (les seuls qui re-valident) :

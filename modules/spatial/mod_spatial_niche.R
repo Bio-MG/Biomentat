@@ -141,24 +141,36 @@ mod_spatial_niche_ui <- function(id) {
   ns <- NS(id)
     navset_card_underline(
       nav_panel(i18n$t("Composition par niche"),
-                div(class = "alert alert-light small mb-2",
-                    i18n$t("Composition moyenne (proportion de chaque cluster/type cellulaire) au sein du voisinage de chaque niche — utilisez ceci pour interpreter biologiquement chaque niche (ex: \"Niche 2 = frontiere tumeur/immun\").")),
-                card(full_screen = TRUE, plotOutput(ns("niche_composition_plot"), height = "420px")),
-                DT::DTOutput(ns("niche_composition_table"))),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("Composition moyenne (proportion de chaque cluster/type cellulaire) au sein du voisinage de chaque niche — utilisez ceci pour interpreter biologiquement chaque niche (ex: \"Niche 2 = frontiere tumeur/immun\").")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("niche_composition_plot"), height = "420px"))),
+                  DT::DTOutput(ns("niche_composition_table"))
+                )),
 
       nav_panel(i18n$t("Effectifs par niche"),
                 DT::DTOutput(ns("niche_sizes_table"))),
 
       nav_panel(i18n$t("Enrichissement (co-occurrence)"),
-                div(class = "alert alert-light small mb-2",
-                    i18n$t("z-score de co-occurrence spatiale par paire de labels -- positif = co-occurrence (voisinage frequent), negatif = exclusion mutuelle.")),
-                card(full_screen = TRUE, plotOutput(ns("enrichment_heatmap"), height = "500px")),
-                DT::DTOutput(ns("enrichment_table"))),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("z-score de co-occurrence spatiale par paire de labels -- positif = co-occurrence (voisinage frequent), negatif = exclusion mutuelle.")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("enrichment_heatmap"), height = "500px"))),
+                  DT::DTOutput(ns("enrichment_table"))
+                )),
 
       nav_panel(i18n$t("Ripley's K (agregation spatiale)"),
-                div(class = "alert alert-light small mb-2",
-                    i18n$t("Ligne + points = K(r) observe pour le label cible (couleur = significativite). Bande grise = enveloppe a 95% sous etiquetage aleatoire. Au-dessus = agregation spatiale ; en-dessous = dispersion.")),
-                card(full_screen = TRUE, plotOutput(ns("ripley_plot"), height = "500px")))
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("Ligne + points = K(r) observe pour le label cible (couleur = significativite). Bande grise = enveloppe a 95% sous etiquetage aleatoire. Au-dessus = agregation spatiale ; en-dessous = dispersion.")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("ripley_plot"), height = "500px")))
+                ))
     )
 }
 
@@ -311,14 +323,21 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
 
     output$niche_composition_table <- DT::renderDT({
       req(shared_rv$niche_composition)
+      df <- shared_rv$niche_composition
+      val_cols <- setdiff(colnames(df), "niche")
+      if (length(val_cols) > 1L) {
+        num_vals <- suppressWarnings(as.numeric(val_cols))
+        val_cols <- val_cols[order(is.na(num_vals), num_vals, val_cols)]
+        df <- df[, c("niche", val_cols), drop = FALSE]
+      }
       # §H.10b (qualification 2026-11-14) : UNE colonne PAR cluster/type
       # cellulaire (dynamique) — 2e table la plus large. scroll_x = TRUE est
       # le combo DOCUMENTÉ SÛR (le glitch 2H/O28 exige filter = "top", ici
       # "none").
-      ts_datatable(shared_rv$niche_composition, page_length = 15L,
+      ts_datatable(df, page_length = 15L,
                    filename_base = "spatial_niche_composition", filter = "none",
                    scroll_x = TRUE) |>
-        DT::formatRound(setdiff(colnames(shared_rv$niche_composition), "niche"), 3)
+        DT::formatRound(val_cols, 3)
     })
 
     output$niche_sizes_table <- DT::renderDT({

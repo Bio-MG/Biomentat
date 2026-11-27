@@ -10782,7 +10782,7 @@
       "en": "Interactive network (hover over nodes)"
     },
     {
-      "fr": "Option A (dossiers) — formats acceptés : barcodes.tsv(.gz), features.tsv(.gz) ou gènes.tsv(.gz), matrix.mtx(.gz). L'Option B (fichiers) accepte .rds, .h5, .h5ad, .loom, .rda/.RData.",
+      "fr": "Option A (dossiers) — formats acceptés : barcodes.tsv(.gz), features.tsv(.gz) ou genes.tsv(.gz), matrix.mtx(.gz). L'Option B (fichiers) accepte .rds, .h5, .h5ad, .loom, .rda/.RData.",
       "en": "Option A (folders) — accepted formats: barcodes.tsv(.gz), features.tsv(.gz) or genes.tsv(.gz), matrix.mtx(.gz). Option B (files) accepts .rds, .h5, .h5ad, .loom, .rda/.RData."
     },
     {
@@ -15052,6 +15052,10 @@
     {
       "fr": "Rôle (voie)",
       "en": "Role (pathway)"
+    },
+    {
+      "fr": "Aucune condition assignée pour le moment.",
+      "en": "No condition assigned yet."
     }
   ]
 }

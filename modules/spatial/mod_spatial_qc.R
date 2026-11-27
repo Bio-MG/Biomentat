@@ -438,23 +438,30 @@ mod_spatial_qc_ui <- function(id) {
                 DT::DTOutput(ns("metadata_table"))),
 
       nav_panel(i18n$t("Distributions QC"),
-                card(full_screen = TRUE,
-                     plotOutput(ns("qc_hist_plot"), height = "560px")),
-                card(full_screen = TRUE,
-                     card_header(i18n$t("nCount vs nFeature (couleur = %MT)")),
-                     plotOutput(ns("qc_scatter_plot"), height = "480px"))),
+                card_body(
+                  fillable = FALSE,
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("qc_hist_plot"), height = "560px"))),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_header(i18n$t("nCount vs nFeature (couleur = %MT)")),
+                       card_body(fillable = FALSE, plotOutput(ns("qc_scatter_plot"), height = "480px")))
+                )),
 
       nav_panel(i18n$t("Gènes spatialement variables (Moran's I)"), value = "moran",
-                div(class = "alert alert-light", style = "font-size:0.8rem;",
-                    i18n$t("Grille des gènes les plus spatialement structures (rang Moran's I) — nécessite l'autocorrelation ci-contre (calculée au moins une fois).")),
-                fluidRow(
-                  column(6, numericInput(ns("n_top_svg"), i18n$t("Nombre de gènes (grille)"), 9, min = 4, max = 30, step = 1)),
-                  column(6, actionButton(ns("btn_svg_grid"), i18n$t("Afficher la grille des top SVGs"),
-                                          class = "btn-sm btn-outline-primary mt-4", icon = icon("table-cells")))
-                ),
-                card(full_screen = TRUE, card_body(fillable = FALSE, uiOutput(ns("svg_grid_plot_ui")))),
-                hr(),
-                DT::DTOutput(ns("moran_table"))),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light", style = "font-size:0.8rem;",
+                      i18n$t("Grille des gènes les plus spatialement structures (rang Moran's I) — nécessite l'autocorrelation ci-contre (calculée au moins une fois).")),
+                  fluidRow(
+                    column(6, numericInput(ns("n_top_svg"), i18n$t("Nombre de gènes (grille)"), 9, min = 4, max = 30, step = 1)),
+                    column(6, actionButton(ns("btn_svg_grid"), i18n$t("Afficher la grille des top SVGs"),
+                                            class = "btn-sm btn-outline-primary mt-4", icon = icon("table-cells")))
+                  ),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, uiOutput(ns("svg_grid_plot_ui")))),
+                  hr(),
+                  DT::DTOutput(ns("moran_table"))
+                )),
 
       nav_panel(i18n$t("Hotspots locaux (Getis-Ord Gi*)"), value = "hotspots",
                 div(class = "alert alert-light small mb-2",

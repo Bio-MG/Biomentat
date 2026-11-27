@@ -207,7 +207,11 @@ mod_sc_metadata_server <- function(id, global_data) {
       }
       res <- sc_metadata_design_recap(tbl, cells_per_sample = cells)
       cat(.tr("Récapitulatif du design (avant application) :\n"))
-      print(res$recap, row.names = FALSE)
+      if (nrow(res$recap) > 0L) {
+        print(res$recap, row.names = FALSE)
+      } else {
+        cat(.tr("Aucune condition assignée pour le moment."), "\n")
+      }
       if (isTRUE(res$ok)) {
         cat(.tr("✓ Design exploitable pour une analyse A-vs-B.\n"))
       } else {

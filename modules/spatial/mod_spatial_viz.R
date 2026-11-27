@@ -187,10 +187,13 @@ mod_spatial_viz_ui <- function(id) {
         i18n$t("UMAP (non-spatial, sketch)"),
         card(
           full_screen = TRUE,
-          style = "min-height: 78vh;",
-          plotly::plotlyOutput(
-            ns("umap_plot"),
-            height = "calc(100vh - 220px)"
+          fill = FALSE,
+          card_body(
+            fillable = FALSE,
+            plotly::plotlyOutput(
+              ns("umap_plot"),
+              height = "calc(100vh - 220px)"
+            )
           )
         )
       ),
@@ -238,22 +241,29 @@ mod_spatial_viz_ui <- function(id) {
         ),
         layout_columns(
           col_widths = c(6, 6),
+          fill = FALSE,
           card(
             full_screen = TRUE,
-            style = "min-height: 78vh;",
+            fill = FALSE,
             card_header(i18n$t("Carte spatiale liee")),
-            plotly::plotlyOutput(
-              ns("combined_spatial_plot"),
-              height = "72vh"
+            card_body(
+              fillable = FALSE,
+              plotly::plotlyOutput(
+                ns("combined_spatial_plot"),
+                height = "72vh"
+              )
             )
           ),
           card(
             full_screen = TRUE,
-            style = "min-height: 78vh;",
+            fill = FALSE,
             card_header(i18n$t("UMAP lie")),
-            plotly::plotlyOutput(
-              ns("combined_umap_plot"),
-              height = "72vh"
+            card_body(
+              fillable = FALSE,
+              plotly::plotlyOutput(
+                ns("combined_umap_plot"),
+                height = "72vh"
+              )
             )
           )
         )
@@ -564,9 +574,10 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       show_png <- isTRUE(input$show_static_export_preview)
       plotly_card <- card(
         full_screen = TRUE,
-        style = "min-height: 72vh;",
+        fill = FALSE,
         card_header(.tr("Carte interactive (Plotly)")),
         card_body(
+          fillable = FALSE,
           class = "p-0",
           plotly::plotlyOutput(ns("spatial_preview_plot"), height = if (show_png) "72vh" else "80vh")
         )
@@ -575,12 +586,14 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
 
       layout_columns(
         col_widths = c(7, 5),
+        fill = FALSE,
         plotly_card,
         card(
           full_screen = TRUE,
-          style = "min-height: 72vh;",
+          fill = FALSE,
           card_header(.tr("Aperçu dynamique — export PNG")),
           card_body(
+            fillable = FALSE,
             div(
               class = "text-muted mb-2",
               style = "font-size: 0.8rem;",

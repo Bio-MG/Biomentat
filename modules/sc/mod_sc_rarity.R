@@ -184,18 +184,26 @@ mod_sc_rarity_server <- function(id, global_data, shared_rv) {
     output$rarity_summary <- renderTable({
       req(rarity_state$result)
       smry <- build_population_rarity_summary(rarity_state$result)
+      rule_lbl <- switch(
+        as.character(smry$rule_type %||% ""),
+        absolute_n_cells = .tr("Nombre de cellules sous le seuil"),
+        relative_fraction = .tr("Fraction du jeu sous le seuil"),
+        as.character(smry$rule_type)
+      )
+      is_desc <- isTRUE(smry$descriptive_only) ||
+        identical(toupper(as.character(smry$descriptive_only %||% "")), "TRUE")
       data.frame(
         Champ = c(.tr("Identifiant analyse"), .tr("Colonne d'identité"), .tr("Type de règle"),
                   .tr("Seuil"), .tr("Règle déclarée"), .tr("Populations"),
                   .tr("Populations rares"), .tr("Cellules totales"), .tr("Cellules comptées"),
                   .tr("Labels NA"), .tr("Niveaux vides"), .tr("Descriptif uniquement")),
         Valeur = c(as.character(smry$analysis_id), as.character(smry$identity_column),
-                   as.character(smry$rule_type), as.character(smry$threshold),
+                   rule_lbl, as.character(smry$threshold),
                    as.character(smry$declared_rule_label), as.character(smry$n_populations),
                    as.character(smry$n_rare), as.character(smry$n_cells_total),
                    as.character(smry$n_cells_counted), as.character(smry$n_labels_na),
                    as.character(smry$n_levels_empty),
-                   if (isTRUE(smry$descriptive_only)) .tr("Oui") else .tr("Non")),
+                   if (is_desc) .tr("Oui") else .tr("Non")),
         stringsAsFactors = FALSE
       )
     }, striped = TRUE, bordered = TRUE)

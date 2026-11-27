@@ -741,8 +741,16 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
     })
 
     output$batch_crosstab <- renderTable({
+      if (is.null(shared_rv$vst_mat)) return(NULL)
       chk <- batch_design_check()
-      if (inherits(chk, "error")) return(NULL)
+      if (inherits(chk, "error") || is.null(chk$cross_table)) return(NULL)
+      if (length(dim(chk$cross_table)) < 2L) {
+        return(data.frame(
+          Batch = names(chk$cross_table),
+          N = as.integer(chk$cross_table),
+          stringsAsFactors = FALSE
+        ))
+      }
       as.data.frame.matrix(chk$cross_table)
     }, rownames = TRUE)
 

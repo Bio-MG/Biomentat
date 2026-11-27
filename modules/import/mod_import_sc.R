@@ -345,7 +345,7 @@ mod_import_sc_ui <- function(id) {
             # l'Option A (dossiers), jamais pour l'Option B (fichiers).
             div(class = "alert alert-light", style = "font-size:0.8rem;",
                 bsicons::bs_icon("lightbulb"),
-                " ", i18n$t("Option A (dossiers) — formats acceptés : barcodes.tsv(.gz), features.tsv(.gz) ou gènes.tsv(.gz), matrix.mtx(.gz). L'Option B (fichiers) accepte .rds, .h5, .h5ad, .loom, .rda/.RData.")),
+                " ", i18n$t("Option A (dossiers) — formats acceptés : barcodes.tsv(.gz), features.tsv(.gz) ou genes.tsv(.gz), matrix.mtx(.gz). L'Option B (fichiers) accepte .rds, .h5, .h5ad, .loom, .rda/.RData.")),
             # 2026-11-22 (revue i18n opérateur) : les 2 boutons shinyFiles sont
             # reconstruits à chaque changement de langue — motif déjà éprouvé
             # du module spatial (mod_import_spatial.R dir_select_ui). Le

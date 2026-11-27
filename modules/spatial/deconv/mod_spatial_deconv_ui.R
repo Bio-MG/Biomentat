@@ -106,18 +106,24 @@ mod_spatial_deconv_ui <- function(id) {
   ns <- NS(id)
     navset_card_underline(
       nav_panel(i18n$t("Proportions par spot/cellule"),
-                plotOutput(ns("deconv_bar_plot"), height = "550px"),
-                DT::DTOutput(ns("deconv_table"))),
+                card_body(
+                  fillable = FALSE,
+                  plotOutput(ns("deconv_bar_plot"), height = "550px"),
+                  DT::DTOutput(ns("deconv_table"))
+                )),
 
       nav_panel(i18n$t("Référence (UMAP/PCA)"),
-                div(class = "alert alert-light small mb-2",
-                    bsicons::bs_icon("info-circle"),
-                    " ",
-                    i18n$t("Controles deplaces dans le panneau lateral ('Apercu de la reference').")),
-                conditionalPanel(condition = sprintf("input['%s']", ns("ref_viz_interactive")),
-                                 plotly::plotlyOutput(ns("ref_viz_plotly"), height = "600px")),
-                conditionalPanel(condition = sprintf("!input['%s']", ns("ref_viz_interactive")),
-                                 plotOutput(ns("ref_viz_plot"), height = "600px"))),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      bsicons::bs_icon("info-circle"),
+                      " ",
+                      i18n$t("Controles deplaces dans le panneau lateral ('Apercu de la reference').")),
+                  conditionalPanel(condition = sprintf("input['%s']", ns("ref_viz_interactive")),
+                                   plotly::plotlyOutput(ns("ref_viz_plotly"), height = "600px")),
+                  conditionalPanel(condition = sprintf("!input['%s']", ns("ref_viz_interactive")),
+                                   plotOutput(ns("ref_viz_plot"), height = "600px"))
+                )),
 
       nav_panel(i18n$t("Colocalisation (types cellulaires)"),
                 card_body(

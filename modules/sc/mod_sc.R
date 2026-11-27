@@ -1318,9 +1318,11 @@ mod_sc_server <- function(id, global_data) {
     .sc_da_state_counts <- function() {
       obj <- global_data$sc_obj
       des <- .da_design_result()
+      sample_col <- if (!is.null(obj) && "sample_id" %in% colnames(obj@meta.data)) "sample_id" else "orig.ident"
+      sample_vals <- if (!is.null(obj) && sample_col %in% colnames(obj@meta.data)) obj@meta.data[[sample_col]] else NULL
       list(
-        n_samples = if (is.null(obj) || is.null(obj$orig.ident)) 0L
-          else length(unique(stats::na.omit(as.character(obj$orig.ident)))),
+        n_samples = if (is.null(sample_vals)) 0L
+          else length(unique(stats::na.omit(as.character(sample_vals)))),
         n_conditions = if (is.null(des) || is.null(des$condition_summary) ||
                            !nrow(des$condition_summary)) 0L
           else nrow(des$condition_summary),
@@ -1753,8 +1755,9 @@ mod_sc_server <- function(id, global_data) {
     output$multisample_overview_ui <- renderUI({
       global_data$language
       obj <- global_data$sc_obj
-      if (is.null(obj) || is.null(obj$orig.ident)) return(NULL)
-      if (length(unique(obj$orig.ident)) < 2) return(NULL)
+      if (is.null(obj)) return(NULL)
+      scol <- if ("sample_id" %in% colnames(obj@meta.data)) "sample_id" else "orig.ident"
+      if (!scol %in% colnames(obj@meta.data) || length(unique(obj@meta.data[[scol]])) < 2) return(NULL)
       has_cond <- "condition" %in% colnames(obj@meta.data)
       red      <- .ms_pick_reduction(obj)
       tagList(
