@@ -97,11 +97,12 @@ mod_spatial_deconv_server <- function(id, global_data, shared_rv) {
     })
 
     # ── Main deconvolution task (calls shared body) ───────────────────────
+    deconv_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     deconv_task <- ExtendedTask$new(function(bpcells_dir, pass_idx, coords, mode,
                                               ref_path, n_topics, n_top_od,
                                               lt_npcs, lt_norm_method, lt_ncells,
                                               min_shared_genes, rctd_n_hvg, log_file) {
-      mirai::mirai(
+      m <- mirai::mirai(
         {
           run_spatial_deconv_body(
             bpcells_dir = bpcells_dir, pass_idx = pass_idx, coords = coords,
@@ -120,8 +121,17 @@ mod_spatial_deconv_server <- function(id, global_data, shared_rv) {
                           "rctd"          = RCTD_TIMEOUT_MS,
                           MIRAI_TASK_TIMEOUT_MS)
       )
+      if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(deconv_handle, m) else m
     })
     bslib::bind_task_button(deconv_task, "btn_deconv")
+    observe({
+      shinyjs::toggle("btn_cancel_deconv", condition = identical(deconv_task$status(), "running"))
+    })
+    observeEvent(input$btn_cancel_deconv, {
+      if (exists("ts_async_handle_cancel", mode = "function")) ts_async_handle_cancel(deconv_handle)
+      write_mirai_log(log_file, "ANNULE par l'utilisateur.")
+      showNotification(.tr("\u26d4 D\u00e9convolution annul\u00e9e."), type = "warning", duration = 6)
+    })
 
     # ── Dispatch button ───────────────────────────────────────────────────
     observeEvent(input$btn_deconv, {
@@ -221,10 +231,17 @@ mod_spatial_deconv_server <- function(id, global_data, shared_rv) {
     # ── Task status handling ──────────────────────────────────────────────
     observeEvent(deconv_task$status(), {
       if (deconv_task$status() == "success") {
+        h <- get0("deconv_handle", inherits = TRUE)
+        if (!is.null(h) && exists("ts_async_handle_clear", mode = "function")) ts_async_handle_clear(h)
         shared_rv$deconv_props <- deconv_task$result()
         if (is.function(global_data$session_checkpoint_publish)) global_data$session_checkpoint_publish("deconv_complete", layer2_extras = list(deconv_props = shared_rv$deconv_props))  # ASR-WIRING : point de pose (contrat SESSION_CHECKPOINT_RESTORE_CONTRACT.md §3.1)
         showNotification(.tr("Deconvolution terminée."), type = "message", duration = 5)
       } else if (deconv_task$status() == "error") {
+        h <- get0("deconv_handle", inherits = TRUE)
+        if (!is.null(h) && exists("ts_async_handle_is_cancelled", mode = "function") &&
+            ts_async_handle_is_cancelled(h)) {
+          return()
+        }
         # Journal honnête (cf. mod_spatial_deconv_refviz.R — diagnostic
         # 2026-11-12 : « voir le log » pointait sur un fichier vide) : un
         # daemon mort n'a rien écrit — c'est le côté app qui journalise

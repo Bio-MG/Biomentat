@@ -68,6 +68,10 @@ mod_spatial_cluster_controls_ui <- function(id) {
 
       bslib::input_task_button(ns("btn_cluster"), i18n$t("Lancer Clustering Spatial"),
                                 icon = icon("shapes")),
+      shinyjs::hidden(
+        actionButton(ns("btn_cancel_cluster"), i18n$t("\u26d4 Annuler le clustering"),
+                     class = "btn-outline-danger btn-sm w-100 mt-1")
+      ),
       verbatimTextOutput(ns("cluster_progress_text"), placeholder = TRUE),
 
       hr(),
@@ -128,10 +132,11 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
     log_file <- spatial_log_path(session, "cluster")
     tracker  <- create_reactive_tracker(session, log_file)
 
+    cluster_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     cluster_task <- ExtendedTask$new(function(bpcells_dir, pass_idx, coords,
                                                lambda, k_geom, npcs, resolution,
                                                log_file, use_agf = FALSE) {
-      mirai::mirai(
+      m <- mirai::mirai(
         {
           if (!requireNamespace("RANN", quietly = TRUE)) {
             stop(errorCondition("Package 'RANN' requis (install.packages('RANN')).",
@@ -227,6 +232,7 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
         lambda = lambda, k_geom = k_geom, npcs = npcs, resolution = resolution,
         log_file = log_file, use_agf = use_agf, .timeout = MIRAI_TASK_TIMEOUT_MS
       )
+      if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(cluster_handle, m) else m
     })
     bslib::bind_task_button(cluster_task, "btn_cluster")
 
@@ -256,16 +262,29 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
         use_agf     = agf_val
       )
     })
+    observe({
+      shinyjs::toggle("btn_cancel_cluster", condition = identical(cluster_task$status(), "running"))
+    })
+    observeEvent(input$btn_cancel_cluster, {
+      if (exists("ts_async_handle_cancel", mode = "function")) ts_async_handle_cancel(cluster_handle)
+      showNotification(.tr("\u26d4 Clustering spatial annul\u00e9."), type = "warning", duration = 6)
+    })
     observeEvent(cluster_task$status(), {
       if (cluster_task$status() == "success") {
+        h <- get0("cluster_handle", inherits = TRUE)
+        if (!is.null(h) && exists("ts_async_handle_clear", mode = "function")) ts_async_handle_clear(h)
         shared_rv$cluster_labels <- cluster_task$result()
         showNotification(.t_fmt(.tr("Clustering termine : {n} clusters trouves."),
                                   n = length(unique(shared_rv$cluster_labels))),
                           type = "message", duration = 5)
       } else if (cluster_task$status() == "error") {
-        showNotification(
-          .tr("Erreur (ou depassement du délai de 20 min) pendant le clustering — voir le log. Essayez 'Reinitialiser les daemons' dans l'entete Spatial puis relancez."),
-          type = "error", duration = 12)
+        h <- get0("cluster_handle", inherits = TRUE)
+        if (!(!is.null(h) && exists("ts_async_handle_is_cancelled", mode = "function") &&
+              ts_async_handle_is_cancelled(h))) {
+          showNotification(
+            .tr("Erreur (ou depassement du délai de 20 min) pendant le clustering — voir le log. Essayez 'Reinitialiser les daemons' dans l'entete Spatial puis relancez."),
+            type = "error", duration = 12)
+        }
       }
     })
 

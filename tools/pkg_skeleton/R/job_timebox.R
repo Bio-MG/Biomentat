@@ -215,3 +215,48 @@ ts_job_overrun_entry <- function(job, budget_s, actual_s) {
     )
   )
 }
+
+
+# ── Jalon 20 (Wave 2.3) : Pure-R mirai cancellation handle ──────────────────
+ts_async_handle_new <- function() {
+  env <- new.env(parent = emptyenv())
+  env$active_mirai <- NULL
+  env$generation <- 0L
+  env$cancelled_gen <- 0L
+  env
+}
+
+ts_async_handle_track <- function(handle, m) {
+  if (!is.null(handle) && is.environment(handle)) {
+    handle$generation <- as.integer(handle$generation) + 1L
+    handle$active_mirai <- m
+  }
+  m
+}
+
+ts_async_handle_cancel <- function(handle) {
+  if (is.null(handle) || !is.environment(handle) || is.null(handle$active_mirai)) {
+    gen <- if (!is.null(handle) && is.environment(handle)) as.integer(handle$generation) else 0L
+    return(list(cancelled = FALSE, generation = gen))
+  }
+  handle$cancelled_gen <- as.integer(handle$generation)
+  m <- handle$active_mirai
+  handle$active_mirai <- NULL
+  if (requireNamespace("mirai", quietly = TRUE) && exists("stop_mirai", envir = asNamespace("mirai"))) {
+    try(mirai::stop_mirai(m), silent = TRUE)
+  }
+  list(cancelled = TRUE, generation = as.integer(handle$generation))
+}
+
+ts_async_handle_is_cancelled <- function(handle) {
+  if (is.null(handle) || !is.environment(handle)) return(FALSE)
+  gen <- as.integer(handle$generation)
+  gen > 0L && identical(as.integer(handle$cancelled_gen), gen)
+}
+
+ts_async_handle_clear <- function(handle) {
+  if (!is.null(handle) && is.environment(handle)) {
+    handle$active_mirai <- NULL
+  }
+  invisible(handle)
+}

@@ -92,6 +92,10 @@ mod_bulk_de_ui <- function(id) {
 
     actionButton(ns("run_de"), tagList(icon("play"), i18n$t("Lancer l'Analyse Diff\u00e9rentielle")),
                  class = "btn-success w-100"),
+    shinyjs::hidden(
+      actionButton(ns("btn_cancel_de"), i18n$t("\u26d4 Annuler le calcul DE"),
+                   class = "btn-outline-danger btn-sm w-100 mt-1")
+    ),
 
     uiOutput(ns("pairwise_btn_ui")),
 

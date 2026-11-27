@@ -15268,6 +15268,30 @@
     {
       "fr": "Chargez et préparez UNE FOIS une référence scRNA-seq annotée ici pour la réutiliser directement dans l'onglet \"Spatial > 3. Déconvolution\" (RCTD et Label Transfer), sans avoir à la ré-uploader ou la ré-préparer à chaque échantillon ou à chaque session (tant que l'artefact reste sur ce disque — voir sauvegarde de session dans le panneau latéral).",
       "en": "Load and prepare an annotated scRNA-seq reference ONCE here to reuse it directly in \"Spatial > 3. Deconvolution\" (RCTD and Label Transfer), without re-uploading or re-preparing per sample or per session (as long as the artifact remains on disk — see session save in the side panel)."
+    },
+    {
+      "fr": "⛔ Annuler le calcul DE",
+      "en": "⛔ Cancel DE calculation"
+    },
+    {
+      "fr": "⛔ Calcul DE annulé.",
+      "en": "⛔ DE calculation cancelled."
+    },
+    {
+      "fr": "⛔ Annuler la déconvolution",
+      "en": "⛔ Cancel deconvolution"
+    },
+    {
+      "fr": "⛔ Déconvolution annulée.",
+      "en": "⛔ Deconvolution cancelled."
+    },
+    {
+      "fr": "⛔ Annuler le clustering",
+      "en": "⛔ Cancel clustering"
+    },
+    {
+      "fr": "⛔ Clustering spatial annulé.",
+      "en": "⛔ Spatial clustering cancelled."
     }
   ]
 }

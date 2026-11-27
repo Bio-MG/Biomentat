@@ -97,6 +97,10 @@ mod_spatial_deconv_controls_ui <- function(id) {
 
       bslib::input_task_button(ns("btn_deconv"), i18n$t("2) Lancer la deconvolution"),
                                 icon = icon("puzzle-piece"), disabled = NA),
+      shinyjs::hidden(
+        actionButton(ns("btn_cancel_deconv"), i18n$t("\u26d4 Annuler la d\u00e9convolution"),
+                     class = "btn-outline-danger btn-sm w-100 mt-1")
+      ),
       verbatimTextOutput(ns("deconv_progress_text"), placeholder = TRUE)
   )
 }

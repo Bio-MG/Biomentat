@@ -324,11 +324,12 @@
   # L'`on.exit()` de secours ne ferme que ce qui est RESTÉ à "refused" — un
   # garde AJOUTÉ PLUS TARD ne peut pas oublier de fermer le job (la propriété
   # que l'ancien contrat garantissait, conservée pour les refus).
+  de_drive_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
   de_drive_task <- ExtendedTask$new(function(counts, meta, engine, condition_col,
                                              group_target, group_ref, covariates,
                                              shrink_lfc, padj_method, fixed_disp,
                                              design_formula, pair_col, treat_lfc) {
-    mirai::mirai(
+    m <- mirai::mirai(
       run_de_core(counts, meta, engine, condition_col, group_target, group_ref,
                   shrink = shrink_lfc, p_adjust_method = padj_method,
                   covariates = covariates, fixed_dispersion = fixed_disp,
@@ -341,6 +342,7 @@
       design_formula = design_formula, pair_col = pair_col,
       treat_lfc = treat_lfc
     )
+    if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(de_drive_handle, m) else m
   })
   # La cellule du job drive en vol — une RÉFÉRENCE, pas une copie : le trigger
   # la DÉPOSE, l'observateur de statut la CONSOMME. NULL = rien en attente.
@@ -665,6 +667,8 @@
     de_drive_job$cell <- NULL
     if (is.null(cell)) return()   # défensif : un statut sans soumission ne ferme rien
     if (identical(st, "success")) {
+      h <- get0("de_drive_handle", inherits = TRUE)
+      if (!is.null(h) && exists("ts_async_handle_clear", mode = "function")) ts_async_handle_clear(h)
       removeNotification("de_drive_progress")
       out <- tryCatch(de_drive_task$result(), error = function(e) e)
       if (inherits(out, "error")) {
@@ -675,10 +679,16 @@
       }
     } else if (identical(st, "error")) {
       removeNotification("de_drive_progress")
-      err <- tryCatch(de_drive_task$result(), error = function(e) e)
-      msg <- if (inherits(err, "error")) conditionMessage(err)
-             else .tr("le calcul DE a \u00e9chou\u00e9 dans le pool")
-      cell$finish("error", .de_drive_fail(cell$ctx, msg))
+      h <- get0("de_drive_handle", inherits = TRUE)
+      if (!is.null(h) && exists("ts_async_handle_is_cancelled", mode = "function") &&
+          ts_async_handle_is_cancelled(h)) {
+        cell$finish("error", "cancelled by user")
+      } else {
+        err <- tryCatch(de_drive_task$result(), error = function(e) e)
+        msg <- if (inherits(err, "error")) conditionMessage(err)
+               else .tr("le calcul DE a \u00e9chou\u00e9 dans le pool")
+        cell$finish("error", .de_drive_fail(cell$ctx, msg))
+      }
     }
   })
 
@@ -741,13 +751,29 @@
   # rend un mirai. Le corps appelle run_de_core() (tools/pkg_skeleton/R/bulk_helpers.R,
   # préchargé dans les daemons via APP_DAEMON_SOURCE_FILES) : le daemon et le
   # repli synchrone exécutent donc le MÊME code, pas deux copies.
+  de_adhoc_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
   de_adhoc_task <- ExtendedTask$new(function(counts, meta, engine, shrink_lfc, padj_method) {
-    mirai::mirai(
+    m <- mirai::mirai(
       run_de_core(counts, meta, engine, "condition", "GroupA", "GroupB",
                   shrink = shrink_lfc, p_adjust_method = padj_method),
       counts = counts, meta = meta, engine = engine,
       shrink_lfc = shrink_lfc, padj_method = padj_method
     )
+    if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(de_adhoc_handle, m) else m
+  })
+  observe({
+    is_running <- identical(de_drive_task$status(), "running") ||
+                  identical(de_adhoc_task$status(), "running")
+    shinyjs::toggle("btn_cancel_de", condition = is_running)
+  })
+  observeEvent(input$btn_cancel_de, {
+    if (exists("ts_async_handle_cancel", mode = "function")) {
+      ts_async_handle_cancel(de_drive_handle)
+      ts_async_handle_cancel(de_adhoc_handle)
+    }
+    removeNotification("de_drive_progress")
+    removeNotification("de_adhoc_progress")
+    showNotification(.tr("\u26d4 Calcul DE annul\u00e9."), type = "warning", duration = 6)
   })
   # Le résultat ne transporte que le CALCUL : le nom du contraste est une
   # décision d'interface, prise ici, jamais dans le daemon.
@@ -836,15 +862,21 @@
   observeEvent(de_adhoc_task$status(), {
     st <- de_adhoc_task$status()
     if (identical(st, "success")) {
+      h <- get0("de_adhoc_handle", inherits = TRUE)
+      if (!is.null(h) && exists("ts_async_handle_clear", mode = "function")) ts_async_handle_clear(h)
       removeNotification("de_adhoc_progress")
       out <- de_adhoc_task$result()
       ctx <- de_adhoc_ctx()
       if (!is.null(ctx)) .de_adhoc_commit(out, ctx)
     } else if (identical(st, "error")) {
       removeNotification("de_adhoc_progress")
-      showNotification(
-        .tr("Erreur pendant l'analyse ad-hoc — voir le journal. Relancez, ou utilisez 'Reinitialiser les daemons'."),
-        type = "error", duration = 10)
+      h <- get0("de_adhoc_handle", inherits = TRUE)
+      if (!(!is.null(h) && exists("ts_async_handle_is_cancelled", mode = "function") &&
+            ts_async_handle_is_cancelled(h))) {
+        showNotification(
+          .tr("Erreur pendant l'analyse ad-hoc — voir le journal. Relancez, ou utilisez 'Reinitialiser les daemons'."),
+          type = "error", duration = 10)
+      }
     }
   })
 }
