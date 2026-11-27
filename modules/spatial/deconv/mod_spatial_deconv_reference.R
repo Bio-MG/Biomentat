@@ -98,7 +98,7 @@
       ref_state$message     <- NULL
       ref_meta_cols(meta_cols)
       incProgress(0.15, detail = .tr("Termine."))
-      showNotification(.t_fmt(.tr("Référence chargée : {cells} cellules x {gènes} gènes (.{ext})."),
+      showNotification(.t_fmt(.tr("Référence chargée : {cells} cellules x {genes} gènes (.{ext})."),
                               cells = ncol(ref_obj), genes = nrow(ref_obj),
                               ext = if (nzchar(orig_ext)) orig_ext else "?"),
                         type = "message", duration = 5)
@@ -196,7 +196,7 @@
       "loaded" = if (reference_is_ready()) {
         div(class = "alert alert-success", style = "font-size:0.8rem; margin-bottom:4px;",
             bsicons::bs_icon("check-circle"), " ",
-            .t_fmt(.tr("Référence chargée : {cells} cellules x {gènes} gènes."),
+            .t_fmt(.tr("Référence chargée : {cells} cellules x {genes} gènes."),
                    cells = ncol(ref_state$obj), genes = nrow(ref_state$obj)))
       } else {
         div(class = "alert alert-warning", style = "font-size:0.8rem; margin-bottom:4px;",
@@ -399,7 +399,7 @@
         ref_artifact_info(result)
         incProgress(0.1, detail = .tr("Termine."))
         showNotification(.t_fmt(
-          .tr("Référence preparee : {cells} cellules x {gènes} gènes (backend: {backend}).{extra}"),
+          .tr("Référence preparee : {cells} cellules x {genes} gènes (backend: {backend}).{extra}"),
           cells = result$n_cells, genes = result$n_genes, backend = result$backend,
           extra = if (result$n_dropped_rare > 0) sprintf(.tr(" %d cellule(s) trop rare(s) exclue(s)."),
                                                          result$n_dropped_rare) else ""
@@ -418,7 +418,7 @@
     }
     div(class = "alert alert-success", style = "font-size:0.8rem; margin-top:4px;",
         bsicons::bs_icon("check-circle"), " ",
-        .t_fmt(.tr("Prêt : {cells} cellules x {gènes} gènes (backend: {backend}).{extra}"),
+        .t_fmt(.tr("Prêt : {cells} cellules x {genes} gènes (backend: {backend}).{extra}"),
                cells = info$n_cells, genes = info$n_genes, backend = info$backend,
                extra = if (info$n_dropped_rare > 0) sprintf(.tr(" %d cellule(s) exclue(s) (trop rares)."),
                                                             info$n_dropped_rare) else ""))

@@ -1702,7 +1702,7 @@
       "en": "Error: {msg}"
     },
     {
-      "fr": "Référence lue : {cells} cellules x {gènes} gènes — choisissez la colonne 'type cellulaire' puis préparez-la ci-dessous.",
+      "fr": "Référence lue : {cells} cellules x {genes} gènes — choisissez la colonne 'type cellulaire' puis préparez-la ci-dessous.",
       "en": "Reference loaded: {cells} cells x {genes} genes — choose the 'cell type' column then prepare it below."
     },
     {
@@ -1746,7 +1746,7 @@
       "en": "Preparing shared artifact..."
     },
     {
-      "fr": "Référence partagée prete : {cells} cellules x {gènes} gènes — disponible dans Spatial > 3. Deconvolution (RCTD/Label Transfer).",
+      "fr": "Référence partagée prete : {cells} cellules x {genes} gènes — disponible dans Spatial > 3. Deconvolution (RCTD/Label Transfer).",
       "en": "Shared reference ready: {cells} cells x {genes} genes — available in Spatial > 3. Deconvolution (RCTD/Label Transfer)."
     },
     {
@@ -2102,7 +2102,7 @@
       "en": "Preparing reference..."
     },
     {
-      "fr": "Référence chargée : {cells} cellules x {gènes} gènes (.{ext}).",
+      "fr": "Référence chargée : {cells} cellules x {genes} gènes (.{ext}).",
       "en": "Reference loaded: {cells} cells x {genes} genes (.{ext})."
     },
     {
@@ -2110,7 +2110,7 @@
       "en": "1) Prepare the reference (disk)"
     },
     {
-      "fr": "Référence preparee : {cells} cellules x {gènes} gènes (backend: {backend}).{extra}",
+      "fr": "Référence preparee : {cells} cellules x {genes} gènes (backend: {backend}).{extra}",
       "en": "Reference prepared: {cells} cells x {genes} genes (backend: {backend}).{extra}"
     },
     {
@@ -2246,8 +2246,8 @@
       "en": "Combined view (expert mode)"
     },
     {
-      "fr": "5. ROI isolee",
-      "en": "5. Isolated ROI"
+      "fr": "ROI isolée",
+      "en": "Isolated ROI"
     },
     {
       "fr": "Isoler cluster(s)",
@@ -3018,7 +3018,7 @@
       "en": " Compare and jointly integrate several spatial samples already imported (Import > Spatial tab). Integration runs on the in-RAM \"sketches\" (<= max_sketch elements per dataset, never the full-resolution matrices) to stay light on a CPU/32 GB machine."
     },
     {
-      "fr": " Consultez les onglets numerotes (1 a 6) pour explorer/affiner chaque résultat en detail, ou les onglets \"7. Export\" / \"8. Rapport\" pour tout regrouper dans un paquet .zip / script R reproductible / rapport HTML-PDF.",
+      "fr": " Consultez les onglets numerotes (1 a 6) pour explorer/affiner chaque résultat en detail, ou l'onglet \"7. Export & Rapport\" pour tout regrouper dans un paquet .zip / script R reproductible / rapport HTML-PDF.",
       "en": " See the numbered tabs (1 to 6) to explore/refine each result in detail, or the \"7. Export\" / \"8. Report\" tabs to bundle everything into a .zip package / reproducible R script / HTML-PDF report."
     },
     {
@@ -3254,8 +3254,8 @@
       "en": "Load and prepare an annotated scRNA-seq reference ONCE here to reuse it directly in the \"Spatial > 3. Deconvolution\" tab (both RCTD AND Label Transfer), without re-uploading/re-preparing it for each sample or session (as long as the artifact stays on this disk — see session save in the sidebar)."
     },
     {
-      "fr": "Chi2 = %.1f, p = %.4g (%s) — composition %s entre échantillons (seuil 0.05).",
-      "en": "Chi-square = %.1f, p = %.4g (%s) — composition %s across samples (0.05 threshold)."
+      "fr": "Chi2 = %.1f, p %s (%s) — composition %s entre échantillons (seuil 0.05).",
+      "en": "Chi-square = %.1f, p %s (%s) — composition %s across samples (0.05 threshold)."
     },
     {
       "fr": "cible '%s' (%s)",
@@ -3594,7 +3594,7 @@
       "en": "Preparing the reference artifact..."
     },
     {
-      "fr": "Prêt : {cells} cellules x {gènes} gènes (backend: {backend}).{extra}",
+      "fr": "Prêt : {cells} cellules x {genes} gènes (backend: {backend}).{extra}",
       "en": "Ready: {cells} cells x {genes} genes (backend: {backend}).{extra}"
     },
     {
@@ -3642,7 +3642,7 @@
       "en": "Reference — the file could not be converted to a Seurat object."
     },
     {
-      "fr": "Référence chargée : {cells} cellules x {gènes} gènes.",
+      "fr": "Référence chargée : {cells} cellules x {genes} gènes.",
       "en": "Reference loaded: {cells} cells x {genes} genes."
     },
     {
@@ -3650,7 +3650,7 @@
       "en": "Reference missing or unreadable — re-upload the reference file."
     },
     {
-      "fr": "Référence partagée ACTIVE : {cells} cellules x {gènes} gènes (colonne '{col}') — ",
+      "fr": "Référence partagée ACTIVE : {cells} cellules x {genes} gènes (colonne '{col}') — ",
       "en": "ACTIVE shared reference: {cells} cells x {genes} genes (column '{col}') — "
     },
     {
@@ -3658,7 +3658,7 @@
       "en": "shared reference missing or invalid — re-import it from the Import > Spatial tab"
     },
     {
-      "fr": "Référence partagée lue : {cells} cellules x {gènes} gènes.",
+      "fr": "Référence partagée lue : {cells} cellules x {genes} gènes.",
       "en": "Shared reference read: {cells} cells x {genes} genes."
     },
     {
@@ -14928,6 +14928,10 @@
     {
       "fr": "Matériels & Méthodes",
       "en": "Materials & Methods"
+    },
+    {
+      "fr": "Calculez d'abord l'autocorrélation spatiale (Moran's I) avant d'afficher la grille des top SVGs.",
+      "en": "Compute spatial autocorrelation (Moran's I) first before displaying the top SVGs grid."
     }
   ]
 }

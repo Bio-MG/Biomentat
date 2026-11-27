@@ -259,7 +259,7 @@ mod_spatial_pipeline_summary_ui <- function(id) {
     uiOutput(ns("pipeline_summary_ui")),
     div(class = "alert alert-light small mt-2",
         bsicons::bs_icon("compass"),
-        i18n$t(" Consultez les onglets numerotes (1 a 6) pour explorer/affiner chaque résultat en detail, ou les onglets \"7. Export\" / \"8. Rapport\" pour tout regrouper dans un paquet .zip / script R reproductible / rapport HTML-PDF."))
+        i18n$t(" Consultez les onglets numerotes (1 a 6) pour explorer/affiner chaque résultat en detail, ou l'onglet \"7. Export & Rapport\" pour tout regrouper dans un paquet .zip / script R reproductible / rapport HTML-PDF."))
   )
 }
 

@@ -951,7 +951,7 @@ mod_import_spatial_server <- function(id, global_data) {
         shared_ref_state$message <- NULL
         shared_ref_meta_cols(colnames(ref_obj@meta.data))
         incProgress(0.35, detail = .tr("Termine."))
-        showNotification(.t_fmt(.tr("Référence partagée lue : {cells} cellules x {gènes} gènes."),
+        showNotification(.t_fmt(.tr("Référence partagée lue : {cells} cellules x {genes} gènes."),
                                 cells = ncol(ref_obj), genes = nrow(ref_obj)),
                          type = "message", duration = 5)
       })
@@ -971,7 +971,7 @@ mod_import_spatial_server <- function(id, global_data) {
                              msg = shared_ref_state$message %||% .tr("cause inconnue"))),
         "loaded" = div(class = "alert alert-success", style = "font-size:0.8rem;",
                        bsicons::bs_icon("check-circle"), " ",
-                       .t_fmt(.tr("Référence lue : {cells} cellules x {gènes} gènes — choisissez la colonne 'type cellulaire' puis préparez-la ci-dessous."),
+                       .t_fmt(.tr("Référence lue : {cells} cellules x {genes} gènes — choisissez la colonne 'type cellulaire' puis préparez-la ci-dessous."),
                               cells = ncol(shared_ref_state$obj), genes = nrow(shared_ref_state$obj))),
         NULL
       )
@@ -1086,7 +1086,7 @@ mod_import_spatial_server <- function(id, global_data) {
             source_label = input$shared_ref_file$name %||% "reference",
             n_dropped_rare = result$n_dropped_rare, created_at = Sys.time()
           )
-          showNotification(.t_fmt(.tr("Référence partagée prete : {cells} cellules x {gènes} gènes — disponible dans Spatial > 3. Deconvolution (RCTD/Label Transfer)."),
+          showNotification(.t_fmt(.tr("Référence partagée prete : {cells} cellules x {genes} gènes — disponible dans Spatial > 3. Deconvolution (RCTD/Label Transfer)."),
                                    cells = result$n_cells, genes = result$n_genes
           ), type = "message", duration = 8)
         }
@@ -1102,7 +1102,7 @@ mod_import_spatial_server <- function(id, global_data) {
       }
       div(class = "alert alert-success", style = "font-size:0.8rem;",
           bsicons::bs_icon("share-fill"),
-          " ", .t_fmt(.tr("Référence partagée ACTIVE : {cells} cellules x {gènes} gènes (colonne '{col}') — "),
+          " ", .t_fmt(.tr("Référence partagée ACTIVE : {cells} cellules x {genes} gènes (colonne '{col}') — "),
                       cells = format(info$n_cells, big.mark = ","), genes = format(info$n_genes, big.mark = ","),
                       col = info$celltype_col),
           .tr("utilisable directement dans Spatial > 3. Deconvolution."),

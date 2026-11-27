@@ -113,20 +113,24 @@ mod_spatial_multi_ui <- function(id) {
       ),
       nav_panel(
         i18n$t("Composition différentielle"),
-        div(class = "alert alert-light small mt-2 mb-2",
-            i18n$t("Test du Chi2 d'independance (table de contingence dataset x cluster) sur l'intégration conjointe -- repli automatique sur un p simule (2000 replicats) si des effectifs attendus sont trop faibles (< 5). Les residus standardises indiquent QUELS clusters/échantillons s'ecartent le plus de l'independance (|résidu| > ~2 = ecart notable).")),
-        uiOutput(ns("diffcomp_summary_ui")),
-        layout_columns(
-          col_widths = c(6, 6),
-          row_heights = "520px",
-          card(full_screen = TRUE, height = "520px",
-               card_header(i18n$t("Residus standardises (dataset x cluster)")),
-               card_body(class = "p-0", plotOutput(ns("diffcomp_resid_plot"), height = "100%"))),
-          card(full_screen = TRUE, height = "520px",
-               card_header(i18n$t("Proportions par échantillon")),
-               card_body(class = "p-0", plotOutput(ns("diffcomp_prop_plot"), height = "100%")))
-        ),
-        DT::DTOutput(ns("diffcomp_contingency_table"))
+        card_body(
+          fillable = FALSE,
+          div(class = "alert alert-light small mt-2 mb-2",
+              i18n$t("Test du Chi2 d'independance (table de contingence dataset x cluster) sur l'intégration conjointe -- repli automatique sur un p simule (2000 replicats) si des effectifs attendus sont trop faibles (< 5). Les residus standardises indiquent QUELS clusters/échantillons s'ecartent le plus de l'independance (|résidu| > ~2 = ecart notable).")),
+          uiOutput(ns("diffcomp_summary_ui")),
+          layout_columns(
+            col_widths = c(6, 6),
+            fill = FALSE,
+            style = "min-height: min-content;",
+            card(full_screen = TRUE, height = "480px",
+                 card_header(i18n$t("Residus standardises (dataset x cluster)")),
+                 card_body(class = "p-0", plotOutput(ns("diffcomp_resid_plot"), height = "100%"))),
+            card(full_screen = TRUE, height = "480px",
+                 card_header(i18n$t("Proportions par échantillon")),
+                 card_body(class = "p-0", plotOutput(ns("diffcomp_prop_plot"), height = "100%")))
+          ),
+          div(class = "mt-3", DT::DTOutput(ns("diffcomp_contingency_table")))
+        )
       ),
       nav_panel(
         i18n$t("Abondance différentielle (Milo spatial)"),
@@ -394,9 +398,10 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
                     .tr("Calculez d'abord une integration conjointe (bouton \"Lancer l'integration\" dans le panneau lateral).")))
       }
       sig <- if (res$chisq$p_value < 0.05) .tr("SIGNIFICATIVE") else .tr("non significative")
+      p_str <- if (is.na(res$chisq$p_value)) "= NA" else if (res$chisq$p_value < 2.2e-16) "< 2.2e-16" else sprintf("= %.4g", res$chisq$p_value)
       div(class = if (res$chisq$p_value < 0.05) "alert alert-success" else "alert alert-light",
-          sprintf(.tr("Chi2 = %.1f, p = %.4g (%s) — composition %s entre échantillons (seuil 0.05)."),
-                  res$chisq$statistic, res$chisq$p_value, res$chisq$method, sig))
+          sprintf(.tr("Chi2 = %.1f, p %s (%s) — composition %s entre échantillons (seuil 0.05)."),
+                  res$chisq$statistic, p_str, res$chisq$method, sig))
     })
 
     output$diffcomp_resid_plot <- renderPlot({

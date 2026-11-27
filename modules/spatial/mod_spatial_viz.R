@@ -127,13 +127,6 @@ mod_spatial_viz_controls_ui <- function(id) {
       ),
       
       uiOutput(ns("histology_status_ui")),
-      conditionalPanel(
-        condition = sprintf("input['%s'] == true", ns("show_histology")),
-        downloadButton(
-          ns("dl_histology_raw"), i18n$t("\U0001F41B Fond brut (debug PNG)"),
-          class = "btn-sm btn-outline-secondary w-100 mb-1"
-        )
-      ),
       
       div(
         class = "border-top pt-2 mt-2",
@@ -170,33 +163,6 @@ mod_spatial_viz_controls_ui <- function(id) {
         actionButton(ns("btn_add_to_report"), tagList("\u2795 ", i18n$t("Ajouter cette vue au rapport")),
                      class = "btn-sm btn-outline-primary w-100"),
         uiOutput(ns("saved_viz_list_ui"))
-      ),
-      
-      hr(),
-      # v4 (audit step 3.12): DEBUG-ONLY tool, collapsed by default. The
-      # real root cause turned out to be the LOWRES background itself
-      # (undersized/misaligned depending on Seurat version -- see
-      # R/utils_spatial_io.R::extract_histology_image()), now fixed by
-      # reading tissue_hires_image.png + scalefactors_json.json directly
-      # from disk and defaulting to it. This toggle is kept only as an
-      # escape hatch for a dataset/version where that still isn't enough --
-      # it is NOT a permanent correction and should not need to be used in
-      # normal operation. Scoped to the Plotly-rendering outputs only
-      # (spatial_preview_plot, combined_spatial_plot, roi_zoom_plot,
-      # roi_context_plot); PNG export, BANKSY clustering and Moran's I are
-      # never affected by it.
-      tags$details(
-        tags$summary(style = "cursor:pointer; font-size:0.8rem; color:#888;",
-                     i18n$t("Outil de diagnostic (debug) : orientation Plotly")),
-        div(class = "mt-1",
-            checkboxInput(
-              ns("plotly_orient_fix"),
-              i18n$t("Corriger l'orientation dans la vue interactive Plotly"),
-              value = FALSE
-            ),
-            div(class = "text-muted", style = "font-size:0.8rem;",
-                i18n$t("A utiliser seulement si le fond hires choisi ci-dessus semble encore tourne. N'affecte JAMAIS l'export PNG ni le clustering/Moran."))
-        )
       ),
       
       hr(),
@@ -294,7 +260,7 @@ mod_spatial_viz_ui <- function(id) {
       ),
       
       nav_panel(
-        i18n$t("5. ROI isolee"),
+        i18n$t("ROI isolée"),
         
         div(
           class = "mb-3",

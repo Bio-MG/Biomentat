@@ -452,7 +452,7 @@ mod_spatial_qc_ui <- function(id) {
                   column(6, actionButton(ns("btn_svg_grid"), i18n$t("Afficher la grille des top SVGs"),
                                           class = "btn-sm btn-outline-primary mt-4", icon = icon("table-cells")))
                 ),
-                card(full_screen = TRUE, uiOutput(ns("svg_grid_plot_ui"))),
+                card(full_screen = TRUE, card_body(fillable = FALSE, uiOutput(ns("svg_grid_plot_ui")))),
                 hr(),
                 DT::DTOutput(ns("moran_table"))),
 
@@ -824,14 +824,22 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
 
     output$moran_table <- DT::renderDT({
       req(shared_rv$moran_results)
-      ts_datatable(shared_rv$moran_results, page_length = 15L, filename_base = "spatial_qc_moran",
-                   filter = "none", scroll_x = FALSE) |>
+      moran_df <- shared_rv$moran_results
+      if ("moran_i" %in% colnames(moran_df)) {
+        moran_df <- moran_df[order(-moran_df$moran_i, na.last = TRUE), , drop = FALSE]
+      }
+      moran_col_idx <- which(colnames(moran_df) == "moran_i") - 1L
+      ord_opt <- if (length(moran_col_idx) == 1L) list(order = list(list(moran_col_idx, "desc"))) else list()
+      ts_datatable(moran_df, page_length = 15L, filename_base = "spatial_qc_moran",
+                   filter = "none", scroll_x = FALSE, extra_options = ord_opt) |>
         DT::formatRound(c("moran_i", "p_value"), 4)
     })
 
     # ── Top SVGs grid ─────────────────────────────────────────────────────
     svg_grid_long <- eventReactive(input$btn_svg_grid, {
-      req(shared_rv$moran_results, global_data$spatial_obj$sketch, global_data$spatial_obj$coords)
+      validate(need(!is.null(shared_rv$moran_results) && nrow(shared_rv$moran_results) > 0L,
+                    .tr("Calculez d'abord l'autocorrélation spatiale (Moran's I) avant d'afficher la grille des top SVGs.")))
+      req(global_data$spatial_obj$sketch, global_data$spatial_obj$coords)
 
       ord <- order(-shared_rv$moran_results$moran_i)
       top_genes <- utils::head(shared_rv$moran_results$gene[ord], input$n_top_svg)

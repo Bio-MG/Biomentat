@@ -399,10 +399,9 @@ mod_spatial_server <- function(id, global_data) {
       div(
         class = "ts-spatial-progress-ribbon",
         style = paste0(
-          "display:flex;align-items:center;justify-content:space-between;gap:2px;",
+          "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;",
           "font-size:0.7rem;line-height:1.2;background:#f8f9fa;",
-          "border:1px solid #e3e6e8;border-radius:6px;padding:3px 5px;margin-top:4px;",
-          "white-space:nowrap;overflow:hidden;"
+          "border:1px solid #e3e6e8;border-radius:6px;padding:3px 5px;margin-top:4px;"
         ),
         lapply(items, function(it) {
           tip_lbl <- if (isTRUE(it$i18n_key)) .tr(it$label) else it$label
@@ -411,7 +410,7 @@ mod_spatial_server <- function(id, global_data) {
             `data-step` = it$code,
             `data-done` = if (isTRUE(it$done)) "true" else "false",
             title = paste0(tip_lbl, " : ", it$symbol),
-            style = "padding:1px 2px;cursor:default;",
+            style = "padding:1px 2px;cursor:default;white-space:nowrap;",
             it$symbol, it$short
           )
         })
