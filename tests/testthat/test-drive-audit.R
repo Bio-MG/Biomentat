@@ -54,3 +54,24 @@ test_that("P1.3a : ts_drive_tick appelle ts_drive_append_audit sur les 3 sites d
   # 3 sites d'appel dans ts_drive_tick()
   expect_gte(hits, 3L)
 })
+
+test_that("ts_drive_append_audit effectue une rotation .1 au-dela de max_bytes", {
+  skip_if_not_installed("jsonlite")
+  tmp <- tempfile("audit_rot_")
+  dir.create(tmp, recursive = TRUE)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  p <- file.path(tmp, "agent_audit.jsonl")
+
+  ts_drive_append_audit(list(seq = 1L, status = "done", pad = paste(rep("x", 120), collapse = "")),
+                        audit_path = p, max_bytes = 100L)
+  expect_true(file.exists(p))
+  expect_false(file.exists(paste0(p, ".1")))
+
+  ts_drive_append_audit(list(seq = 2L, status = "done"),
+                        audit_path = p, max_bytes = 100L)
+  expect_true(file.exists(paste0(p, ".1")))
+  expect_true(file.exists(p))
+  lines_cur <- readLines(p, warn = FALSE, encoding = "UTF-8")
+  expect_length(lines_cur, 1L)
+  expect_identical(as.integer(jsonlite::fromJSON(lines_cur[[1]])$seq), 2L)
+})

@@ -1975,13 +1975,24 @@ ts_drive_table_descriptor <- function(x, kind = "table", convention = NULL,
 }
 
 
+.ts_drive_audit_env <- new.env(parent = emptyenv())
+
 #' @noRd
-ts_drive_append_audit <- function(entry, audit_path = ts_drive_path("agent_audit.jsonl")) {
+ts_drive_append_audit <- function(entry, audit_path = ts_drive_path("agent_audit.jsonl"),
+                                  max_bytes = 1048576L) {
   tryCatch({
     if (!requireNamespace("jsonlite", quietly = TRUE)) return(invisible(FALSE))
     if (dir.exists(audit_path)) return(invisible(FALSE))
     parent <- dirname(audit_path)
     if (!dir.exists(parent)) dir.create(parent, recursive = TRUE, showWarnings = FALSE)
+    if (file.exists(audit_path) && is.numeric(max_bytes) && is.finite(max_bytes) && max_bytes > 0) {
+      sz <- suppressWarnings(file.info(audit_path)$size)
+      if (is.finite(sz) && sz >= max_bytes) {
+        bak <- paste0(audit_path, ".1")
+        if (file.exists(bak)) unlink(bak)
+        file.rename(audit_path, bak)
+      }
+    }
     payload <- as.list(entry %||% list())
     if (is.null(payload$timestamp) || !nzchar(as.character(payload$timestamp)[1L])) {
       payload$timestamp <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
@@ -4814,7 +4825,8 @@ ts_drive_error_ring_push <- ts_drive_record_error
       errors   = errors,
       snapshot = ts_drive_snapshot(global_data)
     )
-    ts_drive_append_audit(list(
+    .ts_drive_audit_env$last_invalid_sig <- NULL
+  ts_drive_append_audit(list(
       seq       = job$seq,
       status    = wire_status,
       module    = job$module,
@@ -4878,17 +4890,23 @@ ts_drive_error_ring_push <- ts_drive_record_error
   v <- ts_drive_validate_scenario(scn_raw, token, last_seq)
 
   if (identical(v$status, "invalid")) {
-    ts_drive_write_result(if (is.null(v$scenario)) last_seq else v$scenario$seq,
+    inv_seq <- if (is.null(v$scenario)) last_seq else v$scenario$seq
+    inv_sig <- paste(inv_seq %||% "", paste(v$errors %||% character(0), collapse = "|"), sep = "::")
+    ts_drive_write_result(inv_seq,
                           "invalid", NA_character_, out$armed,
                           errors = v$errors, warnings = v$warnings,
                           snapshot = ts_drive_snapshot(global_data))
-    ts_drive_append_audit(list(
-      seq    = if (is.null(v$scenario)) last_seq else v$scenario$seq,
-      status = "invalid",
-      module = if (!is.null(v$scenario)) v$scenario$module else NA_character_,
-      action = if (!is.null(v$scenario)) v$scenario$action else NA_character_,
-      errors = v$errors
-    ))
+    if (!identical(.ts_drive_audit_env$last_invalid_sig, inv_sig)) {
+      .ts_drive_audit_env$last_invalid_sig <- NULL
+  ts_drive_append_audit(list(
+        seq    = inv_seq,
+        status = "invalid",
+        module = if (!is.null(v$scenario)) v$scenario$module else NA_character_,
+        action = if (!is.null(v$scenario)) v$scenario$action else NA_character_,
+        errors = v$errors
+      ))
+      .ts_drive_audit_env$last_invalid_sig <- inv_sig
+    }
     out$consumed <- TRUE
     out$new_scenario <- TRUE
     # `invalid` is CONSUMED but deliberately NOT reported as an error badge:
@@ -4934,6 +4952,7 @@ ts_drive_error_ring_push <- ts_drive_record_error
       ts_drive_export_descriptor
     }
   )
+  .ts_drive_audit_env$last_invalid_sig <- NULL
   ts_drive_append_audit(list(
     seq       = scn$seq,
     status    = res$status,
