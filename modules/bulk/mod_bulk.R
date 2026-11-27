@@ -521,7 +521,7 @@ mod_bulk_server <- function(id, global_data) {
           "display:flex;align-items:center;justify-content:space-between;gap:2px;",
           "font-size:0.7rem;line-height:1.2;background:#f8f9fa;",
           "border:1px solid #e3e6e8;border-radius:6px;padding:3px 5px;margin-top:4px;",
-          "white-space:nowrap;overflow:hidden;"
+          "flex-wrap:wrap;"
         ),
         lapply(items, function(it) {
           tip_lbl <- if (isTRUE(it$i18n_key)) .tr(it$label) else it$label
