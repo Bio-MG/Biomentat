@@ -103,7 +103,7 @@
                                      label = NULL, width = NULL)
     btn <- shiny::actionButton(ns(paste0("btn_load_ds_", id)),
                                label = tr("Charger"),
-                               class = "btn-outline-primary btn-sm")
+                               class = "btn-outline-primary btn-sm text-nowrap")
     loadable <- identical(e$status, "valid")
     if (!loadable) {
       # AC3 : désactivation RÉELLE au markup — attribut HTML `disabled` nu,
@@ -119,15 +119,23 @@
     nsamp <- e$checks$experimental_design$n_samples
     if (is.null(nsamp)) nsamp <- e$checks$matrix_semantics$n_samples
     nsamp_txt <- if (is.null(nsamp) || length(nsamp) != 1L || is.na(nsamp)) "" else as.character(nsamp)
+    meta_parts <- c(
+      if (nzchar(espece)) espece,
+      if (nzchar(mtype)) mtype,
+      if (nzchar(nsamp_txt)) paste0(nsamp_txt, " ", tr("échantillon(s)"))
+    )
     row <- shiny::tags$tr(
-      shiny::tags$td(checkbox),
-      shiny::tags$td(id),
-      shiny::tags$td(espece),
-      shiny::tags$td(mtype),
-      shiny::tags$td(nsamp_txt),
-      shiny::tags$td(.bulk_format_ds_status_badge(e$status)),
-      shiny::tags$td(raison),
-      shiny::tags$td(btn)
+      shiny::tags$td(class = "ts-ds-col-chk", checkbox),
+      shiny::tags$td(
+        shiny::tags$strong(id),
+        if (length(meta_parts)) shiny::tags$div(class = "ts-ds-meta", paste(meta_parts, collapse = " \u00b7 "))
+      ),
+      shiny::tags$td(
+        class = "ts-ds-col-status",
+        .bulk_format_ds_status_badge(e$status),
+        if (nzchar(raison)) shiny::tags$div(class = "ts-ds-reason", raison)
+      ),
+      shiny::tags$td(class = "ts-ds-col-action", btn)
     )
     out[[id]] <- list(row = row, button = btn, checkbox = checkbox,
                       loadable = loadable)
@@ -602,17 +610,12 @@ mod_import_bulk_ui <- function(id) {
             i18n$t("Datasets découverts"),
             value = "panel_datasets",
             icon = icon("folder-open"),
-            helpText(i18n$t("Déposez des datasets conformes biomentat-exchange/v1 dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
-            div(class = "d-flex align-items-center gap-2 mb-2",
+            tags$details(class = "ts-import-details",
+              tags$summary(i18n$t("Formats acceptés — détails")),
+              helpText(i18n$t("Déposez des datasets conformes biomentat-exchange/v1 dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic."))),
+            div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
                 actionButton(ns("btn_scan_datasets"), i18n$t("Scanner le répertoire"),
                              class = "btn-outline-secondary btn-sm"),
-                # MULTI-SELECTOR (2026-11-13) : chargement par LOT des datasets
-                # cochés dans la table de scan — un seul actionButton statique ;
-                # libellé « Charger la sélection (N) » + état désactivé tant
-                # qu'aucune case n'est cochée, via le motif shinyjs existant
-                # (observe + toggleState/html, bloc btn_load).
-                actionButton(ns("btn_load_selected"), .tr_plain("Charger la sélection"),
-                             class = "btn-outline-primary btn-sm"),
                 uiOutput(ns("datasets_dir_txt"))
             ),
             if (exists("dataset_dirs_options_ui", mode = "function")) dataset_dirs_options_ui(ns, i18n)
@@ -633,6 +636,7 @@ mod_import_bulk_ui <- function(id) {
       ),
       
       card(
+        fill = FALSE,
         card_header(i18n$t("Résumé des Données Bulk")),
         # O15 (2026-10-27) : grille fluide .bulk-kpi-grid (règle injectée sur
         # my_theme via bs_add_rules) remplace layout_columns — les 4 KPI ne
@@ -641,19 +645,19 @@ mod_import_bulk_ui <- function(id) {
           value_box(title = i18n$t("Échantillons"),
                     value   = textOutput(ns("nb_samples")),
                     showcase = bsicons::bs_icon("grid-3x3"),
-                    theme   = "primary"),
+                    theme   = "primary", fill = FALSE),
           value_box(title = i18n$t("Gènes"),
                     value   = textOutput(ns("nb_genes")),
                     showcase = bsicons::bs_icon("diagram-3"),
-                    theme   = "secondary"),
+                    theme   = "secondary", fill = FALSE),
           value_box(title = i18n$t("Variables Métadonnées"),
                     value   = textOutput(ns("nb_metadata_vars")),
                     showcase = bsicons::bs_icon("tags"),
-                    theme   = "info"),
+                    theme   = "info", fill = FALSE),
           value_box(title = i18n$t("Statut"),
                     value   = textOutput(ns("status_obj")),
                     showcase = bsicons::bs_icon("check-circle"),
-                    theme   = "light")
+                    theme   = "light", fill = FALSE)
         ),
         # B3-A (round 5, 2026-10-28) : badge PERSISTANT de concordance
         # counts ↔ métadonnées. La garde historique (.validate_design,
@@ -662,22 +666,31 @@ mod_import_bulk_ui <- function(id) {
         # métadonnée — ce badge laisse une trace durable, re-rendue à chaque
         # invalidation de global_data$bulk_obj.
         uiOutput(ns("concordance_badge")),
-        # O15 : confinement vertical conservateur de la console (max-height
-        # défini sur my_theme ; IMPORT-05 reste NON VÉRIFIÉ navigateur).
         card_body(
-          div(class = "bulk-console-scroll",
-            h5(i18n$t("Console de Log"), class = "text-muted"),
-            verbatimTextOutput(ns("console_log"), placeholder = TRUE)
-          )
+          fillable = FALSE,
+          tags$details(class = "ts-import-details", open = NA,
+            tags$summary(i18n$t("Console de Log")),
+            div(class = "ts-import-log-pre",
+                verbatimTextOutput(ns("console_log"), placeholder = TRUE)))
         )
       ),
 
       card(
+        fill = FALSE,
         card_header(i18n$t("Datasets découverts")),
-        helpText(i18n$t("Déposez des datasets conformes biomentat-exchange/v1 dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
-        div(class = "d-flex align-items-center gap-2 mb-2",
+        tags$details(class = "ts-import-details",
+          tags$summary(i18n$t("Formats acceptés — détails")),
+          helpText(i18n$t("Déposez des datasets conformes biomentat-exchange/v1 dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic."))),
+        div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
             actionButton(ns("btn_scan_datasets_main"), i18n$t("Scanner le répertoire"),
                          class = "btn-outline-secondary btn-sm"),
+            # MULTI-SELECTOR (2026-11-13) : chargement par LOT des datasets
+            # cochés dans la table de scan — un seul actionButton statique ;
+            # libellé « Charger la sélection (N) » + état désactivé tant
+            # qu'aucune case n'est cochée, via le motif shinyjs existant
+            # (observe + toggleState/html, bloc btn_load).
+            actionButton(ns("btn_load_selected"), .tr_plain("Charger la sélection"),
+                         class = "btn-outline-primary btn-sm"),
             actionButton(ns("btn_load_demo"), i18n$t("\U0001F3AF Charger la d\u00e9mo"),
                          class = "btn-outline-info btn-sm")),
         uiOutput(ns("datasets_table_ui")),
@@ -1536,14 +1549,15 @@ mod_import_bulk_server <- function(id, global_data) {
                         .tr("Aucun dataset découvert — cliquez sur « Scanner le répertoire ».")))
       }
       rows <- .bulk_datasets_table_rows(sc, ns, .tr)
-      tags$table(class = "table table-sm table-striped align-middle",
-        tags$thead(tags$tr(
-          # MULTI-SELECTOR (2026-11-13) : colonne de sélection en tête —
-          # même convention que les en-têtes existants (.tr repli sur la clé).
-          lapply(c("☑", "Identifiant", "Espèce", "Type", "Échantillons", "État", "Raison", "Charger"),
-                 function(h) tags$th(.tr(h)))
+      shiny::tags$table(
+        class = "table table-sm table-hover align-middle mb-0 ts-ds-table",
+        shiny::tags$thead(shiny::tags$tr(
+          shiny::tags$th(class = "ts-ds-col-chk", ""),
+          shiny::tags$th("Dataset"),
+          shiny::tags$th(class = "ts-ds-col-status", .tr("Statut")),
+          shiny::tags$th(class = "ts-ds-col-action", "")
         )),
-        tags$tbody(lapply(rows, function(r) r$row))
+        shiny::tags$tbody(lapply(rows, function(r) r$row))
       )
     })
 

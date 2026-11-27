@@ -13,67 +13,71 @@
 
 mod_geo_ui <- function(id) {
   ns <- NS(id)
-  tagList(
-    h4(i18n$t("Source publique (GEO)"), class = "mt-0 mb-3"),
+  layout_sidebar(
+    sidebar = sidebar(
+      width = 400,
+      title = i18n$t("Source publique (GEO)"),
 
-    # LOT 6A (V1.x UX): orientation — GEO is a data SOURCE for Bulk/SC, not a
-    # 4th analysis modality.
-    div(class = "alert alert-info", style = "font-size:0.8rem;",
-        bsicons::bs_icon("info-circle"), " ",
-        i18n$t("GEO est une source de données publique (Bulk ou Single-Cell), pas une modalité d'analyse : importez ici, puis traitez vos données dans les onglets Analyse Bulk RNA ou Analyse Single-Cell.")),
+      # LOT 6A (V1.x UX): orientation — GEO is a data SOURCE for Bulk/SC, not a
+      # 4th analysis modality.
+      div(class = "alert alert-info", style = "font-size:0.8rem;",
+          bsicons::bs_icon("info-circle"), " ",
+          i18n$t("GEO est une source de données publique (Bulk ou Single-Cell), pas une modalité d'analyse : importez ici, puis traitez vos données dans les onglets Analyse Bulk RNA ou Analyse Single-Cell.")),
 
-    # LOT 4A (V1.x UX): GEO feeds the Bulk analysis — mapping stays there;
-    # remind + native jump to the existing Bulk "0. Mapping IDs" panel.
-    div(class = "alert alert-light", style = "font-size:0.8rem;",
-        bsicons::bs_icon("info-circle"), " ",
-        i18n$t("Identifiants non-symboles (Ensembl, Entrez, sondes Affymetrix) ? Le mapping d'IDs est disponible à l'étape 0 de l'analyse.")),
-    actionButton(ns("goto_mapping"), i18n$t("Aller au mapping des IDs"),
-                 class = "btn-outline-secondary btn-sm w-100 mb-2", icon = icon("arrow-right")),
+      # LOT 4A (V1.x UX): GEO feeds the Bulk analysis — mapping stays there;
+      # remind + native jump to the existing Bulk "0. Mapping IDs" panel.
+      div(class = "alert alert-light", style = "font-size:0.8rem;",
+          bsicons::bs_icon("info-circle"), " ",
+          i18n$t("Identifiants non-symboles (Ensembl, Entrez, sondes Affymetrix) ? Le mapping d'IDs est disponible à l'étape 0 de l'analyse.")),
+      actionButton(ns("goto_mapping"), i18n$t("Aller au mapping des IDs"),
+                   class = "btn-outline-secondary btn-sm w-100 mb-2", icon = icon("arrow-right")),
 
-    radioButtons(
-      ns("mode"), label = i18n$t("Mode d'import"),
-      choices = stats::setNames(c("online", "offline"),
-                                c(.tr_plain("Accession GEO (téléchargement automatique)"),
-                                  .tr_plain("Fichiers locaux (hors-ligne)"))),
-      selected = "online", inline = TRUE
-    ),
-
-    # ── Online mode ──────────────────────────────────────────────────────────
-    conditionalPanel(
-      condition = sprintf("input['%s'] == 'online'", ns("mode")),
-
-      fluidRow(
-        column(6,
-          textInput(ns("accession"), i18n$t("Accession GEO (GSExxx)"),
-                    placeholder = "ex: GSE52778")
-        ),
-        column(3, br(),
-          actionButton(ns("btn_fetch"), i18n$t("Télécharger"),
-                       icon = icon("download"), class = "btn-primary mt-1")
-        )
+      radioButtons(
+        ns("mode"), label = i18n$t("Mode d'import"),
+        choices = stats::setNames(c("online", "offline"),
+                                  c(.tr_plain("Accession GEO (téléchargement automatique)"),
+                                    .tr_plain("Fichiers locaux (hors-ligne)"))),
+        selected = "online", inline = TRUE
       ),
 
-      uiOutput(ns("ui_suppl_selector")),
-      uiOutput(ns("ui_online_status"))
+      # ── Online mode ──────────────────────────────────────────────────────────
+      conditionalPanel(
+        condition = sprintf("input['%s'] == 'online'", ns("mode")),
+
+        textInput(ns("accession"), i18n$t("Accession GEO (GSExxx)"),
+                  placeholder = "ex: GSE52778"),
+        actionButton(ns("btn_fetch"), i18n$t("Télécharger"),
+                     icon = icon("download"), class = "btn-primary w-100 mb-2"),
+
+        uiOutput(ns("ui_suppl_selector"))
+      ),
+
+      # ── Offline mode ─────────────────────────────────────────────────────────
+      conditionalPanel(
+        condition = sprintf("input['%s'] == 'offline'", ns("mode")),
+
+        fileInput(ns("file_counts"),
+                  i18n$t("Fichier de counts (tsv/csv/txt/xlsx)"),
+                  accept = c(".tsv", ".csv", ".txt", ".xlsx"),
+                  buttonLabel = i18n$t("Parcourir...")),
+
+        fileInput(ns("file_meta"),
+                  i18n$t("Fichier de métadonnées (optionnel) — series_matrix.txt ou csv/tsv"),
+                  accept = c(".txt", ".csv", ".tsv", ".gz"),
+                  buttonLabel = i18n$t("Parcourir..."))
+      )
     ),
 
-    # ── Offline mode ─────────────────────────────────────────────────────────
-    conditionalPanel(
-      condition = sprintf("input['%s'] == 'offline'", ns("mode")),
-
-      fileInput(ns("file_counts"),
-                i18n$t("Fichier de counts (tsv/csv/txt/xlsx)"),
-                accept = c(".tsv", ".csv", ".txt", ".xlsx"),
-                buttonLabel = i18n$t("Parcourir...")),
-
-      fileInput(ns("file_meta"),
-                i18n$t("Fichier de métadonnées (optionnel) — series_matrix.txt ou csv/tsv"),
-                accept = c(".txt", ".csv", ".tsv", ".gz"),
-                buttonLabel = i18n$t("Parcourir..."))
-    ),
-
-    uiOutput(ns("ui_preview")),
-    uiOutput(ns("ui_confirm"))
+    card(
+      fill = FALSE,
+      card_header(i18n$t("Aperçu et validation GEO")),
+      card_body(
+        fillable = FALSE,
+        uiOutput(ns("ui_online_status")),
+        uiOutput(ns("ui_preview")),
+        uiOutput(ns("ui_confirm"))
+      )
+    )
   )
 }
 

@@ -273,39 +273,43 @@ mod_import_spatial_ui <- function(id) {
       ),
       
       card(
+        fill = FALSE,
         card_header(i18n$t("Resume de l'objet spatial charge")),
         layout_columns(
+          fill = FALSE,
           value_box(title = i18n$t("Spots / Cellules (total disque)"), value = textOutput(ns("nb_total")),
-                    showcase = bsicons::bs_icon("grid-3x3"), theme = "primary"),
+                    showcase = bsicons::bs_icon("grid-3x3"), theme = "primary", fill = FALSE),
           value_box(title = i18n$t("Sketch (RAM)"), value = textOutput(ns("nb_sketch")),
-                    showcase = bsicons::bs_icon("cpu"), theme = "secondary"),
+                    showcase = bsicons::bs_icon("cpu"), theme = "secondary", fill = FALSE),
           value_box(title = i18n$t("Gènes"), value = textOutput(ns("nb_genes")),
-                    showcase = bsicons::bs_icon("diagram-3"), theme = "info"),
+                    showcase = bsicons::bs_icon("diagram-3"), theme = "info", fill = FALSE),
           value_box(title = i18n$t("Statut"), value = textOutput(ns("status_obj")),
-                    showcase = bsicons::bs_icon("check-circle"), theme = "light")
+                    showcase = bsicons::bs_icon("check-circle"), theme = "light", fill = FALSE)
         ),
-        # FIX 2026-11-08 (feedback opérateur « Console de Log trop serrée ») :
-        # la carte Résumé et la carte « Référence scRNA-seq partagee (RCTD /
-        # Label Transfer) » sont deux fill-items du même layout_sidebar — la
-        # seconde (header long + alerte + fileInput) écrasait le pre de la
-        # console à quelques dizaines de px. Hauteur utile garantie + scroll :
-        # le pre reste lisible quelle que soit la place que prend la carte
-        # RCTD (fix purement CSS/inline, aucune logique).
-        card_body(h5(i18n$t("Console de Log"), class = "text-muted"),
-                  div(style = "height:240px; overflow-y:auto; white-space:pre-wrap;",
-                      verbatimTextOutput(ns("console_log"), placeholder = TRUE)))
+        card_body(
+          fillable = FALSE,
+          tags$details(class = "ts-import-details", open = NA,
+            tags$summary(i18n$t("Console de Log")),
+            div(class = "ts-import-log-pre",
+                verbatimTextOutput(ns("console_log"), placeholder = TRUE)))
+        )
       ),
 
       card(
+        fill = FALSE,
         card_header(i18n$t("Datasets découverts")),
-        helpText(i18n$t("Déposez des dossiers Visium ou des fichiers spatiaux (.rds, .h5ad, .h5) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
-        div(class = "d-flex align-items-center gap-2 mb-2",
+        tags$details(class = "ts-import-details",
+          tags$summary(i18n$t("Formats acceptés — détails")),
+          helpText(i18n$t("Déposez des dossiers Visium ou des fichiers spatiaux (.rds, .h5ad, .h5) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic."))),
+        div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
             actionButton(ns("btn_scan_datasets"), i18n$t("Scanner le répertoire"),
                          class = "btn-outline-secondary btn-sm"),
             actionButton(ns("btn_load_demo"), i18n$t("\U0001F3AF Charger la d\u00e9mo"),
                          class = "btn-outline-info btn-sm"),
             uiOutput(ns("datasets_dir_txt"))),
-        if (exists("dataset_dirs_options_ui", mode = "function")) dataset_dirs_options_ui(ns, i18n),
+        if (exists("dataset_dirs_options_ui", mode = "function")) tags$details(class = "ts-import-details",
+          tags$summary(i18n$t("Dossiers sauvegardés")),
+          dataset_dirs_options_ui(ns, i18n)),
         uiOutput(ns("datasets_table_ui"))
       ),
 
@@ -318,16 +322,20 @@ mod_import_spatial_ui <- function(id) {
       # une option SUPPLEMENTAIRE, proposee automatiquement des qu'une
       # reference partagee existe (voir son radio "Source de la référence").
       card(
+        fill = FALSE,
         card_header(i18n$t("Référence scRNA-seq partagée (RCTD / Label Transfer)")),
-        div(class = "alert alert-light", style = "font-size:0.8rem;",
-            bsicons::bs_icon("info-circle"),
-            " ", i18n$t("Chargez et preparez UNE FOIS une reference scRNA-seq annotee ici pour la reutiliser directement dans l'onglet \"Spatial > 3. Deconvolution\" (RCTD ET Label Transfer), sans avoir a la re-uploader/re-preparer a chaque echantillon ou a chaque session (tant que l'artefact reste sur ce disque — voir sauvegarde de session dans le panneau lateral).")),
-        fileInput(ns("shared_ref_file"), i18n$t("Fichier référence (.rds Seurat, .h5ad, .h5, .loom)"),
-                  accept = c(".rds", ".h5ad", ".h5", ".loom", ".rda", ".RData"),
-                  buttonLabel = i18n$t("Parcourir...")),
-        uiOutput(ns("shared_ref_status_badge_ui")),
-        uiOutput(ns("shared_ref_celltype_col_ui")),
-        uiOutput(ns("shared_ref_artifact_status_ui"))
+        card_body(
+          fillable = FALSE,
+          div(class = "alert alert-light", style = "font-size:0.8rem;",
+              bsicons::bs_icon("info-circle"),
+              " ", i18n$t("Chargez et preparez UNE FOIS une reference scRNA-seq annotee ici pour la reutiliser directement dans l'onglet \"Spatial > 3. Deconvolution\" (RCTD ET Label Transfer), sans avoir a la re-uploader/re-preparer a chaque echantillon ou a chaque session (tant que l'artefact reste sur ce disque — voir sauvegarde de session dans le panneau lateral).")),
+          fileInput(ns("shared_ref_file"), i18n$t("Fichier référence (.rds Seurat, .h5ad, .h5, .loom)"),
+                    accept = c(".rds", ".h5ad", ".h5", ".loom", ".rda", ".RData"),
+                    buttonLabel = i18n$t("Parcourir...")),
+          uiOutput(ns("shared_ref_status_badge_ui")),
+          uiOutput(ns("shared_ref_celltype_col_ui")),
+          uiOutput(ns("shared_ref_artifact_status_ui"))
+        )
       )
     )
   )
@@ -1277,31 +1285,41 @@ mod_import_spatial_server <- function(id, global_data) {
         nm <- names(sc_res)[i]
         en <- sc_res[[i]]
         bid <- names(mp)[match(nm, unlist(mp))]
+        st <- as.character(en$status %||% "")
+        fmt <- en$format %||% "unknown"
+        rsn <- en$raison %||% ""
+        status_badge <- if (identical(st, "valid")) {
+          tags$span(class = "badge bg-success", "\U0001F7E2 valid")
+        } else if (st %in% c("warning", "partial")) {
+          tags$span(class = "badge bg-warning text-dark", paste("\U0001F7E1", st))
+        } else if (identical(st, "empty")) {
+          tags$span(class = "badge bg-secondary", "\u26AA empty")
+        } else if (nzchar(st)) {
+          tags$span(class = "badge bg-danger", paste("\U0001F534", st))
+        } else ""
         tags$tr(
           tags$td(tags$strong(nm)),
-          tags$td(en$format %||% "unknown"),
-          tags$td({
-            st <- as.character(en$status %||% "")
-            if (identical(st, "valid")) {
-              tags$span(class = "badge bg-success", "\U0001F7E2 valid")
-            } else if (st %in% c("warning", "partial")) {
-              tags$span(class = "badge bg-warning text-dark", paste("\U0001F7E1", st))
-            } else if (identical(st, "empty")) {
-              tags$span(class = "badge bg-secondary", "\u26AA empty")
-            } else if (nzchar(st)) {
-              tags$span(class = "badge bg-danger", paste("\U0001F534", st))
-            } else ""
-          }),
-          tags$td(if (identical(en$status, "valid") && !is.na(bid)) {
-            actionButton(ns(bid), .tr("Charger"), class = "btn-outline-primary btn-sm")
-          } else {
-            tags$span(class = "small text-muted", en$raison %||% "-")
-          })
+          tags$td(class = "ts-ds-col-format",
+                  tags$span(class = "badge bg-light text-dark border", fmt)),
+          tags$td(class = "ts-ds-col-status",
+                  status_badge,
+                  if (nzchar(rsn)) tags$div(class = "ts-ds-reason", rsn)),
+          tags$td(class = "ts-ds-col-action",
+                  if (identical(en$status, "valid") && !is.na(bid)) {
+                    actionButton(ns(bid), .tr("Charger"), class = "btn-outline-primary btn-sm text-nowrap")
+                  } else {
+                    tags$span(class = "small text-muted", "\u2014")
+                  })
         )
       })
       tags$table(
-        class = "table table-sm table-hover mb-0",
-        tags$thead(tags$tr(tags$th("Dataset"), tags$th(.tr("Format")), tags$th(.tr("Statut")), tags$th(""))),
+        class = "table table-sm table-hover align-middle mb-0 ts-ds-table",
+        tags$thead(tags$tr(
+          tags$th("Dataset"),
+          tags$th(class = "ts-ds-col-format", .tr("Format")),
+          tags$th(class = "ts-ds-col-status", .tr("Statut")),
+          tags$th(class = "ts-ds-col-action", "")
+        )),
         tags$tbody(rows)
       )
     })

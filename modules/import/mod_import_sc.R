@@ -280,26 +280,30 @@
     id <- ids[i]
     e <- scan[[id]]
     btn_id <- paste0("btn_load_ds_", i)
-    btn <- shiny::actionButton(
-      ns(btn_id),
-      label = tr("Charger"),
-      class = "btn-outline-primary btn-sm"
-    )
     loadable <- identical(e$status, "valid")
-    if (!loadable) {
-      btn <- shiny::tagAppendAttributes(btn, disabled = NA)
-    }
     fmt_txt <- if (is.null(e$format) || is.na(e$format)) "" else e$format
     nsamp_txt <- if (is.null(e$n_samples) || length(e$n_samples) != 1L || is.na(e$n_samples)) "0" else as.character(e$n_samples)
     st_txt <- if (is.null(e$status) || is.na(e$status)) "" else e$status
     rsn_txt <- if (is.null(e$raison) || is.na(e$raison)) "" else e$raison
+    btn <- shiny::actionButton(
+      ns(btn_id),
+      label = tr("Charger"),
+      class = "btn-outline-primary btn-sm text-nowrap"
+    )
+    if (!loadable) {
+      btn <- shiny::tagAppendAttributes(btn, disabled = NA)
+    }
     row <- shiny::tags$tr(
-      shiny::tags$td(.sc_utf8(id)),
-      shiny::tags$td(fmt_txt),
-      shiny::tags$td(nsamp_txt),
-      shiny::tags$td(.sc_format_ds_status_badge(st_txt)),
-      shiny::tags$td(rsn_txt),
-      shiny::tags$td(btn)
+      shiny::tags$td(
+        shiny::tags$strong(.sc_utf8(id)),
+        shiny::tags$div(class = "ts-ds-meta", paste0(nsamp_txt, " ", tr("échantillon(s)")))
+      ),
+      shiny::tags$td(class = "ts-ds-col-format",
+                     shiny::tags$span(class = "badge bg-light text-dark border", fmt_txt)),
+      shiny::tags$td(class = "ts-ds-col-status",
+                     .sc_format_ds_status_badge(e$status),
+                     if (nzchar(rsn_txt)) shiny::tags$div(class = "ts-ds-reason", .sc_utf8(rsn_txt))),
+      shiny::tags$td(class = "ts-ds-col-action", btn)
     )
     out[[id]] <- list(row = row, button = btn, loadable = loadable,
                       btn_id = btn_id, id = id)
@@ -449,6 +453,7 @@ mod_import_sc_ui <- function(id) {
         )
       ),
       card(
+        fill = FALSE,
         card_header(i18n$t("Résumé de l'objet chargé")),
         layout_columns(
           fill = FALSE,
@@ -468,14 +473,22 @@ mod_import_sc_ui <- function(id) {
         # V1.x UX multi-échantillons : confirmation visuelle immédiate que les
         # échantillons sont reconnus comme entités distinctes (>= 2 orig.ident).
         uiOutput(ns("multisample_summary_ui")),
-        card_body(h5(i18n$t("Console de Log"), class = "text-muted"),
-                  verbatimTextOutput(ns("console_log"), placeholder = TRUE))
+        card_body(
+          fillable = FALSE,
+          tags$details(class = "ts-import-details", open = NA,
+            tags$summary(i18n$t("Console de Log")),
+            div(class = "ts-import-log-pre",
+                verbatimTextOutput(ns("console_log"), placeholder = TRUE)))
+        )
       ),
 
       card(
+        fill = FALSE,
         card_header(i18n$t("Datasets découverts")),
-        helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/genes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic.")),
-        div(class = "d-flex align-items-center gap-2 mb-2",
+        tags$details(class = "ts-import-details",
+          tags$summary(i18n$t("Formats acceptés — détails")),
+          helpText(i18n$t("Déposez des dossiers 10X (matrix.mtx + barcodes.tsv + features/genes.tsv) ou des fichiers SC (.rds, .h5, .h5ad, .loom) dans le répertoire, puis scannez : rien n'est lu au démarrage et rien n'est chargé sans votre clic."))),
+        div(class = "d-flex flex-wrap align-items-center gap-2 mb-2",
             actionButton(ns("btn_scan_datasets_main"), i18n$t("Scanner le répertoire"),
                          class = "btn-outline-secondary btn-sm"),
             actionButton(ns("btn_load_demo"), i18n$t("\U0001F3AF Charger la d\u00e9mo"),
@@ -1239,12 +1252,15 @@ mod_import_sc_server <- function(id, global_data) {
                         .tr("Aucun dataset découvert — cliquez sur « Scanner le répertoire ».")))
       }
       rows <- .sc_datasets_table_rows(sc, ns, .tr)
-      tags$table(class = "table table-sm table-striped align-middle",
-        tags$thead(tags$tr(
-          lapply(c("Identifiant", "Format", "Échantillons", "État", "Raison", "Charger"),
-                 function(h) tags$th(.tr(h)))
+      shiny::tags$table(
+        class = "table table-sm table-hover align-middle mb-0 ts-ds-table",
+        shiny::tags$thead(shiny::tags$tr(
+          shiny::tags$th("Dataset"),
+          shiny::tags$th(class = "ts-ds-col-format", .tr("Format")),
+          shiny::tags$th(class = "ts-ds-col-status", .tr("Statut")),
+          shiny::tags$th(class = "ts-ds-col-action", "")
         )),
-        tags$tbody(lapply(rows, function(r) r$row))
+        shiny::tags$tbody(lapply(rows, function(r) r$row))
       )
     })
 

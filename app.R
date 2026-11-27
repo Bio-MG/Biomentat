@@ -126,8 +126,9 @@ source("tools/pkg_skeleton/R/dataset_directory.R")
 # consommé par mod_import_bulk aux 3 sites .warn_if_transformed_bulk.
 source("tools/pkg_skeleton/R/dataset_health.R")
 # PK-1 PACKS (fiche docs/proposals/PROPOSAL_PACKS_ECOSYSTEM_2026-11-09.md §3,
-# jalon PK-1) : lecteur PUR des manifest.json de packs (data_sc/packs/<pack>/,
-# décision D2 — zone utilisateur, même philosophie que datasets/) — validation
+# jalon PK-1) : lecteur PUR des manifest.json de packs (datasets/packs/<pack>/,
+# décision D2 — zone utilisateur, même philosophie que les catalogues
+# datasets/ ; 2026-11-27 : ex-data_sc/packs/) — validation
 # stricte + refus honnêtes classés (packs_error, chaque refus dit POURQUOI),
 # scan passif STRICTEMENT lecture seule d'UNE profondeur (motif
 # dataset_directory.R), registre session pur (motif sc_multi.R). ZÉRO nouvelle
@@ -438,6 +439,7 @@ ui_static <- page_navbar(
   # resize utile) et demande le même modèle sur Single-Cell et Bulk. Les
   # trois modules retournent layout_sidebar en enfant UNIQUE de leur
   # nav_panel (BULK-7 : jamais de tagList) → la chaîne fill est respectée.
+  #
   fillable = c("tab_spatial", "tab_sc", "tab_bulk"),
 
   title = "Biomentat v1.0 - Multi-Omics Platform",
@@ -498,6 +500,25 @@ ui_static <- page_navbar(
     # badge drive rendent un contenu réel, celui-ci reste visible, simplement
     # sans espace réservé au-dessus du tab-content.
     tags$style(HTML("main.bslib-page-main.bslib-gap-spacing { gap: 0; }")),
+    # Harmonised Import dataset discovery table (.ts-ds-table) & collapsible
+    # helpers (.ts-import-details) — structured 4-column table without horizontal
+    # scrollbar, matching the Spatial layout across SC, Bulk, Spatial, and GEO.
+    tags$style(HTML(paste0(
+      ".ts-ds-table { table-layout: fixed; width: 100%; margin-bottom: 0; font-size: 0.875rem; } ",
+      ".ts-ds-table th, .ts-ds-table td { word-break: break-word; overflow-wrap: anywhere; vertical-align: middle; padding: 0.45rem 0.5rem; } ",
+      ".ts-ds-table .ts-ds-col-chk { width: 36px; text-align: center; } ",
+      ".ts-ds-table .ts-ds-col-chk .form-group, ",
+      ".ts-ds-table .ts-ds-col-chk .checkbox, ",
+      ".ts-ds-table .ts-ds-col-chk .form-check { margin: 0; padding: 0; display: flex; justify-content: center; } ",
+      ".ts-ds-table .ts-ds-col-format { width: 18%; } ",
+      ".ts-ds-table .ts-ds-col-status { width: 26%; } ",
+      ".ts-ds-table .ts-ds-col-action { width: 112px; text-align: right; white-space: nowrap; } ",
+      ".ts-ds-meta { font-size: 0.78rem; color: var(--bs-secondary-color); line-height: 1.3; margin-top: 2px; } ",
+      ".ts-ds-reason { font-size: 0.76rem; color: var(--bs-danger-text-emphasis, #842029); margin-top: 2px; line-height: 1.25; } ",
+      "details.ts-import-details { margin: 4px 0 8px 0; } ",
+      "details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color: var(--bs-secondary-color); user-select: none; margin-bottom: 4px; } ",
+      ".ts-import-log-pre pre.shiny-text-output { max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-bottom: 0; }"
+    ))),
     # Chantier 6 : auto-expire 15 s des notifications persistantes. Les 411
     # sites showNotification restent INTACTS — le timer client clique le bouton
     # close des persistantes (elles en ont une) ; les auto-expirantes (duration
@@ -793,6 +814,14 @@ ui_static <- page_navbar(
 
               icon = icon("braille"),
 
+              # 2026-11-27 : values EXPLICITES et stables — les auto-values
+              # (tab-XXXX-N, aléatoires par boot) rendaient le fillable du
+              # page_navbar inopérant sur ces 4 panneaux (le pane ne recevait
+              # JAMAIS html-fill-item → colonne non bornée → scroll de
+              # colonne). data-value change : le saut mod_sc.R suit (même
+              # mécanique .sc_root_tab_js, valeur mise à jour).
+              value = "tab_import_sc",
+
               mod_import_sc_ui("import_sc")),
 
 
@@ -800,6 +829,8 @@ ui_static <- page_navbar(
     nav_panel(i18n$t("RNA Bulk"),
 
               icon = icon("table"),
+
+              value = "tab_import_bulk",
 
               mod_import_bulk_ui("import_bulk")),
 
@@ -809,6 +840,8 @@ ui_static <- page_navbar(
 
               icon = icon("map"),
 
+              value = "tab_import_spatial",
+
               mod_import_spatial_ui("import_spatial")),
 
     # LOT 6A (revised per user 2026-09-05): GEO stays labelled as a public
@@ -816,6 +849,8 @@ ui_static <- page_navbar(
     nav_panel(i18n$t("Source publique (GEO)"),
 
               icon = icon("database"),
+
+              value = "tab_import_geo",
 
               mod_geo_ui("geo")) ##ajout verif
 
@@ -1024,7 +1059,7 @@ server <- function(input, output, session) {
   global_data$drive_registry <- new.env(parent = emptyenv())
 
   # ── PACKS (PK-1, fiche docs/proposals/PROPOSAL_PACKS_ECOSYSTEM_2026-11-09.md §3) ──
-  # Scan des packs au démarrage de la session — data_sc/packs/*/manifest.json,
+  # Scan des packs au démarrage de la session — datasets/packs/*/manifest.json,
   # STRICTEMENT lecture seule (décision D2 ; motif AC2 dataset_directory.R).
   # Un manifest invalide = refus ISOLÉ dans packs_refusals, porteur du
   # « pourquoi » (état classé packs_error + message) — JAMAIS un crash

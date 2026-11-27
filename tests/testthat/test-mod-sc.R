@@ -391,8 +391,10 @@ test_that("1E : la carte porte le contenu arbitré O28(b) — pourquoi + voie r�
   expect_match(src, "Ouvrir les M\u00e9tadonn\u00e9es", fixed = TRUE)
   # CTA deep-link import : saut racine par le sélecteur BS5 STABLE data-value
   # (nav_select("main_nav") est un no-op depuis un module — makeScope préfixe
-  # sendInputMessage ; shinyjs n'est pas activé dans app.R).
-  expect_match(src, '.sc_root_tab_js("Single-Cell")', fixed = TRUE)
+  # sendInputMessage ; shinyjs n'est pas activé dans app.R). 2026-11-27 : la
+  # value du pane import SC est devenue explicite "tab_import_sc" (fill
+  # chaîne du page_navbar — mesure app.R), la valeur du saut suit.
+  expect_match(src, '.sc_root_tab_js("tab_import_sc")', fixed = TRUE)
   expect_match(src, 'data-value', fixed = TRUE)
   # CTA design in-module (accordéon de CETTE sidebar) :
   expect_match(src, 'values = "0_metadata"', fixed = TRUE)

@@ -12946,6 +12946,14 @@
       "en": "No library pack installed — drop a folder into datasets/packs/ (active next session)."
     },
     {
+      "fr": "Formats acceptés — détails",
+      "en": "Accepted formats — details"
+    },
+    {
+      "fr": "Dossiers sauvegardés",
+      "en": "Saved folders"
+    },
+    {
       "fr": "Packs : sélectionnez au moins une librairie.",
       "en": "Packs: select at least one library."
     },
@@ -15184,6 +15192,10 @@
     {
       "fr": "📄 Cette page n'est pas la session pilotée (le drive pilote un autre onglet).",
       "en": "📄 This page is not the driven session (drive is piloting another tab)."
+    },
+    {
+      "fr": "Aperçu et validation GEO",
+      "en": "GEO preview and validation"
     }
   ]
 }

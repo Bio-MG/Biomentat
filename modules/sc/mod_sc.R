@@ -1373,7 +1373,7 @@ mod_sc_server <- function(id, global_data) {
             tags$li(.tr("Validez le plan dans « 0.5 Métadonnées — condition / réplicat » (table design éditable) : le design validé débloque les analyses DA de cet onglet."))),
           fluidRow(
             column(6, tags$a(href = "#", class = "btn btn-primary w-100",
-                             onclick = .sc_root_tab_js("Single-Cell"),
+                             onclick = .sc_root_tab_js("tab_import_sc"),
                              .tr("📥 Importer des échantillons (multi-échantillons)")),
                    div(class = "small text-muted mt-1",
                        .tr("Ouvre l'onglet « Import Données » → Single-Cell."))),
@@ -1386,8 +1386,10 @@ mod_sc_server <- function(id, global_data) {
     # (shiny:::ShinySession$public_methods$makeScope — mesuré), shinyjs n'est
     # PAS activé (aucun useShinyjs dans app.R) et l'ancre bslib est aléatoire
     # par boot — l'activation passe donc par un onclick minimal visant le
-    # sélecteur BS5 STABLE `data-value` (mesuré : data-value="Single-Cell"
-    # sur le lien d'import, app.R:490). Le CTA design est, lui, IN-MODULE
+    # sélecteur BS5 STABLE `data-value`. 2026-11-27 : le pane import SC porte
+    # DÉSORMAIS la value explicite "tab_import_sc" (auto-values bslib
+    # tab-XXXX-N aléatoires rendaient le fillable du page_navbar inopérant —
+    # mesure app.R). Le CTA design est, lui, IN-MODULE
     # (accordéon de CETTE sidebar) — accordion_panel_open préfixé correctement.
     .sc_root_tab_js <- function(value) {
       sprintf(paste0("var l=document.querySelector('#main_nav [data-value=\"%s\"]');",
