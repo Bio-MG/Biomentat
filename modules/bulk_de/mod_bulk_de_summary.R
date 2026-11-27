@@ -180,13 +180,31 @@
             r$test_method, r$n_genes_tested, n_sig, r$n_transcripts_tested)
   })
 
+  .format_dtu_display_df <- function(df) {
+    if (!is.data.frame(df)) return(df)
+    out <- df
+    cn <- colnames(out)
+    cn[cn == "ExonID"] <- "TranscriptID"
+    cn[cn == "exon.F"] <- "tx.F"
+    colnames(out) <- cn
+    num_cols <- vapply(out, is.numeric, logical(1L))
+    for (col_nm in names(out)[num_cols]) {
+      if (col_nm %in% c("P.Value", "FDR", "PValue")) {
+        out[[col_nm]] <- signif(out[[col_nm]], 3L)
+      } else if (!col_nm %in% c("NExons")) {
+        out[[col_nm]] <- round(out[[col_nm]], 4L)
+      }
+    }
+    out
+  }
+
   output$dtu_gene_table <- renderDT({
     r <- req(dtu_res_rv())
-    ts_datatable(r$gene_table, page_length = 15L, filename_base = "bulk_dtu_genes")
+    ts_datatable(.format_dtu_display_df(r$gene_table), page_length = 15L, filename_base = "bulk_dtu_genes")
   })
 
   output$dtu_tx_table <- renderDT({
     r <- req(dtu_res_rv())
-    ts_datatable(r$transcript_table, page_length = 15L, filename_base = "bulk_dtu_transcripts")
+    ts_datatable(.format_dtu_display_df(r$transcript_table), page_length = 15L, filename_base = "bulk_dtu_transcripts")
   })
 }

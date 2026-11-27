@@ -405,10 +405,10 @@ if (I18N_AVAILABLE) .ts_dt_set_language(i18n)
 
 #' Named-placeholder interpolation for translated templates.
 #' Usage: .t_fmt(global_data$i18n$t("✓ {n} gènes retenus."), n = 42)
-.t_fmt <- function(template, ...) {
+.t_fmt <- function(.template, ...) {
   vals <- list(...)
   for (nm in names(vals)) {
-    template <- gsub(paste0("{", nm, "}"), format(vals[[nm]]), template, fixed = TRUE)
+    .template <- gsub(paste0("{", nm, "}"), format(vals[[nm]]), .template, fixed = TRUE)
   }
   # P0-4 (fix 2026-11-08) : les notifications formatées arrivaient au client
   # avec les accents en NUL (« anterieur b\024 revalidez » — REPORT_BULK
@@ -418,7 +418,7 @@ if (I18N_AVAILABLE) .ts_dt_set_language(i18n)
   # « unknown ». enc2utf8() déclare explicitement l'UTF-8 (octets inchangés
   # si déjà UTF-8, transcodage fidèle si latin1) -> le JSON part en \uXXXX.
   # Défense en profondeur : le launcher force déjà fr_FR.UTF-8 (P1-21).
-  enc2utf8(template)
+  enc2utf8(.template)
 }
 
 #' Translation-function factory for pure helpers (plot/report builders).

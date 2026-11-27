@@ -13,12 +13,12 @@ suppressPackageStartupMessages(library(shiny))
     txt <- paste(as.character(x), collapse = "")
     gsub("<[^>]+>", "", txt)
   }
-  e$.t_fmt <- function(template, ...) {
+  e$.t_fmt <- function(.template, ...) {
     vals <- list(...)
     for (nm in names(vals)) {
-      template <- gsub(paste0("{", nm, "}"), format(vals[[nm]]), template, fixed = TRUE)
+      .template <- gsub(paste0("{", nm, "}"), format(vals[[nm]]), .template, fixed = TRUE)
     }
-    template
+    .template
   }
   record_call <- function(fn, inputId, label = NULL, choices = NULL, selected = NULL) {
     captured[[length(captured) + 1L]] <<- list(

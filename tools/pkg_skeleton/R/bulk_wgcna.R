@@ -376,6 +376,7 @@ bulk_wgcna_prepare_traits <- function(metadata, candidate_cols = NULL) {
       class = "bulk_wgcna_error", state = "no_traits"))
   }
   out <- as.data.frame(keep, stringsAsFactors = FALSE)
+  if (!is.null(rownames(metadata))) rownames(out) <- rownames(metadata)
   list(traits = out, dropped = dropped, warnings = warnings)
 }
 
@@ -424,7 +425,7 @@ bulk_wgcna_module_trait <- function(module_result, traits) {
   common <- intersect(rownames(mes), rownames(traits))
   if (length(common) < 3L) {
     stop(errorCondition(sprintf(
-      "bulk_wgcna_module_trait() : moins de 3 échantillons communs MEs/traits (%d).",
+      "bulk_wgcna_module_trait() : moins de 3 \u00e9chantillons communs MEs/traits (%d).",
       length(common)),
       class = "bulk_wgcna_error", state = "invalid_input"))
   }

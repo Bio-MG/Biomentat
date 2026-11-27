@@ -335,7 +335,9 @@ mod_bulk_report_server <- function(id, global_data, shared_rv) {
         # artefact. SP-FIND3 : un ré-import purge les résultats (epoch) — la
         # ligne retombe sur « Prêt » d'elle-même, elle ne survit pas à un état
         # qui ne produit plus ce rapport.
-        shared_rv$last_report <- list(name = basename(file),
+        out_name <- paste0("rapport_bulk_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".",
+                           switch(input$report_format, html = "html", pdf = "pdf", both = "zip"))
+        shared_rv$last_report <- list(name = out_name,
                                       kind = .tr("Rapport bulk"),
                                       at   = format(Sys.time(), "%H:%M:%S"))
       }
@@ -412,7 +414,7 @@ mod_bulk_report_server <- function(id, global_data, shared_rv) {
                                  file.path(tmp_dir, "metadata.rds")),
                  mode = "cherry-pick")
         # Chantier 7 : registre live — même règle que dl_report.
-        shared_rv$last_report <- list(name = basename(file),
+        shared_rv$last_report <- list(name = paste0("analyse_bulk_", script_stamp, ".zip"),
                                       kind = .tr("Script R"),
                                       at   = format(Sys.time(), "%H:%M:%S"))
       }
@@ -424,6 +426,11 @@ mod_bulk_report_server <- function(id, global_data, shared_rv) {
         lang <- if (identical(tolower(global_data$language %||% "fr"), "en")) "en" else "fr"
         draft <- build_methods_draft(shared_rv, lang = lang)
         writeLines(draft$markdown, file, useBytes = TRUE)
+        shared_rv$last_report <- list(
+          name = paste0("materiels_methodes_bulk_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".md"),
+          kind = .tr("Mat\u00e9riels & M\u00e9thodes"),
+          at   = format(Sys.time(), "%H:%M:%S")
+        )
       }
     )
 
@@ -431,7 +438,7 @@ mod_bulk_report_server <- function(id, global_data, shared_rv) {
       filename = function() paste0("biomentat_audit_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".qmd"),
       content = function(file) {
         ts_drive_export_audit_qmd(out_path = file, format = "qmd")
-        shared_rv$last_report <- list(name = basename(file),
+        shared_rv$last_report <- list(name = paste0("biomentat_audit_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".qmd"),
                                       kind = .tr("Audit Quarto"),
                                       at   = format(Sys.time(), "%H:%M:%S"))
       }
@@ -449,15 +456,33 @@ mod_bulk_report_server <- function(id, global_data, shared_rv) {
         n_raw <- nrow(raw_cnt)
         n_flt <- if (!is.null(shared_rv$filtered_counts)) min(nrow(shared_rv$filtered_counts), n_raw) else n_raw
         n_vst <- if (!is.null(shared_rv$vst_mat)) min(nrow(shared_rv$vst_mat), n_flt) else n_flt
+        step_vec <- c("Raw Features", "Filtered Counts", "VST Matrix")
+        n_vec    <- c(n_raw, n_flt, n_vst)
+        rsn_vec  <- c("Initial matrix", "Low-count filter", "VST normalization")
+        ac <- shared_rv$active_contrast
+        de_df <- if (!is.null(ac) && nzchar(ac) && is.list(shared_rv$contrasts)) shared_rv$contrasts[[ac]] else NULL
+        if (is.data.frame(de_df) && nrow(de_df) > 0L) {
+          n_tested <- min(nrow(de_df), n_vst)
+          padj_t <- shared_rv$padj_thresh %||% 0.05
+          lfc_t  <- shared_rv$lfc_thresh  %||% 1
+          n_sig <- if (all(c("padj", "log2FoldChange") %in% colnames(de_df))) {
+            min(sum(de_df$padj < padj_t & abs(de_df$log2FoldChange) > lfc_t, na.rm = TRUE), n_tested)
+          } else {
+            0L
+          }
+          step_vec <- c(step_vec, "DE Tested", "DE Significant")
+          n_vec    <- c(n_vec, n_tested, n_sig)
+          rsn_vec  <- c(rsn_vec, paste0("Contrast: ", ac), sprintf("|log2FC| > %g & padj < %g", lfc_t, padj_t))
+        }
         steps <- data.frame(
-          step = c("Raw Features", "Filtered Counts", "VST Matrix"),
-          n_remaining = c(n_raw, n_flt, n_vst),
-          reason = c("Initial matrix", "Low-count filter", "VST normalization"),
+          step = step_vec,
+          n_remaining = n_vec,
+          reason = rsn_vec,
           stringsAsFactors = FALSE
         )
         df <- build_attrition_table(steps, unit = "genes")
         utils::write.csv(df, file, row.names = FALSE)
-        shared_rv$last_report <- list(name = basename(file),
+        shared_rv$last_report <- list(name = paste0("attrition_bulk_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
                                       kind = .tr("Attrition cohorte"),
                                       at   = format(Sys.time(), "%H:%M:%S"))
       }

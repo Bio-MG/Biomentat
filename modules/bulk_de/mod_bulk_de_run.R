@@ -357,6 +357,20 @@
     shared_rv$de_bypass <- ctx$bypass_info
     helpers$register_contrast(ctx$cname, res, engine = ctx$engine)
     shared_rv$active_contrast <- ctx$cname
+    if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+      provenance_append(shared_rv, new_provenance_entry(
+        analysis_id = paste0("bulk-de-", ctx$cname, "-", format(Sys.time(), "%Y%m%d%H%M%S")),
+        method = ctx$engine %||% "deseq2",
+        parameters = list(
+          contrast = ctx$cname,
+          condition_col = ctx$condition_col,
+          lfc_thresh = ctx$lfc_thresh,
+          padj_thresh = ctx$padj_thresh,
+          padj_method = ctx$padj_method %||% "BH"
+        ),
+        dataset = shared_rv$filtered_counts
+      ))
+    }
     if (!is.null(out$dds)) {
       helpers$remember_padj_ctx(ctx$cname, out$dds, ctx$condition_col,
                                 ctx$group_target, ctx$group_ref,
@@ -742,6 +756,17 @@
     res <- out$res
     helpers$register_contrast(ctx$cname, res, engine = ctx$engine)
     shared_rv$active_contrast <- ctx$cname
+    if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+      provenance_append(shared_rv, new_provenance_entry(
+        analysis_id = paste0("bulk-de-adhoc-", ctx$cname, "-", format(Sys.time(), "%Y%m%d%H%M%S")),
+        method = ctx$engine %||% "deseq2",
+        parameters = list(
+          contrast = ctx$cname,
+          padj_method = ctx$padj_method %||% "BH"
+        ),
+        dataset = shared_rv$filtered_counts
+      ))
+    }
     # STAT-Q1 : le dds revient du daemon avec le résultat, donc le recalcul
     # « live » de padj reste disponible sans réajuster le modèle.
     if (!is.null(out$dds)) {

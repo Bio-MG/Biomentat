@@ -37,12 +37,12 @@ if (!exists(".tr", envir = globalenv()))
 if (!exists(".tr_plain", envir = globalenv()))
   assign(".tr_plain", function(key) key, envir = globalenv())
 if (!exists(".t_fmt", envir = globalenv()))
-  assign(".t_fmt", function(template, ...) {
+  assign(".t_fmt", function(.template, ...) {
     vals <- list(...)
     for (nm in names(vals)) {
-      template <- gsub(paste0("{", nm, "}"), format(vals[[nm]]), template, fixed = TRUE)
+      .template <- gsub(paste0("{", nm, "}"), format(vals[[nm]]), .template, fixed = TRUE)
     }
-    template
+    .template
   }, envir = globalenv())
 suppressPackageStartupMessages(library(shiny))
 

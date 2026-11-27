@@ -221,7 +221,8 @@ create_bulk_shared_state <- function() {
     main_tabs_current = NULL,
     # écrit dynamiquement par le pipeline auto (mod_bulk.R) en mode exploratoire
     # sans réplicat ; déclaré ici pour que la purge couvre un champ du schéma
-    de_bypass = NULL
+    de_bypass = NULL,
+    provenance = list()
   )
 }
 
@@ -248,7 +249,7 @@ bulk_shared_result_fields <- function() {
     # Chantier 7 (2026-11-08) : registre live du dernier export — SP-FIND3 :
     # après ré-import (purge epoch) le rapport ne correspond plus à l'état,
     # la ligne retombe sur « Prêt » au lieu de mentir.
-    "last_report")
+    "last_report", "provenance")
 }
 
 #' Purger les champs résultats d'un état partagé Bulk

@@ -31,7 +31,7 @@ test_that("bulk_shared_result_fields couvre tout slot résultat écrit par un mo
       "wgcna_power", "wgcna_modules", "signature_scores", "pattern_result",
       "dose_result", "survival_km", "survival_cox",
       "de_bypass",
-      "last_report")
+      "last_report", "provenance")
   )
 })
 

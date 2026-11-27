@@ -271,6 +271,14 @@ mod_bulk_wgcna_output_ui <- function(id) {
       tryCatch({
         pw <- bulk_wgcna_pick_power(shared_rv$vst_mat, n_top = input$wgcna_n_genes)
         shared_rv$wgcna_power <- pw
+        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+          provenance_append(shared_rv, new_provenance_entry(
+            analysis_id = paste0("bulk-wgcna-power-", format(Sys.time(), "%Y%m%d%H%M%S")),
+            method = pw$provenance$method %||% "WGCNA::pickSoftThreshold",
+            parameters = list(n_genes_used = pw$n_genes_used, chosen_power = pw$chosen$power),
+            dataset = shared_rv$vst_mat
+          ))
+        }
         # Stockage récapitulatif côté bulk_obj (traçabilité de session).
         bo <- global_data$bulk_obj
         if (!is.list(bo$wgcna)) bo$wgcna <- list()
@@ -335,6 +343,14 @@ mod_bulk_wgcna_output_ui <- function(id) {
         md <- bulk_wgcna_build_modules(shared_rv$vst_mat, power = power,
                                        n_top = input$wgcna_n_genes)
         shared_rv$wgcna_modules <- md
+        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+          provenance_append(shared_rv, new_provenance_entry(
+            analysis_id = paste0("bulk-wgcna-modules-", format(Sys.time(), "%Y%m%d%H%M%S")),
+            method = md$provenance$method %||% "WGCNA::blockwiseModules",
+            parameters = list(power = md$power, n_modules = md$n_modules, n_genes_used = md$n_genes_used),
+            dataset = shared_rv$vst_mat
+          ))
+        }
         bo <- global_data$bulk_obj
         if (!is.list(bo$wgcna)) bo$wgcna <- list()
         bo$wgcna$modules <- list(power = md$power, n_modules = md$n_modules,
@@ -425,7 +441,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
         error = function(e) {
           ggplot2::ggplot() +
             ggplot2::annotate("text", x = 1, y = 1,
-                              label = paste(.tr("Erreur:"), conditionMessage(e)), color = "red") +
+                              label = paste(.tr("Erreur:"), enc2utf8(conditionMessage(e))), color = "red") +
             ggplot2::theme_void()
         }
       )

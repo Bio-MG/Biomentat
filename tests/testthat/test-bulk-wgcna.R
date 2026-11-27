@@ -85,6 +85,7 @@ test_that("préparation des traits : numériques gardés, binaires codés 0/1, m
                      batch3 = rep(c("b1", "b2", "b3"), length.out = 20),
                      note = c("a", "b", NA, "", "d"))
   prep <- bulk_wgcna_prepare_traits(meta)
+  expect_identical(rownames(prep$traits), rownames(meta))
   expect_setequal(colnames(prep$traits), c("age", "sex"))
   expect_setequal(prep$dropped, c("batch3", "note"))
   expect_identical(sort(unique(prep$traits$sex)), c(0, 1))

@@ -116,4 +116,8 @@ test_that("build_tx2gene auto-detects ENST, versioned ENST, RefSeq, and rejects 
     build_tx2gene(c("7157", "672", "1956"), source = "auto"),
     class = "bulk_dtu_error"
   )
+  expect_error(
+    build_tx2gene(c("TP53", "ACACA", "BRCA1"), source = "auto"),
+    class = "bulk_dtu_error"
+  )
 })

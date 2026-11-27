@@ -866,6 +866,15 @@ mod_bulk_server <- function(id, global_data) {
         shared_rv$filtered_counts <- filtered; shared_rv$dds_blind <- dds_b
         shared_rv$vst_mat         <- vst_m
         shared_rv$contrasts <- list(); shared_rv$active_contrast <- NULL
+        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+          provenance_append(shared_rv, new_provenance_entry(
+            analysis_id = paste0("bulk-ap-vst-", format(Sys.time(), "%Y%m%d%H%M%S")),
+            method = "DESeq2::vst",
+            parameters = list(min_count = input$ap_min_count, min_samples = input$ap_min_samples,
+                              n_genes_kept = nrow(filtered), n_samples = ncol(filtered)),
+            dataset = filtered
+          ))
+        }
         log(.t_fmt(.tr("\u2713 {n} g\u00e8nes \u00d7 {m} \u00e9chantillons"), n = nrow(filtered), m = ncol(filtered)))
 
         lvls <- names(tab)
@@ -941,6 +950,20 @@ mod_bulk_server <- function(id, global_data) {
           log(.t_fmt(.tr("\u2713 {n} sig. ({a} vs {b})"),
                      n = sum(res$padj < input$ap_padj & abs(res$log2FoldChange) > input$ap_lfc, na.rm=TRUE),
                      a = grp_target, b = grp_ref))
+        }
+        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+          provenance_append(shared_rv, new_provenance_entry(
+            analysis_id = paste0("bulk-ap-de-", format(Sys.time(), "%Y%m%d%H%M%S")),
+            method = if (bypass) "edger" else input$ap_engine,
+            parameters = list(
+              condition_col = cond_col,
+              n_contrasts = length(shared_rv$contrasts),
+              pairwise = isTRUE(pairwise_mode),
+              lfc_thresh = input$ap_lfc,
+              padj_thresh = input$ap_padj
+            ),
+            dataset = filtered
+          ))
         }
 
         # B1-F (§2.4, round 5) : le bloc pathway ci-dessous itère sur TOUS les
@@ -1030,6 +1053,18 @@ mod_bulk_server <- function(id, global_data) {
                      s = if (identical(input$ap_pathway_mode, "gsea")) " (GSEA)" else ""))
         } else if (isTRUE(input$ap_run_pathway)) {
           log(.tr("\u26a0\ufe0f Pathway : aucun pathway enrichi sur l'ensemble des contrastes."))
+        }
+        if (!is.null(shared_rv$pathway_results) &&
+            exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+          provenance_append(shared_rv, new_provenance_entry(
+            analysis_id = paste0("bulk-ap-pathway-", format(Sys.time(), "%Y%m%d%H%M%S")),
+            method = paste0("pathway_", shared_rv$pathway_mode %||% "ora"),
+            parameters = list(
+              db = shared_rv$pathway_db %||% input$ap_pathway_db,
+              n_terms = nrow(shared_rv$pathway_results)
+            ),
+            dataset = shared_rv$vst_mat
+          ))
         }
 
         # ── B1-F : étapes optionnelles OPT-IN (défaut FALSE dans la modal) ───

@@ -14924,6 +14924,10 @@
     {
       "fr": "Fichier .rds non Seurat.",
       "en": "Non-Seurat .rds file."
+    },
+    {
+      "fr": "Matériels & Méthodes",
+      "en": "Materials & Methods"
     }
   ]
 }

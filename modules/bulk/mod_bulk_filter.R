@@ -471,6 +471,19 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
         shared_rv$filtered_counts <- filtered
         shared_rv$dds_blind       <- dds_blind
         shared_rv$vst_mat         <- vst_mat
+        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+          provenance_append(shared_rv, new_provenance_entry(
+            analysis_id = paste0("bulk-filter-vst-", format(Sys.time(), "%Y%m%d%H%M%S")),
+            method = "DESeq2::vst",
+            parameters = list(
+              min_count = input$min_count,
+              min_samples = input$min_samples,
+              n_genes_kept = nrow(filtered),
+              n_samples = ncol(filtered)
+            ),
+            dataset = filtered
+          ))
+        }
         # STAT-S1 : nouvelle référence pristine. Toute correction de batch
         # précédente devient caduque (elle portait sur un autre jeu de gènes).
         bc_pristine(list(counts = filtered, vst = vst_mat))

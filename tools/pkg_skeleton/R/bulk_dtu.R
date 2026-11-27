@@ -199,7 +199,7 @@ run_bulk_dtu <- function(counts,
     test_method,
     Simes = "Simes",
     F = "gene",
-    t = "exon"
+    t = "Simes"
   )
 
   gene_table <- edgeR::topSpliceDGE(sp, test = top_test, number = Inf)
@@ -273,6 +273,10 @@ summarize_dtu_gene <- function(dtu_res, gene_id) {
   if (frac("^uc[0-9a-z]{6,}$") >= 0.2) return("ucsc")
   if (frac("^ENS(MUS)?G[0-9]{6,}$") >= 0.2) return("gene_ensembl")
   if (frac("^[0-9]+$") >= 0.5) return("gene_entrez")
+  if (frac("^[A-Za-z][A-Za-z0-9._-]*$") >= 0.5 &&
+      !any(grepl("^(ENST|ENSMUST|NM_|NR_|XM_|XR_|uc[0-9a-z]{6,})", base_ids, perl = TRUE))) {
+    return("gene_symbol")
+  }
   "unknown"
 }
 
@@ -355,9 +359,9 @@ build_tx2gene <- function(counts,
   id_kind <- .detect_tx_id_kind(tx_ids)
 
   if (identical(source, "auto")) {
-    if (id_kind %in% c("gene_ensembl", "gene_entrez")) {
+    if (id_kind %in% c("gene_ensembl", "gene_entrez", "gene_symbol")) {
       stop(.stop(
-        "Gene-level IDs detected (ENSG/Entrez). DTU requires transcript-level counts (>= 2 isoforms per gene, e.g. ENST, ENSMUST, NM_, or uc IDs)."
+        "Gene-level IDs detected (ENSG/Entrez/Gene Symbol). DTU requires transcript-level counts (>= 2 isoforms per gene, e.g. ENST, ENSMUST, NM_, or uc IDs)."
       ))
     }
     effective_source <- switch(
