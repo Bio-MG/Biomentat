@@ -4,15 +4,15 @@
 > **Ancrage vérité** : `HEAD = d80371e` · mesuré le **2026-11-19 22:02** (`QC/status_census.md`) · branche `main` · `MODE BOOST` actif (Q7/O25).
 > **Règle d'or** : en cas de contradiction entre cette proposition et `docs/STATUS.md` ou l'arbre git, **l'arbre et `docs/STATUS.md` font foi**. Aucune écriture sur `docs/ROADMAP.md`, `docs/STATUS.md`, `docs/agent/HANDOFF.md`, `docs/agent/DECISIONS.md` ni sur le code n'est exécutée par cette passe.
 
-### Instantané d'avancement des vagues (`2026-11-27`, suite `UI_UX_SCIENTIFIC_AUDIT_2026-11-27.md` + `agent_audit.jsonl`)
+### Instantané d'avancement des vagues (`2026-12-01`, clôture Waves 0–4)
 
 | Vague | État | Avancement | Fait notable (mesuré) | Ouvert / Restant |
 |---|---|---:|---|---|
-| **Wave 0** | `IN PROGRESS` | ~95 % | W0.1 ledger (`status_ledger.py`), W0.2 sharded `N=6` (`8780f0a`), `HANDOFF.md` (53 l. ≤ 120), `LICENSE` GPL-3 / `README.md` alignés, `ROOT_HYGIENE` #4/#8 clos, 11 liens `docs/` corrigés (`audit_doc_refs.py` = 0 erreur live `docs/`), `O41` gèle relocalisation ~13,7 Go & URL GitHub privé | GO opérateur requis : `.RData`/`.Rhistory` racine, `BILAN` `N=6` frontière |
-| **Wave 1** | `NEARLY DONE` | ~99 % | W1.1–W1.4 code + correctifs P0/P1 & UX/Layout de `UI_UX_SCIENTIFIC_AUDIT_2026-11-27.md` (`ab87304`, `c7a57ef`, `9c90c85`, `aeef468`, `2195855`, `a43dad9`, `340311e`, `a069f3b`, `7518cb4`, `1ed00d2`, `ab6f70a`, `8caad7d`, `14585e0`, `ccdae88`) + utilitaire hygiène zombies `tools/cleanup_zombie_r.R` livrés | Gate visuel live scVelo/H1 & re-vérification visuelle post-correctifs |
-| **Wave 2** | `NEARLY DONE` | ~90 % | W2.1–W2.4 + hooks de base `BK-01` (`e32bcb5`), `BK-03` import (`6631328`), `BK-04` FeaturePlot (`3aa4e8d`) livrés | Extensions optionnelles (GO) : `run_generic_omics_de()` côté DE, `BK-01`/`BK-04` cross-domaine ; `VISUAL_RENDER_EXPORT` (`NO TOUCH`) & `Q6/GOV-4` (post-v1.0) gelés |
-| **Wave 3** | `IN PROGRESS` | ~65 % | `#10 biomentat-dtu` & `BK-05..14` livrés | SOTA Bench Session #2 (`PROPOSAL_SOTA_BENCH_V2_2026-11-21.md`) & `DESCRIPTION` racine |
-| **Wave 4** | `IN PROGRESS` | ~90 % | `tx2gene` (`c0d3183`), `BK-30..33`, Import multi-fichiers (`e593391`), MCP `B1/B3/B8` (`e0389fb`) + `B2/B4/B5/B6/B7/B12/C1-C3/C6-C8/C13` (`test-mcp-blind-spots.R`), audit P0/P1 & UX, dédup/rotation `agent_audit.jsonl` livrés | MCP `B10 run_dtu`, `C5` redaction contrat & bench BPCells ON |
+| **Wave 0** | `DONE` | 100 % | `.RData`/`.Rhistory` racine nettoyés, `BILAN N=6` **429/429 VERT** (`failed=0 passed=23825 error=0 skipped=14`, `caf8b43`), `check_status_claims.R` 0 désaccord, `status_ledger.py` 0 finding, `O41` gèle relocalisation ~13,7 Go & URL GitHub privé | — (push sur instruction opérateur) |
+| **Wave 1** | `DONE` | 100 % | W1.1–W1.4, correctifs P0/P1 & UX/Layout, `tools/cleanup_zombie_r.R`, gates visuels live 2–4 PASS (`8090` : H1 stress, scVelo opt-in, Rareté/DA/3 domaines) | 1 `TypeError` JS console initial-load (`shiny.min.js:10`) noté |
+| **Wave 2** | `DONE` | 100 % | W2.1–W2.4, `BK-01`/`BK-03`/`BK-04`, `mirai::stop_mirai()`, et `run_generic_omics_de()` câblé dans Bulk DE & daemons (`812d900`) | Extensions optionnelles (GO) : `BK-01`/`BK-04` cross-domaine & CCC C/E ; `VISUAL_RENDER_EXPORT` (`NO TOUCH`) & `Q6/GOV-4` gelés |
+| **Wave 3** | `GATED` | ~70 % | `#10 biomentat-dtu` & `BK-05..14` livrés ; `DESCRIPTION` maintenue sous `tools/pkg_skeleton/` (`test-pkg-skeleton.R`) | SOTA Bench v2 (`PROPOSAL_SOTA_BENCH_V2_2026-11-21.md`) bloqué sur **Gate A** (roster opérateur requis) |
+| **Wave 4** | `DONE` | 100 % | `tx2gene`, `BK-30..33`, import multi-fichiers, MCP blind spots (`B1–B8, B10 run_dtu, B12, C1–C3, C5 redaction, C6–C8, C13`), bench **BPCells ON vs OFF** (`bench_bpcells_2026-12-01.json` : 151,94 s / +295,1 MB vs 152,87 s / +404,7 MB) & dédup/rotation `agent_audit.jsonl` livrés | — |
 
 ---
 
