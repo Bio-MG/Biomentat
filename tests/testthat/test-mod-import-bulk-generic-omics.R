@@ -87,3 +87,34 @@ test_that("mod_import_bulk_server dispatches generic_omics mode through prepare_
     }
   )
 })
+
+test_that("run_de_core dispatches generic_omics through run_generic_omics_de (BK-03 DE)", {
+  mat <- matrix(
+    c(10.2, 10.5, 10.1, 14.8, 15.1, 14.9,
+      5.1,  5.0,  5.2,  5.0,  5.1,  5.0,
+      8.0,  8.1,  7.9,  3.2,  3.1,  3.0),
+    nrow = 3, byrow = TRUE,
+    dimnames = list(paste0("Prot", 1:3), paste0("S", 1:6))
+  )
+  meta <- data.frame(
+    condition = c("ctrl", "ctrl", "ctrl", "case", "case", "case"),
+    row.names = paste0("S", 1:6),
+    stringsAsFactors = FALSE
+  )
+
+  out <- run_de_core(
+    counts_matrix = mat,
+    metadata = meta,
+    engine = "generic_omics",
+    condition_col = "condition",
+    group_target = "case",
+    group_ref = "ctrl"
+  )
+  expect_true(is.data.frame(out$res))
+  expect_true(all(c("log2FoldChange", "pvalue", "padj", "baseMean") %in% colnames(out$res)))
+  expect_identical(nrow(out$res), 3L)
+  expect_gt(out$res["Prot1", "log2FoldChange"], 3)
+  expect_lt(out$res["Prot3", "log2FoldChange"], -3)
+  expect_identical(bulk_de_engine_label("generic_omics"), "Omics générique (limma/Welch)")
+  expect_true("tools/pkg_skeleton/R/bulk_import_engine.R" %in% APP_DAEMON_SOURCE_FILES)
+})

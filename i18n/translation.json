@@ -15376,6 +15376,10 @@
     {
       "fr": "4e. Dose–réponse / time-course",
       "en": "4e. Dose–response / time-course"
+    },
+    {
+      "fr": "Omics générique (limma / Welch t)",
+      "en": "Generic omics (limma / Welch t)"
     }
   ]
 }

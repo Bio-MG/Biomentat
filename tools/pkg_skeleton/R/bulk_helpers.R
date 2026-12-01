@@ -925,6 +925,50 @@ run_dream_de <- function(counts_matrix, metadata, condition_col,
   res_df
 }
 
+.run_generic_omics_de_contrast <- function(counts_matrix, metadata, condition_col,
+                                            group_target, group_ref,
+                                            p_adjust_method = "BH") {
+  if (!exists("run_generic_omics_de", mode = "function")) {
+    stop(errorCondition("Moteur Omics générique (run_generic_omics_de) indisponible.", class = "bulk_de_error"))
+  }
+  if (is.null(metadata) || !condition_col %in% colnames(metadata)) {
+    stop(errorCondition(paste0("Colonne de condition absente des m\u00e9tadonn\u00e9es : ", condition_col),
+                        class = "bulk_de_error"))
+  }
+  cond_vals <- as.character(metadata[[condition_col]])
+  keep <- !is.na(cond_vals) & cond_vals %in% c(group_ref, group_target)
+  if (sum(keep) < 4L) {
+    stop(errorCondition("Au moins 2 r\u00e9plicats par groupe requis pour l'analyse Omics g\u00e9n\u00e9rique.",
+                        class = "bulk_de_error"))
+  }
+  sub_mat <- as.matrix(counts_matrix[, keep, drop = FALSE])
+  out <- run_generic_omics_de(
+    mat = sub_mat,
+    group = cond_vals[keep],
+    case_level = group_target,
+    control_level = group_ref
+  )
+  tbl <- out$table
+  padj_vals <- if (identical(p_adjust_method, "BH")) {
+    tbl$adj.P.Val
+  } else {
+    stats::p.adjust(tbl$P.Value, method = p_adjust_method)
+  }
+  res_df <- data.frame(
+    log2FoldChange = tbl$logFC,
+    pvalue = tbl$P.Value,
+    padj = padj_vals,
+    baseMean = rowMeans(cbind(tbl$mean_control, tbl$mean_case), na.rm = TRUE),
+    t_stat = tbl$t,
+    mean_control = tbl$mean_control,
+    mean_case = tbl$mean_case,
+    row.names = tbl$feature,
+    stringsAsFactors = FALSE
+  )
+  attr(res_df, "generic_omics_engine") <- out$engine
+  res_df
+}
+
 run_bulk_de_dispatch <- function(engine, counts_matrix, metadata, condition_col,
 
                                   group_target, group_ref, dds = NULL, shrink = TRUE,
@@ -940,8 +984,8 @@ run_bulk_de_dispatch <- function(engine, counts_matrix, metadata, condition_col,
   # La garde est posée ici, une seule fois, pour les trois moteurs : le moteur
   # deseq2 consomme un dds déjà construit par build_dds(), qui applique la même
   # garde — les deux chemins sont donc couverts.
-  # BK-05 : le moteur mnar accepte les intensités continues (log2) et les NAs.
-  if (!identical(engine, "mnar")) {
+  # BK-05 / BK-03 : les moteurs mnar et generic_omics acceptent les intensités continues et les NAs.
+  if (!(engine %in% c("mnar", "generic_omics"))) {
     bulk_assert_raw_counts(counts_matrix, paste0("analyse différentielle (", engine, ")"),
                            allow_non_integer = allow_non_integer)
   }
@@ -975,6 +1019,8 @@ run_bulk_de_dispatch <- function(engine, counts_matrix, metadata, condition_col,
     dream = run_dream_de(counts_matrix, metadata, condition_col, group_target, group_ref, covariates = covariates, p_adjust_method = p_adjust_method, pair_col = pair_col, treat_lfc = treat_lfc),
 
     mnar = .run_mnar_de_contrast(counts_matrix, metadata, condition_col, group_target, group_ref, p_adjust_method = p_adjust_method),
+
+    generic_omics = .run_generic_omics_de_contrast(counts_matrix, metadata, condition_col, group_target, group_ref, p_adjust_method = p_adjust_method),
 
     stop(errorCondition(paste0("Moteur DE non supporté : ", engine), class = "bulk_de_error"))
 
@@ -1154,7 +1200,8 @@ bulk_de_engine_label <- function(engine) {
          edger  = "edgeR",
          limma  = "limma-voom",
          dream  = "limma-dream",
-         mnar   = "PolySTest (MNAR/MAR)",
+         mnar          = "PolySTest (MNAR/MAR)",
+         generic_omics = "Omics g\u00e9n\u00e9rique (limma/Welch)",
          toupper(eng))
 }
 
