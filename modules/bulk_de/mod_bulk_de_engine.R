@@ -216,6 +216,7 @@
   # input$condition_col n'est pas encore résolu (websocket) et setdiff(…, NULL)
   # laissait passer 'condition' ; dès sa résolution, cet observer re-purge.
   observeEvent(input$condition_col, {
+    global_data$ts_drive_pending_condition_col <- NULL
     meta <- global_data$bulk_obj$metadata
     cat_cols <- if (is.null(meta) || !ncol(meta)) character(0) else {
       cc <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]

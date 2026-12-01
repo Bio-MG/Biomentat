@@ -203,11 +203,16 @@ mod_bulk_ui <- function(id) {
         # sticky se monte EN TÊTE des onglets de visualisation DE (slot header
         # du navset). Miroir bidirectionnel de `active_contrast_view` (sidebar
         # Étape 2, source de vérité) — synchro dans mod_bulk_de_run.R.
+        # FIX UX (2026-11-29, « panel way thinner ») : la barre de sync
+        # (`bulk_step_sync_bar`) est SUPPRIMÉE du header — elle dupliquait le
+        # libellé de l'étape déjà affiché par le fil d'Ariane juste au-dessus.
+        # Sa fonction (ouvrir le panneau sidebar correspondant) vit désormais
+        # dans le bouton icône du fil d'Ariane (input `sync_sidebar_step`,
+        # observateur inchangé). Header ≈ 215 px → ≈ 85 px.
         header = div(
           style = "overflow:visible;flex-shrink:0;",
           mod_bulk_de_contrast_bar_ui(ns("de")),
           uiOutput(ns("active_step_breadcrumb_ui")),
-          uiOutput(ns("bulk_step_sync_bar")),
           uiOutput(ns("bulk_signatures_guard_ui"))
         ),
         # Chantier 4 (PROPOSAL_UIUX_HARMONIZATION 2026-11-06) : 20 onglets à
@@ -427,22 +432,12 @@ mod_bulk_server <- function(id, global_data) {
     # P1-ÉTAPE 3 (MEASURÉ boot34c) : sortie de suspension (cf. mod_spatial.R).
     outputOptions(output, "wf_mode_style", suspendWhenHidden = FALSE)
 
-    output$bulk_step_sync_bar <- renderUI({
-      global_data$language
-      meta <- .bulk_tab_step_meta(input$main_tabs)
-      if (is.null(meta)) return(NULL)
-      div(
-        class = "d-flex align-items-center gap-2 px-3 py-1 border-bottom bg-light small",
-        actionLink(
-          session$ns("sync_sidebar_step"),
-          label = tagList(
-            span(class = "badge bg-secondary me-1", meta$step),
-            span(.tr(meta$key))
-          ),
-          class = "text-decoration-none text-body"
-        )
-      )
-    })
+    # FIX UX (2026-11-29, « panel way thinner ») : l'ancienne barre de sync
+    # dédiée (renderUI `bulk_step_sync_bar`) est supprimée — elle doublait le
+    # libellé d'étape déjà présent dans le fil d'Ariane. La fonction de sync
+    # (input `sync_sidebar_step` → ouverture du panneau sidebar) est portée
+    # par le bouton icône du fil d'Ariane ci-dessous ; l'observateur est
+    # INCHANGÉ.
 
     observeEvent(input$sync_sidebar_step, {
       meta <- .bulk_tab_step_meta(input$main_tabs)
@@ -468,6 +463,10 @@ mod_bulk_server <- function(id, global_data) {
         ),
         div(
           class = "d-flex align-items-center gap-1 flex-shrink-0",
+          actionLink(session$ns("sync_sidebar_step"), label = NULL,
+                     icon = icon("arrows-rotate"),
+                     title = .tr("Ouvrir cette \u00e9tape dans la barre lat\u00e9rale"),
+                     class = "btn btn-sm btn-outline-secondary border-0 py-0 px-2 text-body"),
           actionButton(session$ns("btn_prev_step"), NULL, icon = icon("chevron-left"),
                        class = paste("btn-sm btn-outline-secondary py-0 px-2",
                                      if (idx <= 1L) "disabled")),

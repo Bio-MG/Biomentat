@@ -240,8 +240,8 @@ mod_sc_markers_output_ui <- function(id) {
         )
       )
     ),
-    div(style = "height:650px;overflow:auto;",
-        DTOutput(ns("table_markers")))
+    card_body(fillable = FALSE,
+              DTOutput(ns("table_markers")))
   )
 }
 

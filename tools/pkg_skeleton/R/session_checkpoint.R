@@ -48,7 +48,8 @@
 # documented in the ASR-1 test header test-session-checkpoint-engine.R):
 #   * directory: explicit `dir` arg > TRANSCRIPTO_CHECKPOINT_DIR > first
 #     TRANSCRIPTO_DRIVE_DATA_DIR entry + "/session_checkpoints" >
-#     <project root>/data_sc/session_checkpoints — NEVER tempdir() alone (§2);
+#     <project root>/datasets/session_checkpoints (2026-11-27 : racine unifiée
+#     datasets/, data_sc/ supprimé) — NEVER tempdir() alone (§2);
 #   * naming: one directory per checkpoint checkpoint_<UTC>_<3 random bytes>,
 #     layer1_<name>.rds one file per object (§2 table);
 #   * schema_version initial = 1L; bump only on incompatible layout change;
@@ -109,8 +110,9 @@ TS_SESSION_CHECKPOINT_TRIGGERS <- c("import_complete", "pipeline_step_complete",
 #' Resolution order: (1) explicit `dir` argument (tests / programmatic
 #' callers); (2) `TRANSCRIPTO_CHECKPOINT_DIR` env var (dedicated knob);
 #' (3) FIRST entry of the existing `TRANSCRIPTO_DRIVE_DATA_DIR` operator
-#' data-dir knob + "/session_checkpoints"; (4) `<project root>/data_sc/
-#' session_checkpoints`. Never tempdir() alone (contract §2: tempdir()
+#' data-dir knob + "/session_checkpoints"; (4) `<project root>/datasets/
+#' session_checkpoints` (2026-11-27 : racine unifiée datasets/, ex-data_sc/).
+#' Never tempdir() alone (contract §2: tempdir()
 #' survives sleep and reload but not an R restart / reboot, fiche :39).
 #' The directory is NOT created here — creation happens at write time, so a
 #' read-side caller never leaves side effects on disk.
@@ -133,7 +135,9 @@ ts_session_checkpoint_dir <- function(dir = NULL) {
                            winslash = "/", mustWork = FALSE))
     }
   }
-  normalizePath(file.path(.sc_project_root(), "data_sc", "session_checkpoints"),
+  # (4) 2026-11-27 : racine unifiée datasets/ (migration opérateur — data_sc/
+  # supprimé ; anciens checkpoints déplacés tels quels).
+  normalizePath(file.path(.sc_project_root(), "datasets", "session_checkpoints"),
                 winslash = "/", mustWork = FALSE)
 }
 

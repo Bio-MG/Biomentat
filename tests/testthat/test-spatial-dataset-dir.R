@@ -114,3 +114,34 @@ test_that("mcp_server.R : transcripto_drive_datasets accepte modality = sc/bulk/
                          warn = FALSE), collapse = "\n")
   expect_match(src, "\\.ts_tool_datasets <- function\\(modality = NULL\\)")
 })
+
+# ── 2026-11-27 -- profondeur 2 : Visium niché un niveau plus bas ─────────────
+# Mesuré réel : mouse_brain_visium/visium_anterior/ = un VRAI root Visium
+# (spatial/ + filtered_feature_bc_matrix.h5) à un niveau sous le drop →
+# no_spatial_files à tort avant ce correctif.
+
+test_that("ts_spatial_dataset_dir_scan : Visium niché (profondeur 2) détecté, dir pointé", {
+  root <- tempfile("spatial_nested_")
+  dir.create(file.path(root, "mouse_brain_visium", "visium_anterior", "spatial"),
+             recursive = TRUE)
+  writeLines("stub",
+             file.path(root, "mouse_brain_visium", "visium_anterior",
+                       "filtered_feature_bc_matrix.h5"))
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+
+  res <- ts_spatial_dataset_dir_scan(root)
+  e <- res[["mouse_brain_visium"]]
+  expect_identical(e$status, "valid")
+  expect_identical(e$format, "visium")
+  expect_true(grepl("visium_anterior$", e$paths$dir),
+              info = "paths$dir pointe le dossier niché, prêt pour le loader")
+
+  # profondeur 3 : refus honnête conservé (cap max_depth = 2)
+  root3 <- tempfile("spatial_deep3_")
+  dir.create(file.path(root3, "a", "b", "c", "spatial"), recursive = TRUE)
+  writeLines("stub", file.path(root3, "a", "b", "c", "filtered_feature_bc_matrix.h5"))
+  on.exit(unlink(root3, recursive = TRUE, force = TRUE), add = TRUE)
+  res3 <- ts_spatial_dataset_dir_scan(root3)
+  expect_identical(res3[["a"]]$status, "invalid")
+  expect_identical(res3[["a"]]$raison, "no_spatial_files")
+})

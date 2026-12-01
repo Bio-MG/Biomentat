@@ -420,14 +420,17 @@ test_that("T7 ts_datasets_dir() : paramétrage modality et ordre de précédence
   Sys.unsetenv("TRANSCRIPTO_DRIVE_DATA_DIR")
 
   root_norm <- normalizePath(ts_project_root(), winslash = "/", mustWork = FALSE)
+  # 2026-11-27 : défaut = racine unifiée datasets/<data_folder> (migration
+  # opérateur) — l'ancien <data_folder>/datasets reste couvert par les
+  # candidats W4.2 (test-unified-datasets-dir.R).
   expect_identical(ts_datasets_dir(),
-                   normalizePath(file.path(root_norm, "data_sc", "datasets"), winslash = "/", mustWork = FALSE))
+                   normalizePath(file.path(root_norm, "datasets", "data_sc"), winslash = "/", mustWork = FALSE))
   expect_identical(ts_datasets_dir(modality = "sc"),
-                   normalizePath(file.path(root_norm, "data_sc", "datasets"), winslash = "/", mustWork = FALSE))
+                   normalizePath(file.path(root_norm, "datasets", "data_sc"), winslash = "/", mustWork = FALSE))
   expect_identical(ts_datasets_dir(modality = "bulk"),
-                   normalizePath(file.path(root_norm, "data_bulk", "datasets"), winslash = "/", mustWork = FALSE))
+                   normalizePath(file.path(root_norm, "datasets", "data_bulk"), winslash = "/", mustWork = FALSE))
   expect_identical(ts_datasets_dir(modality = "spatial"),
-                   normalizePath(file.path(root_norm, "data_spatial", "datasets"), winslash = "/", mustWork = FALSE))
+                   normalizePath(file.path(root_norm, "datasets", "data_spatial"), winslash = "/", mustWork = FALSE))
   expect_error(ts_datasets_dir(modality = "unknown_modality"))
 
   # Precedence : explicit dir > TRANSCRIPTO_DATASETS_DIR > TRANSCRIPTO_DRIVE_DATA_DIR > modality
@@ -542,7 +545,8 @@ test_that("T9 ts_datasets_dir() trimws et .ts_sc_scan_one_dir() fichiers 0-octet
 
   Sys.unsetenv("TRANSCRIPTO_DATASETS_DIR")
   Sys.unsetenv("TRANSCRIPTO_DRIVE_DATA_DIR")
-  expected_bulk <- normalizePath(file.path(ts_project_root(), "data_bulk", "datasets"),
+  # 2026-11-27 : défaut = racine unifiée datasets/data_bulk (motif T7).
+  expected_bulk <- normalizePath(file.path(ts_project_root(), "datasets", "data_bulk"),
                                  winslash = "/", mustWork = FALSE)
 
   expect_identical(ts_datasets_dir(dir = "   ", modality = "bulk"), expected_bulk)
@@ -568,4 +572,56 @@ test_that("T9 ts_datasets_dir() trimws et .ts_sc_scan_one_dir() fichiers 0-octet
   expect_identical(sc[["01_rds_zero"]]$raison, "empty_file")
   expect_identical(sc[["02_h5_zero"]]$status, "invalid")
   expect_identical(sc[["02_h5_zero"]]$raison, "empty_file")
+})
+
+# ── T8b (2026-11-27) -- levée de l'asymétrie découverte vs import ────────────
+# UN fichier unique .h5ad / .h5 / .loom à la racine d'un drop SC est reconnu
+# (formats acceptés par l'Option B mais invisibles au scan avant ce correctif ;
+# mesuré réel : covid_pbmc_atlas_422k/<x>.h5ad, neurons_1M_10x/<x>.h5).
+
+test_that("T8b .ts_sc_scan_one_dir : fichier unique h5ad/h5/loom au drop root = valid", {
+  expect_true(.dds_present, info = .dds_red_info)
+  if (!.dds_present) return(invisible(NULL))
+
+  root <- .dds_root()
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+
+  dir.create(file.path(root, "01_h5ad_drop"))
+  writeLines("stub", file.path(root, "01_h5ad_drop", "atlas.h5ad"))
+  dir.create(file.path(root, "02_h5_drop"))
+  writeLines("stub", file.path(root, "02_h5_drop",
+                               "1M_neurons_filtered_gene_bc_matrices_h5.h5"))
+  dir.create(file.path(root, "03_loom_drop"))
+  writeLines("stub", file.path(root, "03_loom_drop", "x.loom"))
+
+  sc <- ts_sc_dataset_dir_scan(root)
+  expect_identical(sc[["01_h5ad_drop"]]$status, "valid")
+  expect_identical(sc[["01_h5ad_drop"]]$format, "h5ad")
+  expect_identical(sc[["01_h5ad_drop"]]$n_samples, 1L)
+  expect_true(grepl("atlas[.]h5ad$", sc[["01_h5ad_drop"]]$paths$file))
+  expect_identical(sc[["02_h5_drop"]]$status, "valid")
+  expect_identical(sc[["02_h5_drop"]]$format, "h5")
+  expect_identical(sc[["03_loom_drop"]]$status, "valid")
+  expect_identical(sc[["03_loom_drop"]]$format, "loom")
+
+  # plusieurs candidats = ambigu — le scan ne devine pas (refus en aval inchangé)
+  dir.create(file.path(root, "04_ambiguous"))
+  writeLines("stub", file.path(root, "04_ambiguous", "a.h5ad"))
+  writeLines("stub", file.path(root, "04_ambiguous", "b.h5ad"))
+  sc2 <- ts_sc_dataset_dir_scan(root)
+  expect_identical(sc2[["04_ambiguous"]]$status, "invalid")
+  expect_identical(sc2[["04_ambiguous"]]$raison, "no_sc_data_found")
+
+  # 0-octet à la racine du drop → empty_file (cohérence avec T9)
+  dir.create(file.path(root, "05_h5ad_zero"))
+  file.create(file.path(root, "05_h5ad_zero", "x.h5ad"))
+  sc3 <- ts_sc_dataset_dir_scan(root)
+  expect_identical(sc3[["05_h5ad_zero"]]$status, "invalid")
+  expect_identical(sc3[["05_h5ad_zero"]]$raison, "empty_file")
+
+  # le contrat gelé T8 tient toujours : .rds unique → format "rds_dir"
+  dir.create(file.path(root, "06_rds"))
+  saveRDS(list(ok = TRUE), file.path(root, "06_rds", "x.rds"))
+  sc4 <- ts_sc_dataset_dir_scan(root)
+  expect_identical(sc4[["06_rds"]]$format, "rds_dir")
 })

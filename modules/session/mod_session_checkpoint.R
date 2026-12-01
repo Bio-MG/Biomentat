@@ -135,7 +135,7 @@ mod_session_checkpoint_banner_ui <- function(id) {
 # @param store_dir  magasin de checkpoints (défaut : résolution moteur
 #                    ts_session_checkpoint_dir() — TRANSCRIPTO_CHECKPOINT_DIR >
 #                    données projet). Argument explicite = couture de test
-#                    (bac à sable, jamais l'arbre data_sc/ du projet).
+#                    (bac à sable, jamais le catalogue datasets/ du projet).
 mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
   moduleServer(id, function(input, output, session) {
 

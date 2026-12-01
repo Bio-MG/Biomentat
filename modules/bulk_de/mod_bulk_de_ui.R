@@ -152,9 +152,26 @@ mod_bulk_de_ui <- function(id) {
 # reste disponible en parallèle) — arbitrage opérateur assumé.
 mod_bulk_de_contrast_bar_ui <- function(id) {
   ns <- NS(id)
-  div(class = "bulk-contrast-bar bg-light border-bottom p-2 mb-3",
-      selectInput(ns("active_contrast_sticky"), i18n$t("Contraste actif"),
-                  choices = NULL, width = "320px"))
+  # FIX UX (2026-11-29, demande opérateur « panel way thinner ») : la barre
+  # passait de ~90 px (label empilé + select 320 px) à UNE rangée compacte
+  # (~40 px) — label inline + select 260 px, padding réduit. ET elle
+  # n'apparaît plus que sur les onglets qui CONSOMMENT le contraste DE
+  # (conditionalPanel, condition client-side sur input['bulk-main_tabs'] :
+  # plus de barre vide au-dessus de QC/PCA/Signatures/Résumé). Le
+  # conditionalPanel masque/affiche le MÊME nœud DOM — le select n'est jamais
+  # re-rendu, la synchro bidirectionnelle B2-D (mod_bulk_de_run.R) reste
+  # intacte et l'input ne repasse jamais par "".
+  conditionalPanel(
+    condition = paste0(
+      "['tab_volcano','tab_ma','tab_heatmap','tab_table','tab_updown',",
+      "'tab_multimethod','tab_dtu'].includes(input['bulk-main_tabs'])"
+    ),
+    div(class = "bulk-contrast-bar bg-light border-bottom p-1 px-2 mb-2 d-flex align-items-center gap-2",
+        tags$span(class = "small fw-semibold text-muted text-nowrap",
+                  i18n$t("Contraste actif")),
+        selectInput(ns("active_contrast_sticky"), NULL,
+                    choices = NULL, width = "260px"))
+  )
 }
 
 

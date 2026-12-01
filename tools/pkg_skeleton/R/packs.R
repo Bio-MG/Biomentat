@@ -5,9 +5,10 @@
 #   * docs/proposals/PROPOSAL_PACKS_ECOSYSTEM_2026-11-09.md
 #       §3 PK-1 (lecteur manifest.json PUR — validation stricte, refus
 #           honnêtes ; scan au démarrage ; registre session) ;
-#       §4/D2 (emplacement : data_sc/packs/<pack>/manifest.json — zone
-#           utilisateur, même philosophie que datasets/ ; config/ reste
-#           code-app) ;
+#       §4/D2 (emplacement : datasets/packs/<pack>/manifest.json — zone
+#           utilisateur, même philosophie que les catalogues datasets/ ;
+#           config/ reste code-app ; 2026-11-27 : ex-data_sc/packs/, racine
+#           unifiée datasets/) ;
 #       §4/D6 (discipline renv : les packs embarquent les DONNÉES, zéro
 #           nouveau package — ce fichier n'appelle que jsonlite, déjà au
 #           lock) ;
@@ -23,7 +24,8 @@
 #           lecture seule côté app) ;
 #       §7.1 (schéma manifest « palette » : hex embarqués + attribution +
 #           license) ;
-#       §8 (data_sc/packs/<pack>/manifest.json) ;
+#       §8 (datasets/packs/<pack>/manifest.json — ex-data_sc/packs/,
+#           2026-11-27) ;
 #       §9 (champ attribution/license obligatoire pour les palettes — ne pas
 #           embarquer sans vérifier).
 #
@@ -40,7 +42,7 @@
 #   * NO shiny, NO reactive, NO session — ce fichier doit sourcer() partout
 #     où tourne un process R pur ;
 #   * STRICTEMENT LECTURE SEULE (motif AC2 dataset_directory.R) : le lecteur
-#     et le scan n'écrivent RIEN sur disque — data_sc/packs/ appartient à
+#     et le scan n'écrivent RIEN sur disque — datasets/packs/ appartient à
 #     l'utilisateur (app read-only side, fiche idéation §3) ;
 #   * la racine n'est JAMAIS créée : une racine absente donne un résultat
 #     vide, jamais une erreur (motif ts_dataset_dir_scan) ;
@@ -99,7 +101,8 @@ packs_types <- function() {
 
 # ── Résolution de la racine des packs (fiche D2 — motif ts_datasets_dir) ─────
 
-#' Resolve the packs root directory (décision D2 : data_sc/packs/).
+#' Resolve the packs root directory (décision D2 : packs/ sous la racine
+#' datasets/ — 2026-11-27, data_sc/ supprimé).
 #'
 #' Resolution order — motif `ts_datasets_dir()` (dataset_directory.R:68),
 #' même arbitrage racine que le PoC datasets :
@@ -107,7 +110,8 @@ packs_types <- function() {
 #' (2) env `TRANSCRIPTO_PACKS_DIR` (knob dédié) ;
 #' (3) PREMIÈRE entrée du knob opérateur existant `TRANSCRIPTO_DRIVE_DATA_DIR`
 #'     + "/packs" (même lecture multi-chemins que le checkpoint) ;
-#' (4) `<project root>/data_sc/packs` — décision D2 de la fiche §4.
+#' (4) `<project root>/datasets/packs` — décision D2 de la fiche §4,
+#'     re-ancrée sous la racine unifiée datasets/ (2026-11-27).
 #' Le répertoire n'est PAS créé ici (appelant lecture-seule) — aucun effet de
 #' bord disque, jamais tempdir() seul.
 #'
@@ -129,7 +133,10 @@ packs_dir <- function(dir = NULL) {
                            winslash = "/", mustWork = FALSE))
     }
   }
-  normalizePath(file.path(.sc_project_root(), "data_sc", "packs"),
+  # (4) 2026-11-27 : racine unifiée datasets/ (migration opérateur — data_sc/
+  # supprimé ; zone packs = datasets/packs/, JAMAIS scannée par les catalogues
+  # de datasets : les scanners lisent datasets/<modality>, une profondeur).
+  normalizePath(file.path(.sc_project_root(), "datasets", "packs"),
                 winslash = "/", mustWork = FALSE)
 }
 
@@ -196,7 +203,7 @@ pack_read_manifest <- function(manifest_path) {
   }
   if (!file.exists(manifest_path)) {
     stop(.packs_stop(
-      sprintf("Manifest de pack introuvable : « %s » — un pack est un dossier contenant un manifest.json (fiche packs : data_sc/packs/<pack>/manifest.json).",
+      sprintf("Manifest de pack introuvable : « %s » — un pack est un dossier contenant un manifest.json (fiche packs : datasets/packs/<pack>/manifest.json).",
               manifest_path),
       state = "missing_manifest"))
   }
@@ -482,7 +489,7 @@ pack_scan_directory <- function(packs_root = packs_dir()) {
         dir = d_norm,
         manifest = normalizePath(man_path, winslash = "/", mustWork = FALSE),
         state = "missing_manifest",
-        message = sprintf("Aucun manifest.json dans le dossier de pack « %s » — un pack est un dossier contenant un manifest.json (fiche packs : data_sc/packs/<pack>/manifest.json).",
+        message = sprintf("Aucun manifest.json dans le dossier de pack « %s » — un pack est un dossier contenant un manifest.json (fiche packs : datasets/packs/<pack>/manifest.json).",
                           d_norm)
       )
       next

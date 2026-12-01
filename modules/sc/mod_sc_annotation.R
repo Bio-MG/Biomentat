@@ -231,6 +231,12 @@ mod_sc_annotation_ui <- function(id) {
 
 mod_sc_annotation_output_ui <- function(id) {
   ns <- NS(id)
+  # FIX UX 2026-11-29 (suite gate visuel) : card_body(fillable) autour du DT —
+  # avec des données, le DT à hauteur naturelle re-déborde du card-body
+  # verrouillé (672 px mesuré dans 502 px). Le DT gère son scroll interne une
+  # fois la chaîne fill ouverte. NB : navset_card_pill() n'accepte PAS
+  # fillable= dans cette version de bslib (erreur boot mesurée) — la chaîne
+  # passe par les cartes filles uniquement.
   navset_card_pill(
     id = ns("annotation_out_tabs"),
     title = i18n$t("Annotation"),
@@ -241,10 +247,14 @@ mod_sc_annotation_output_ui <- function(id) {
           downloadButton(ns("dl_annotation"), "Export CSV", class = "btn-sm btn-info")),
       layout_columns(
         col_widths = c(6, 6),
-        card(card_header(i18n$t("UMAP — types cellulaires predits")),
-             plotOutput(ns("annot_umap_plot"), height = "520px")),
-        card(card_header(i18n$t("Table — distribution par cluster")),
-             DTOutput(ns("annot_table")))
+        # FIX UX 2026-11-29 (pane SC verrouillé au viewport) : cartes fill
+        # + sorties à hauteur 100 % — le tracé épouse la hauteur disponible
+        # au lieu d'un 520 px rigide qui débordait le card-body (scroll
+        # imbriqué, même classe de défaut que la card Bulk « UX Flaw »).
+        card(fill = TRUE, card_header(i18n$t("UMAP — types cellulaires predits")),
+             plotOutput(ns("annot_umap_plot"), height = "100%")),
+        card(fill = TRUE, card_header(i18n$t("Table — distribution par cluster")),
+             card_body(fillable = TRUE, DTOutput(ns("annot_table"))))
       )
     ),
     nav_panel(
@@ -252,10 +262,10 @@ mod_sc_annotation_output_ui <- function(id) {
       value = "tab_mapquery",
       layout_columns(
         col_widths = c(6, 6),
-        card(card_header(i18n$t("Query projetée sur l'UMAP de référence (ref.umap)")),
-             plotOutput(ns("mq_umap_plot"), height = "520px")),
-        card(card_header(i18n$t("Scores de confiance (max par cellule)")),
-             plotOutput(ns("mq_score_plot"), height = "520px"))
+        card(fill = TRUE, card_header(i18n$t("Query projetée sur l'UMAP de référence (ref.umap)")),
+             plotOutput(ns("mq_umap_plot"), height = "100%")),
+        card(fill = TRUE, card_header(i18n$t("Scores de confiance (max par cellule)")),
+             plotOutput(ns("mq_score_plot"), height = "100%"))
       )
     )
   )
@@ -479,7 +489,11 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       tbl <- as.data.frame(table(Cluster=meta$seurat_clusters, CellType=meta[[col_use]]))
       tbl <- tbl[tbl$Freq > 0, ]
       tbl <- tbl[order(tbl$Cluster, -tbl$Freq), ]
-      ts_datatable(tbl, page_length = 15L,
+      # FIX UX 2026-11-29 (gate visuel Wave 1) : page_length 15 → 8 — avec
+      # données le DT (672 px) débordait le card-body verrouillé (536 px)
+      # malgré la chaîne fill (grille layout_columns = min-content). 8 lignes
+      # ≈ 450 px tiennent dans le pane ; la pagination gère le reste.
+      ts_datatable(tbl, page_length = 8L,
                    filename_base = "sc_annotation_table") %>%
         formatStyle("Freq", background=styleColorBar(range(tbl$Freq),"#18BC9C"),
                     backgroundSize="98% 88%", backgroundRepeat="no-repeat",

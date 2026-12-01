@@ -30,6 +30,11 @@ j <- jsonlite::fromJSON(json_path, simplifyVector = FALSE)
 
 # key (fr) -> en
 new_entries <- list(
+  # --- FIX UX (2026-11-29, « panel way thinner ») : barre de sync bulk
+  # fusionnée dans le fil d'Ariane — tooltip du bouton icône
+  # `sync_sidebar_step` (mod_bulk.R).
+  c("Ouvrir cette \u00e9tape dans la barre lat\u00e9rale",
+    "Open this step in the sidebar"),
   # --- PB jalon 2 (2026-11-09) : ORA directionnelle goana/kegga (GEMS D5,
   # mod_bulk_pathways) — mode radio, entrée FDR, onglet résultats, messages
   # handler, en-têtes de table DT.

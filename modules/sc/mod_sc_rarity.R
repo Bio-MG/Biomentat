@@ -49,25 +49,32 @@ mod_sc_rarity_ui <- function(id) {
 
 mod_sc_rarity_output_ui <- function(id) {
   ns <- NS(id)
+  # FIX UX 2026-11-29 (pane SC verrouillé au viewport) : chaîne fill complète
+  # (card → card_body → layout_columns → cartes) + tracé à hauteur 100 %.
+  # L'ancien empilement à hauteurs naturelles (~715 px) débordait le
+  # card-body de 502 px et créait une scrollbar imbriquée (défaut « UX Flaw »
+  # déjà jugé sur la card Bulk) ; la grille flexible répartit maintenant la
+  # hauteur disponible, le DT gère lui-même son scroll interne.
   card(
     full_screen = TRUE,
+    fill = TRUE,
     card_header(div(style = "display:flex;justify-content:space-between;align-items:center;width:100%;gap:0.75rem;",
                     h5(i18n$t("Rareté par population (descriptif)"), class = "mb-0"),
                     downloadButton(ns("dl_rarity"), "Export CSV",
                                    class = "btn-sm btn-info"))),
     card_body(
-      fillable = FALSE,
+      fillable = TRUE,
       layout_columns(
         col_widths = c(6, 6),
-        fill = FALSE,
+        fill = TRUE,
         tagList(
-          card(card_header(i18n$t("Règle déclarée et compteurs")),
+          card(fill = TRUE, card_header(i18n$t("Règle déclarée et compteurs")),
                card_body(fillable = FALSE, tableOutput(ns("rarity_summary")))),
-          card(card_header(i18n$t("Populations et rareté déclarée")),
-               card_body(fillable = FALSE, DTOutput(ns("rarity_table"))))
+          card(fill = TRUE, card_header(i18n$t("Populations et rareté déclarée")),
+               card_body(fillable = TRUE, DTOutput(ns("rarity_table"))))
         ),
-        card(card_header(i18n$t("Composition par population (descriptif)")),
-             card_body(fillable = FALSE, plotOutput(ns("rarity_plot"), height = "520px")))
+        card(fill = TRUE, card_header(i18n$t("Composition par population (descriptif)")),
+             card_body(fillable = TRUE, plotOutput(ns("rarity_plot"), height = "100%")))
       )
     )
   )
@@ -184,7 +191,10 @@ mod_sc_rarity_server <- function(id, global_data, shared_rv) {
       cn[cn == "fraction"] <- .tr("Proportion")
       cn[cn == "is_rare"] <- .tr("Rare")
       colnames(tab) <- cn
-      ts_datatable(tab, page_length = 15L, filename_base = "population_rarity")
+      # FIX UX 2026-11-29 (gate visuel Wave 1) : page_length 15 → 8, même
+      # correction que la table Annotation (débordement du card-body
+      # verrouillé au viewport, 668 px dans 536 px mesurés avec données).
+      ts_datatable(tab, page_length = 8L, filename_base = "population_rarity")
     })
 
     output$rarity_summary <- renderTable({

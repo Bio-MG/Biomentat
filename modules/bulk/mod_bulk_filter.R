@@ -155,13 +155,13 @@ mod_bulk_filter_pca_ui <- function(id) {
     ),
     uiOutput(ns("manual_palette_ui")),
     checkboxInput(ns("pca_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour identifier l'\u00e9chantillon)"), value = FALSE),
-    div(style = "height:620px;overflow-y:auto;", uiOutput(ns("pca_container"))),
+    uiOutput(ns("pca_container")),
     downloadButton(ns("dl_pca_png"), i18n$t("Export PNG (statique)"), class = "btn-sm btn-secondary mt-2"),
 
     hr(),
     h6(i18n$t("Scree Plot \u2014 Variance Expliqu\u00e9e"), style = "font-weight:bold;"),
     helpText(i18n$t("Combien de composantes principales faut-il regarder ? Une chute nette (\"coude\") indique o\u00f9 le signal biologique s'arr\u00eate et o\u00f9 le bruit commence.")),
-    div(style = "height:400px;overflow-y:auto;", plotOutput(ns("plot_scree"), height = "380px")),
+    plotOutput(ns("plot_scree"), height = "380px"),
     downloadButton(ns("dl_scree_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2"),
 
     hr(),
@@ -199,7 +199,7 @@ mod_bulk_filter_qc_ui <- function(id) {
                             choices = c("Pearson" = "pearson", "Spearman" = "spearman")))
     ),
     uiOutput(ns("qc_manual_palette_ui")),
-    div(style = "height:640px;overflow-y:auto;", plotOutput(ns("plot_sample_corr"), height = "620px")),
+    plotOutput(ns("plot_sample_corr"), height = "620px"),
     downloadButton(ns("dl_sample_corr_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
   )
 }
@@ -253,18 +253,17 @@ mod_bulk_filter_batch_ui <- function(id) {
       actionButton(ns("run_batch_correction"),
                    i18n$t("Appliquer la correction de batch"),
                    class = "btn-outline-danger w-100 btn-sm"),
-      div(style = "height:520px;overflow-y:auto;margin-top:10px;",
-          plotOutput(ns("plot_batch_correction"), height = "500px"))
+      plotOutput(ns("plot_batch_correction"), height = "500px")
     ),
 
     hr(),
     h6(i18n$t("Scree Plot \u2014 Variance Expliqu\u00e9e (QC Batch)"), style = "font-weight:bold;"),
-    div(style = "height:400px;overflow-y:auto;", plotOutput(ns("plot_batch_scree"), height = "380px")),
+    plotOutput(ns("plot_batch_scree"), height = "380px"),
     hr(),
     h6(i18n$t("D\u00e9composition de la variance par facteur"), style = "font-weight:bold;"),
     helpText(i18n$t("Part de variance expliqu\u00e9e par le batch vs la condition, g\u00e8ne par g\u00e8ne (plafond m\u00e9moire d\u00e9terministe, voir contrat).")),
     verbatimTextOutput(ns("varpart_method")),
-    div(style = "height:420px;overflow-y:auto;", plotOutput(ns("plot_varpart"), height = "400px")),
+    plotOutput(ns("plot_varpart"), height = "400px"),
     downloadButton(ns("dl_varpart_csv"), i18n$t("Export CSV (fractions)"), class = "btn-sm btn-secondary mt-2")
   )
 }

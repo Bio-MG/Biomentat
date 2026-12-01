@@ -18,7 +18,7 @@
 #
 # ALLOWLIST (mesurée) : ts_drive_import_roots() (drive_allowlist.R:1487-1495)
 # inclut la racine projet ts_drive_root(), tempdir(), les entrées
-# TRANSCRIPTO_DRIVE_DATA_DIR — le répertoire défaut <root>/data_sc/datasets
+# TRANSCRIPTO_DRIVE_DATA_DIR — le répertoire défaut <root>/datasets/data_sc
 # est donc DANS les racines ; la racine résolue est confinée par la règle S11
 # des répertoires (ts_drive_validate_import_dir / .ts_drive_resolve_import_path,
 # drive_allowlist.R:1511-1560 : refus `..` brut, containment à séparateur,
@@ -245,7 +245,7 @@ test_that("T7-4 racine hors des racines autorisées -> OUTSIDE_ALLOWLIST (fail-c
 
 # ── T7-5 -- répertoire défaut DANS l'allowlist (mesure de la condition ask) --
 
-test_that("T7-5 sans env : le répertoire défaut <root>/data_sc/datasets est dans l'allowlist et répond liste vide", {
+test_that("T7-5 sans env : le répertoire défaut <root>/datasets/data_sc est dans l'allowlist et répond sans erreur", {
   expect_true(grepl("transcripto_drive_datasets", .mcp2_src, fixed = TRUE))
   .mcp2_unset()
   on.exit(.mcp2_unset(), add = TRUE)
@@ -254,11 +254,11 @@ test_that("T7-5 sans env : le répertoire défaut <root>/data_sc/datasets est da
   # c'est la racine du DÉPÔT (ts_drive_boot est pur, rien à nettoyer).
   e <- .mcp2_env(boot = ts_project_root())
 
-  expected_root <- normalizePath(file.path(ts_project_root(), "data_sc", "datasets"),
+  expected_root <- normalizePath(file.path(ts_project_root(), "datasets", "data_sc"),
                                  winslash = "/", mustWork = FALSE)
-  # Hermétique (2026-11-09) : le dépôt peut porter un fixture de non-régression
-  # DANS le répertoire défaut (ex. bulk_fixture_f2measure, drop P0.5 — non
-  # suivi par git). On pré-mesure l'état physique AVANT l'appel au lieu de
+  # Hermétique (2026-11-09 ; 2026-11-27 : répertoire défaut = racine unifiée
+  # datasets/data_sc) : le dépôt peut porter des données RÉELLES DANS le
+  # répertoire défaut. On pré-mesure l'état physique AVANT l'appel au lieu de
   # supposer un environnement vierge ; le contrat « le listing ne crée JAMAIS
   # le répertoire » reste falsifié dès que le répertoire est absent.
   pre_exists <- dir.exists(expected_root)
@@ -267,7 +267,7 @@ test_that("T7-5 sans env : le répertoire défaut <root>/data_sc/datasets est da
                               params = list(name = "transcripto_drive_datasets",
                                             arguments = list())))
   expect_false(isTRUE(resp$result$isError),
-               info = "le répertoire défaut <root>/data_sc/datasets est DANS les racines (ts_drive_import_roots inclut la racine projet) — condition de l'ask mesurée, aucun élargissement")
+               info = "le répertoire défaut <root>/datasets/data_sc est DANS les racines (ts_drive_import_roots inclut la racine projet) — condition de l'ask mesurée, aucun élargissement")
   sc <- resp$result$structuredContent
   expect_identical(sc$datasets_dir, expected_root)
   if (!pre_exists) {

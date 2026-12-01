@@ -49,8 +49,8 @@ dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # ── 1. Bulk Demo (GSE164073_cornea_3v3) ─────────────────────────────────────
 build_bulk_demo <- function() {
-  counts_path <- file.path("data_sc", "datasets", "GSE164073_cornea_3v3", "counts.tsv")
-  ss_path <- file.path("data_sc", "datasets", "GSE164073_cornea_3v3", "samplesheet.tsv")
+  counts_path <- file.path("datasets", "data_bulk", "GSE164073_cornea_3v3", "counts.tsv")
+  ss_path <- file.path("datasets", "data_bulk", "GSE164073_cornea_3v3", "samplesheet.tsv")
   if (!file.exists(counts_path) || !file.exists(ss_path)) {
     stop("Missing GSE164073_cornea_3v3 source files.")
   }
@@ -107,7 +107,7 @@ build_bulk_demo <- function() {
 
 # ── 2. Single-Cell Demo (GSE96583 PBMC pbmc2cond_test.rds) ───────────────────
 build_sc_demo <- function() {
-  rds_path <- file.path("data_sc", "datasets", "pbmc2cond_test.rds")
+  rds_path <- file.path("datasets", "data_sc", "pbmc2cond_test.rds")
   if (!file.exists(rds_path)) stop("Missing pbmc2cond_test.rds source file.")
   obj <- readRDS(rds_path)
   md <- obj@meta.data

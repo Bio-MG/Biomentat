@@ -232,7 +232,7 @@ test_that("les deux modules pathway portent la branche Packs (garde souris D4 + 
   en_vals <- setNames(vapply(tr, function(e) e$en %||% "", character(1)), fr_keys)
   for (k in c("Librairies de packs",
               "Sélectionnez une ou plusieurs librairies",
-              "Aucun pack de librairies installé — déposez un dossier dans data_sc/packs/ (effectif à la session suivante).",
+              "Aucun pack de librairies installé — déposez un dossier dans datasets/packs/ (effectif à la session suivante).",
               "Packs : sélectionnez au moins une librairie.",
               "Packs : orthologie souris en attente de l'arbitrage D4 (GEMS D5) — librairies symboles humains uniquement.")) {
     expect_true(k %in% fr_keys, info = paste("clé i18n (fr) absente :", k))

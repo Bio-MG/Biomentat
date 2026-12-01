@@ -57,11 +57,14 @@
 #' (3) PREMIÈRE entrée du knob opérateur existant `TRANSCRIPTO_DRIVE_DATA_DIR`
 #'     + "/datasets" (même lecture multi-chemins que le checkpoint,
 #'     session_checkpoint.R:128-135) ;
-#' (4) `<project root>/<data_folder>/datasets`, where `<data_folder>` depends on
-#'     `modality` (`"sc"` -> `"data_sc"`, `"bulk"` -> `"data_bulk"`,
+#' (4) `<project root>/datasets/<data_folder>`, where `<data_folder>` depends
+#'     on `modality` (`"sc"` -> `"data_sc"`, `"bulk"` -> `"data_bulk"`,
 #'     `"spatial"` -> `"data_spatial"`), the project root resolved by the SAME
 #'     app.R ascent as the checkpoint (`.sc_project_root()`,
 #'     session_checkpoint.R:96 — reused, zero duplication).
+#'     2026-11-27 : racine unifiée datasets/ (migration opérateur, W4.2) —
+#'     l'ancien défaut était `<project root>/<data_folder>/datasets` ; les
+#'     deux layouts restent couverts par les candidats unifiés W4.2.
 #' Le répertoire n'est PAS créé ici (appelant lecture-seule, AC2) — aucun
 #' effet de bord disque, jamais tempdir() seul.
 #'
@@ -94,7 +97,9 @@ ts_datasets_dir <- function(dir = NULL, modality = c("sc", "bulk", "spatial")) {
     bulk    = "data_bulk",
     spatial = "data_spatial"
   )
-  normalizePath(file.path(.sc_project_root(), data_folder, "datasets"),
+  # (4) 2026-11-27 : racine unifiée datasets/ — défaut = datasets/<data_folder>
+  # (l'ancien <data_folder>/datasets reste couvert par les candidats W4.2).
+  normalizePath(file.path(.sc_project_root(), "datasets", data_folder),
                 winslash = "/", mustWork = FALSE)
 }
 
@@ -508,7 +513,7 @@ ts_dataset_dir_scan <- function(datasets_dir = ts_datasets_dirs(), validate = TR
 }
 
 # Détecte un drop Bulk biomentat-exchange/v1 afin de l'isoler proprement comme
-# invalid (raison = "non_sc_format") lorsque data_sc/datasets en contient.
+# invalid (raison = "non_sc_format") lorsque le catalogue bulk en contient.
 .ts_sc_is_bulk_drop <- function(d) {
   has_man <- file.exists(file.path(d, "manifest.json"))
   has_cnt <- file.exists(file.path(d, "counts.tsv"))
@@ -582,21 +587,32 @@ ts_dataset_dir_scan <- function(datasets_dir = ts_datasets_dirs(), validate = TR
     ))
   }
 
-  rds <- sort(list.files(d, pattern = "\\.rds$", ignore.case = TRUE, full.names = TRUE))
-  if (length(rds) == 1L && !dir.exists(rds[1L])) {
-    sz <- file.size(rds[1L])
+  # 2026-11-27 — levée de l'asymétrie découverte vs import : UN fichier unique
+  # .h5ad / .h5 / .loom (en plus de .rds) à la racine du drop est reconnu —
+  # formats acceptés par l'Option B mais invisibles au scan avant ce correctif
+  # (mesuré : covid_pbmc_atlas_422k/<x>.h5ad, neurons_1M_10x/<x>.h5 →
+  # no_sc_data_found à tort). Lecture seule : le fichier est POINTÉ, jamais lu.
+  # .h5 nommé filtered_feature_bc_matrix.h5 est déjà classé 10x_h5 plus haut.
+  single_file <- sort(list.files(d, pattern = "\\.(rds|h5ad|h5|loom)$",
+                                 ignore.case = TRUE, full.names = TRUE))
+  single_file <- single_file[!dir.exists(single_file)]
+  if (length(single_file) == 1L) {
+    f1 <- .ts_datasets_path(single_file[1L])
+    sz <- file.size(f1)
     if (is.na(sz) || sz <= 0) {
       return(list(
         status = "invalid", raison = "empty_file", format = NA_character_,
         n_samples = 0L,
-        paths = list(dir = d_norm, file = .ts_datasets_path(rds[1L]), sample_dirs = character(0)),
+        paths = list(dir = d_norm, file = f1, sample_dirs = character(0)),
         mtime = mt
       ))
     }
+    fmt <- tolower(tools::file_ext(f1))
     return(list(
-      status = "valid", raison = NA_character_, format = "rds_dir",
+      status = "valid", raison = NA_character_,
+      format = if (identical(fmt, "rds")) "rds_dir" else fmt,
       n_samples = 1L,
-      paths = list(dir = d_norm, file = .ts_datasets_path(rds[1L]), sample_dirs = character(0)),
+      paths = list(dir = d_norm, file = f1, sample_dirs = character(0)),
       mtime = mt
     ))
   }
@@ -658,7 +674,12 @@ ts_sc_dataset_dir_scan <- function(datasets_dir = ts_datasets_dirs(modality = "s
 
 # ── Scanner Spatial (data_spatial/datasets) ───────────────────────────────────
 
-.ts_spatial_scan_one_dir <- function(d) {
+# 2026-11-27 — profondeur 2 (mesuré : mouse_brain_visium/visium_anterior/ = un
+# VRAI root Visium un niveau plus bas → no_spatial_files à tort). Un niveau de
+# sous-répertoires supplémentaire est exploré au plus (max_depth = 2) ; le
+# résultat valide remonte tel quel (paths$dir pointe le dossier niché, prêt
+# pour le loader). Lecture seule, aucun effet de bord.
+.ts_spatial_scan_one_dir <- function(d, cur_depth = 1L, max_depth = 2L) {
   d_norm <- .ts_datasets_path(d)
   mt <- file.mtime(d_norm)
   fnames <- list.files(d, full.names = FALSE)
@@ -735,6 +756,18 @@ ts_sc_dataset_dir_scan <- function(datasets_dir = ts_datasets_dirs(modality = "s
       paths = list(dir = d_norm, file = f1),
       mtime = mt
     ))
+  }
+  # Profondeur 2 : dernier recours avant le refus — explorer UN niveau de
+  # sous-dossiers et remonter le premier classement spatial valide.
+  if (cur_depth < max_depth) {
+    sub <- sort(list.dirs(d, full.names = TRUE, recursive = FALSE))
+    for (k in sub) {
+      k_res <- .ts_spatial_scan_one_dir(k, cur_depth = cur_depth + 1L,
+                                        max_depth = max_depth)
+      if (identical(k_res$status, "valid")) {
+        return(k_res)
+      }
+    }
   }
   list(
     status = "invalid",

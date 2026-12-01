@@ -35,8 +35,9 @@
 #     (2) TRANSCRIPTO_CHECKPOINT_DIR env var (NEW knob, single dir);
 #     (3) FIRST entry of the existing TRANSCRIPTO_DRIVE_DATA_DIR operator
 #         data-dir knob (path-sep separated) + "/session_checkpoints";
-#     (4) <project root>/data_sc/session_checkpoints (project root = app.R
-#         walk-up, same marker as tests helper-source.R). Never tempdir()
+#     (4) <project root>/datasets/session_checkpoints (project root = app.R
+#         walk-up, same marker as tests helper-source.R ; 2026-11-27 : racine
+#         unifiée datasets/, ex-data_sc/session_checkpoints). Never tempdir()
 #         alone (contract §2).
 #   §2 file naming — one DIRECTORY per checkpoint:
 #     checkpoint_<YYYYMMDDThhmmssZ>_<3 random bytes hex>/ containing
@@ -543,11 +544,12 @@ test_that("checkpoint dir resolution honours TRANSCRIPTO_* and the project data 
     ts_session_checkpoint_dir(),
     normalizePath(file.path(tmp2, "session_checkpoints"), winslash = "/", mustWork = FALSE)
   )
-  # Last resort: under the project's own data dir (data_sc), never tempdir().
+  # Last resort: under the project's own unified data root (datasets/),
+  # never tempdir(). 2026-11-27 : ex-<root>/data_sc/session_checkpoints.
   withr::local_envvar(TRANSCRIPTO_CHECKPOINT_DIR = "", TRANSCRIPTO_DRIVE_DATA_DIR = "")
   fallback <- ts_session_checkpoint_dir()
   expect_true(startsWith(fallback, ts_project_root()))
-  expect_true(grepl("data_sc/session_checkpoints$", fallback))
+  expect_true(grepl("datasets/session_checkpoints$", fallback))
 })
 
 # ── P1.1 Lead I — audit externe #4 §4 (2026-11-12) : la vérification de bytes

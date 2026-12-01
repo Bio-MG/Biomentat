@@ -440,7 +440,29 @@ ui_static <- page_navbar(
   # trois modules retournent layout_sidebar en enfant UNIQUE de leur
   # nav_panel (BULK-7 : jamais de tagList) → la chaîne fill est respectée.
   #
-  fillable = c("tab_spatial", "tab_sc", "tab_bulk"),
+  # RÉVISION OPÉRATEUR (2026-11-29) : le fill sur tab_sc/tab_bulk est
+  # RÉVOQUÉ. Mesuré au DOM : il verrouille chaque card de résultats à la
+  # hauteur viewport et multiplie les régions de scroll imbriquées (header
+  # du navset 137/215 px + card-body QC 126/239 px + plot), jugées « UX
+  # Flaw » par l'opérateur (sélection DOM « Bulk RNA-seq Results »). Bulk
+  # redevient un pane à croissance naturelle : la PAGE porte le scroll
+  # unique, les cards grandissent avec leur contenu, plus aucune
+  # scrollbar interne. Spatial CONSERVE son fill validé (sidebar à scroll
+  # indépendant + head sticky + poignée de resize).
+  #
+  # RÉVISION 2 OPÉRATEUR (2026-11-29, « single cell ui is broken ») : le
+  # fill de tab_sc est RÉTABLI. Mesuré au DOM sans fill : la sidebar SC en
+  # mode « spécialisé » affiche volontairement les 5 panneaux du groupe
+  # Préparation (~4 000 px, mod_sc.R:.sc_wf_mode_css — 0_autopipeline et
+  # 0_mapping doivent rester atteignables) ; la grille du layout_sidebar
+  # étire alors la colonne principale à la hauteur de la sidebar → vide
+  # de ~3 200 px sous la card Graphiques (mesuré : sidebar 4 147 px,
+  # card-body 4 748 px, contenu réel 793 px). Le fill est la seule mise
+  # en page cohérente pour ce module sidebar+étapes : hauteur verrouillée
+  # au viewport, sidebar à scroll interne (comportement déjà validé par
+  # l'opérateur), colonne principale qui remplit sans vide. Bulk reste
+  # sans fill (page scroll unique, validé).
+  fillable = c("tab_spatial", "tab_sc"),
 
   title = "Biomentat v1.0 - Multi-Omics Platform",
   
@@ -598,8 +620,15 @@ ui_static <- page_navbar(
     # DISPLAY names are endonyms (each language in its own name) and are
     # deliberately NEVER translated. Hidden entirely if shiny.i18n is absent.
     if (I18N_AVAILABLE) {
+      # FIX 2026-11-29 (gate visuel Wave 1) : l'endonyme « Français » arrivait
+      # au DOM en texte échappé « Fran<U+00E7>ais ». Causé par shiny::sourceUTF8
+      # → parse(encoding="unknown") : la résolution de \u00e7 dépend du contexte
+      # de PARSE (pas de la locale d'exécution) et matérialise le texte
+      # d'échappement R. intToUtf8() construit la chaîne À L'EXÉCUTION en
+      # UTF-8 propre, insensible au mode de parse.
+      .lang_fr <- paste0("Fran", intToUtf8(0xE7), "ais")  # « Français »
       selectInput("selected_lang", label = i18n$t("Langue"),
-                  choices = c("Français" = "fr", "English" = "en"),
+                  choices = setNames(c("fr", "en"), c(.lang_fr, "English")),
                   selected = I18N_DEFAULT_LANG, width = "100%")
     } else NULL,
 

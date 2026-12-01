@@ -111,7 +111,7 @@ suppressPackageStartupMessages(library(shiny))
 )
 
 # ── Fixture : un checkpoint RÉEL (écrit par le moteur ASR-1) dans un magasin
-#    bac à sable — jamais l'arbre data_sc/ du projet. Situation couche-3 : un
+#    bac à sable — jamais le catalogue datasets/ du projet. Situation couche-3 : un
 #    actif présent, un récupérable depuis la source d'import, un perdu. -------
 
 .asr3_store <- function() {

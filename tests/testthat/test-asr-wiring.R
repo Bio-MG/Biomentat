@@ -511,7 +511,7 @@ test_that("ASR-WIRING T3 layer-1 selective: present objects only, frozen vocabul
                      info = "layer3 absente — les 3 couches vont ENSEMBLE (contrat §2)")
         expect_identical(a$dir, store,
                          info = paste("l'écriture n'est pas dirigée vers le magasin bac à",
-                                      "sable (couture store_dir) — jamais l'arbre data_sc/"))
+                                      "sable (couture store_dir) — jamais le catalogue datasets/ du projet"))
       }
 
       # — b) spatial_datasets seul non vide : layer1 == c(spatial_datasets = ...) —

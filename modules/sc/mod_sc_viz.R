@@ -235,9 +235,17 @@ mod_sc_viz_ui <- function(id) {
 
 mod_sc_viz_output_ui <- function(id) {
   ns <- NS(id)
+  # FIX UX 2026-11-29 (opérateur, « single cell ui is broken ») : fill = FALSE
+  # empêchait la card de s’adapter au pane fillable tab_sc (hauteur verrouillée
+  # au viewport) — le card-body débordait (contenu mesuré 825 px dans 502 px)
+  # et créait une scrollbar imbriquée, même classe de défaut que la card Bulk
+  # jugée « UX Flaw ». fill = TRUE + zone de tracé flexible (flex:1,
+  # min-height plancher, sorties à hauteur 100 % dans $plot_container) : la
+  # card s’ajuste à la hauteur disponible, plus aucun scroll interne dans
+  # l’onglet Graphiques.
   card(
     full_screen = TRUE,
-    fill = FALSE,
+    fill = TRUE,
     div(
       class = "card-header bg-light",
       div(
@@ -274,10 +282,23 @@ mod_sc_viz_output_ui <- function(id) {
         )
       )
     ),
-    uiOutput(ns("preview_badge")),
-    uiOutput(ns("viz_category_badge")),
-    div(style="min-height:650px;",
-        uiOutput(ns("plot_container"))),
+    # card_body(fillable=TRUE) EXPLICITE (FIX UX 2026-11-29) : le
+    # card_body auto-généré par card() n'est PAS fillable — la zone de tracé
+    # restait bloquée à son plancher 320 px au lieu de grandir. La chaîne
+    # flex complète : card_body(fillable) → slot .sc-viz-plot-slot (flex:1,
+    # min-height:0) → uiOutput ponté par la règle CSS
+    # .sc-viz-plot-slot > .shiny-html-output (global.R) → sortie tracé à
+    # hauteur 100 % (renderUI $plot_container). Le plancher du slot est
+    # posé en CSS global.R (clamp vh) : min-height:inline bloquait le
+    # shrink du card fill:1 1 auto (min-content) → débordement + scrollbar
+    # imbriquée sur les petits viewports (1280×720 mesuré).
+    card_body(
+      fillable = TRUE,
+      uiOutput(ns("preview_badge")),
+      uiOutput(ns("viz_category_badge")),
+      div(class = "sc-viz-plot-slot", style = "flex:1 1 auto;display:flex;",
+          uiOutput(ns("plot_container")))
+    ),
     # Tiroir état (CCC_NAV_DRAWER clôture C6, 2026-11-12) — le panneau Viz est
     # un CONTENEUR UNIQUE (aucune cible de saut) : le tiroir porte la seule
     # moitié applicable du pattern — le RÉSUMÉ d'état vivant (catégorie,
@@ -669,7 +690,14 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       valid_cols <- unique(c("seurat_clusters","orig.ident", valid_cols))
       valid_cols <- valid_cols[valid_cols %in% names(meta)]
       cur_grp    <- isolate(input$group_by)
-      sel_grp    <- if (!is.null(cur_grp) && cur_grp %in% valid_cols) cur_grp else "seurat_clusters"
+      # FIX UX 2026-11-29 (« single cell ui is broken ») : le fallback
+      # « seurat_clusters » n'existe pas dans un objet brut (avant pipeline) —
+      # updateSelectInput partait avec un selected ABSENT des choices et la
+      # mise à jour selectize était AVORTÉE côté client (select jamais
+      # peuplé, tracé Graphiques bloqué sur req(input$group_by) vide).
+      # Fallback : première colonne valide disponible (orig.ident, etc.).
+      sel_grp    <- if (!is.null(cur_grp) && cur_grp %in% valid_cols) cur_grp else
+                    if (length(valid_cols)) valid_cols[1] else character(0)
       updateSelectInput(session, "group_by", choices=valid_cols, selected=sel_grp)
 
       # Gene pickers
@@ -729,13 +757,17 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     }, ignoreInit = TRUE)
 
     # ── Plot container router ────────────────────────────────────────────────
+    # Hauteur 100 % (FIX UX 2026-11-29) : la sortie épouse la zone flexible
+    # du card fillable au lieu d’un 600 px rigide qui débordait le pane
+    # verrouillé (scroll imbriqué). Le pane Graphiques est toujours en
+    # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
       if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")))
-        plotOutput(ns("plot_static"), height="600px")
+        plotOutput(ns("plot_static"), height="100%")
       else if (identical(input$viz_type, "reduction_3d"))
-        plotlyOutput(ns("plot_3d"), height="600px")
+        plotlyOutput(ns("plot_3d"), height="100%")
       else
-        plotlyOutput(ns("plot_interactive"), height="600px")
+        plotlyOutput(ns("plot_interactive"), height="100%")
     })
 
     # ── Static render (heatmap / stacked_violin) ─────────────────────────────

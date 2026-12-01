@@ -646,6 +646,49 @@ my_theme <- bslib::bs_add_rules(my_theme, '
     top: 0;
     height: 100%;
   }
+  /* FIX UX (2026-11-29, « panel way thinner » + suite anti-scrollbars) : la
+     card-body du slot header des navset_card (générée par bslib, inline
+     `flex: 1 1 auto` + margins auto) occupait TOUT l’espace libre du card —
+     443 px de vide mesurés sous le breadcrumb bulk ; cet espace appartenait
+     au tab-content (cause aussi de la carte QC écrasée à 325 px dans un
+     card de 632 px avant le un-fill). Le slot header reprend sa hauteur
+     naturelle ; le tab-content absorbe le reste. */
+  .bslib-card > .card-body:has(+ .tab-content) {
+    flex: 0 0 auto;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  /* FIX UX (2026-11-29, « single cell ui is broken ») : pont flex entre le
+     slot .sc-viz-plot-slot (mod_sc_viz.R, zone de tracé flexible) et le div
+     uiOutput intermédiaire — sans lui, .shiny-html-output garde une hauteur
+     auto et la sortie tracé à height:100% s’effondre à 0 (chaîne fill
+     rompue par le niveau dynamique). */
+  .sc-viz-plot-slot > .shiny-html-output {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  /* Même fix, plancher du slot en vh uniquement (sass rejette min(px,vh) :
+     « Incompatible units ») — jamais plus haut que la place réellement
+     disponible, sinon le card (fill:1 1 auto, min-height:auto) ne peut
+     plus se rétracter sous les petits viewports et le card-body déborde
+     (scroll imbriqué, défaut « UX Flaw » déjà jugé sur Bulk). */
+  .sc-viz-plot-slot {
+    min-height: 34vh;
+  }
+  /* La card Viz doit pouvoir passer sous son min-content pour laisser la
+     flexbox distribuer la hauteur réelle du pane fillable. */
+  .bslib-card:has(.sc-viz-plot-slot) {
+    min-height: 0;
+  }
+  /* Même fix, générique : toutes les cards de résultats du module SC
+     (enfants directs des panes du navset main_tabs) doivent pouvoir passer
+     sous leur min-content — les contenus adaptatifs (DT paginé, sorties
+     100 %, messages validate) se rétractent avec la chaîne fill. Mesuré :
+     navset_card_pill Annotation à min-content 640 px dans 536 px dispo →
+     scrollbar imbriquée de 104 px dès que la vue a du contenu (gate Wave 1). */
+  .bslib-card:has(#sc-main_tabs) > .tab-content > .tab-pane > .bslib-card {
+    min-height: 0;
+  }
 ')
 
 

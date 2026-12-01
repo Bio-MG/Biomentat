@@ -50,6 +50,33 @@ source_project_file("tools/pkg_skeleton/R/bulk_import_engine.R")
 source_project_file("tools/pkg_skeleton/R/session_checkpoint.R")
 source_project_file("tools/pkg_skeleton/R/biomentat_handoff.R")
 source_project_file("tools/pkg_skeleton/R/dataset_directory.R")
+
+# 2026-11-27 — herméticité T6 : la racine unifiée datasets/ (W4.2) existe
+# désormais PHYSIQUEMENT au repo (datasets/data_bulk|data_sc|data_spatial,
+# migration opérateur) et la config opérateur dataset_dirs.json référence des
+# racines PC (D:/Data_science/Données/…) — deux entrées RÉELLES qui entraient
+# dans ts_datasets_dirs() et polluaient le scan des fixtures (mesuré : T6-2
+# 3 -> 11, T6-9 ds_dir_rv multi-racines). Le contrat multi-racines (défaut +
+# candidats unifiés + dossiers enregistrés) reste testé au niveau MOTEUR par
+# test-unified-datasets-dir.R ; ici on neutralise UNIQUEMENT les deux entrées
+# dépendantes de l'environnement disque/config — la logique de fusion
+# ts_datasets_dirs() reste réelle (les fichiers qui re-sourcent
+# dataset_directory.R restaurent les originaux).
+# LEÇON (motif .scu_stub_ui / T6-9 i18n) : les modules sont sourcés dans
+# globalenv et y résolvent leurs symboles — un `<-` au niveau fichier atterrit
+# dans l'env du fichier de test et n'ombre PAS la chaîne du module ; il faut
+# assign(..., envir = globalenv()).
+assign(
+  ".ts_unified_datasets_candidates",
+  function(modality = c("sc", "bulk", "spatial"),
+           project_root = .sc_project_root()) character(0),
+  envir = globalenv()
+)
+assign(
+  "ts_saved_dataset_dirs",
+  function(modality = c("sc", "bulk", "spatial"), config_path = NULL) character(0),
+  envir = globalenv()
+)
 # Moteur du registre multi-jeux : le chargeur par LOT enregistre chaque
 # dataset coché via bulk_multi_register() (producteur "import") — sans cette
 # ligne le handler de lot ne teste que son ordre de chargement (leçon :26-33).
@@ -447,7 +474,13 @@ test_that("T6-8 lot honnête : un invalid coché est refusé (double garde), les
 
 test_that("T6-9 W1.3 : mod_import_bulk utilise modality = 'bulk', acc_import et import_mode_style", {
   expect_match(.mdd_src, 'ts_datasets_dir(modality = "bulk")', fixed = TRUE)
-  expect_match(.mdd_src, 'ts_dataset_dir_scan(datasets_dir = bulk_dir)', fixed = TRUE)
+  # 2026-11-27 : la chaîne gelée suivait la signature v1 sans allow_loose ;
+  # le module scanne en allow_loose = TRUE depuis la détection des paires
+  # Bulk « loose » (moteur : .ts_bulk_detect_loose_pair, test T8) — gel mis à
+  # jour sur la signature réelle, le comportement reste couvert côté moteur.
+  expect_match(.mdd_src,
+               'ts_dataset_dir_scan(datasets_dir = bulk_dir, allow_loose = TRUE)',
+               fixed = TRUE)
   expect_match(.mdd_src, 'id = ns("acc_import")', fixed = TRUE)
   expect_match(.mdd_src, 'uiOutput(ns("import_mode_style"))', fixed = TRUE)
 

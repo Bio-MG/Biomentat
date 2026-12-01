@@ -4,14 +4,15 @@
 # Fiche (fait foi) :
 #   * docs/proposals/PROPOSAL_PACKS_ECOSYSTEM_2026-11-09.md §3 (jalon PK-1 :
 #     lecteur manifest.json PUR, validation stricte, refus honnêtes, scan au
-#     démarrage, registre session), §4/D2 (emplacement data_sc/packs/),
+#     démarrage, registre session), §4/D2 (emplacement datasets/packs/ —
+#     2026-11-27 : ex-data_sc/packs/, racine unifiée datasets/),
 #     §4/D6 (zéro nouvelle dép — jsonlite déjà au lock), §5 (non-goals :
 #     PAS d'outil MCP, PAS d'API cloud, PAS de palettes ni d'enricher ici),
 #     §6 (RED→GREEN : fixture pack valide/invalide, refus honnêtes) ;
 #   * docs/ideation/PACKS_ECOSYSTEM_ENRICHR_PALETTES.md §3 (schéma manifest
 #     « libraries » : type/id/name/version/source/downloaded/attribution/files),
 #     §7.1 (schéma manifest « palette » : palettes hex embarquées + attribution
-#     + license), §8 (data_sc/packs/<pack>/manifest.json), §9 (invalid manifest
+#     + license), §8 (datasets/packs/<pack>/manifest.json), §9 (invalid manifest
 #     → pack SKIPPÉ avec message visible, JAMAIS un crash ; attribution/license
 #     obligatoires pour les palettes).
 #
@@ -31,9 +32,9 @@
 #   * pureté Shiny du moteur (garde du freeze test sc_multi) ;
 #   * ancres app.R : source() + champs registre + appel du scan.
 #
-# FIXTURES : construites dans tempdir() — data_sc/ est la zone DONNÉES
-# UTILISATEUR (gitignorée, .gitignore:121) : AUCUN fixture n'y est écrit ni
-# commité (discipline PK-1). Le scan par défaut (data_sc/packs) n'est pas
+# FIXTURES : construites dans tempdir() — datasets/ est la zone DONNÉES
+# UTILISATEUR (gitignorée) : AUCUN fixture n'y est écrit ni
+# commité (discipline PK-1). Le scan par défaut (datasets/packs) n'est pas
 # touché : tous les appels passent une racine explicite tempdir().
 # =============================================================================
 

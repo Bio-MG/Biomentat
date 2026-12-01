@@ -18,6 +18,23 @@ source_project_file("tools/pkg_skeleton/R/drive_watcher.R")
 source_project_file("tools/pkg_skeleton/R/session_checkpoint.R")
 source_project_file("tools/pkg_skeleton/R/biomentat_handoff.R")
 source_project_file("tools/pkg_skeleton/R/dataset_directory.R")
+
+# 2026-11-27 — herméticité : la racine unifiée datasets/ (W4.2) existe
+# désormais PHYSIQUEMENT au repo — ses candidats (<repo>/datasets/data_sc)
+# entraient dans ts_datasets_dirs() et polluaient le scan des fixtures
+# (mesuré : expect_length 3 -> 15). Les dossiers enregistrés opérateur sont
+# déjà neutralisés par BIOMENTAT_DATASET_DIRS_CONFIG (stub par test, motif
+# existant) ; on neutralise ici les candidats unifiés projet — la logique de
+# fusion reste testée au niveau moteur (test-unified-datasets-dir.R) et les
+# fichiers qui re-sourcent dataset_directory.R restaurent l'original.
+# LEÇON (motif .scu_stub_ui) : assign dans globalenv — un `<-` au niveau
+# fichier n'ombre pas la chaîne de résolution des modules sourcés en globalenv.
+assign(
+  ".ts_unified_datasets_candidates",
+  function(modality = c("sc", "bulk", "spatial"),
+           project_root = .sc_project_root()) character(0),
+  envir = globalenv()
+)
 source_project_file("tools/pkg_skeleton/R/sc_multi.R")
 source_project_file("modules/import/mod_rdata_picker.R")
 source_project_file("modules/import/mod_import_sc.R")

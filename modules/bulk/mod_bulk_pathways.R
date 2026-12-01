@@ -429,7 +429,7 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
       ch <- packs_library_choices(shiny::isolate(global_data$packs %||% list()))
       if (length(ch) == 0L) {
         return(shiny::tags$div(class = "small text-muted",
-                               .tr("Aucun pack de librairies installé — déposez un dossier dans data_sc/packs/ (effectif à la session suivante).")))
+                               .tr("Aucun pack de librairies installé — déposez un dossier dans datasets/packs/ (effectif à la session suivante).")))
       }
       selectizeInput(ns("pathway_packs_libs"), .tr("Librairies de packs"),
                      choices = ch, multiple = TRUE,

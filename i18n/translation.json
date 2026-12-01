@@ -15308,6 +15308,74 @@
     {
       "fr": "Aucun fichier .rds / .loom / .h5ad trouvé dans les dossiers scRNA-seq.",
       "en": "No .rds / .loom / .h5ad file found in scRNA-seq folders."
+    },
+    {
+      "fr": "Ouvrir cette étape dans la barre latérale",
+      "en": "Open this step in the sidebar"
+    },
+    {
+      "fr": "Aucun resultat importe — importez d'abord une table de communication.",
+      "en": "No imported result — import a communication table first."
+    },
+    {
+      "fr": "Fichier .rds (liste nommée ou data.frame signature/gene)",
+      "en": ".rds file (named list or signature/gene data.frame)"
+    },
+    {
+      "fr": "Liste nommée de vecteurs de gènes, ou data.frame avec colonnes 'signature' et 'gene'.",
+      "en": "Named list of gene vectors, or data.frame with 'signature' and 'gene' columns."
+    },
+    {
+      "fr": " Test au niveau ECHANTILLON (pseudobulk), pas au niveau cellule -- evite la pseudo-replication de FindAllMarkers/FindMarkers pour comparer des CONDITIONS (traite/controle, etc.). Necessite au moins 2 echantillons biologiques par condition.",
+      "en": " SAMPLE-level test (pseudobulk), not cell-level — avoids the pseudo-replication of FindAllMarkers/FindMarkers when comparing CONDITIONS (treated/control, etc.). Requires at least 2 biological samples per condition."
+    },
+    {
+      "fr": "Aucun (pseudobulk par echantillon entier)",
+      "en": "None (pseudobulk over the whole sample)"
+    },
+    {
+      "fr": "Chaque point = un pseudo-echantillon (cellules sommees par echantillon). Verifiez qu'il n'y a pas d'outlier/mauvais etiquetage avant d'interpreter le contraste.",
+      "en": "Each point = one pseudo-sample (cells summed per sample). Check for outliers / mislabelling before interpreting the contrast."
+    },
+    {
+      "fr": "Aucun résultat velocity importé : importez d'abord des vecteurs précalculés dans le panneau Vélocité (8.6).",
+      "en": "No imported velocity result: import precomputed vectors in the Velocity panel (8.6) first."
+    },
+    {
+      "fr": "Défaut consommé de config/thresholds.R (TS_VELOCITY_OVERLAP_MIN).",
+      "en": "Default consumed from config/thresholds.R (TS_VELOCITY_OVERLAP_MIN)."
+    },
+    {
+      "fr": "Objet CellChat (.rds) : extraction de resultats deja calcules uniquement — le mapping ligand-receptor vers pathway n'est pas reconstitue.",
+      "en": "CellChat object (.rds): extraction of already computed results only — the ligand-receptor to pathway mapping is not reconstructed."
+    },
+    {
+      "fr": "Specificite — l'interaction est-elle specifique de ces types cellulaires ?",
+      "en": "Specificity — is this interaction specific to these cell types?"
+    },
+    {
+      "fr": "Colonne de rang a importer (requis)",
+      "en": "Rank column to import (required)"
+    },
+    {
+      "fr": "Colonnes de rang : mean_rank, aggregate_rank ou {methode}.rank. Dans LIANA, rang 1 = meilleur (inverse de prob) : aucun score n'est reconstitue, et les modes specificite/magnitude ne sont pas comparables entre eux.",
+      "en": "Rank columns: mean_rank, aggregate_rank or {method}.rank. In LIANA, rank 1 = best (opposite of prob): no score is reconstructed, and specificity/magnitude modes are not comparable to each other."
+    },
+    {
+      "fr": "Communication cellule-cellule — import de resultats externes uniquement (CellChat / CellPhoneDB / LIANA). ",
+      "en": "Cell-cell communication — import of external results only (CellChat / CellPhoneDB / LIANA). "
+    },
+    {
+      "fr": "Choix OBLIGATOIRE : la base ligand-recepteur en decoule, elle ne se devine pas a partir des donnees.",
+      "en": "REQUIRED choice: the ligand-receptor database follows from it and cannot be guessed from the data."
+    },
+    {
+      "fr": "Les p-values viennent d'une permutation : la graine est un parametre du calcul, elle est tracee dans la provenance. Plus de permutations = calcul plus long.",
+      "en": "p-values come from a permutation: the seed is a computation parameter and is traced in the provenance. More permutations means a longer computation."
+    },
+    {
+      "fr": "4e. Dose–réponse / time-course",
+      "en": "4e. Dose–response / time-course"
     }
   ]
 }

@@ -127,7 +127,13 @@
       cols <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
       if (!length(cols)) names(meta) else cols
     }
-    col <- tryCatch(shiny::isolate(shared_rv$active_condition_col), error = function(e) NULL)
+    pending_col <- tryCatch(shiny::isolate(global_data$ts_drive_pending_condition_col), error = function(e) NULL)
+    col <- if (!is.null(meta) && is.character(pending_col) && length(pending_col) == 1L &&
+               !is.na(pending_col) && pending_col %in% names(meta)) {
+      pending_col
+    } else {
+      tryCatch(shiny::isolate(shared_rv$active_condition_col), error = function(e) NULL)
+    }
     lvls <- if (is.null(meta) || is.null(col) || is.na(col) ||
                 !col %in% names(meta)) character(0) else {
       unique(na.omit(as.character(meta[[col]])))

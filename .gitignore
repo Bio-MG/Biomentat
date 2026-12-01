@@ -118,8 +118,10 @@ TEST_READY.md
 
 # -------------------------------------------------
 # Données locales (non sources)
+# 2026-11-27 — racine unifiée datasets/ (W4.2, dataset_directory.R) : les 3
+# catalogues par modalité (data_bulk / data_sc / data_spatial) ET les zones
+# app-managées (packs/, session_checkpoints/ — ex-data_sc/, dossier supprimé).
 # -------------------------------------------------
-/data_sc/
-
+/datasets/
 # Debris de tests (regenere par test-sc-communication-liana-engine.R) — passe 2026-11-01
 tests/testthat/omnipathr-log/

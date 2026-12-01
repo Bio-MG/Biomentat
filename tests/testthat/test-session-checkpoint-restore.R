@@ -32,7 +32,7 @@
 #
 # Sandbox discipline (house style, precedent test-session-checkpoint-engine.R):
 # every test writes into its own tempfile() store — the project's real
-# data_sc/ tree is never touched; no daemon pool, no env-var leakage (the
+# datasets/ root is never touched; no daemon pool, no env-var leakage (the
 # store `dir` is passed explicitly, which wins over every TRANSCRIPTO_* knob).
 #
 # =============================================================================
