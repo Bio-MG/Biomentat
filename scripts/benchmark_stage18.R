@@ -25,10 +25,20 @@ source("tools/pkg_skeleton/R/report_collector.R"); source("tools/pkg_skeleton/R/
 source("tools/pkg_skeleton/R/report_render.R"); source("tools/pkg_skeleton/R/report_bundle.R")
 
 .time <- function(label, expr, reps = 5L) {
-  timings <- replicate(reps, system.time(expr)[["elapsed"]], simplify = TRUE)
+  stopifnot(
+    length(reps) == 1L, is.finite(reps),
+    reps >= 1L, reps == as.integer(reps)
+  )
+  expr_quoted <- substitute(expr)
+  caller <- parent.frame()
+  timings <- vapply(seq_len(reps), function(i) {
+    unname(system.time(
+      eval(expr_quoted, envir = caller)
+    )[["elapsed"]])
+  }, numeric(1))
   cat(sprintf("%-55s median %6.3f s  (min %.3f / max %.3f)\n",
-              label, median(timings), min(timings), max(timings)))
-  invisible(median(timings))
+              label, stats::median(timings), min(timings), max(timings)))
+  invisible(stats::median(timings))
 }
 
 cat("== Baseline performance TranscriptoShiny (", R.version.string, ") ==\n")

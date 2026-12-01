@@ -8,11 +8,11 @@
 
 | Vague | État | Avancement | Fait notable (mesuré) | Ouvert / Restant |
 |---|---|---:|---|---|
-| **Wave 0** | `IN PROGRESS` | ~95 % | W0.1 ledger (`status_ledger.py`), W0.2 sharded `N=6` (`8780f0a`), `HANDOFF.md` (53 l. ≤ 120), `LICENSE` GPL-3 / `README.md` alignés, `ROOT_HYGIENE` #4/#8 clos, 11 liens `docs/` corrigés (`audit_doc_refs.py` = 0 erreur live `docs/`) | GO opérateur requis : `.RData`/`.Rhistory` racine, relocalisation ~13,7 Go hors dépôt, URL GitHub privé (`O25/D-A`), `BILAN` `N=6` frontière |
+| **Wave 0** | `IN PROGRESS` | ~95 % | W0.1 ledger (`status_ledger.py`), W0.2 sharded `N=6` (`8780f0a`), `HANDOFF.md` (53 l. ≤ 120), `LICENSE` GPL-3 / `README.md` alignés, `ROOT_HYGIENE` #4/#8 clos, 11 liens `docs/` corrigés (`audit_doc_refs.py` = 0 erreur live `docs/`), `O41` gèle relocalisation ~13,7 Go & URL GitHub privé | GO opérateur requis : `.RData`/`.Rhistory` racine, `BILAN` `N=6` frontière |
 | **Wave 1** | `NEARLY DONE` | ~99 % | W1.1–W1.4 code + correctifs P0/P1 & UX/Layout de `UI_UX_SCIENTIFIC_AUDIT_2026-11-27.md` (`ab87304`, `c7a57ef`, `9c90c85`, `aeef468`, `2195855`, `a43dad9`, `340311e`, `a069f3b`, `7518cb4`, `1ed00d2`, `ab6f70a`, `8caad7d`, `14585e0`, `ccdae88`) + utilitaire hygiène zombies `tools/cleanup_zombie_r.R` livrés | Gate visuel live scVelo/H1 & re-vérification visuelle post-correctifs |
 | **Wave 2** | `NEARLY DONE` | ~90 % | W2.1–W2.4 + hooks de base `BK-01` (`e32bcb5`), `BK-03` import (`6631328`), `BK-04` FeaturePlot (`3aa4e8d`) livrés | Extensions optionnelles (GO) : `run_generic_omics_de()` côté DE, `BK-01`/`BK-04` cross-domaine ; `VISUAL_RENDER_EXPORT` (`NO TOUCH`) & `Q6/GOV-4` (post-v1.0) gelés |
 | **Wave 3** | `IN PROGRESS` | ~65 % | `#10 biomentat-dtu` & `BK-05..14` livrés | SOTA Bench Session #2 (`PROPOSAL_SOTA_BENCH_V2_2026-11-21.md`) & `DESCRIPTION` racine |
-| **Wave 4** | `IN PROGRESS` | ~75 % | `tx2gene` (`c0d3183`), `BK-30..33`, Import multi-fichiers (`e593391`), MCP `B1/B3/B8`, audit P0/P1 & UX, dédup/rotation `agent_audit.jsonl` livrés | MCP `B2/B4–B7/B9–B12` & bench BPCells ON |
+| **Wave 4** | `IN PROGRESS` | ~90 % | `tx2gene` (`c0d3183`), `BK-30..33`, Import multi-fichiers (`e593391`), MCP `B1/B3/B8` (`e0389fb`) + `B2/B4/B5/B6/B7/B12/C1-C3/C6-C8/C13` (`test-mcp-blind-spots.R`), audit P0/P1 & UX, dédup/rotation `agent_audit.jsonl` livrés | MCP `B10 run_dtu`, `C5` redaction contrat & bench BPCells ON |
 
 ---
 
@@ -102,8 +102,8 @@ Reste à exécuter pour W0.2 :
 
 1. **Résoudre les 60 erreurs `audit_doc_refs.py` (§1 & §3)** : notamment les liens locaux invalides dans `docs/benchmarks/PROMPT_SOTA_TIERLIST_PHASE2_AUDIT.md`, les références périmées dans `docs/benchmarks/SOTA_OMICS_BENCHMARK.md`, et toute cible morte en section 1/3 (sans toucher `docs/archive/` gelé).
 2. **Reliquats `docs/proposals/ROOT_HYGIENE_CLEANUP_PLAN.md` (consentement opérateur)** :
-   - Item #4 (triage `Tests/`), item #7 (`.RData`/`.Rhistory` après arrêt des sessions R), item #8 (portabilité G3 `verify_release_gates.R`), item #10 (13,2–13,7 Go hors dépôt), et purges physiques parkées de `docs/proposals/PROPOSAL_DOC_TIDY_ARCHIVE_2026-11-03.md` (`_TO_DELETE` 17 Go, `UPSTREAM/` 11,6 Go, cold tier E:).
-   - O25/D-A (`docs/proposals/GOVERNANCE_RETENTION_POLICY_PROPOSAL.md`) : renseigner l'URL du dépôt GitHub privé pour `tools/backup_docs.sh --push`.
+   - Item #4 (triage `Tests/`), item #7 (`.RData`/`.Rhistory` après arrêt des sessions R), item #8 (portabilité G3 `verify_release_gates.R`), item #10 (13,2–13,7 Go hors dépôt — **FROZEN `O41`, 2026-11-29**), et purges physiques parkées de `docs/proposals/PROPOSAL_DOC_TIDY_ARCHIVE_2026-11-03.md` (`_TO_DELETE` 17 Go, `UPSTREAM/` 11,6 Go, cold tier E:).
+   - O25/D-A (`docs/proposals/GOVERNANCE_RETENTION_POLICY_PROPOSAL.md`) : URL du dépôt GitHub privé pour `tools/backup_docs.sh --push` — **FROZEN (`O41`, 2026-11-29)** (miroir local E: maintenu).
 3. **Dette licence & documentation racine (`docs/ideation/EXTERNAL_FEEDBACK_SESSION_REPORT_2026-11-12.md` §5 — P0)** :
    - Lever la contradiction triple de licence (`README.md` indique MIT avec lien mort vs `tools/pkg_skeleton/DESCRIPTION` en `GPL-3` vs absence de licence GitHub).
    - Corriger les attributions inexactes de `README.md` (régression du cycle cellulaire, RNA ambiant) et purger les sur-promesses RGPD/HIPAA non étayées.
@@ -132,7 +132,7 @@ Reste à exécuter pour W0.2 :
   - Le correctif H1 anti-ping-pong `0.6 s` est posé dans `modules/sc/mod_sc.R` (`50e4451`) avec idempotence `wf_mode_version` (`71ac872`) et élimination de l'oscillateur spatial (`4636054`).
 - **Reste ouvert (P0/P1)** :
   1. **Re-test de stress H1 (P0)** : rejouer le protocole hard-test `STATUS.md` §0 (rafale de 25–30 clics nav à 100–150 ms + 6 bascules `workflow_display_mode` à 400 ms) pour confirmer l'absence de gel `.recalculating` / boucle CPU 98 % et auditer les 3 sorties `suspendWhenHidden = FALSE`.
-  2. **Implémentation de `docs/proposals/PROPOSAL_UX_SPREAD_SPATIAL_SLIDE_PANEL_2026-11-19.md` (seule fiche UX encore vierge — 0 commit, GO requis)** :
+  2. **Implémentation de `docs/archive/proposals/PROPOSAL_UX_SPREAD_SPATIAL_SLIDE_PANEL_2026-11-19.md` (seule fiche UX encore vierge — 0 commit, GO requis)** :
      - Partie A : diffuser l'en-tête sticky + zone de scroll non-fillable Spatial vers Bulk et SC (en respectant la garde `BULK-9` no-fillable).
      - Partie B : ruban compact de progression du pipeline dans les en-têtes sticky Spatial/Bulk/SC.
      - Partie C : découverte locale `ts_spatial_dataset_dir_scan()` dans `modules/import/mod_import_spatial.R`.
@@ -324,7 +324,7 @@ Les **23 fiches `UNTOUCHED`** du recensement (`17` `IDEA`, `4` `INPUT`, `1` `TEM
 | `docs/proposals/PROPOSAL_PILOTAGE_PROGRAMMATIQUE.md` | `ACTIVE` | **TERMINATED** | Remplacée par 12 outils MCP/drive + fix `'0'`-label `7b52068`/`b9ed1a7` → M1→M3 |
 | `docs/proposals/PROPOSAL_SEURAT_V56_GEMS_2026-11-05.md` | `PARTIAL` | **DELIVERED (9/9)** | `c7fcc2c`..`6380127` ; seuls `HTO` parké & `GATE-B6` live ouverts → référence consommée |
 | `docs/proposals/GOVERNANCE_RETENTION_POLICY_PROPOSAL.md` | `PARTIAL` | **DELIVERED (O25)** | D-A..D exécutées ; reste URL GitHub privé opérateur (W0.3) → référence consommée |
-| `docs/proposals/PRE_ROADMAP_2026-11-12.md` · `docs/proposals/ROADMAP_A_2026-11-14.md` · `docs/proposals/ROADMAP_2026-11-13.md` | `PARTIAL` / `ACTIVE` | **CONSOLIDÉES** | Reliquats absorbés dans `docs/proposals/NEO_ROADMAP_2026-11-19.md` → archiver en M3 après `GO` opérateur |
+| `docs/archive/proposals/PRE_ROADMAP_2026-11-12.md` · `docs/proposals/ROADMAP_A_2026-11-14.md` · `docs/proposals/ROADMAP_2026-11-13.md` | `PARTIAL` / `ACTIVE` | **CONSOLIDÉES** | Reliquats absorbés dans `docs/proposals/NEO_ROADMAP_2026-11-19.md` → archiver en M3 après `GO` opérateur |
 
 ---
 

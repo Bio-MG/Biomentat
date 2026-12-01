@@ -9,12 +9,38 @@ Une plateforme R/Shiny modulaire, **local-first**, dédiée à l’exploration e
 
 **Langues :** [Français](#français) · [English](#english)
 
-**Statut :** `V1.x` (après la vague `V1.1.0-rc`) — plateforme transcriptomique locale couvrant le single-cell RNA-seq, le bulk RNA-seq et la transcriptomique spatiale, avec des analyses avancées disponibles selon les dépendances installées : vitesse ARN, communication cellule-cellule (import CellChat/CellPhoneDB/LIANA **ou moteurs natifs exécutés dans l'application**), abondance différentielle Milo/scCODA, déconvolution spatiale, vague Bulk V2 (scores de voies, WGCNA, survie, clustering de profils, dose-réponse, réseau PCSF), gestion multi-jeux et rapports reproductibles. La V1.1 était une vague UX/UI (pipeline auto 1 clic mutualisé, regroupement des panneaux, conteneur Spatial) — **zéro changement de comportement scientifique** ; les jalons V1.x sont des ajouts sous contrats gelés.
+**Statut :** `V1.x` (après la vague `V1.1.0-rc`) — plateforme transcriptomique locale couvrant le single-cell RNA-seq, le bulk RNA-seq et la transcriptomique spatiale, avec des analyses avancées disponibles selon les dépendances installées : vitesse ARN, communication cellule-cellule (import CellChat/CellPhoneDB/LIANA **ou moteurs natifs exécutés dans l'application**), abondance différentielle Milo/scCODA, déconvolution spatiale, vague Bulk V2 (scores de voies, WGCNA, survie, clustering de profils, dose-réponse, réseau PCSF), gestion multi-jeux et rapports reproductibles. La V1.1 était une vague UX/UI (pipeline auto 1 clic mutualisé, regroupement des panneaux, conteneur Spatial) — **zéro changement de comportement scientifique** ; les jalons V1.x sont des ajouts sous contrats gelés. La fenêtre de l'application affiche elle-même la mention **« Biomentat v1.0 »** (pied de sidebar) ; le statut de développement détaillé dans ce document reste `V1.x`.
 > Certaines analyses avancées reposent sur des dépendances optionnelles, des paquets GitHub ou un environnement Python dédié. Consultez la section Installation avant de lancer un workflow.
 
 ---
 
 # Français
+
+## Sommaire
+
+- [Pourquoi Biomentat ?](#pourquoi-biomentat-)
+- [Démarrage rapide](#démarrage-rapide)
+- [Workflows pris en charge](#workflows-pris-en-charge)
+- [Navigation dans l'application](#navigation-dans-lapplication)
+- [Capacités principales](#capacités-principales) — [Single-cell](#single-cell-rna-seq) · [Bulk RNA-seq](#bulk-rna-seq) · [Spatial](#transcriptomique-spatiale)
+- [Architecture](#architecture)
+- [Serveur MCP local et pilotage par agent (optionnel)](#serveur-mcp-local-et-pilotage-par-agent-optionnel)
+- [Installation](#installation)
+- [Workflows typiques](#workflows-typiques)
+- [Métadonnées expérimentales (condition / réplicat)](#métadonnées-expérimentales-condition--réplicat)
+- [Travailler avec de grands jeux de données](#travailler-avec-de-grands-jeux-de-données)
+- [Reproductibilité et utilisation scientifique](#reproductibilité-et-utilisation-scientifique)
+- [Qualité logicielle](#qualité-logicielle)
+- [Feuille de route](#feuille-de-route)
+- [Contribuer](#contribuer) · [Obtenir de l'aide](#obtenir-de-laide) · [Licence](#licence)
+
+## Démarrage rapide
+
+1. **Cloner & restaurer l'environnement** : `git clone https://github.com/Bio-MG/Biomentat.git`, puis `renv::restore()` depuis la racine du projet (voir [Installation](#installation)).
+2. **Lancer** : `shiny::runApp()` depuis la racine (ou **Run App** sur `app.R` dans RStudio — ouvrez `biomentat.Rproj` pour activer renv).
+3. **Essayer sans données personnelles** : chaque domaine d'import (Single-Cell, Bulk, Spatial) propose un **jeu de démonstration hors-ligne** (`.rda` embarqué) ; la **Découverte de jeux** (tables à 4 colonnes, filtres texte/validité, dossiers persistés dans `dataset_dirs.json`) aide à repérer les dossiers compatibles.
+4. **Premier pipeline** : onglet du domaine → panneau **Pipeline auto (1 clic)** en tête d'accordéon (Bulk : 6 étapes opt-in ; Single-Cell : étapes optionnelles opt-in) ; le mode guidé pas-à-pas reste intégralement disponible.
+5. **Aide intégrée** : barre latérale système → aide intégrée ; le pilotage par agent (optionnel, local) passe par le serveur MCP `biomentat-drive` (voir [Serveur MCP local](#serveur-mcp-local-et-pilotage-par-agent-optionnel)).
 
 ## Pourquoi Biomentat ?
 
@@ -42,13 +68,15 @@ Biomentat fournit des environnements modulaires dédiés à trois domaines trans
 
 | Onglet / zone | Rôle |
 | :--- | :--- |
-| Import Données | Charger des fichiers Single-Cell, Bulk RNA ou Spatial, ou depuis la **Source publique (GEO)** (dernière entrée du menu). Rappel « mapping des IDs » + bouton natif « Aller au mapping des IDs » dans les imports Single-Cell/Bulk/GEO. |
+| Import Données | Charger des fichiers Single-Cell, Bulk RNA ou Spatial, ou depuis la **Source publique (GEO)** (dernière entrée du menu). **Découverte structurée de jeux** : tables à 4 colonnes, filtres texte/validité, dossiers persistés (`dataset_dirs.json`), **démos 1 clic** (`.rda` hors-ligne) dans les imports SC/Bulk/Spatial ; cartes KPI + journal dans GEO. Rappel « mapping des IDs » + bouton natif « Aller au mapping des IDs » dans les imports Single-Cell/Bulk/GEO. |
 | Analyse Single-Cell | Cinq sections parent : **Préparation** (mapping, pipeline auto 1 clic, pipeline guidé, datasets SC enregistrés — multi-jeux), **Analyse** (annotation, rareté par population, visualisation, marqueurs, corrélation, voies), **Dynamique** (trajectoire, vitesse ARN, communication cellule-cellule), **Abondance cellulaire** (pseudobulk ; onglets internes : A. design — B. Milo/scCODA — C. vues croisées), **Livrables** (rapports/exports). |
-| Analyse Bulk RNA | Accordéon de bout en bout : **Pipeline auto (1 clic)**, 0. Mapping IDs, 1. Pipeline Bulk — QC & filtrage (onglets PCA / QC Échantillons / QC Batch ComBat-seq), 2. Design & Contrastes, 3. Pathway Enrichment, panneaux avancés 3b–3g (signatures cellulaires, WGCNA, survie, clustering de profils, dose-réponse, réseau PCSF), « 4. Livrables — Rapport & Script R », puis les panneaux **Multi-jeux** (Datasets enregistrés, Fusion de jeux). |
+| Analyse Bulk RNA | Accordéon de bout en bout : **Pipeline auto (1 clic)**, 0. Mapping IDs, 1. Pipeline Bulk — QC & filtrage (onglets PCA / QC Échantillons / QC Batch ComBat-seq), 2. Design & Contrastes, 3. Pathway Enrichment, panneaux avancés **4a–4e** (4a Signatures cellulaires, 4b WGCNA, 4c Survie, 4d Clustering de profils, 4e Dose–réponse), **5. Réseau PCSF**, **6a–6c Multi-jeux** (6a Datasets enregistrés, 6b Fusion de jeux, 6c Comparaison multi-jeux — raccourci en sidebar gauche), **7. Livrables — Rapport & Script R** ; barre de navigation **Précédent / Suivant**. |
 | Analyse Spatiale | Conteneur à sidebar : étapes numérotées en accordéon à gauche (une étape ouverte à la fois), résultats à droite ; dataset et statut des démons toujours visibles dans la sidebar. Pipeline spatial, QC, clustering, déconvolution, visualisation, intégration multi-échantillons, niches, rapport/export. |
 | Barre latérale système | Changement de langue, usage mémoire, nettoyage RAM, limites mémoire/upload, état des objets chargés, sauvegarde/chargement de session, aide intégrée. |
 
 **Paradigme pipeline mutualisé :** dans les trois domaines, le **pipeline automatique 1 clic** est le premier panneau de l'accordéon (0.), annoncé par un badge de paradigme en tête de sidebar (« auto dispo » / « mode guidé » / « auto async »). Le mode guidé pas-à-pas reste intégralement disponible ; les deux paradigmes partagent les mêmes calculs et le même état.
+
+**Mode d'affichage { Complet | Spécialisé } :** un sélecteur (défaut « Spécialisé ») borne l'affichage aux panneaux essentiels de chaque domaine ; « Complet » restaure la totalité des panneaux. Purement présentationnel (masquage CSS) : aucun changement de calcul ni d'état, et sans effet sur le pilotage par agent.
 
 > Note : l'entrée **« Source publique (GEO) »** est une source de données, pas une quatrième modalité. Elle accepte les fichiers `series_matrix.txt` compatibles en import local, ainsi que le chargement par accession ; ce n'est pas un simple visualiseur hors-ligne.
 
@@ -56,28 +84,29 @@ Biomentat fournit des environnements modulaires dédiés à trois domaines trans
 
 ### Single-cell RNA-seq
 
-- **Import flexible** : prise en charge des dossiers 10x, ainsi que des formats `.rds`, `.h5`, `.h5ad` et `.loom`, avec conservation de `orig.ident` dans les workflows multi-échantillons.
+- **Import flexible** : prise en charge des dossiers 10x, ainsi que des formats `.rds`, `.h5`, `.h5ad` et `.loom`, avec conservation de `orig.ident` dans les workflows multi-échantillons. **Diagnostics multi-échantillons** : bilan de perte de gènes à la fusion, détection d'aberrations entre réplicats, repli robuste pour `.h5ad` (matrices sparse CSC/CSR).
 - **Mapping des identifiants géniques** : conversion optionnelle et robuste des identifiants Ensembl/Entrez en symboles géniques avant l’analyse.
 > Le mapping d'identifiants dépend de l'espèce, de la version d'annotation et de la qualité des identifiants d'entrée. Les identifiants non résolus, ambigus ou dupliqués doivent être vérifiés avant toute interprétation biologique ; conservez toujours les identifiants originaux dans vos exports.
-- **Pipeline standard** : contrôle qualité, normalisation, sélection de gènes hautement variables, PCA, construction du graphe de voisins, clustering, UMAP et t-SNE optionnel. Disponible en **pipeline automatique 1 clic** (panneau 0 : mapping d'IDs optionnel, QC, normalisation/PCA/clustering/UMAP, t-SNE, puis étapes optionnelles annotation SingleR, marqueurs, corrélation génique, ORA sur top marqueurs, trajectoire) ou en mode guidé panneau par panneau — le pipeline auto s'exécute de façon asynchrone (ExtendedTask/mirai).
+- **Pipeline standard** : contrôle qualité, normalisation, sélection de gènes hautement variables, PCA, construction du graphe de voisins, clustering, UMAP et t-SNE optionnel. Disponible en **pipeline automatique 1 clic** (panneau 0 : mapping d'IDs optionnel, QC, normalisation/PCA/clustering/UMAP, t-SNE, puis étapes optionnelles annotation SingleR, marqueurs, corrélation génique, ORA sur top marqueurs, trajectoire, rareté des populations) ou en mode guidé panneau par panneau — le pipeline auto s'exécute de façon asynchrone (ExtendedTask/mirai), le mode guidé aussi.
 > L'interface Single-Cell regroupe ses panneaux en cinq sections parent (Préparation / Analyse / Dynamique / Abondance cellulaire / Livrables). Vitesse ARN, communication cellule-cellule et abondance différentielle exigent des prérequis spécifiques et restent hors du pipeline automatique.
 - **Doublets & ARN ambiant (QC)** : détection des doublets via `scDblFinder` (l'appel tourne une fois, le seuil de score ne pilote que le filtrage par exclusion stricte des cellules appelées doublets) et décontamination ARN ambiante opt-in via `SoupX` (avec matrice de droplets `tod_mat`) ou `celda` (`decontX`, erreur classée `sc_ambient_package_missing` si aucun moteur utilisable n'est installé).
-- **Correction de batch** : intégration avec Harmony lorsque plusieurs échantillons ou batchs sont présents.
+- **Correction de batch** : intégration au choix — `none` (défaut), Harmony, rPCA ou CCA (`IntegrateLayers`) — **appliquée uniquement sur sélection explicite** de l'utilisateur, avec vérification qu'au moins 2 échantillons/batchs sont présents avant application.
 
 #### Multi-échantillons single-cell
 
 Le workflow Single-Cell est nativement multi-échantillons (ex: Contrôle vs Traitement, Jour 0 vs Jour 10 — chaque échantillon est analysé comme une entité distincte, comme dans le module Spatial) :
 
 - **Import groupé** : plusieurs dossiers 10x, `.rds` ou `.h5` peuvent être importés dans une même session (Options A et B de l'import Single-Cell). Chaque import devient un échantillon distinct (`orig.ident`) ; dès que ≥ 2 échantillons sont chargés, un aperçu récapitulatif (échantillon, cellules, gènes, condition/batch si détectables) confirme visuellement la reconnaissance des entités.
-- **Correction de batch** : Harmony est appliquée automatiquement sur l'identité d'échantillon (`orig.ident`) dès que ≥ 2 échantillons sont détectés — choisir « Harmony » comme méthode de réduction du pipeline.
+- **Correction de batch** : **sur sélection explicite** dans le pipeline (défaut : aucune intégration) — choisir « Harmony », « rPCA » ou « CCA » comme méthode de réduction ; l'application vérifie alors qu'au moins 2 échantillons/batchs sont présents avant d'appliquer l'intégration sur l'identité d'échantillon (`orig.ident`). Rien n'est appliqué automatiquement.
 - **Compatibilité aval** : pseudobulk, Milo et scCODA exploitent l'identité d'échantillon pour éviter la pseudo-réplication (l'unité de réplication est l'échantillon, jamais la cellule — voir la validation du plan expérimental dans « Abondance cellulaire »).
 - **Datasets SC enregistrés (multi-jeux)** : plusieurs jeux single-cell nommés coexistent dans la même session (capacité du conteneur : 20 jeux, budget RAM 32 Go) — analyses séparées, paramètres partagés (mode 1) ou distincts (mode 2) — pour enchaîner plusieurs traitements sans ré-importer.
 
 - **Scalabilité consciente de la mémoire** : workflows de sketch Seurat v5 (`SketchData` avec LeverageScore, `ProjectData`), gestion compatible BPCells, mise à l’échelle ciblée des variables et sous-échantillonnage stratifié pour les explorations coûteuses.
-- **Annotation et exploration** : annotation automatique des types cellulaires via SingleR (références celldex), recherche de marqueurs (`FindAllMarkers`), corrélation génique, analyse de voies et visualisations variées (embeddings, FeaturePlots, violons, DotPlots, heatmaps, vues ridge/empilées).
+- **Annotation et exploration** : annotation automatique des types cellulaires via SingleR (références celldex), recherche de marqueurs (`FindAllMarkers`, accélérée via `presto::wilcoxauc` quand disponible), corrélation génique, analyse de voies et visualisations variées (embeddings, FeaturePlots, violons, DotPlots, heatmaps, vues ridge/empilées).
+- **Performances & UX** : budget UMAP adaptatif stratifié (25 000 / 50 000 cellules selon la taille du jeu), tracés WebGL (`scattergl`) pour les grands embeddings, barre de navigation Précédent/Suivant avec badges 🔒 (étapes verrouillées), écrêtage par quantiles q1–q99 sur les vues couleur.
 - **Rareté par population (panneau 2b)** : lecture descriptive, mono-condition, de la rareté des populations annotées (parts et effectifs par échantillon) — aucune comparaison inter-conditions, qui passerait par la porte « Abondance différentielle ».
-- **Vitesse ARN** : import strict de données de vélocité pré-préparées (matrices spliced/unspliced et résultats/vecteurs compatibles) alignées sur l'objet Seurat. L'application effectue des contrôles de cohérence multi-états, fournit des visualisations phase-portrait et vectorielles, et exporte PNG/PDF/CSV. Elle visualise des résultats validés sans recalculer silencieusement un modèle de vélocité. L'inférence `scVelo` est disponible en **opt-in explicite** (bannière dédiée) comme seule voie de calcul de vitesse — jamais dans le pipeline automatique.
-- **Communication cellule-cellule (panneau 8b)** : import de résultats externes (table/objet CellChat, means+p-values CellPhoneDB, rangs agrégés LIANA) **ou calcul natif dans l'application** via les moteurs intégrés (moteur CellChat épinglé ; moteur LIANA en rangs agrégés — aucun score reconstitué). Table canonique à 12 champs, appariement exact des identités, QC, vues exploratoires (dotplot, heatmap de pathways, réseau circulaire), centralité descriptive (rôles de signalisation émetteur / récepteur / médiateur), filtres avec provenance. Vues de contexte **consommatrices pures** (aucun recalcul) : contexte spatial, contexte trajectoire, contexte vélocité, perturbation in silico.
+- **Vitesse ARN** : import strict de données de vélocité pré-préparées (matrices spliced/unspliced et résultats/vecteurs compatibles) alignées sur l'objet Seurat. L'application effectue des contrôles de cohérence multi-états, fournit des visualisations phase-portrait et vectorielles, et exporte PNG/PDF/CSV. Elle visualise des résultats validés sans recalculer silencieusement un modèle de vélocité. L'inférence `scVelo` est disponible en **opt-in explicite** (bannière dédiée) comme seule voie de calcul de vitesse — jamais dans le pipeline automatique. Sélecteur de dataset depuis le disque et retrait optionnel du suffixe code-barres des cellules.
+- **Communication cellule-cellule (panneau 8b)** : import de résultats externes (table/objet CellChat, means+p-values CellPhoneDB, rangs agrégés LIANA) **ou calcul natif dans l'application** via les moteurs intégrés (moteur CellChat épinglé ; moteur LIANA en rangs agrégés — aucun score reconstitué). Table canonique à 12 champs, appariement exact des identités, QC, vues exploratoires (dotplot, heatmap de pathways, réseau circulaire), centralité descriptive (rôles de signalisation émetteur / récepteur / médiateur), filtres avec provenance, gestion des runs CCC (renommage, suppression). Vues de contexte **consommatrices pures** (aucun recalcul) : contexte spatial, contexte trajectoire, contexte vélocité, perturbation in silico.
 - **Abondance différentielle (panneaux 8c–8f)** :
 > Prérequis : les analyses d'abondance différentielle exigent des métadonnées identifiant l'unité de réplication biologique (ex. sample_id, donor_id, patient_id) et une condition expérimentale. Un cluster de cellules seul n'est pas un réplica biologique.
   - Validation du design expérimental qui **bloque la pseudo-réplication** (les cellules ne sont jamais traitées comme des réplicas biologiques ; planchers sur réplicas par condition, cellules par échantillon, etc.).
@@ -93,21 +122,26 @@ Le workflow Single-Cell est nativement multi-échantillons (ex: Contrôle vs Tra
 
 > Pour DESeq2, edgeR et limma-voom, fournissez des comptages bruts au niveau gène, idéalement entiers ou de type entier, issus d'un outil de quantification compatible avec l'analyse sur comptages. N'utilisez pas de TPM, FPKM, CPM, log-counts ni de matrices corrigées du batch en entrée de l'expression différentielle. L'import détecte désormais les matrices TPM/FPKM (ou non entières) et affiche une bannière d'avertissement avant toute analyse.
 
-- **Import intelligent** : prise en charge de matrices de comptages bruts fusionnées ou de fichiers de comptages par échantillon, avec alignement automatique des métadonnées et résolution des doublons de gènes.
+- **Import intelligent** : prise en charge de matrices de comptages bruts fusionnées ou de fichiers de comptages par échantillon, avec alignement automatique des métadonnées et résolution des doublons de gènes ; **mode omique générique** (protéomique, métabolomique, lipidomique, méthylation) et **tables de DE pré-calculées** (`log2FC` / `P-value`) en entrée directe.
 - **Prise en charge de GEO** : parsing hors-ligne de fichiers GEO `series_matrix.txt`, sans accès réseau ni dépendance à `GEOquery`.
 - **QC exploratoire** : filtrage, transformation stabilisant la variance (VST), PCA, scree plots et heatmaps de corrélation entre échantillons.
-- **Expression différentielle** : workflows propulsés par DESeq2, edgeR et limma-voom, plus un moteur **limma moderne** pour les plans appariés ou bloqués (corrélation intra-bloc via `duplicateCorrelation` + pondération de qualité des échantillons via `voomWithQualityWeights`), avec détection automatique de la colonne d'appariement (override manuel possible) et seuil optionnel de différence minimale `treat.lfc`.
+- **Expression différentielle** : workflows propulsés par DESeq2, edgeR et limma-voom, plus un moteur **limma moderne** pour les plans appariés ou bloqués (corrélation intra-bloc via `duplicateCorrelation` + pondération de qualité des échantillons via `voomWithQualityWeights`), un quatrième moteur **`mnar`** (valeurs manquantes de type MNAR/MAR, inspiré de PolySTest), et un moteur **dream** (variancePartition) pour les plans mixtes à effets aléatoires — disponible uniquement quand les versions requises sont installées (garde explicite : `lme4 < 2.0.0` **ou** `variancePartition >= 1.38.0` ; l'environnement `renv.lock` livré fige `lme4 2.0-6` / `variancePartition 1.36.3`, donc **`dream` y reste désactivé**), avec détection automatique de la colonne d'appariement (override manuel possible) ; le seuil optionnel `treat.lfc` s'applique à limma-voom — le moteur `dream` le refuse explicitement.
 > DESeq2, edgeR et limma-voom sont fournis comme moteurs distincts. Les comparer aide à explorer la robustesse, mais les résultats doivent être interprétés avec un design, des filtres, des facteurs de normalisation et des contrastes clairement documentés.
 - **Garde-fous de design** : contrôles proactifs des covariables confondues, des valeurs manquantes invalidant le modèle et des covariables ne présentant qu’un seul niveau observé.
 - **Gestion des contrastes** : contrastes standards, définis par l’utilisateur et pairwise, avec comparaison multi-méthodes et exploration par consensus de rangs.
 - **Correction de batch** : ComBat-seq optionnel (onglet « QC Batch » de l'étape 1) sur le batch déclaré.
-- **Pipeline auto Bulk** : l'enrichissement de voies du pipeline automatique itère sur **tous** les contrastes définis, avec trois étapes opt-in (PCA, scores ssGSEA, rapport) ; le **Résumé Pipeline Bulk** affiche WGCNA, signatures cellulaires et la mini-matrice des contrastes ; le **Résumé d'import Bulk** porte un badge persistant de concordance counts ↔ métadonnées.
-- **Scores de voies par échantillon (3b. Signatures cellulaires)** : GSVA, ssGSEA, PLAGE et z-score sur jeux de gènes Hallmark, PROGENy, DoRothEA ou RDS local — scores relatifs, interprétés intra-échantillon.
-- **Réseau de co-expression WGCNA (3c)** : mode « safe » sur les échantillons déclarés, avec QC de batch dédié.
-- **Survie & association clinique (3d)** : Kaplan-Meier et Cox appariés aux métadonnées cliniques disponibles.
-- **Clustering de profils (3e)** : kmeans sur z-scores par gène, k déclaré entre 2 et 12, seed enregistrée.
-- **Dose-réponse / time-course (3f)** : ajustement `drm` par gène (paquet `drc`), EC50, doses strictement positives.
-- **Réseau PCSF (3g)** : interactome dérivé des voies Reactome par une heuristique Prize-Collecting Steiner Forest — un relais est un co-membre de voie prédit, **pas** une interaction PPI mesurée.
+- **Pipeline auto Bulk** : l'enrichissement de voies du pipeline automatique itère sur **tous** les contrastes définis, avec **six cases opt-in** (PCA, scores ssGSEA, WGCNA, clustering de profils, réseau PCSF, rapport) ; le **Résumé Pipeline Bulk** affiche WGCNA, signatures cellulaires et la mini-matrice des contrastes ; le **Résumé d'import Bulk** porte un badge persistant de concordance counts ↔ métadonnées.
+- **Scores de voies par échantillon (4a. Signatures cellulaires)** : GSVA, ssGSEA, PLAGE et z-score sur jeux de gènes Hallmark, PROGENy, DoRothEA ou RDS local — scores relatifs, interprétés intra-échantillon.
+- **Réseau de co-expression WGCNA (4b)** : mode « safe » sur les échantillons déclarés, avec QC de batch dédié.
+- **Survie & association clinique (4c)** : Kaplan-Meier et Cox appariés aux métadonnées cliniques disponibles.
+- **Clustering de profils (4d)** : kmeans sur z-scores par gène, k déclaré entre 2 et 12, seed enregistrée.
+- **Dose-réponse / time-course (4e)** : ajustement `drm` par gène (paquet `drc`), EC50, doses strictement positives.
+- **Réseau PCSF (5)** : interactome dérivé des voies Reactome par une heuristique Prize-Collecting Steiner Forest — un relais est un co-membre de voie prédit, **pas** une interaction PPI mesurée.
+- **Écosystème « Packs » (bibliothèques locales de gènes & palettes)** : scan en lecture seule des packs locaux (`manifest.json`, répertoire surchargeable via `TRANSCRIPTO_PACKS_DIR`) ; librairies GMT locales exécutées via `clusterProfiler::enricher()` (orthologie souris via `babelgene`) ; onglet **Convergence** inter-librairies (BH globale recalculée sur l'union des tests post-seuil + regroupement Jaccard, avec note de réserve méthodologique) ; palettes hex des packs (`<pack>::<palette>`) injectées dans les sélecteurs Bulk/SC/Spatial avec attribution et licence affichées ; **Cloud Enrichr opt-in** (désactivé par défaut — bannière et consentement explicite requis).
+- **Usage différentiel des transcrits (DTU)** : tests `edgeR::diffSpliceDGE` (Simes/F) sur une table `tx2gene`, volcano + tracés de switch d'isoformes, générateur `tx2gene` hors-ligne (`org.Hs.eg.db` / `org.Mm.eg.db` / `TxDb` / GTF).
+- **Connectivité CMAP/L1000 hors-ligne** : comparaison d'une signature aux références embarquées, sans accès réseau.
+- **Intégration multi-blocs (DIABLO/mixOmics, repli NEMO) & méta-analyse horizontale multi-études** (Stouffer / Fisher / maxP / minP), plus **localisation subcellulaire** des signatures.
+- **ORA couplées** : enrichissement des gènes portant les axes PCA et des clusters k-means, avec correction BH globale ; **colinéarité numérique du design** détectée (`|cor| > 0.90`) avant l'ajustement ; **écrêtage q1–q99** des intensités sur les heatmaps Bulk DE.
 - **Réseau d'enrichissement** : vue réseau interactive (igraph/plotly) des voies enrichies, disponible dans les modules bulk **et** single-cell.
 - **Multi-jeux** : enregistrement de jeux bulk nommés (import, pseudobulk, fusion), comparaison multi-jeux (volcanos à échelle partagée, recouvrement de DEGs, concordance de direction) et fusion de jeux (intersection exacte des gènes, ComBat-seq optionnel avec batch = jeu d'origine).
 - **Visualisation et enrichissement** : volcano plots, MA plots, heatmaps, comparaisons Venn/UpSet multi-contrastes et analyse de voies ORA/GSEA — plus une **ORA directionnelle** (limma `goana`/`kegga`) qui teste la direction Up/Down **par voie** sur la table DE complète (fond obligatoire déclaré, barcodeplot limma par voie).
@@ -115,15 +149,15 @@ Le workflow Single-Cell est nativement multi-échantillons (ex: Contrôle vs Tra
 
 ### Transcriptomique spatiale
 
-- **Import étendu** : Visium, Visium HD (layouts pris en charge), Xenium, CosMx et Slide-seq, sous réserve de compatibilité avec les layouts de fichiers standards.
+- **Import étendu** : Visium, Visium HD (layouts pris en charge, pooling optionnel en super-bins 2×2 / 4×4), Xenium, CosMx, Slide-seq et **MERSCOPE/MERFISH**, sous réserve de compatibilité avec les layouts de fichiers standards.
 - **Architecture sur disque** : les grands jeux spatiaux utilisent BPCells pour conserver les matrices de comptages sur disque, tandis que des représentations légères de type sketch/métadonnées permettent une analyse interactive en RAM.
-- **Exécution asynchrone** : les opérations lourdes passent par un pool de démons `mirai` (timeouts, vérifications de santé, cache par jeu de données, bouton de réinitialisation des démons), avec journaux de tâches afin d'éviter le blocage de l'interface.
+- **Exécution asynchrone** : les opérations lourdes passent par un pool de démons `mirai` (timeouts, vérifications de santé, cache par jeu de données, bouton de réinitialisation des démons, **boutons d'annulation** sur la DE Bulk, la déconvolution et le clustering spatiaux), avec journaux de tâches ; les imports et certains replis restent toutefois synchrones (bloquants).
 > Les tâches asynchrones restent attachées à la session R locale. Ne fermez pas RStudio ni R pendant leur exécution. Les calculs sont volontairement plafonnés pour limiter la saturation RAM et la création excessive de processus sur stations de travail.
-- **Analyse spatiale** : QC spatial, analyse de gènes spatialement variables de type Moran et clustering spatial léger tenant compte du voisinage. Cette approche s'inspire des principes de BANKSY mais n'est pas une implémentation complète ni interchangeable du paquet BANKSY original.
-- **Déconvolution** : RCTD, transfert de labels depuis une référence et approches de type LDA. La référence est **partagée** (préparée une fois dans Import > Spatial, réutilisée par RCTD et Label Transfer), avec garde-fous de validation.
-- **Multi-échantillons et niches** : intégration par sketch respectueuse de la mémoire, avec correction de batch Harmony optionnelle, et analyse de niches fondée sur la composition des voisinages locaux.
+- **Analyse spatiale** : QC spatial, analyse de gènes spatialement variables de type Moran, clustering spatial léger tenant compte du voisinage, option **BANKSY (AGF)** et clustering bayésien de niches **MRF**. L'approche de voisinage s'inspire des principes de BANKSY mais n'est pas une implémentation complète ni interchangeable du paquet BANKSY original.
+- **Déconvolution** : RCTD, transfert de labels depuis une référence et approches de type LDA (`STdeconvolve`, au lock). La référence est **partagée** (préparée une fois dans Import > Spatial, réutilisée par RCTD et Label Transfer — ou prise depuis l'**objet Single-Cell actif** de la session), avec garde-fous de validation.
+- **Multi-échantillons et niches** : intégration par sketch respectueuse de la mémoire, avec correction de batch optionnelle, **abondance différentielle spatiale (Spatial Milo)**, et analyse de niches fondée sur la composition des voisinages locaux.
 - **Backend disque** : BPCells est le backend sur disque ; seul le sketch RAM est garanti portable dans une session sauvegardée.
-- **Visualisations avancées** : superpositions histologiques, vues spatiales/embeddings liées, sélection ROI au lasso, exploration de marqueurs de ROI et export de sous-ensembles.
+- **Visualisations avancées** : superpositions histologiques, vues spatiales/embeddings liées, sélection ROI au lasso, exploration de marqueurs de ROI (DE Wilcoxon sur backend BPCells) et export de sous-ensembles.
 - *Note scientifique* : la précision de la déconvolution dépend fortement de la qualité de la référence, de la compatibilité entre plateformes et du contexte tissulaire. Ces méthodes sont destinées à l’exploration scientifique et ne sont pas validées pour la décision clinique.
 
 ## Architecture
@@ -153,7 +187,7 @@ L'état inter-modules passe par le `reactiveValues` partagé (`global_data`) ; l
 Pour le développement et l'audit, Biomentat embarque un **serveur MCP local** (Model Context Protocol) sur stdio — `scripts/mcp_server.R` — qui permet à un agent IA (ZCode, Claude Desktop, VS Code…) d'observer et, de façon strictement contrôlée, de piloter une session **vivante** de l'application :
 
 - **Transport** : JSON-RPC 2.0 natif sur stdio (`jsonlite` uniquement), lancé depuis la racine du projet avec `Rscript --no-init-file scripts/mcp_server.R` — le drapeau est obligatoire (le `.Rprofile` du projet écrirait sinon sur stdout et corromprait le transport). Diagnostic : `Rscript --no-init-file scripts/mcp_server.R --check`.
-- **12 outils, dont 6 en lecture seule** (identité serveur `biomentat-drive`) : lecture seule (`transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_read` — lecture bornée de l'artefact exporté courant, `transcripto_drive_state` — digest passif de `state.json`, `transcripto_drive_snapshot` — photo instantanée, `transcripto_drive_datasets` — listing du répertoire de datasets), armement contrôlé (`transcripto_drive_set_armed`), écritures contrôlées (`transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait`, `transcripto_drive_export`, `transcripto_drive_import` — import de données vers un module d'import).
+- **12 outils, dont 5 strictement en lecture seule** (identité serveur `biomentat-drive`) : lecture seule sans effet de bord (`transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_state` — digest passif de `state.json`, `transcripto_drive_snapshot` — photo instantanée, `transcripto_drive_datasets` — listing du répertoire de datasets), armement contrôlé (`transcripto_drive_set_armed`), écritures contrôlées (`transcripto_drive_read` — lecture bornée de l'artefact exporté courant **et écriture du scénario JSON sous session armée**, donc pas strictement en lecture seule ; `transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait` avec observation, `transcripto_drive_export`, `transcripto_drive_import` — import de données vers un module d'import).
 - **Toute écriture passe par un dépôt de fichiers `tools/_drive/*.json`** (file-drop) sous une allowlist gelée de modules, boutons et entrées — le serveur ne démarre jamais l'application et n'exécute jamais d'analyse lui-même. Les exports lisibles par l'agent sont limités aux **13 routes déclarées** (`TS_DRIVE_EXPORT_ROUTES`).
 - **Deux modes de visibilité, un seul protocole** : `headless` ou `visible` (vrai onglet navigateur) — seul le client change, le contrat IPC reste identique.
 - Gabarits clients dans `mcp.examples/` (formats vérifiés pour les lanceurs actifs ; répertoire local, non suivi par git) ; plan et documentation détaillée dans `docs/` (local, non suivi).
@@ -171,6 +205,8 @@ Pour le développement et l'audit, Biomentat embarque un **serveur MCP local** (
 git clone https://github.com/Bio-MG/Biomentat.git
 cd Biomentat
 ```
+
+> `docs/` (statuts, contrats, audits, analyses) et `tools/_drive/` sont **locaux uniquement** (gitignorés ; seuls quelques fichiers `docs/` forcés sont suivis) et `config/` ne contient que `.gitkeep`. Un clone frais n'embarque donc ni `docs/STATUS.md`, ni `docs/contracts/`, ni `docs/release/`, ni les gabarits `mcp.examples/`.
 
 ### 2. Installer les dépendances (recommandé : renv)
 
@@ -190,20 +226,25 @@ source("scripts/renv_bootstrap.R")
 *Installation manuelle (déconseillée, développeurs uniquement) : ce n'est pas la voie supportée pour reproduire l'environnement de référence — préférez `renv::restore()`.*
 
 ```r
-# Noyau CRAN minimal
-install.packages(c("shiny", "bslib", "shinyjs", "shinyWidgets", "shinycssloaders",
-                   "shiny.i18n", "bsicons", "DT", "plotly", "ggplot2", "dplyr",
-                   "patchwork", "viridis", "future", "mirai", "igraph", "Matrix",
-                   "RANN", "circlize", "rmarkdown", "zip", "fs", "scattermore"))
+# Noyau CRAN (miroir de required_packages dans global.R)
+install.packages(c("shiny", "bslib", "ggplot2", "dplyr", "DT", "patchwork",
+                   "viridis", "ggrepel", "plotly", "bsicons", "future",
+                   "shinyFiles", "fs", "igraph", "Matrix", "reshape2",
+                   "shinyjs", "circlize", "rmarkdown", "zip", "mirai",
+                   "leaflet", "scattermore", "ape", "RANN", "irlba", "png",
+                   "RColorBrewer", "shinyWidgets", "shinycssloaders", "svglite"))
 
-# Bioconductor
+# Bioconductor (moteurs d'analyse + ComBat-seq optionnel)
 if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 BiocManager::install(c("Seurat", "SeuratObject", "SingleR", "celldex",
                        "SingleCellExperiment", "DESeq2", "edgeR", "limma",
-                       "ComplexHeatmap", "slingshot"))
+                       "ComplexHeatmap", "slingshot", "sva"))
+
+# Chargés en différé (intégration Harmony, pseudotemps destiny, sf)
+install.packages(c("harmony", "destiny", "sf"))
 ```
 
-*Note : les dépendances spatiales, AnnData, RCTD et de déconvolution s'installent séparément ; `renv::restore()` reste l'installation complète supportée.*
+*Note : les dépendances spatiales (BPCells, spacexr, schard), AnnData et RCTD s'installent séparément ; `renv::restore()` reste l'installation complète supportée. `renv.lock` fige aussi `presto` (marqueurs), `STdeconvolve` (déconvolution LDA), `babelgene` (orthologie des packs), `lme4`/`variancePartition` (moteur dream) et `mixOmics` (multi-blocs, repli NEMO).*
 
 ### Dépendances optionnelles par fonctionnalité
 
@@ -217,7 +258,6 @@ BiocManager::install(c("Seurat", "SeuratObject", "SingleR", "celldex",
 | scCODA | Environnement Python + dépendances scCODA | scCODA indisponible (erreur guidée) |
 | Doublets (SC) | scDblFinder | Sans `scDblFinder` : QC doublets indisponible |
 | ARN ambiant opt-in (SC) | celda (`decontX`) ou SoupX | Sans `celda`/`SoupX` : décontamination ambiante indisponible (erreur classée `sc_ambient_package_missing`) |
-| Vues spatiales WebGL | leafgl | Rendu de grands nuages de points dégradé |
 
 *Note : les workflows spatiaux peuvent exiger des packages supplémentaires tels que `BPCells`, `mirai`, `RANN` et `spacexr`. scCODA requiert un environnement **Python 3.13** dédié (`python_env_sccoda/` ou variable `TS_SCCODA_PYTHON`) — sans lui, une erreur classée avec guidance est levée, sans repli silencieux. CellChat (épinglé), LIANA, `drc`, `GSVA` et `WGCNA` sont inclus dans `renv.lock` — aucune installation séparée ; en leur absence (installation manuelle), les moteurs de communication natifs restent indisponibles avec une erreur guidée, l'import de résultats externes restant disponible. Le PDF par domaine requiert TinyTeX ; le rapport consolidé 4F génère un HTML autonome sans pandoc.*
 
@@ -234,7 +274,7 @@ Vous pouvez aussi ouvrir `app.R` dans RStudio puis cliquer sur **Run App**.
 | Composant | Recommandation |
 | :--- | :--- |
 | **Version de R** | 4.4.2 (version unique supportée) |
-| **IDE** | RStudio (recommandé pour le développement et le débogage) — ouvrir `Biomentat.Rproj` pour activer renv |
+| **IDE** | RStudio (recommandé pour le développement et le débogage) — ouvrir `biomentat.Rproj` pour activer renv |
 | **RAM (usage courant)** | 16 Go minimum |
 | **RAM (grands jeux de données)** | 32 Go recommandés pour les grands jeux single-cell ou spatiaux |
 | **Calcul** | L’exécution CPU-only est entièrement prise en charge ; aucun GPU n’est requis |
@@ -331,13 +371,15 @@ Biomentat intègre des garde-fous spécifiques pour gérer les limites de mémoi
 
 ### Sauvegarde et restauration de session
 
-La barre latérale permet de sauvegarder/charger une session `.rds`. Les objets SC, Bulk et le sketch spatial sont sérialisés. Pour les données spatiales adossées à BPCells, les matrices complètes restent liées aux artefacts sur disque. Après restauration sur une autre machine ou après déplacement/nettoyage des fichiers, le sketch spatial peut rester visualisable mais le clustering/la déconvolution peuvent exiger une ré-importation. La référence scRNA-seq partagée (RCTD/transfert de labels) peut aussi nécessiter une ré-importation si son artefact local est manquant. Une session `.rds` n'est ni une archive universelle des données brutes ni un substitut à un stockage organisé des fichiers sources.
+La barre latérale permet de sauvegarder/charger une session `.rds`. Les objets SC, Bulk et le sketch spatial sont sérialisés, ainsi que les résultats Bulk étendus, les sorties DA/rareté SC, les jeux Spatial multi-échantillons, la Vélocité et la Communication ; un estimateur calibré affiche la taille `.rds` avant écriture. Des **checkpoints automatiques opt-in** (désactivés par défaut — rétention 3 fichiers, plafond 4 Gio) sauvegardent la session en arrière-plan de façon asynchrone. Pour les données spatiales adossées à BPCells, les matrices complètes restent liées aux artefacts sur disque. Après restauration sur une autre machine ou après déplacement/nettoyage des fichiers, le sketch spatial peut rester visualisable mais le clustering/la déconvolution peuvent exiger une ré-importation. La référence scRNA-seq partagée (RCTD/transfert de labels) peut aussi nécessiter une ré-importation si son artefact local est manquant. Une session `.rds` n'est ni une archive universelle des données brutes ni un substitut à un stockage organisé des fichiers sources.
 
 ## Reproductibilité et utilisation scientifique
 
 Biomentat favorise la recherche reproductible grâce à l’export de rapports HTML/PDF paramétrés et de scripts R spécifiques à chaque domaine, qui récapitulent les étapes analytiques effectuées dans l’interface.
 
-Le **rapport consolidé (4F)** va plus loin : les rapports sont des **compilateurs d'état + provenance**, jamais des ré-exécuteurs d'analyses. Le compilateur agrège les résultats des domaines **sans ré-exécution**, produit un HTML autonome et un bundle d'export (manifeste, tables de résultats fidèles, script R reproductible, sessionInfo). Aucune donnée brute n'est embarquée par défaut. La provenance est obligatoire pour toute section du rapport consolidé — le validateur rejette la provenance incomplète. Le contrat consolidé couvre **12 domaines de résultats** (dont pseudobulk, corrélation génique et comparaison multi-jeux bulk) ; le rapport de domaine Single-Cell restitue en option les tables canoniques vitesse ARN, communication cellulaire et abondance différentielle (tables pures, aucun recalcul).
+Le **rapport consolidé (4F)** va plus loin : les rapports sont des **compilateurs d'état + provenance**, jamais des ré-exécuteurs d'analyses. Le compilateur agrège les résultats des domaines **sans ré-exécution**, produit un HTML autonome et un bundle d'export (manifeste, tables de résultats fidèles, script R reproductible, sessionInfo). Il génère aussi un **brouillon de « Matériel & Méthodes »** déterministe (FR/EN) dérivé de la provenance enregistrée. Aucune donnée brute n'est embarquée par défaut. La provenance est obligatoire pour toute section du rapport consolidé — le validateur rejette la provenance incomplète. Le contrat consolidé couvre **14 domaines de résultats** (markers, pseudobulk, corrélation génique, voies, trajectoire, vélocité, communication, abondance différentielle — design, Milo, scCODA et vues croisées —, comparaison multi-jeux bulk, bulk, spatial) ; le rapport de domaine Single-Cell restitue en option les tables canoniques vitesse ARN, communication cellulaire et abondance différentielle (tables pures, aucun recalcul).
+
+**Exports avancés** : export d'un **Biomentat-Lite** autonome (mini-application de consultation embarquant les résultats) ; diagramme + CSV d'**attrition de cohorte** ; notebook d'audit **Quarto (`.qmd`)** ; et une **CLI batch headless** (`tools/biomentat_cli.R` : `bulk_de`, `meta_de` — méta-analyse multi-études, `attrition`) pour enchaîner les traitements sans interface.
 
 **Environnement gelé :** `renv` est la voie supportée pour figer l'environnement (voir `RENV_SETUP.md` + `scripts/renv_bootstrap.R`). Les paquets GitHub-only (BPCells, spacexr, schard, …) s'installent via `renv::install()`.
 
@@ -368,13 +410,13 @@ La reproductibilité et la validité scientifique dépendent également :
 
 ## Qualité logicielle
 
-- **Tests** : suite `testthat` + e2e (dernier relevé FULL 2026-11-09, `QC/full_suite_results.txt` : **18 655 PASS / 0 ERROR / 11 SKIP** sur **263 fichiers**). Pendant le développement : tests ciblés du périmètre modifié + gardes ; suite complète en fin de version.
-- **E2E opaque-box (4 tiers)** : `tests/e2e/` — 18 fichiers exécutés via `tests/e2e/runner.R` (headless, détection de capacités) ; 614 assertions, 0 FAIL / 0 SKIP (double run vert 2026-10-27).
-- **Garde anti-duplication** : `tools/check_duplication.R` (relevé 0 erreur / 3 avert. au 2026-10-28 — `docs/STATUS.md` §0 ; non re-mesuré depuis les vagues du soir).
+- **Tests** : suite `testthat` + e2e (**428 fichiers `test-*.R`**, 439 fichiers `.R` dans `tests/testthat/` à `b4844d0`). Dernier relevé 100 % vert (shardé N=6) : **2026-11-20** (`8780f0a`) — **350 fichiers, 21 875 PASS / 0 FAIL / 0 ERROR / 14 SKIP**. Dernier bilan daté : **2026-11-22 02:39** (`5ae5557`) — **394 fichiers, 23 086 PASS / 3 FAIL / 1 ERROR / 14 SKIP** (4 fichiers en échec reproduits en isolation, 0 crash app). **Runner shardé N=6** : `tools/launch_shards.R` (garde RAM par spawn, mode `--plan`) + `tools/run_full_suite.R` (partition LPT déterministe, racines drive isolées par shard), fusion validée par `tools/compare_shard_equiv.R` (équivalence par fichier avec le run monolithique) ; registre de conformité C6–C10 via `tools/status_ledger.py` (`--check`). Pendant le développement : tests ciblés du périmètre modifié + gardes ; suite complète en fin de version.
+- **E2E opaque-box (4 tiers)** : `tests/e2e/` — 18 fichiers exécutés via `tests/e2e/runner.R` (headless, détection de capacités) ; 614 assertions, 0 FAIL / 0 SKIP (double run vert 2026-10-27). Les boots e2e sont conditionnés par `TS_E2E=1`, avec nettoyage automatique des processus enfants d'un boot échoué.
+- **Garde anti-duplication** : `tools/check_duplication.R` (relevé 2026-11-13 : 1 erreur cat.4 `mod_spatial_deconv.R:168-182` ↔ `refviz:91-105` ; 2026-11-22 : PASS monolithique mais fail=1 shardé sur ce test ; re-mesuré 2026-11-28 à `b4844d0` : **0 erreur**, bloc cat.4 résolu entre-temps, 7 avertissements mous préexistants — `docs/STATUS.md` §0).
 - **Garde de conventions** : `tools/check_conventions.R` (règles C1–C17 + C9b, 0 erreur obligatoire).
-- **Contrats figés** : une trentaine de contrats de résultats (`docs/contracts/`), chacun couvert par un test de gel — toute modification = code + test + doc simultanément.
+- **Contrats figés** : **39 contrats de résultats** (`docs/contracts/`), couverts par **27 tests** `*contract*freeze*` — toute modification = code + test + doc simultanément.
 - **Gates release** : `scripts/verify_release_gates.R` (lock valide, i18n sans doublon, aucun chemin local dans les fichiers suivis).
-- **Docs release** : `docs/release/` (matrice de durcissement 14 catégories, limitations connues, compatibilité, baseline de performance).
+- **Docs release** : `docs/release/` (matrice de durcissement 14 catégories, limitations connues, compatibilité, baseline de performance) — **local uniquement**, non suivi par git (absent d'un clone frais).
 
 ## Feuille de route
 
@@ -394,8 +436,19 @@ La reproductibilité et la validité scientifique dépendent également :
 - [x] Moteur limma moderne pour les plans bulk appariés/bloqués (`duplicateCorrelation` + `voomWithQualityWeights`, seuil `treat.lfc` optionnel).
 - [x] ORA directionnelle goana/kegga (table DE complète, Up/Down par voie) + barcodeplot par voie.
 - [x] Intégrations single-cell natives v5 au-delà d'Harmony : rPCA et CCA (`IntegrateLayers`).
-- [ ] Choix élargis d'intégration single-cell (au-delà de Harmony / rPCA / CCA).
-- [ ] Extension continue des workflows spatiaux et des analyses fondées sur des références.
+- [x] Vague CCC W2.2 : vue alluviale 3 tiers, vérification L-R single-cell, comparaison différentielle de conditions, perturbation in silico multi-cibles/voie/population.
+- [x] Vitesse directionnelle (alignement T_ij, corrélation récepteur–vélocité) + scVelo opt-in asynchrone durci (NUL/UTF-8, entrée sparse CSC) + bundle de vélocité persistant entre sessions.
+- [x] Suite shardée N=6 (orchestrateur + comparateur d'équivalence + registre C6–C10 `status_ledger.py`), mode d'affichage {Complet|Spécialisé}, brouillon Matériel & Méthodes depuis la provenance, moteur dream (plans mixtes).
+- [x] Écosystème « Packs » : bibliothèques GMT locales (ORA `enricher()`), onglet Convergence inter-librairies (BH globale + Jaccard), palettes des packs (Bulk/SC/Spatial), Cloud Enrichr opt-in avec consentement.
+- [x] Bulk étendu : DTU + générateur `tx2gene` hors-ligne, moteur MNAR/MAR, connectivité CMAP/L1000 hors-ligne, mode omique générique & tables DE pré-calculées, DIABLO/NEMO multi-blocs, méta-analyse horizontale multi-études, localisation subcellulaire, ORA couplées PCA/k-means, colinéarité numérique du design, écrêtage q1–q99.
+- [x] Découverte de jeux structurée : tables à 4 colonnes, filtres texte/validité, dossiers persistés (`dataset_dirs.json`), démos `.rda` 1 clic (SC/Bulk/Spatial), cartes KPI + journal GEO.
+- [x] Spatial avancé : ingestion MERSCOPE/MERFISH, pooling super-bins Visium HD 2×2/4×4, BANKSY (AGF), niches bayésiennes MRF, Spatial Milo, DE Wilcoxon ROI sur BPCells, référence partagée depuis l'objet SC actif.
+- [x] Annulation asynchrone (`mirai::stop_mirai()`) sur DE Bulk, déconvolution et clustering spatiaux ; nettoyage des démons à l'arrêt de l'application.
+- [x] Checkpoints de session opt-in (asynchrones, désactivés par défaut) + sauvegarde/restauration `.rds` étendue (Bulk, DA/rareté SC, Spatial multi-échantillons, Vélocité, Communication).
+- [x] Exports avancés : Biomentat-Lite autonome, attrition de cohorte (diagramme + CSV), notebook d'audit Quarto `.qmd`, CLI batch headless `tools/biomentat_cli.R`.
+- [x] Single-Cell performances & UX : marqueurs `presto`, budget UMAP adaptatif stratifié, tracés WebGL, barre Précédent/Suivant, écrêtage q1–q99, diagnostics multi-échantillons (perte de gènes à la fusion, aberrations réplicats).
+- [ ] Choix élargis d'intégration single-cell (au-delà de Harmony / rPCA / CCA — `mnn` non exposé).
+- [ ] Extension continue des workflows spatiaux et des analyses fondées sur des références (régulons spatiaux et pyramide OME-NGFF côté backend uniquement, sans câblage UI).
 
 ## Contribuer
 
@@ -424,8 +477,36 @@ Ce projet est distribué sous licence **GNU GPL-3** (résolution Q2 du PRE_ROADM
 
 # English
 
-**Status:** `V1.x` (after the `V1.1.0-rc` wave) — local transcriptomics platform covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, with advanced analyses available depending on installed dependencies: RNA velocity, cell–cell communication (import CellChat/CellPhoneDB/LIANA **or native in-app engines**), Milo/scCODA differential abundance, spatial deconvolution, the Bulk V2 wave (pathway scores, WGCNA, survival, profile clustering, dose-response, PCSF network), multi-dataset management, and reproducible reports. V1.1 was a UX/UI wave (mutualized 1-click auto pipeline, panel grouping, Spatial container) — **zero scientific behavior change**; V1.x milestones are additive, contract-frozen features.
+## Table of contents
+
+- [Why Biomentat?](#why-biomentat)
+- [Quick start](#quick-start)
+- [Supported workflows](#supported-workflows)
+- [Application navigation](#application-navigation)
+- [Key capabilities](#key-capabilities) — [Single-cell](#single-cell-rna-seq-1) · [Bulk RNA-seq](#bulk-rna-seq-1) · [Spatial](#spatial-transcriptomics)
+- [Architecture](#architecture-1)
+- [Local MCP server & agent control (optional)](#local-mcp-server-agent-control-optional)
+- [Installation](#installation-1)
+- [Typical workflows](#typical-workflows)
+- [Experimental metadata (condition / replicate)](#experimental-metadata-condition--replicate)
+- [Working with large datasets](#working-with-large-datasets)
+- [Reproducibility and scientific use](#reproducibility-and-scientific-use)
+- [Software quality](#software-quality)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing) · [Getting help](#getting-help) · [License](#license)
+
+## Quick start
+
+1. **Clone & restore the environment**: `git clone https://github.com/Bio-MG/Biomentat.git`, then `renv::restore()` from the project root (see [Installation](#installation-1)).
+2. **Launch**: `shiny::runApp()` from the root (or **Run App** on `app.R` in RStudio — open `biomentat.Rproj` to activate renv).
+3. **Try without personal data**: each import domain (Single-Cell, Bulk, Spatial) ships an **offline demo dataset** (embedded `.rda`); the structured **dataset discovery** (4-column tables, text/validity filters, folders persisted in `dataset_dirs.json`) helps locate compatible folders.
+4. **First pipeline**: domain tab → the **1-click auto pipeline** panel at the top of the accordion (Bulk: 6 opt-in steps; Single-Cell: opt-in optional steps); the step-by-step guided mode remains fully available.
+5. **Built-in help**: system sidebar → built-in help; agent control (optional, local) goes through the `biomentat-drive` MCP server (see [Local MCP server](#local-mcp-server-agent-control-optional)).
+
+**Status:** `V1.x` (after the `V1.1.0-rc` wave) — local transcriptomics platform covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, with advanced analyses available depending on installed dependencies: RNA velocity, cell–cell communication (import CellChat/CellPhoneDB/LIANA **or native in-app engines**), Milo/scCODA differential abundance, spatial deconvolution, the Bulk V2 wave (pathway scores, WGCNA, survival, profile clustering, dose-response, PCSF network), multi-dataset management, and reproducible reports. V1.1 was a UX/UI wave (mutualized 1-click auto pipeline, panel grouping, Spatial container) — **zero scientific behavior change**; V1.x milestones are additive, contract-frozen features. The app window itself displays **"Biomentat v1.0"** (sidebar footer); the detailed development status in this document remains `V1.x`.
 > Some advanced analyses rely on optional dependencies, GitHub packages, or a dedicated Python environment. Check the Installation section before running a workflow.
+
+> ℹ️ **Formerly "Cerberus"** (October–November 2026) — renamed on 2026-11-05. Not to be confused with [`mortazavilab/cerberus`](https://github.com/mortazavilab/cerberus) (a Python/Streamlit tool for long-read transcript model comparison), unrelated to this project.
 
 ## Why Biomentat?
 
@@ -451,41 +532,44 @@ Biomentat provides dedicated, modular environments for three primary transcripto
 
 | Tab / area | Role |
 | :--- | :--- |
-| Import Data | Load Single-Cell, Bulk RNA, or Spatial files, or from the **public source (GEO)** (last entry of the menu). ID-mapping reminder + native "Go to ID mapping" jump button in the Single-Cell/Bulk/GEO imports. |
+| Import Data | Load Single-Cell, Bulk RNA, or Spatial files, or from the **public source (GEO)** (last entry of the menu). **Structured dataset discovery**: 4-column tables, text/validity filters, persisted folders (`dataset_dirs.json`), **1-click demos** (offline `.rda`) in the SC/Bulk/Spatial imports; KPI cards + log in GEO. ID-mapping reminder + native "Go to ID mapping" jump button in the Single-Cell/Bulk/GEO imports. |
 | Analyse Single-Cell | Five parent sections: **Preparation** (mapping, 1-click auto pipeline, guided pipeline, registered SC datasets — multi-dataset), **Analysis** (annotation, population rarity, visualization, markers, correlation, pathways), **Dynamics** (trajectory, RNA velocity, cell–cell communication), **Cell abundance** (pseudobulk; inner tabs: A. design — B. Milo/scCODA — C. cross-views), **Deliverables** (reports/exports). |
-| Analyse Bulk RNA | Full-length accordion: **1-click auto pipeline**, 0. ID mapping, 1. Bulk pipeline — QC & filtering (PCA / sample QC / ComBat-seq batch QC tabs), 2. Design & contrasts, 3. Pathway enrichment, advanced panels 3b–3g (cell signatures, WGCNA, survival, profile clustering, dose-response, PCSF network), "4. Deliverables — Report & R Script", then the **Multi-dataset** panels (Registered datasets, Dataset merge). |
+| Analyse Bulk RNA | Full-length accordion: **1-click auto pipeline**, 0. ID mapping, 1. Bulk pipeline — QC & filtering (PCA / sample QC / ComBat-seq batch QC tabs), 2. Design & contrasts, 3. Pathway enrichment, advanced panels **4a–4e** (4a cell signatures, 4b WGCNA, 4c survival, 4d profile clustering, 4e dose–response), **5. PCSF network**, **6a–6c multi-dataset** (6a registered datasets, 6b dataset merge, 6c multi-dataset comparison — shortcut in the left sidebar), **7. Deliverables — Report & R Script**; **Previous / Next** navigation bar. |
 | Analyse Spatial | Sidebar container: numbered accordion steps on the left (one step open at a time), results on the right; dataset and daemon status always visible in the sidebar. Spatial pipeline, QC, clustering, deconvolution, visualization, multi-sample integration, niches, report/export. |
 | System sidebar | Language switch, memory usage, RAM cleanup, memory/upload limits, loaded objects status, session save/load, built-in help. |
 
 **Mutualized pipeline paradigm:** in all three domains, the **1-click automatic pipeline** is the first accordion panel (0.), announced by a paradigm badge at the top of each sidebar ("auto available" / "guided mode" / "async auto"). The step-by-step guided mode remains fully available; both paradigms share the same computations and the same state.
+
+**Display mode { Full | Specialized }:** a selector (default "Specialized") limits the display to the essential panels of each domain; "Full" restores every panel. Purely presentational (CSS masking): no computation or state change, and no effect on agent control.
 
 > Note: the **"Public source (GEO)"** entry is a data source, not a fourth modality. It accepts compatible `series_matrix.txt` files as local import as well as accession-based fetching; it is not an offline-only viewer.
 
 ## Key capabilities
 
 ### Single-cell RNA-seq
-- **Flexible import**: Supports 10x directories, `.rds`, `.h5`, `.h5ad`, and `.loom` formats, preserving `orig.ident` for multi-sample workflows.
+- **Flexible import**: Supports 10x directories, `.rds`, `.h5`, `.h5ad`, and `.loom` formats, preserving `orig.ident` for multi-sample workflows. **Multi-sample diagnostics**: gene-loss summary at merge time, replicate-aberration detection, robust `.h5ad` fallback (sparse CSC/CSR matrices).
 - **Gene identifier mapping**: Optional, robust conversion of Ensembl/Entrez IDs to gene symbols prior to analysis.
 > Gene ID mapping depends on species, annotation version, and input ID quality. Unresolved, ambiguous, or duplicated IDs must be checked before biological interpretation; always keep original IDs in your exports.
-- **Standard pipeline**: QC, normalization, highly variable feature selection, PCA, neighbor graph construction, clustering, UMAP, and optional t-SNE. Available as a **1-click automatic pipeline** (panel 0: optional ID mapping, QC, normalization/PCA/clustering/UMAP, t-SNE, then optional steps SingleR annotation, markers, gene correlation, ORA on top markers, trajectory) or panel-by-panel in guided mode. The auto pipeline runs asynchronously (ExtendedTask/mirai).
+- **Standard pipeline**: QC, normalization, highly variable feature selection, PCA, neighbor graph construction, clustering, UMAP, and optional t-SNE. Available as a **1-click automatic pipeline** (panel 0: optional ID mapping, QC, normalization/PCA/clustering/UMAP, t-SNE, then optional steps SingleR annotation, markers, gene correlation, ORA on top markers, trajectory, population rarity) or panel-by-panel in guided mode. The auto pipeline runs asynchronously (ExtendedTask/mirai), and so does the guided mode.
 > The Single-Cell interface groups its panels into five parent sections (Preparation / Analysis / Dynamics / Cell abundance / Deliverables). RNA velocity, cell–cell communication, and differential abundance require specific prerequisites and remain outside the automatic pipeline.
 - **Doublets & ambient RNA (QC)**: doublet detection via `scDblFinder` (calling runs once, the score cutoff only drives filtering with strict exclusion of called doublet cells) and opt-in ambient-RNA decontamination via `SoupX` (with droplet matrix `tod_mat`) or `celda` (`decontX`, classed error `sc_ambient_package_missing` if no usable engine is installed).
-- **Batch correction**: Harmony-based integration when multiple samples or batches are present.
+- **Batch correction**: integration of choice — `none` (default), Harmony, rPCA, or CCA (`IntegrateLayers`) — **applied only upon explicit user selection**, with a check that at least 2 samples/batches are present before application.
 
 #### Multi-sample single-cell
 
 The Single-Cell workflow is natively multi-sample (e.g. Control vs Treatment, Day 0 vs Day 10 — each sample is handled as a distinct entity, like the Spatial module):
 
 - **Batched import**: multiple 10x folders, `.rds`, or `.h5` files can be imported in one session (Options A and B of the Single-Cell import). Each import becomes a distinct sample (`orig.ident`); as soon as ≥ 2 samples are loaded, a summary overview (sample, cells, genes, condition/batch when detectable) provides immediate visual confirmation that samples are recognized as distinct entities.
-- **Batch correction**: Harmony is automatically applied on sample identity (`orig.ident`) as soon as ≥ 2 samples are detected — select "Harmony" as the pipeline reduction method.
+- **Batch correction**: **on explicit selection** in the pipeline (default: no integration) — select "Harmony", "rPCA", or "CCA" as the pipeline reduction method; the app then verifies that at least 2 samples/batches are present before applying the integration on sample identity (`orig.ident`). Nothing is applied automatically.
 - **Downstream compatibility**: pseudobulk, Milo, and scCODA leverage sample identity to avoid pseudoreplication (the replication unit is the sample, never the cell — see the experimental-design validation in "Cell abundance").
 - **Registered SC datasets (multi-dataset)**: multiple named single-cell datasets coexist in the same session (container capacity: 20 datasets, 32 GB RAM budget) — separate analyses with shared (mode 1) or distinct (mode 2) parameters — to run several treatments in parallel without re-importing.
 
 - **Memory-aware scaling**: Seurat v5 sketch workflows (`SketchData` with LeverageScore, `ProjectData`), BPCells-aware handling, targeted feature scaling, and stratified subsampling for costly exploratory tasks.
-- **Annotation & exploration**: Automatic cell-type annotation via SingleR (celldex references), marker discovery (`FindAllMarkers`), gene correlation, pathway analysis, and diverse visualizations (embeddings, feature plots, violins, dot plots, heatmaps, ridge/stacked views).
+- **Annotation & exploration**: Automatic cell-type annotation via SingleR (celldex references), marker discovery (`FindAllMarkers`, accelerated via `presto::wilcoxauc` when available), gene correlation, pathway analysis, and diverse visualizations (embeddings, feature plots, violins, dot plots, heatmaps, ridge/stacked views).
+- **Performance & UX**: adaptive stratified UMAP budget (25,000 / 50,000 cells depending on dataset size), WebGL plots (`scattergl`) for large embeddings, Previous/Next navigation bar with 🔒 badges (locked steps), q1–q99 quantile clipping on color views.
 - **Population rarity (panel 2b)**: descriptive, single-condition reading of annotated-population rarity (shares and counts per sample) — no cross-condition comparison, which goes through the "Cell abundance" DA gate.
-- **RNA velocity**: strict import of pre-prepared velocity data (spliced/unspliced matrices and compatible results/vectors) aligned to the Seurat object. The app performs multi-state consistency checks, provides phase-portrait and vector visualizations, and exports PNG/PDF/CSV. It visualizes validated results without silently re-computing a velocity model. scVelo inference is available as an **explicit opt-in** (dedicated banner) — the only velocity-computation path, never part of the automatic pipeline.
-- **Cell–cell communication (panel 8b)**: import of external results (CellChat table / object, CellPhoneDB means+p-values, aggregated LIANA ranks) **or native in-app computation** through built-in engines (pinned CellChat engine; LIANA engine on aggregated ranks — no reconstituted scores). Canonical 12-field table, exact identity matching, QC, exploratory views (dotplot, pathway heatmap, circular network), descriptive centrality (sender / receiver / mediator signaling roles), filters with provenance. **Pure-consumer** context views (no recomputation): spatial context, trajectory context, velocity context, in-silico perturbation.
+- **RNA velocity**: strict import of pre-prepared velocity data (spliced/unspliced matrices and compatible results/vectors) aligned to the Seurat object. The app performs multi-state consistency checks, provides phase-portrait and vector visualizations, and exports PNG/PDF/CSV. It visualizes validated results without silently re-computing a velocity model. scVelo inference is available as an **explicit opt-in** (dedicated banner) — the only velocity-computation path, never part of the automatic pipeline. Disk-based dataset picker and optional cell barcode-suffix stripping.
+- **Cell–cell communication (panel 8b)**: import of external results (CellChat table / object, CellPhoneDB means+p-values, aggregated LIANA ranks) **or native in-app computation** through built-in engines (pinned CellChat engine; LIANA engine on aggregated ranks — no reconstituted scores). Canonical 12-field table, exact identity matching, QC, exploratory views (dotplot, pathway heatmap, circular network), descriptive centrality (sender / receiver / mediator signaling roles), filters with provenance, CCC run management (rename, delete). **Pure-consumer** context views (no recomputation): spatial context, trajectory context, velocity context, in-silico perturbation.
 - **Differential abundance (panels 8c–8f)**:
 > Prerequisite: differential abundance analyses require metadata identifying the biological replication unit (e.g. sample_id, donor_id, patient_id) and an experimental condition. A cell cluster alone is not a biological replicate.
   - Experimental-design validation that **blocks pseudoreplication** (cells are never treated as biological replicates; hard floors on replicates per condition, cells per sample, etc.).
@@ -500,36 +584,41 @@ The Single-Cell workflow is natively multi-sample (e.g. Control vs Treatment, Da
 ### Bulk RNA-seq
 > For DESeq2, edgeR, and limma-voom, provide raw gene-level counts, ideally integer or integer-like, from a quantification tool compatible with count-based analysis. Do not use TPM, FPKM, CPM, log-counts, or batch-corrected matrices as input for differential expression. The import now detects TPM/FPKM (or non-integer) matrices and raises a warning banner before any analysis.
 
-- **Smart import**: Handles merged raw count matrices or per-sample count files, with automated metadata alignment and gene duplicate resolution.
+- **Smart import**: Handles merged raw count matrices or per-sample count files, with automated metadata alignment and gene duplicate resolution; **generic omics mode** (proteomics, metabolomics, lipidomics, methylation) and **pre-computed DE tables** (`log2FC` / `P-value`) as direct input.
 - **GEO support**: Offline parsing of GEO `series_matrix.txt` files without requiring network access or `GEOquery`.
 - **Exploratory QC**: Filtering, variance-stabilizing transformation (VST), PCA, scree plots, and sample-correlation heatmaps.
-- **Differential expression**: Workflows powered by DESeq2, edgeR, and limma-voom, plus a **modern limma** engine for paired or blocked designs (intra-block correlation via `duplicateCorrelation` + sample quality weights via `voomWithQualityWeights`), with automatic pairing-column detection (manual override available) and an optional `treat.lfc` minimal fold-change threshold.
+- **Differential expression**: Workflows powered by DESeq2, edgeR, and limma-voom, plus a **modern limma** engine for paired or blocked designs (intra-block correlation via `duplicateCorrelation` + sample quality weights via `voomWithQualityWeights`), a fourth **`mnar`** engine (MNAR/MAR-type missing values, inspired by PolySTest), and a **dream** engine (variancePartition) for mixed models with random effects — available only when the required versions are installed (explicit guard: `lme4 < 2.0.0` **or** `variancePartition >= 1.38.0`; the shipped `renv.lock` pins `lme4 2.0-6` / `variancePartition 1.36.3`, so **`dream` remains disabled there**), with automatic pairing-column detection (manual override available); the optional `treat.lfc` threshold applies to limma-voom — the `dream` engine explicitly rejects it.
 > DESeq2, edgeR, and limma-voom are provided as distinct engines. Comparing them is useful for exploring robustness, but results must be interpreted with a clearly documented design, filters, normalization factors, and contrasts.
 - **Design safeguards**: Proactive checks for confounding covariates, missing covariate values that invalidate the model, and covariates with only one observed level.
 - **Contrast management**: Standard, user-defined, and pairwise contrasts, alongside multi-method comparison and rank-consensus exploration.
 - **Batch correction**: optional ComBat-seq ("Batch QC" tab of step 1) on the declared batch.
-- **Bulk auto pipeline**: the automatic pipeline's pathway enrichment iterates over **all** declared contrasts, with three opt-in steps (PCA, ssGSEA scores, report); the **Bulk Pipeline Résumé** displays WGCNA, cell signatures, and the contrast mini-matrix; the **Bulk import Résumé** carries a persistent counts ↔ metadata concordance badge.
-- **Per-sample pathway scores (3b. Cell signatures)**: GSVA, ssGSEA, PLAGE, and z-score over Hallmark, PROGENy, DoRothEA, or local RDS gene sets — relative scores, interpreted within-sample.
-- **WGCNA co-expression network (3c)**: safe mode over the declared samples, with a dedicated batch-QC view.
-- **Survival & clinical association (3d)**: Kaplan-Meier and Cox matched to the available clinical metadata.
-- **Profile clustering (3e)**: kmeans on per-gene z-scores, declared k between 2 and 12, seed recorded.
-- **Dose-response / time-course (3f)**: per-gene `drm` fitting (`drc` package), EC50, strictly positive doses.
-- **PCSF network (3g)**: interactome derived from Reactome pathways via a Prize-Collecting Steiner Forest heuristic — a relay is a predicted pathway co-member, **not** a measured PPI interaction.
+- **Bulk auto pipeline**: the automatic pipeline's pathway enrichment iterates over **all** declared contrasts, with **six opt-in steps** (PCA, ssGSEA scores, WGCNA, profile clustering, PCSF network, report); the **Bulk Pipeline Résumé** displays WGCNA, cell signatures, and the contrast mini-matrix; the **Bulk import Résumé** carries a persistent counts ↔ metadata concordance badge.
+- **Per-sample pathway scores (4a. Cell signatures)**: GSVA, ssGSEA, PLAGE, and z-score over Hallmark, PROGENy, DoRothEA, or local RDS gene sets — relative scores, interpreted within-sample.
+- **WGCNA co-expression network (4b)**: safe mode over the declared samples, with a dedicated batch-QC view.
+- **Survival & clinical association (4c)**: Kaplan-Meier and Cox matched to the available clinical metadata.
+- **Profile clustering (4d)**: kmeans on per-gene z-scores, declared k between 2 and 12, seed recorded.
+- **Dose-response / time-course (4e)**: per-gene `drm` fitting (`drc` package), EC50, strictly positive doses.
+- **PCSF network (5)**: interactome derived from Reactome pathways via a Prize-Collecting Steiner Forest heuristic — a relay is a predicted pathway co-member, **not** a measured PPI interaction.
+- **"Packs" ecosystem (local gene & palette libraries)**: read-only scan of local packs (`manifest.json`, directory overridable via `TRANSCRIPTO_PACKS_DIR`); local GMT libraries run through `clusterProfiler::enricher()` (mouse orthology via `babelgene`); an inter-library **Convergence** tab (global BH recomputed over the post-cutoff union of tests + Jaccard grouping, with an explicit methodological caveat); pack hex palettes (`<pack>::<palette>`) injected into the Bulk/SC/Spatial selectors with displayed attribution and license; **opt-in Cloud Enrichr** (disabled by default — banner and explicit consent required).
+- **Transcript usage differential (DTU)**: `edgeR::diffSpliceDGE` tests (Simes/F) over a `tx2gene` table, volcano + isoform-switch plots, offline `tx2gene` generator (`org.Hs.eg.db` / `org.Mm.eg.db` / `TxDb` / GTF).
+- **Offline CMAP/L1000 connectivity**: comparison of a signature against embedded references, without network access.
+- **Multi-block integration (DIABLO/mixOmics, NEMO fallback) & horizontal multi-study meta-analysis** (Stouffer / Fisher / maxP / minP), plus **subcellular localization** of signatures.
+- **Coupled ORAs**: enrichment of genes driving PCA axes and k-means clusters, with global BH correction; **numeric design collinearity** detected (`|cor| > 0.90`) before fitting; **q1–q99 clipping** of intensities on Bulk DE heatmaps.
 - **Enrichment network**: interactive network view (igraph/plotly) of enriched pathways, available in both bulk **and** single-cell modules.
 - **Multi-dataset**: registration of named bulk datasets (import, pseudobulk, merge), multi-dataset comparison (shared-scale volcanos, DEG overlap, direction concordance), and dataset merge (exact gene intersection, optional ComBat-seq with batch = dataset of origin).
 - **Visualization & enrichment**: Volcano plots, MA plots, heatmaps, multi-contrast Venn/UpSet comparisons, and ORA/GSEA pathway analysis — plus a **directional ORA** (limma `goana`/`kegga`) testing the Up/Down direction **per pathway** over the full DE table (mandatory declared background, per-pathway limma barcodeplot).
 - *Scientific note*: Pathway analysis results should be interpreted in the context of the chosen background universe and identifier mapping. Multi-method rank consensus is an exploratory aid, not a formal meta-analysis.
 
 ### Spatial transcriptomics
-- **Broad import support**: Visium, Visium HD (supported layouts), Xenium, CosMx, and Slide-seq, subject to standard file-layout compatibility.
+- **Broad import support**: Visium, Visium HD (supported layouts, optional 2×2 / 4×4 super-bin pooling), Xenium, CosMx, Slide-seq, and **MERSCOPE/MERFISH**, subject to standard file-layout compatibility.
 - **Disk-backed architecture**: Large spatial assays utilize BPCells to store count matrices on disk, while lightweight sketch/metadata representations support interactive analysis in RAM.
-- **Asynchronous execution**: Heavy operations run via a `mirai` daemon pool (timeouts, health checks, per-dataset cache, daemon reset button), with task logs to prevent UI blocking.
+- **Asynchronous execution**: Heavy operations run via a `mirai` daemon pool (timeouts, health checks, per-dataset cache, daemon reset button, **cancel buttons** for Bulk DE and spatial deconvolution/clustering), with task logs; imports and some fallbacks nevertheless remain synchronous (blocking).
 > Asynchronous tasks remain attached to the local R session. Do not close RStudio or R while they are running. Computations are intentionally capped to limit RAM saturation and excessive process creation on workstations.
-- **Spatial analysis**: Spatial QC, Moran-style spatially variable feature analysis, and lightweight neighborhood-aware spatial clustering. This approach is inspired by BANKSY principles but is not a full or interchangeable implementation of the original BANKSY package.
-- **Deconvolution**: RCTD, reference label transfer, and LDA-style approaches. The reference is **shared** (prepared once in Import > Spatial, reused by RCTD and Label Transfer), with validation safeguards.
-- **Multi-sample & niches**: Memory-aware sketch integration (with optional Harmony batch correction) and niche analysis based on local neighborhood composition.
+- **Spatial analysis**: Spatial QC, Moran-style spatially variable feature analysis, lightweight neighborhood-aware spatial clustering, a **BANKSY (AGF)** option, and **MRF** Bayesian niche clustering. The neighborhood approach is inspired by BANKSY principles but is not a full or interchangeable implementation of the original BANKSY package.
+- **Deconvolution**: RCTD, reference label transfer, and LDA-style approaches (`STdeconvolve`, in the lock). The reference is **shared** (prepared once in Import > Spatial, reused by RCTD and Label Transfer — or taken from the session's **active Single-Cell object**), with validation safeguards.
+- **Multi-sample & niches**: Memory-aware sketch integration (with optional batch correction), **spatial differential abundance (Spatial Milo)**, and niche analysis based on local neighborhood composition.
 - **Disk backend**: BPCells is the on-disk backend; only the RAM sketch is guaranteed portable in a saved session.
-- **Advanced visualization**: Histology overlays, linked spatial/embedding views, lasso ROI selection, ROI marker exploration, and subset export.
+- **Advanced visualization**: Histology overlays, linked spatial/embedding views, lasso ROI selection, ROI marker exploration (Wilcoxon DE on the BPCells backend), and subset export.
 - *Scientific note*: Deconvolution accuracy depends heavily on reference quality, platform compatibility, and tissue context. These methods are for research exploration and are not validated for clinical decision-making.
 
 ## Architecture
@@ -559,7 +648,7 @@ Cross-module state flows through the shared `reactiveValues` (`global_data`); he
 For development and audit purposes, Biomentat ships a **local MCP server** (Model Context Protocol) over stdio — `scripts/mcp_server.R` — that lets an AI agent (ZCode, Claude Desktop, VS Code…) observe and, under strict control, drive a **live** session of the app:
 
 - **Transport**: native JSON-RPC 2.0 over stdio (`jsonlite` only), launched from the repository root with `Rscript --no-init-file scripts/mcp_server.R` — the flag is mandatory (the project `.Rprofile` would otherwise write to stdout and corrupt the transport). Diagnostic: `Rscript --no-init-file scripts/mcp_server.R --check`.
-- **12 tools, 6 of them read-only** (server identity `biomentat-drive`): read-only (`transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_read` — bounded read of the current exported artefact, `transcripto_drive_state` — passive `state.json` digest, `transcripto_drive_snapshot` — instant snapshot, `transcripto_drive_datasets` — dataset-directory listing), controlled arming (`transcripto_drive_set_armed`), controlled writes (`transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait`, `transcripto_drive_export`, `transcripto_drive_import` — data import into an importer module).
+- **12 tools, 5 of them strictly read-only** (server identity `biomentat-drive`): read-only with no side effects (`transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_state` — passive `state.json` digest, `transcripto_drive_snapshot` — instant snapshot, `transcripto_drive_datasets` — dataset-directory listing), controlled arming (`transcripto_drive_set_armed`), controlled writes (`transcripto_drive_read` — bounded read of the current exported artefact **and scenario-JSON write under an armed session**, hence not strictly read-only; `transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait` with observation, `transcripto_drive_export`, `transcripto_drive_import` — data import into an importer module).
 - **Every write goes through `tools/_drive/*.json` file drops** under a frozen allowlist of modules, buttons, and inputs — the server never starts the app and never runs analysis code itself. Agent-readable exports are limited to the **13 declared routes** (`TS_DRIVE_EXPORT_ROUTES`).
 - **Two visibility modes, one protocol**: `headless` or `visible` (a real browser tab) — only the client changes, the IPC contract stays identical.
 - Client templates in `mcp.examples/` (formats verified for the active launchers; local directory, not tracked by git); plan and detailed documentation in `docs/` (local, not tracked).
@@ -576,6 +665,8 @@ For development and audit purposes, Biomentat ships a **local MCP server** (Mode
 git clone https://github.com/Bio-MG/Biomentat.git
 cd Biomentat
 ```
+
+> `docs/` (status, contracts, audits, analyses) and `tools/_drive/` are **local-only** (gitignored; only a few forced `docs/` files are tracked) and `config/` contains only `.gitkeep`. A fresh clone therefore ships neither `docs/STATUS.md`, nor `docs/contracts/`, nor `docs/release/`, nor the `mcp.examples/` templates.
 
 ### 2. Install dependencies (recommended: renv)
 The project uses **renv** to restore a reproducible R environment. Work from the cloned repository root so that `.Rprofile` can activate `renv`.
@@ -594,20 +685,25 @@ source("scripts/renv_bootstrap.R")
 *Manual install (discouraged, developers only): this is not the supported way to reproduce the reference environment — prefer `renv::restore()`.*
 
 ```r
-# Minimal CRAN core
-install.packages(c("shiny", "bslib", "shinyjs", "shinyWidgets", "shinycssloaders",
-                   "shiny.i18n", "bsicons", "DT", "plotly", "ggplot2", "dplyr",
-                   "patchwork", "viridis", "future", "mirai", "igraph", "Matrix",
-                   "RANN", "circlize", "rmarkdown", "zip", "fs", "scattermore"))
+# CRAN core (mirror of required_packages in global.R)
+install.packages(c("shiny", "bslib", "ggplot2", "dplyr", "DT", "patchwork",
+                   "viridis", "ggrepel", "plotly", "bsicons", "future",
+                   "shinyFiles", "fs", "igraph", "Matrix", "reshape2",
+                   "shinyjs", "circlize", "rmarkdown", "zip", "mirai",
+                   "leaflet", "scattermore", "ape", "RANN", "irlba", "png",
+                   "RColorBrewer", "shinyWidgets", "shinycssloaders", "svglite"))
 
-# Bioconductor
+# Bioconductor (analysis engines + optional ComBat-seq)
 if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 BiocManager::install(c("Seurat", "SeuratObject", "SingleR", "celldex",
                        "SingleCellExperiment", "DESeq2", "edgeR", "limma",
-                       "ComplexHeatmap", "slingshot"))
+                       "ComplexHeatmap", "slingshot", "sva"))
+
+# Deferred loading (Harmony integration, destiny pseudotime, sf)
+install.packages(c("harmony", "destiny", "sf"))
 ```
 
-*Note: spatial, AnnData, RCTD and deconvolution dependencies must be installed separately; `renv::restore()` remains the supported full install.*
+*Note: spatial dependencies (BPCells, spacexr, schard), AnnData, and RCTD must be installed separately; `renv::restore()` remains the supported full install. `renv.lock` also pins `presto` (markers), `STdeconvolve` (LDA deconvolution), `babelgene` (pack orthology), `lme4`/`variancePartition` (dream engine), and `mixOmics` (multi-block, NEMO fallback).*
 
 ### Optional dependencies by feature
 
@@ -621,7 +717,6 @@ BiocManager::install(c("Seurat", "SeuratObject", "SingleR", "celldex",
 | scCODA | Python env + scCODA deps | scCODA unavailable (guided error) |
 | Doublets (SC) | scDblFinder | Without `scDblFinder`: doublet QC unavailable |
 | Opt-in ambient RNA (SC) | celda (`decontX`) or SoupX | Without `celda`/`SoupX`: ambient decontamination unavailable (classed error) |
-| Spatial WebGL views | leafgl | Degraded large point-cloud rendering |
 *Note: Spatial workflows may require additional packages such as `BPCells`, `mirai`, `RANN`, and `spacexr`. scCODA requires a dedicated **Python 3.13** environment (`python_env_sccoda/` or the `TS_SCCODA_PYTHON` variable) — without it, a classed error with guidance is raised, with no silent fallback. CellChat (pinned), LIANA, `drc`, `GSVA`, and `WGCNA` are included in `renv.lock` — no separate install; if absent (manual install), the native communication engines remain unavailable with a guided error while external result import stays available. Per-domain PDF requires TinyTeX; the consolidated 4F report produces standalone HTML without pandoc.*
 
 ### 3. Launch the application
@@ -634,7 +729,7 @@ Alternatively, open `app.R` in RStudio and click **Run App**.
 | Component | Recommendation |
 | :--- | :--- |
 | **R Version** | 4.4.2 (single supported version) |
-| **IDE** | RStudio (recommended for development and debugging) — open `Biomentat.Rproj` to activate renv |
+| **IDE** | RStudio (recommended for development and debugging) — open `biomentat.Rproj` to activate renv |
 | **RAM (Routine)** | 16 GB minimum |
 | **RAM (Large Data)** | 32 GB recommended for large single-cell or spatial datasets |
 | **Compute** | CPU-only execution is fully supported; GPU is not required |
@@ -668,6 +763,19 @@ Alternatively, open `app.R` in RStudio and click **Run App**.
 6. Visualize results with histology overlays, linked views, and lasso ROI selection.
 7. (Optional) Perform multi-sample sketch integration or niche composition analysis.
 
+## Experimental metadata (condition / replicate)
+
+The A-vs-B analyses of the Single-Cell domain — pseudobulk DE, Milo, scCODA, and all per-condition plots — require that **every sample carries a CONDITION and a REPLICATE**. A CONDITION is a property of the *sample* (e.g. "control" vs "treated"), never of the cell; the REPLICATE distinguishes biological samples within a group and makes the sample the unit of replication.
+
+The **"0.5 Metadata — condition / replicate"** panel of the Single-Cell tab fills this contract:
+
+1. **Editable design table** — one sample per row (detected from `orig.ident`); the condition / replicate columns are edited directly in the table.
+2. **"Deduce from names"** — automatic parsing of the `A_1` / `A-1` / `A.1` / `B2` conventions (condition as prefix) or `1a` / `2b` (condition as suffix). Glued splitting applies only to **single-letter** condition codes: a name like `patient1` is declared non-deducible (condition = name, replicate left empty to complete) rather than fabricating a replicate.
+3. **CSV join** — "…or join a design CSV": a `sample,condition[,replicate]` file fills the table; any missing sample is flagged (no fabricated values).
+4. **Summary + single application** — the summary lists blockers (constant condition, single replicate = pseudoreplication…); the "✅ Apply design to SC object" button commits everything at once, purges dependent results, and feeds the pseudobulk summary (pseudo-sample counts per condition, saturated-design alert) as well as the Volcano banner.
+
+Without an applied design, conditional analyses remain intentionally inaccessible (the app never guesses an experimental plan). With biological replicates (e.g. 3 vs 3), prefer **Pseudobulk** over cell-level comparison to avoid pseudoreplication.
+
 ## Working with large datasets
 
 Biomentat includes specific safeguards to manage memory and compute limits on workstation-scale hardware:
@@ -692,13 +800,15 @@ Biomentat includes specific safeguards to manage memory and compute limits on wo
 
 ### Session save and restore
 
-The sidebar allows saving/loading a `.rds` session. SC, Bulk, and the spatial sketch are serialized. For BPCells-backed spatial data, full matrices remain linked to on-disk artifacts. After restoring on another machine or after moving/cleaning files, the spatial sketch may remain viewable but clustering/deconvolution may require re-import. The shared scRNA-seq reference (RCTD/label transfer) may also need re-import if its local artifact is missing. A `.rds` session is neither a universal archive of raw data nor a substitute for organized source file storage.
+The sidebar allows saving/loading a `.rds` session. SC, Bulk, and the spatial sketch are serialized, along with extended Bulk results, SC DA/rarity outputs, multi-sample spatial datasets, Velocity, and Communication; a calibrated estimator shows the `.rds` size before writing. **Opt-in automatic checkpoints** (disabled by default — retention of 3 files, 4 GiB cap) back up the session asynchronously. For BPCells-backed spatial data, full matrices remain linked to on-disk artifacts. After restoring on another machine or after moving/cleaning files, the spatial sketch may remain viewable but clustering/deconvolution may require re-import. The shared scRNA-seq reference (RCTD/label transfer) may also need re-import if its local artifact is missing. A `.rds` session is neither a universal archive of raw data nor a substitute for organized source file storage.
 
 ## Reproducibility and scientific use
 
 Biomentat supports reproducible research by exporting parameterized HTML/PDF reports and domain-specific R scripts that recapitulate the analytical steps performed in the UI.
 
-The **consolidated report (4F)** goes further: reports are **compilers of state + provenance**, never re-runners of analyses. The compiler aggregates cross-domain results **without re-execution**, producing standalone HTML and an export bundle (manifest, faithful result tables, reproducible R script, sessionInfo). No raw data is embedded by default. Provenance is mandatory for any section that appears in a consolidated report — the validator rejects incomplete provenance. The consolidated contract covers **12 result domains** (including pseudobulk, gene correlation, and bulk multi-dataset comparison); the Single-Cell domain report optionally renders the canonical RNA velocity, cell–cell communication, and differential abundance tables (pure tables, no recomputation).
+The **consolidated report (4F)** goes further: reports are **compilers of state + provenance**, never re-runners of analyses. The compiler aggregates cross-domain results **without re-execution**, producing standalone HTML and an export bundle (manifest, faithful result tables, reproducible R script, sessionInfo). It also generates a deterministic **Materials & Methods draft** (FR/EN) derived from the recorded provenance. No raw data is embedded by default. Provenance is mandatory for any section that appears in a consolidated report — the validator rejects incomplete provenance. The consolidated contract covers **14 result domains** (markers, pseudobulk, gene correlation, pathways, trajectory, velocity, communication, differential abundance — design, Milo, scCODA and cross-views —, bulk multi-dataset comparison, bulk, spatial); the Single-Cell domain report optionally renders the canonical RNA velocity, cell–cell communication, and differential abundance tables (pure tables, no recomputation).
+
+**Advanced exports**: a standalone **Biomentat-Lite** export (self-contained mini-app embedding the results); a cohort **attrition diagram + CSV**; a **Quarto (`.qmd`)** audit notebook; and a headless **batch CLI** (`tools/biomentat_cli.R`: `bulk_de`, `meta_de` — multi-study meta-analysis, `attrition`) to run analyses without the interface.
 
 **Frozen environment:** `renv` is the supported way to freeze the environment (see `RENV_SETUP.md` + `scripts/renv_bootstrap.R`). GitHub-only packages (BPCells, spacexr, schard, …) must be installed via `renv::install()`.
 
@@ -727,13 +837,13 @@ However, true reproducibility and scientific validity also depend on:
 
 ## Software quality
 
-- **Tests**: `testthat` suite + e2e (latest full run 2026-11-09, `QC/full_suite_results.txt`: **18,655 PASS / 0 ERROR / 11 SKIP** across **263 files**). During development: targeted tests for the changed scope + gates; full suite at version end.
-- **4-tier opaque-box e2e**: `tests/e2e/` — 18 files run via `tests/e2e/runner.R` (headless, capability detection); 614 assertions, 0 FAIL / 0 SKIP (double green run 2026-10-27).
-- **Duplication gate**: `tools/check_duplication.R` (recorded 0 errors / 3 warnings as of 2026-10-28 — `docs/STATUS.md` §0; not re-measured since the evening waves).
+- **Tests**: `testthat` suite + e2e (**428 `test-*.R` files**, 439 `.R` files in `tests/testthat/` at `b4844d0`). Latest 100 % green run (sharded N=6): **2026-11-20** (`8780f0a`) — **350 files, 21,875 PASS / 0 FAIL / 0 ERROR / 14 SKIP**. Latest dated bilan: **2026-11-22 02:39** (`5ae5557`) — **394 files, 23,086 PASS / 3 FAIL / 1 ERROR / 14 SKIP** (4 failing files reproduced in isolation, 0 app crash). **N=6 sharded runner**: `tools/launch_shards.R` (per-spawn RAM guard, `--plan` mode) + `tools/run_full_suite.R` (deterministic LPT partition, per-shard isolated drive roots), merge validated by `tools/compare_shard_equiv.R` (per-file equivalence against the monolithic run); C6–C10 compliance register via `tools/status_ledger.py` (`--check`). During development: targeted tests for the changed scope + gates; full suite at version end.
+- **4-tier opaque-box e2e**: `tests/e2e/` — 18 files run via `tests/e2e/runner.R` (headless, capability detection); 614 assertions, 0 FAIL / 0 SKIP (double green run 2026-10-27). E2E boots are gated behind `TS_E2E=1`, with automatic cleanup of child processes from a failed boot.
+- **Duplication gate**: `tools/check_duplication.R` (2026-11-13 record: 1 cat.4 error `mod_spatial_deconv.R:168-182` ↔ `refviz:91-105`; 2026-11-22: monolithic PASS but sharded fail=1 on this test; re-measured 2026-11-28 at `b4844d0`: **0 errors**, cat.4 block resolved since, 7 pre-existing soft warnings — `docs/STATUS.md` §0).
 - **Conventions gate**: `tools/check_conventions.R` (rules C1–C17 + C9b, 0 errors mandatory).
-- **Frozen contracts**: some thirty result contracts (`docs/contracts/`), each covered by a freeze test — any change = code + test + doc simultaneously.
+- **Frozen contracts**: **39 result contracts** (`docs/contracts/`), covered by **27** `*contract*freeze*` tests — any change = code + test + doc simultaneously.
 - **Release gates**: `scripts/verify_release_gates.R` (valid lockfile, duplicate-free i18n, no local paths in tracked files).
-- **Release docs**: `docs/release/` (14-category hardening matrix, known limitations, compatibility, performance baseline).
+- **Release docs**: `docs/release/` (14-category hardening matrix, known limitations, compatibility, performance baseline) — **local only**, not tracked by git (absent from a fresh clone).
 
 ## Roadmap
 
@@ -753,8 +863,19 @@ However, true reproducibility and scientific validity also depend on:
 - [x] Modern limma engine for paired/blocked bulk designs (`duplicateCorrelation` + `voomWithQualityWeights`, optional `treat.lfc` threshold).
 - [x] Directional ORA goana/kegga (full DE table, Up/Down per pathway) + per-pathway barcodeplot.
 - [x] Native v5 single-cell integrations beyond Harmony: rPCA and CCA (`IntegrateLayers`).
-- [ ] Expanded single-cell integration choices (beyond Harmony / rPCA / CCA).
-- [ ] Continued expansion of spatial workflows and reference-based analyses.
+- [x] CCC W2.2 wave: 3-tier alluvial view, single-cell L-R verification, differential condition comparison, multi-target/pathway/population in-silico perturbation.
+- [x] Directional velocity (T_ij alignment, receptor–velocity correlation) + hardened async scVelo opt-in (NUL/UTF-8, sparse CSC input) + velocity bundle persisted across sessions.
+- [x] N=6 sharded suite (orchestrator + equivalence comparator + C6–C10 register `status_ledger.py`), {Full|Specialized} display mode, Materials & Methods drafter from provenance, dream engine (mixed models).
+- [x] "Packs" ecosystem: local GMT libraries (ORA via `enricher()`), inter-library Convergence tab (global BH + Jaccard), pack palettes (Bulk/SC/Spatial), opt-in Cloud Enrichr with consent.
+- [x] Extended Bulk: DTU + offline `tx2gene` generator, MNAR/MAR engine, offline CMAP/L1000 connectivity, generic omics mode & pre-computed DE tables, DIABLO/NEMO multi-block, horizontal multi-study meta-analysis, subcellular localization, coupled PCA/k-means ORAs, numeric design collinearity, q1–q99 clipping.
+- [x] Structured dataset discovery: 4-column tables, text/validity filters, persisted folders (`dataset_dirs.json`), 1-click `.rda` demos (SC/Bulk/Spatial), GEO KPI cards + log.
+- [x] Advanced spatial: MERSCOPE/MERFISH ingestion, Visium HD 2×2/4×4 super-bin pooling, BANKSY (AGF), MRF Bayesian niches, Spatial Milo, Wilcoxon ROI DE on BPCells, shared reference from the active SC object.
+- [x] Asynchronous cancellation (`mirai::stop_mirai()`) for Bulk DE, spatial deconvolution and clustering; daemon cleanup on app exit.
+- [x] Opt-in session checkpoints (asynchronous, disabled by default) + extended `.rds` save/restore (Bulk, SC DA/rarity, multi-sample spatial, Velocity, Communication).
+- [x] Advanced exports: standalone Biomentat-Lite, cohort attrition (diagram + CSV), Quarto `.qmd` audit notebook, headless batch CLI `tools/biomentat_cli.R`.
+- [x] Single-Cell performance & UX: `presto` markers, adaptive stratified UMAP budget, WebGL plots, Previous/Next bar, q1–q99 clipping, multi-sample diagnostics (merge gene loss, replicate aberrations).
+- [ ] Expanded single-cell integration choices (beyond Harmony / rPCA / CCA — `mnn` not exposed).
+- [ ] Continued expansion of spatial workflows and reference-based analyses (spatial regulons and OME-NGFF pyramid backend-only, not yet wired in the UI).
 
 ## Contributing
 
