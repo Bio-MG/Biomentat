@@ -1046,9 +1046,16 @@ plot_bulk_network <- function(result, tr = function(k) k, max_label_nodes = 60L,
     graphics::title(main = tr("Réseau vide : aucune prime exploitable."))
     return(invisible(NULL))
   }
+  node_labels <- if ("symbol" %in% colnames(result$nodes)) {
+    sym <- as.character(result$nodes$symbol)
+    ifelse(!is.na(sym) & nzchar(sym), sym, as.character(result$nodes$node))
+  } else {
+    as.character(result$nodes$node)
+  }
   g <- igraph::graph_from_data_frame(
     result$edges, directed = FALSE,
     vertices = data.frame(name = result$nodes$node,
+                          label = node_labels,
                           prize = result$nodes$prize,
                           role = result$nodes$role,
                           stringsAsFactors = FALSE))
@@ -1072,7 +1079,7 @@ plot_bulk_network <- function(result, tr = function(k) k, max_label_nodes = 60L,
     g, layout = lay,
     vertex.size = cex_v * 3, vertex.color = col_v,
     vertex.frame.color = "#2C3E50",
-    vertex.label = if (n <= max_label_nodes) igraph::V(g)$name else NA,
+    vertex.label = if (n <= max_label_nodes) igraph::V(g)$label else NA,
     vertex.label.cex = 0.7, vertex.label.color = "#2C3E50",
     edge.color = grDevices::adjustcolor("#7F8C8D", alpha.f = 0.6),
     edge.width = 1.4, edge.arrow.mode = 0)

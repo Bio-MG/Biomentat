@@ -275,6 +275,9 @@ bulk_wgcna_build_modules <- function(vst_matrix, power, n_top = NULL, deep_split
   mes <- net$MEs
   if (!is.null(mes)) {
     colnames(mes) <- sub("^ME", "", colnames(mes))
+    if (nrow(mes) == ncol(hvg$mat) && !is.null(colnames(hvg$mat))) {
+      rownames(mes) <- colnames(hvg$mat)
+    }
   }
   # Dendrogramme (mono-bloc quand maxBlockSize >= n_genes — le cas nominal
   # sous les bornes mission) + couleurs dans l'ORDRE du dendrogramme.
