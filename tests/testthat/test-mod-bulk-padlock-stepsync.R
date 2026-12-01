@@ -68,10 +68,10 @@ test_that("sidebar panels 3e and 3g have greyed span + padlock gating matching 3
   }
 })
 
-test_that("mod_bulk_ui mounts step_sync_bar and signatures_guard_ui in header", {
+test_that("mod_bulk_ui mounts progress_ribbon_ui and signatures_guard_ui in header", {
   e <- .load_mod_bulk_env()
   html <- as.character(e$mod_bulk_ui("bulk"))
-  expect_true(grepl("bulk-bulk_step_sync_bar", html, fixed = TRUE))
+  expect_true(grepl("bulk-bulk_progress_ribbon_ui", html, fixed = TRUE))
   expect_true(grepl("bulk-bulk_signatures_guard_ui", html, fixed = TRUE))
 })
 

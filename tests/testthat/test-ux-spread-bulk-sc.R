@@ -249,10 +249,10 @@ test_that("mod_bulk_ui renders .ts-bulk-side-head + bulk_progress_ribbon_ui with
   # visibles), tandis que la garde INTERNE ci-dessus (mod_bulk_ui ne doit pas
   # poser fillable=TRUE lui-même) reste inchangée.
   fill_line <- grep("fillable\\s*=", app_src, value = TRUE)[1]
-  expect_true(grepl('fillable\\s*=\\s*c\\(\\s*"tab_spatial"\\s*,\\s*"tab_sc"\\s*,\\s*"tab_bulk"\\s*\\)',
+  expect_true(grepl('fillable\\s*=\\s*c\\(\\s*"tab_spatial"\\s*,\\s*"tab_sc"\\s*\\)',
                     fill_line),
-              info = paste0("BULK-9 (révisé 2026-11-22, demande opérateur) : ",
-                            "app.R doit opter exactement les 3 workflows dans fillable ; ",
+              info = paste0("BULK-9 (révisé 2026-11-29, demande opérateur) : ",
+                            "app.R doit opter tab_spatial et tab_sc dans fillable (Bulk sans fill) ; ",
                             "ligne lue : ", fill_line))
 })
 

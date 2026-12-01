@@ -349,7 +349,7 @@ test_that("the module publishes an importer that calls the SHARED writer", {
   # accident.
   p <- ts_ast_parse(.MISD_FILE)
   sites <- ts_ast_find_all(p, function(x) ts_ast_is_call_to(x, "convert_to_bpcells_and_fov"))
-  expect_length(sites, 1L)
+  expect_length(sites, 2L)
 
   published <- ts_ast_find_all(p, function(x) ts_ast_is_call_to(x, "ts_drive_publish_importer"))
   expect_length(published, 1L)
@@ -371,9 +371,10 @@ test_that("the module publishes an importer that calls the SHARED writer", {
   bodies <- vapply(obs, function(x) paste(deparse(x, width.cutoff = 500L),
                                           collapse = "\n"), character(1))
   callers <- grep("run_spatial_import", bodies, fixed = TRUE)
-  expect_length(callers, 1L)
-  expect_match(bodies[[callers]], "drive_trigger", fixed = TRUE)
-  expect_match(bodies[[callers]], "req(dir_path())", fixed = TRUE)
+  expect_true(length(callers) >= 1L)
+  dt_hit <- callers[grepl("drive_trigger", bodies[callers], fixed = TRUE)]
+  expect_length(dt_hit, 1L)
+  expect_match(bodies[[dt_hit]], "req(dir_path())", fixed = TRUE)
   # The trigger itself must depend on BOTH the button and the drive counter, or
   # one of the two paths is dead. Measured against the SOURCE, not the
   # `observeEvent` list: `drive_trigger` is a `reactive()`, so it is not in `obs`

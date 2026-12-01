@@ -229,7 +229,7 @@ test_that("B3-A épingle : badge concordance câblé dans la carte Résumé du m
   expect_match(src, 'uiOutput(ns("concordance_badge"))', fixed = TRUE)
   pos_kpi    <- regexpr('class = "bulk-kpi-grid"', src, fixed = TRUE)
   pos_badge  <- regexpr('uiOutput(ns("concordance_badge"))', src, fixed = TRUE)
-  pos_consol <- regexpr('bulk-console-scroll', src, fixed = TRUE)
+  pos_consol <- regexpr('ts-import-log-pre', src, fixed = TRUE)
   expect_gt(pos_kpi, 0L)      # les 3 ancres existent (sinon ordering trivial)
   expect_gt(pos_badge, 0L)
   expect_gt(pos_consol, 0L)

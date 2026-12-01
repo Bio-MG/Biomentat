@@ -58,8 +58,11 @@ test_that("CQF-4 : plus de fonte < 0.8rem dans la sidebar pipeline spatial", {
 
 test_that("CQF-4 : la console d'import spatial passe en white-space:pre-wrap", {
   imp <- .ts_cos_read("modules/import/mod_import_spatial.R")
-  expect_match(imp,
-               'overflow-y:auto; white-space:pre-wrap;',
+  app_src <- .ts_cos_read("app.R")
+  expect_match(imp, "ts-import-log-pre", fixed = TRUE,
+               info = "console_log : utilise la classe .ts-import-log-pre")
+  expect_match(app_src,
+               "overflow-y: auto; white-space: pre-wrap;",
                fixed = TRUE,
                info = "console_log : les retours à la ligne du log doivent être préservés")
 })

@@ -44,7 +44,7 @@ source_project_file("modules/import/mod_geo.R")
 test_that("app.R keeps BULK-9 fillable and uses .ts-ds-table instead of .ds-chip-grid", {
   app_src <- paste(readLines(file.path(ts_project_root(), "app.R"),
                              warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  expect_match(app_src, 'fillable\\s*=\\s*c\\(\\s*"tab_spatial"\\s*,\\s*"tab_sc"\\s*,\\s*"tab_bulk"\\s*\\)')
+  expect_match(app_src, 'fillable\\s*=\\s*c\\(\\s*"tab_spatial"\\s*,\\s*"tab_sc"\\s*\\)')
   expect_match(app_src, ".ts-ds-table { table-layout: fixed;", fixed = TRUE)
   expect_false(grepl("ds-chip-grid", app_src, fixed = TRUE))
 })

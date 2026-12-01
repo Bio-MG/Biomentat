@@ -493,7 +493,7 @@ test_that("ADVERSARIAL 5.1: Valid JSON-RPC call returns complete state payload",
   expect_false(isTRUE(resp$result$isError))
   expect_true(is.list(resp$result$content))
   expect_equal(resp$result$content[[1]]$type, "text")
-  expect_identical(resp$result$structuredContent$session_token, token)
+  expect_identical(resp$result$structuredContent$session_token, "<redacted>")
   expect_true(nchar(resp$result$structuredContent$content_hash) > 0L)
 })
 

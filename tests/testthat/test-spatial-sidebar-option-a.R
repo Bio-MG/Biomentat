@@ -99,9 +99,9 @@ test_that("A1: app.R opts the analysis panes into the page fill chain (révisé 
   # dans la chaîne), et le vecteur exact devient un PIN positif : un retrait
   # silencieux de tab_spatial ou un 4ᵉ id redeviennent visibles. La garde
   # « page entière fillable = TRUE » reste inchangée.
-  expect_true(grepl('fillable = c("tab_spatial", "tab_sc", "tab_bulk")',
+  expect_true(grepl('fillable = c("tab_spatial", "tab_sc")',
                     app_src, fixed = TRUE),
-              info = "page_navbar must declare fillable = c(tab_spatial, tab_sc, tab_bulk) (option A + spread opérateur)")
+              info = "page_navbar must declare fillable = c(tab_spatial, tab_sc) (révision 2026-11-29)")
   expect_false(grepl("fillable = TRUE", app_src, fixed = TRUE),
                info = "option A must not flip the whole page fillable (BULK-9 regression guard)")
 })

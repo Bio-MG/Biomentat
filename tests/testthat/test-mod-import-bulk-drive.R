@@ -109,6 +109,7 @@ source_project_file("modules/import/mod_import_bulk.R")
   # probe under test is `drive_state`, not the doctor. (passe de fix
   # d'héritage 2026-11-05)
   e$.dataset_health_report <- function(obj) invisible(NULL)
+  e$.publish_bulk_business_state <- function(obj) invisible(NULL)
   e
 }
 

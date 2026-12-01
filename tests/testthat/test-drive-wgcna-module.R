@@ -85,7 +85,8 @@ test_that("the two WGCNA stage buttons join the frozen tables, and the checks st
   # (sc-velocity-velocity_validate, sc-velocity-velocity_scvelo_run) aux tables
   # gelées — même le setequal du test-drive-allowlist.R a été mis à jour ; ce
   # compteur dur n'avait pas suivi.
-  expect_length(buttons, 19L)
+  # 19 -> 20 (B10): bulk-de-run_dtu joined TS_DRIVE_BUTTONS under bulk_de.
+  expect_length(buttons, 20L)
   expect_true(all(c("bulk-wgcna-run_wgcna_power", "bulk-wgcna-run_wgcna_modules")
                   %in% buttons))
 

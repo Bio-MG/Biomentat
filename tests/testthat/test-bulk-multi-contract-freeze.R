@@ -250,7 +250,7 @@ test_that("import module registers optionally via the pure API, import never blo
   # mesure complète : 137/137, ce test vert.
   calls <- length(gregexpr(".register_multi_dataset(global_data$bulk_obj)",
                            imp, fixed = TRUE)[[1L]])
-  expect_identical(calls, 3L)
+  expect_identical(calls, 4L)
   expect_match(imp, 'producer = "import"', fixed = TRUE)
   # L'échec d'enregistrement est une ALERTE, pas une interruption : le corps
   # du helper ne contient aucun stop() (l'import ne doit jamais être bloqué).

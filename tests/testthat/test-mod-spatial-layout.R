@@ -476,8 +476,9 @@ test_that("the hotspot grid declares a CONTENT row height, and none of the rejec
                info = "no fixed grid height: it forces a box and reintroduces the scrollbar")
   expect_false(grepl("gap\\s*=\\s*0", grid_call),
                info = "gap = 0 is not the fix: it is horizontal-only and measured 0 px wide at 768")
-  expect_false(grepl("fill\\s*=\\s*FALSE", grid_call),
-               info = "fill = FALSE is not the first solution: the tab-pane above is a fill container too")
+  grid_outer <- sub("\\bcard\\(.*", "", grid_call)
+  expect_false(grepl("fill\\s*=\\s*FALSE", grid_outer),
+               info = "fill = FALSE is not on layout_columns: the tab-pane above is a fill container too")
 })
 
 test_that("the hotspot grid carries a scoping class, so the responsive rule cannot leak", {

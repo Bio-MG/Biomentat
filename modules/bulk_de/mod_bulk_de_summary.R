@@ -123,15 +123,33 @@
   })
 
   drive_counter_dtu <- shiny::reactiveVal(0L)
+  dtu_ready <- function() {
+    counts <- shiny::isolate(shared_rv$filtered_counts %||% global_data$bulk_obj$counts)
+    meta   <- shiny::isolate(global_data$bulk_obj$metadata)
+    cond   <- shiny::isolate(input$condition_col %||% shared_rv$active_condition_col)
+    if (is.null(counts) || is.null(meta) || is.null(cond) || !cond %in% colnames(meta)) {
+      return("not ready: load transcript counts and select a condition column first")
+    }
+    tx2gene <- shiny::isolate(global_data$bulk_obj$tx2gene)
+    f_info  <- shiny::isolate(input$dtu_tx2gene_file)
+    has_file <- !is.null(f_info) && !is.null(f_info$datapath) && file.exists(f_info$datapath)
+    if ((is.null(tx2gene) || !is.data.frame(tx2gene)) && !has_file) {
+      return("not ready: provide or generate a tx2gene table first")
+    }
+    TRUE
+  }
   if (exists("ts_drive_publish_token", mode = "function")) {
-    ts_drive_publish_token(global_data, "bulk-de-run_dtu", drive_counter_dtu)
+    ts_drive_publish_token(global_data, "bulk-de-run_dtu", drive_counter_dtu,
+                           ready = dtu_ready)
   }
   drive_trigger_dtu <- shiny::reactive(list(drive_counter_dtu(), input$run_dtu))
 
   observeEvent(drive_trigger_dtu(), {
     if (isTRUE(drive_counter_dtu() == 0L) && isTRUE((input$run_dtu %||% 0L) == 0L)) return()
     global_data$language
+    dtu_job_closed <- FALSE
     .finish_dtu_job <- function(status, error = NULL) {
+      dtu_job_closed <<- TRUE
       if (exists("ts_drive_job_finish", mode = "function") &&
           exists("ts_drive_job_busy", mode = "function") &&
           isTRUE(ts_drive_job_busy()) &&
@@ -139,6 +157,9 @@
         ts_drive_job_finish("bulk-de-run_dtu", status = status, error = error)
       }
     }
+    on.exit({
+      if (!dtu_job_closed) .finish_dtu_job("error", "DTU observer exited unexpectedly")
+    }, add = TRUE)
     counts <- shared_rv$filtered_counts %||% global_data$bulk_obj$counts
     meta   <- global_data$bulk_obj$metadata
     cond   <- input$condition_col %||% shared_rv$active_condition_col
