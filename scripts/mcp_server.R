@@ -435,7 +435,30 @@ ts_drive_boot(.project_root)
   s <- .ts_session()
   if (!s$ok) return(s$result)
   hb <- s$hb
-  job <- tryCatch(ts_drive_job_state(), error = function(e) NULL)
+  # C1/C2/I10: read job state from wire result.json (live session only),
+  # never from the server process's own empty .ts_drive_state$job slot.
+  res <- tryCatch(ts_drive_read_result(), error = function(e) NULL)
+  wire_valid <- is.list(res) &&
+    identical(.as_chr(res$protocol), TS_DRIVE_PROTOCOL) &&
+    !is.na(.ts_parse_iso(res$applied_at)) &&
+    (is.na(.ts_parse_iso(hb$started_at)) ||
+       .ts_parse_iso(res$applied_at) >= .ts_parse_iso(hb$started_at))
+  wire_status <- if (wire_valid) .ts_clean(.as_chr(res$status) %|NA|% "", 40L) else ""
+  job_info <- list(
+    busy  = isTRUE(wire_valid) && identical(wire_status, "running"),
+    state = wire_status
+  )
+  if (wire_valid && is.list(res$job)) {
+    if (!is.null(res$job$job_id)) {
+      job_info$job_id <- .ts_clean(.as_chr(res$job$job_id) %|NA|% "", 60L)
+    }
+    if (!is.null(res$job$started_at)) {
+      job_info$started_at <- .ts_clean(.as_chr(res$job$started_at) %|NA|% "", 40L)
+    }
+    if (!is.null(res$job$ended_at)) {
+      job_info$ended_at <- .ts_clean(.as_chr(res$job$ended_at) %|NA|% "", 40L)
+    }
+  }
   structured <- list(
     session = list(
       present            = TRUE,
@@ -460,10 +483,7 @@ ts_drive_boot(.project_root)
       armed              = isTRUE(hb$armed),
       last_seq           = suppressWarnings(as.integer(.as_chr(hb$last_seq) %|NA|% NA_integer_))
     ),
-    job = list(
-      busy  = isTRUE(ts_drive_job_busy()),
-      state = .ts_clean(.as_chr(job$button) %|NA|% "", 60L)
-    ),
+    job = job_info,
     scope = list(read_only = TRUE,
                  modules = TS_DRIVE_MODULES,
                  buttons = TS_DRIVE_BUTTONS,
@@ -514,7 +534,8 @@ ts_drive_boot(.project_root)
     return(.ts_tool_err(
       "RESULT_SESSION_MISMATCH",
       "result.json predates the live session: it is a leftover verdict from a previous session.",
-      "Compare (pid, started_at) before trusting any result; ack_seq alone is not evidence."))
+      "Compare (pid, started_at) before trusting any result; ack_seq alone is not evidence.",
+      detail = list(no_verdict_yet = TRUE, leftover_from_previous_session = TRUE)))
   }
 
   status <- .as_chr(res$status)
@@ -528,6 +549,7 @@ ts_drive_boot(.project_root)
   errs <- if (is.null(res$errors)) list() else as.list(res$errors)
   warns <- if (is.null(res$warnings)) list() else as.list(res$warnings)
   snap <- res$snapshot
+  active_mod <- .ts_clean(.as_chr(res$active_module) %|NA|% "", 40L)
   structured <- list(
     present       = TRUE,
     protocol      = TS_DRIVE_PROTOCOL,
@@ -536,11 +558,13 @@ ts_drive_boot(.project_root)
     status_terminal = tryCatch(isTRUE(ts_drive_status_terminal(status)),
                                error = function(e) NA),
     applied_at    = .ts_clean(.as_chr(res$applied_at), 40L),
-    active_module = .ts_clean(.as_chr(res$active_module) %|NA|% "", 40L),
+    active_module = active_mod,
     armed         = isTRUE(res$armed),
     preserve_data = isTRUE(res$preserve_data),
     errors        = lapply(utils::head(errs, 5L), .ts_clean, max_chars = 200L),
     warnings      = lapply(utils::head(warns, 5L), .ts_clean, max_chars = 200L),
+    errors_total  = length(errs),
+    warnings_total = length(warns),
     # F2 (2026-10-06): the snapshot is projected by THE SAME projector as
     # `transcripto_drive_snapshot` and the wait-observe path — not by a private
     # 4-key keep-set that had drifted into a contract. The object summary keeps
@@ -548,7 +572,7 @@ ts_drive_boot(.project_root)
     # arrive with their own disclosure, because a projection that can DROP must
     # publish HOW MUCH it dropped.
     snapshot      = if (is.null(snap)) NULL else {
-      sp <- .ts_project_snapshot(snap)
+      sp <- .ts_project_snapshot(snap, active_module = active_mod)
       list(
         has_data     = sp$object$has_data,
         object_class = sp$object$object_class,
@@ -586,6 +610,21 @@ ts_drive_boot(.project_root)
       "No passive state is available: tools/_drive/state.json is absent.",
       "Ensure the app is running in interactive/drive mode."
     ))
+  }
+  hb <- tryCatch(ts_drive_read_ready(), error = function(e) NULL)
+  ts_st <- .ts_parse_iso(state$timestamp)
+  state$state_fresh <- if (!is.na(ts_st)) {
+    as.numeric(difftime(Sys.time(), ts_st, units = "secs")) <= ts_drive_hb_timeout()
+  } else {
+    FALSE
+  }
+  state$session_match <- if (is.list(hb) && !is.null(hb$session_token)) {
+    identical(.as_chr(state$session_token), .as_chr(hb$session_token))
+  } else {
+    NA
+  }
+  if (!is.null(state$session_token)) {
+    state$session_token <- "<redacted>"
   }
   text <- sprintf("drive state: module=%s status=%s errors=%d hash=%s",
                   state$active_module %|NA|% "unknown",
@@ -936,6 +975,7 @@ ts_drive_boot(.project_root)
       session_token = "<redacted>"
     ),
     pinned = list(
+      session_id = !is.null(expect$session_id),
       pid = !is.null(expect$pid),
       started_at = !is.null(expect$started_at),
       session_token = !is.null(expect$session_token)
@@ -1133,7 +1173,7 @@ ts_drive_boot(.project_root)
 #' The bounded, redacted projection of `result.json`'s `snapshot`.
 #'
 #' @return list(object, modules, dropped, truncated)
-.ts_project_snapshot <- function(snap) {
+.ts_project_snapshot <- function(snap, active_module = NULL) {
   object <- list(has_data = FALSE, object_class = NULL, n_genes = NULL,
                  n_samples = NULL, error_state = NULL)
   modules <- list(); dropped <- 0L; truncated <- FALSE
@@ -1151,6 +1191,12 @@ ts_drive_boot(.project_root)
       known <- intersect(names(mods), TS_DRIVE_MODULES)
       dropped <- dropped + length(setdiff(names(mods), TS_DRIVE_MODULES))
       if (length(known) > .ts_snapshot_max_modules) {
+        # B6/I6: prioritize the active module so it is never dropped by cap.
+        if (!is.null(active_module) && length(active_module) == 1L &&
+            !is.na(active_module) && nzchar(active_module) &&
+            active_module %in% known) {
+          known <- c(active_module, setdiff(known, active_module))
+        }
         dropped <- dropped + (length(known) - .ts_snapshot_max_modules)
         known <- known[seq_len(.ts_snapshot_max_modules)]
         truncated <- TRUE
@@ -1316,7 +1362,8 @@ ts_drive_boot(.project_root)
     return(.ts_tool_err(
       "RESULT_SESSION_MISMATCH",
       "result.json predates the live session: it is a leftover verdict.",
-      "Compare (pid, started_at) before trusting any verdict."))
+      "Compare (pid, started_at) before trusting any verdict.",
+      detail = list(no_verdict_yet = TRUE, leftover_from_previous_session = TRUE)))
   }
 
   status   <- .ts_clean(.as_chr(res$status) %|NA|% "", 40L)
@@ -1334,17 +1381,33 @@ ts_drive_boot(.project_root)
   # APP's process, so from THIS process that call is a constant FALSE — the same
   # silent lie as `ts_drive_arm_state()`.
   stale_reasons <- character(0)
-  if (!terminal) {
+  non_term <- !terminal
+  aged <- is.finite(age_s) && age_s > timeout
+  if (non_term) {
     stale_reasons <- c(stale_reasons,
                        sprintf("the verdict is not terminal (status '%s')", status))
   }
-  if (is.finite(age_s) && age_s > timeout) {
+  if (aged) {
     stale_reasons <- c(stale_reasons, sprintf(
       "the verdict is %.1f s old, beyond the %s s heartbeat timeout", age_s, timeout))
   }
   stale <- length(stale_reasons) > 0L
+  stale_kind <- if (non_term && aged) {
+    "both"
+  } else if (non_term) {
+    "non_terminal"
+  } else if (aged) {
+    "verdict_aged_session_live"
+  } else {
+    NULL
+  }
 
-  proj <- .ts_project_snapshot(res$snapshot)
+  active_mod <- .ts_clean(.as_chr(res$active_module) %|NA|% "", 40L)
+  proj <- .ts_project_snapshot(res$snapshot, active_module = active_mod)
+  errs <- if (is.null(res$errors)) list() else as.list(res$errors)
+  warns <- if (is.null(res$warnings)) list() else as.list(res$warnings)
+  passive_bs <- .ts_dstv1_passive_business_state()
+  state_conflict <- !identical(isTRUE(passive_bs$has_data), isTRUE(proj$object$has_data))
 
   structured <- list(
     present  = TRUE,
@@ -1354,6 +1417,8 @@ ts_drive_boot(.project_root)
       ack_seq      = suppressWarnings(as.integer(.as_chr(res$ack_seq) %|NA|% NA_integer_)),
       age_s        = if (is.finite(age_s)) round(age_s, 1) else NULL,
       stale        = stale,
+      stale_kind   = stale_kind,
+      session_alive = if (isTRUE(s$pid_alive)) TRUE else isTRUE(.ts_pid_alive(hb$pid)),
       non_terminal = !terminal,
       stale_reason = if (length(stale_reasons)) paste(stale_reasons, collapse = "; ") else NULL
     ),
@@ -1367,14 +1432,19 @@ ts_drive_boot(.project_root)
     ),
     business_state = c(
       list(
-        active_module       = .ts_clean(.as_chr(res$active_module) %|NA|% "", 40L),
+        active_module       = active_mod,
         completion_verified = FALSE,
+        state_conflict      = state_conflict,
         note = paste0("M3a is a PASSIVE read of a published verdict: it cannot verify ",
                       "that any pipeline finished. `terminal` is a statement about the ",
                       "PROTOCOL, not about the analysis.")),
       # DSTV-1 (A3) : les scalaires passifs enrichissent aussi le cas verdict.
-      .ts_dstv1_passive_business_state()
+      passive_bs
     ),
+    errors         = lapply(utils::head(errs, 5L), .ts_clean, max_chars = 200L),
+    warnings       = lapply(utils::head(warns, 5L), .ts_clean, max_chars = 200L),
+    errors_total   = length(errs),
+    warnings_total = length(warns),
     object    = proj$object,
     modules   = proj$modules,
     redaction = .ts_redaction_note(proj$dropped, proj$truncated)
@@ -1722,6 +1792,14 @@ TS_MCP_MAX_PAYLOAD_BYTES <- 4096L
       "MODULE_NOT_ALLOWED",
       sprintf("module '%s' is outside the M3b input allowlist.", .ts_clean(module %|NA|% "(absent)")) ,
       sprintf("Allowed modules: %s.", paste(TS_MCP_SET_INPUT_MODULES, collapse = ", "))))
+  }
+
+  # --- C8/I12: enforce preserve_data promise --------------------------------
+  if (!isTRUE(preserve_data)) {
+    return(.ts_tool_err(
+      "PAYLOAD_REFUSED",
+      "preserve_data=FALSE is refused by design in this grade.",
+      "Omit preserve_data or pass preserve_data=TRUE."))
   }
 
   # --- inputs shape ---------------------------------------------------------
@@ -2775,7 +2853,7 @@ TS_MCP_RUN_BUTTONS <- list(
   import_bulk   = "import_bulk-btn_load",
   import_spatial = "import_spatial-btn_import",
   bulk_filter   = "bulk-filter-run_filter_norm",
-  bulk_de       = "bulk-de-run_de",
+  bulk_de       = c("bulk-de-run_de", "bulk-de-run_dtu"),
   bulk_pathways = c("bulk-pathways-run_pathway", "bulk-pathways-run_scores"),
   bulk_signatures = c("bulk-signatures-run_signatures"),
   bulk_pattern = c("bulk-pattern-run_pattern"),
@@ -2883,6 +2961,14 @@ TS_MCP_RUN_BUTTONS <- list(
         sprintf("module '%s' is outside the drive allowlist.",
               .ts_clean(module %|NA|% "(absent)")),
       sprintf("Allowed modules: %s.", paste(TS_DRIVE_MODULES, collapse = ", "))))
+  }
+
+  # --- precondition: C8/I12 enforce preserve_data promise ------------------
+  if (!isTRUE(preserve_data)) {
+    return(.ts_tool_err(
+      "PAYLOAD_REFUSED",
+      "preserve_data=FALSE is refused by design in this grade.",
+      "Omit preserve_data or pass preserve_data=TRUE."))
   }
 
   # --- precondition: the action is the ONE allowlisted run action -----------
@@ -3230,7 +3316,8 @@ TS_MCP_WAIT_EXPECT_FIELDS <- c("session_id", "pid", "started_at")
       st <- .as_chr(res$status)
       if (!is.na(ack) && identical(ack, obs_seq) && .ts_wait_terminal(st)) {
         return(list(ok = TRUE, code = NULL, seq = obs_seq, status = st, ack_seq = ack,
-                    projection = .ts_project_snapshot(res$snapshot), wrote = TRUE))
+                    projection = .ts_project_snapshot(res$snapshot, active_module = module),
+                    wrote = TRUE))
       }
     }
     Sys.sleep(TS_MCP_WAIT_DEFAULT_MS / 1000)
@@ -3358,7 +3445,10 @@ TS_MCP_WAIT_EXPECT_FIELDS <- c("session_id", "pid", "started_at")
   # --- the ONE optional post-terminal fresh observation ---------------------
   obs <- NULL; obs_code <- NULL; writes <- 0L
   if (isTRUE(observe)) {
-    if (!state %in% c("done", "error", "invalid", "ignored")) {
+    if (state %in% c("error", "invalid", "ignored")) {
+      # B4/I2: never overwrite a refusal/error verdict with a snapshot scenario.
+      obs_code <- "OBSERVE_SKIPPED_ERROR_VERDICT"
+    } else if (!identical(state, "done")) {
       # EXPLICIT condition: never write before a terminal protocol state.
       obs_code <- "OBSERVE_SKIPPED_NO_TERMINAL"
     } else {
@@ -3367,6 +3457,10 @@ TS_MCP_WAIT_EXPECT_FIELDS <- c("session_id", "pid", "started_at")
       if (isTRUE(o$ok)) obs <- o else obs_code <- o$code
     }
   }
+
+  errs <- if (is.list(last_res) && !is.null(last_res$errors)) as.list(last_res$errors) else list()
+  warns <- if (is.list(last_res) && !is.null(last_res$warnings)) as.list(last_res$warnings) else list()
+  hb_age <- tryCatch(ts_drive_ready_age(), error = function(e) NA_real_)
 
   structured <- list(
     state    = state,
@@ -3419,10 +3513,14 @@ TS_MCP_WAIT_EXPECT_FIELDS <- c("session_id", "pid", "started_at")
                     "published state is returned for the caller to judge.")
     ),
     observe_error = obs_code,
+    errors         = lapply(utils::head(errs, 5L), .ts_clean, max_chars = 200L),
+    warnings       = lapply(utils::head(warns, 5L), .ts_clean, max_chars = 200L),
+    errors_total   = length(errs),
+    warnings_total = length(warns),
     session = list(
       session_id          = .ts_session_id(.as_chr(a$hb$pid), .as_chr(a$hb$started_at), token),
       viewer              = .ts_clean(.as_chr(a$hb$viewer) %|NA|% "unknown", 40L),
-      heartbeat_age_s     = round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1),
+      heartbeat_age_s     = if (is.finite(hb_age)) round(hb_age, 1) else NA_real_,
       heartbeat_timeout_s = ts_drive_hb_timeout(),
       session_token       = "<redacted>"
     ),
@@ -4108,6 +4206,7 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
             "EXACTLY, otherwise SESSION_MISMATCH. Use it to arm the session you ",
             "inspected and fail loudly if another has taken over."),
           properties = list(
+            session_id = list(type = "string"),
             pid = list(type = "integer"),
             started_at = list(type = "string"),
             session_token = list(type = "string")),
@@ -4172,7 +4271,7 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
       "section 3.4). PASSIVE and READ-ONLY, and SESSION-FREE unlike ",
       "transcripto_drive_state: a filesystem listing answers before the app ",
       "is started. The root is resolved by the engine (TRANSCRIPTO_DATASETS_DIR ",
-      "-> TRANSCRIPTO_DRIVE_DATA_DIR/datasets -> <project root>/data_sc/datasets) ",
+      "-> TRANSCRIPTO_DRIVE_DATA_DIR/datasets -> <project root>/datasets/data_sc) ",
       "and confined by the SAME allowlisted-roots rule as every import path ",
       "(OUTSIDE_ALLOWLIST refusal, never widened). Light listing: manifest ",
       "summary (dataset_id, species, matrix_type), directory and mtime per ",

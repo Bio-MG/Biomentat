@@ -261,7 +261,7 @@ test_that("transcripto_drive_state returns passive state without arming session"
 
   res <- e$.ts_tool_state()
   expect_false(res$isError)
-  expect_identical(res$structuredContent$session_token, token)
+  expect_identical(res$structuredContent$session_token, "<redacted>")
   expect_true(!is.null(res$structuredContent$content_hash))
   expect_true(is.list(res$structuredContent$errors))
 
@@ -282,5 +282,5 @@ test_that("transcripto_drive_state dispatches via JSON-RPC protocol correctly", 
   expect_identical(ans$jsonrpc, "2.0")
   expect_identical(ans$id, 42L)
   expect_false(isTRUE(ans$result$isError))
-  expect_identical(ans$result$structuredContent$session_token, token)
+  expect_identical(ans$result$structuredContent$session_token, "<redacted>")
 })

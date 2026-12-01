@@ -122,14 +122,30 @@
             p$source, p$n_mapped, p$n_input, p$n_unmapped)
   })
 
-  observeEvent(input$run_dtu, {
+  drive_counter_dtu <- shiny::reactiveVal(0L)
+  if (exists("ts_drive_publish_token", mode = "function")) {
+    ts_drive_publish_token(global_data, "bulk-de-run_dtu", drive_counter_dtu)
+  }
+  drive_trigger_dtu <- shiny::reactive(list(drive_counter_dtu(), input$run_dtu))
+
+  observeEvent(drive_trigger_dtu(), {
+    if (isTRUE(drive_counter_dtu() == 0L) && isTRUE((input$run_dtu %||% 0L) == 0L)) return()
     global_data$language
+    .finish_dtu_job <- function(status, error = NULL) {
+      if (exists("ts_drive_job_finish", mode = "function") &&
+          exists("ts_drive_job_busy", mode = "function") &&
+          isTRUE(ts_drive_job_busy()) &&
+          identical(ts_drive_job_state()$button, "bulk-de-run_dtu")) {
+        ts_drive_job_finish("bulk-de-run_dtu", status = status, error = error)
+      }
+    }
     counts <- shared_rv$filtered_counts %||% global_data$bulk_obj$counts
     meta   <- global_data$bulk_obj$metadata
     cond   <- input$condition_col %||% shared_rv$active_condition_col
     if (is.null(counts) || is.null(meta) || is.null(cond) || !cond %in% colnames(meta)) {
-      showNotification(.tr("Chargez des comptages de transcrits et s\u00e9lectionnez une colonne de condition avant de lancer DTU."),
-                       type = "error", duration = 8)
+      msg <- .tr("Chargez des comptages de transcrits et s\u00e9lectionnez une colonne de condition avant de lancer DTU.")
+      showNotification(msg, type = "error", duration = 8)
+      .finish_dtu_job("invalid", msg)
       return()
     }
     tx2gene <- global_data$bulk_obj$tx2gene
@@ -142,8 +158,9 @@
       )
     }
     if (is.null(tx2gene) || !is.data.frame(tx2gene)) {
-      showNotification(.tr("Fournissez une table tx2gene (CSV/TSV avec colonnes transcript_id et gene_id)."),
-                       type = "error", duration = 8)
+      msg <- .tr("Fournissez une table tx2gene (CSV/TSV avec colonnes transcript_id et gene_id).")
+      showNotification(msg, type = "error", duration = 8)
+      .finish_dtu_job("invalid", msg)
       return()
     }
     groups <- factor(as.character(meta[[cond]]))
@@ -157,17 +174,19 @@
       error = function(e) e
     )
     if (inherits(res, "error")) {
-      showNotification(sprintf(.tr("Analyse DTU impossible : %s"), conditionMessage(res)),
-                       type = "error", duration = 10)
+      msg <- sprintf(.tr("Analyse DTU impossible : %s"), conditionMessage(res))
+      showNotification(msg, type = "error", duration = 10)
+      .finish_dtu_job("error", conditionMessage(res))
       return()
     }
     dtu_res_rv(res)
+    .finish_dtu_job("done")
     showNotification(
       sprintf(.tr("\u2713 DTU termin\u00e9 (%d g\u00e8nes, %d transcrits test\u00e9s)."),
               res$n_genes_tested, res$n_transcripts_tested),
       type = "message", duration = 5
     )
-  })
+  }, ignoreInit = TRUE)
 
   output$dtu_status <- renderText({
     global_data$language

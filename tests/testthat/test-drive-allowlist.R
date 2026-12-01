@@ -143,6 +143,7 @@ test_that("the bound buttons are exactly the ones the spec names", {
   expect_setequal(
     TS_DRIVE_BUTTONS,
     c("import_bulk-btn_load", "import_spatial-btn_import", "bulk-de-run_de",
+      "bulk-de-run_dtu",
       "bulk-pathways-run_pathway", "bulk-pathways-run_scores",
       "bulk-filter-run_filter_norm", "bulk-signatures-run_signatures",
       "bulk-pattern-run_pattern", "bulk-network-run_network",

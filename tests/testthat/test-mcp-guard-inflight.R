@@ -1,7 +1,7 @@
 # =============================================================================
 # test-mcp-guard-inflight.R — F3 (2026-10-06) : la garde UN-SCÉNARIO-EN-VOL
 # =============================================================================
-# Le défaut MESURÉ (docs/mcp_realworld_test.md F3) : scenario.json est UNE
+# Le défaut MESURÉ (docs/archive/mcp_m0_m4_2026-09-24/mcp_realworld_test.md F3) : scenario.json est UNE
 # case, consommée à un beat du poller (~3 s). Les outils d'écriture ne
 # validaient que seq > last_seq ; un agent rapide qui écrit seq 14, 15, 16 en
 # 100 ms perd les seq 14 et 15 SILENCIEUSEMENT — jamais acquittés, jamais
@@ -155,7 +155,7 @@ test_that("F3: run, export and read refuse too; import rides the same guard", {
   expect <- list(session_id = fx$session_id)
 
   for (call in list(
-    list(what = "run",    f = function() e$.ts_tool_run(11L, "bulk_de", NULL, TRUE, expect)),
+    list(what = "run",    f = function() e$.ts_tool_run(11L, "bulk_de", "bulk-de-run_de", TRUE, expect)),
     list(what = "export", f = function() e$.ts_tool_export(11L, "bulk_de", expect)))) {
     r <- call$f()
     expect_true(r$isError, info = sprintf("F3: %s must refuse while seq 5 is in flight", call$what))

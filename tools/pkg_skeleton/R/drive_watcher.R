@@ -3434,6 +3434,13 @@ ts_drive_apply <- function(session, input, scn, effects = NULL, owner_token = NU
         global_data$ts_drive_de_declared <-
           (global_data$ts_drive_de_declared %||% 0L) + 1L
       }
+      if (!is.null(global_data) && identical(module, "bulk_de") &&
+          "bulk-de-condition_col" %in% names(scn$inputs)) {
+        cond_val <- scn$inputs[["bulk-de-condition_col"]]
+        if (!is.null(cond_val) && length(cond_val) >= 1L && nzchar(as.character(cond_val)[1L])) {
+          global_data$ts_drive_pending_condition_col <- as.character(cond_val)[1L]
+        }
+      }
     }
   }
 

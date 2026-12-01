@@ -101,7 +101,7 @@ test_that("scripts/mcp_server.R --check passes with semantic check OK", {
   rscript <- file.path(R.home("bin"), "Rscript.exe")
   if (!file.exists(rscript)) rscript <- "Rscript"
   srv <- file.path(ts_project_root(), "scripts", "mcp_server.R")
-  out <- suppressWarnings(system2(rscript, c("--no-init-file", srv, "--check"),
+  out <- suppressWarnings(system2(rscript, c("--no-init-file", shQuote(srv), "--check"),
                                   stdout = TRUE, stderr = TRUE))
   status <- attr(out, "status")
   expect_true(is.null(status) || identical(status, 0L))

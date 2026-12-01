@@ -36,7 +36,7 @@ fields settle it:
 
 | Field | Meaning |
 |---|---|
-| `hb_at` | ISO-8601 UTC timestamp of the last beat. Moves every ~3 s while armed. |
+| `hb_at` | ISO-8601 UTC timestamp of the last beat. Moves every ~2 s while armed. |
 | `hb_n` | Monotonically increasing beat counter. **0 at boot, never restarts** mid-session. |
 | `hb_timeout_s` | The window the app itself considers fresh (default **15 s**). |
 

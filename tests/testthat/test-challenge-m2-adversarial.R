@@ -463,7 +463,7 @@ test_that("C5.3: transcripto_drive_state succeeds with valid state and never wri
   # Call state tool
   r <- e$.ts_tool_state()
   expect_false(isTRUE(r$isError))
-  expect_identical(r$structuredContent$session_token, token)
+  expect_identical(r$structuredContent$session_token, "<redacted>")
   expect_true("content_hash" %in% names(r$structuredContent))
   expect_true("pipeline_status" %in% names(r$structuredContent))
 
@@ -487,7 +487,7 @@ test_that("C5.4: JSON-RPC tools/call dispatch for transcripto_drive_state handle
   res1 <- e$.ts_dispatch(req1)
   expect_identical(res1$id, "test_1")
   expect_false(isTRUE(res1$result$isError))
-  expect_identical(res1$result$structuredContent$session_token, token)
+  expect_identical(res1$result$structuredContent$session_token, "<redacted>")
 
   # With missing arguments field entirely
   req2 <- list(

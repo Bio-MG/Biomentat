@@ -474,7 +474,7 @@ test_that("transcripto_drive_state surfaces active_module_key, pipeline_step and
   res <- e$.ts_tool_state()
   expect_false(res$isError)
   sc <- res$structuredContent
-  expect_identical(sc$session_token, token)
+  expect_identical(sc$session_token, "<redacted>")
   # The new producer fields flow through the read-only tool unchanged.
   expect_false(is.null(sc$active_module_key))                   # ← fails today: NULL
   expect_identical(sc$pipeline_step, "0_autopipeline")          # ← fails today: NULL
