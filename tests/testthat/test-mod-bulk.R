@@ -612,3 +612,28 @@ test_that("B1-F+ : autopipeline modal exposes WGCNA, Pattern, and PCSF opt-in to
                 info = paste("Missing autopipeline opt-in handler:", id))
   }
 })
+
+test_that("Specialise workflow CSS keeps 0_autopipeline and panel_mapping visible alongside active step", {
+  e <- new.env(parent = globalenv())
+  sys.source(file.path(ts_project_root(), .MBK_FILE), envir = e)
+  css <- e$.bulk_wf_mode_css("bulk-acc_bulk", "panel_de")
+  expect_true(grepl(":not([data-value='panel_de'])", css, fixed = TRUE))
+  expect_true(grepl(":not([data-value='0_autopipeline'])", css, fixed = TRUE))
+  expect_true(grepl(":not([data-value='panel_mapping'])", css, fixed = TRUE))
+})
+
+test_that("Reverse-pair contrast deduplication collapses 11 contrasts to 6 and preserves active_contrast", {
+  e <- new.env(parent = globalenv())
+  sys.source(file.path(ts_project_root(), .MBK_FILE), envir = e)
+  mk_df <- function(v) data.frame(gene = "G1", log2FoldChange = v, padj = 0.01)
+  contrasts_11 <- list(
+    B_vs_A = mk_df(2), C_vs_A = mk_df(2), D_vs_A = mk_df(2),
+    C_vs_B = mk_df(2), D_vs_B = mk_df(2), D_vs_C = mk_df(2),
+    A_vs_B = mk_df(-2), A_vs_C = mk_df(-2), A_vs_D = mk_df(-2),
+    B_vs_C = mk_df(-2), C_vs_D = mk_df(-2)
+  )
+  dedup <- e$.bulk_dedup_reverse_contrasts_local(contrasts_11, active_contrast = "A_vs_B")
+  expect_equal(length(dedup), 6L)
+  expect_true("A_vs_B" %in% names(dedup))
+  expect_false("B_vs_A" %in% names(dedup))
+})

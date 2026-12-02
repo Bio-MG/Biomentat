@@ -243,8 +243,27 @@ test_that("les 10 helpers du fichier sont presents et sont des fonctions", {
            "compute_spatial_ranges", "is_valid_histology_overlay",
            "safe_static_histology_raster", "safe_plot_range",
            "build_histology_debug_text", "scale_alpha_by_value",
-           "sort_cluster_labels")
+           "sort_cluster_labels", "spatial_clip_quantile_values")
   for (f in fns) expect_true(is.function(get(f, envir = globalenv())), info = f)
   # `.esc_js` est PRIVÉ (point initial) : il vit dans le même fichier.
   expect_true(is.function(.esc_js))
+})
+
+# =============================================================================
+# 11. spatial_clip_quantile_values — BK-04 bornage q1-q99 (opt-in)
+# =============================================================================
+test_that("spatial_clip_quantile_values est inactif par defaut et borne les outliers quand active", {
+  x <- c(0, seq(1, 10, length.out = 98), 1000, NA_real_)
+  expect_identical(spatial_clip_quantile_values(x), x)
+  expect_identical(spatial_clip_quantile_values(x, clip_quantiles = FALSE), x)
+
+  clipped <- spatial_clip_quantile_values(x, clip_quantiles = TRUE)
+  expect_length(clipped, length(x))
+  expect_true(is.na(clipped[length(clipped)]))
+  expect_lt(max(clipped, na.rm = TRUE), 1000)
+  expect_gt(min(clipped, na.rm = TRUE), 0)
+
+  # Entrees non numeriques ou constantes : renvoyees telles quelles
+  expect_identical(spatial_clip_quantile_values(c("a", "b"), clip_quantiles = TRUE), c("a", "b"))
+  expect_identical(spatial_clip_quantile_values(c(5, 5, 5), clip_quantiles = TRUE), c(5, 5, 5))
 })

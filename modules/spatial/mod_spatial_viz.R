@@ -110,7 +110,8 @@ mod_spatial_viz_controls_ui <- function(id) {
               div(style = "display:flex; gap:8px;",
                   numericInput(ns("fixed_scale_min"), "Min", value = 0, width = "100px"),
                   numericInput(ns("fixed_scale_max"), "Max", value = 100, width = "100px"))
-            )
+            ),
+            checkboxInput(ns("clip_quantiles"), i18n$t("Borner les couleurs (q1-q99)"), value = FALSE)
         )
       ),
       hr(),
@@ -499,6 +500,8 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           packs_palette_choices(shiny::isolate(global_data$packs %||% list()))))
       updateCheckboxInput(session, "fixed_scale",
         label = .tr("Échelle de couleur fixe (point fixe min/max)"))
+      updateCheckboxInput(session, "clip_quantiles",
+        label = .tr("Borner les couleurs (q1-q99)"))
       updateCheckboxInput(session, "show_histology",
         label = .tr("Afficher l'image histologique (fond de coupe)"))
       updateSelectInput(session, "histology_resolution",
@@ -1131,21 +1134,29 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         valid <- is.finite(df$value)
         if (!any(valid)) return(rep("#CCCCCC", n))
 
-        domain <- if (isTRUE(input$fixed_scale) &&
-                      is.finite(input$fixed_scale_min %||% NA_real_) &&
-                      is.finite(input$fixed_scale_max %||% NA_real_) &&
-                      input$fixed_scale_max > input$fixed_scale_min) {
+        has_fixed <- isTRUE(input$fixed_scale) &&
+          is.finite(input$fixed_scale_min %||% NA_real_) &&
+          is.finite(input$fixed_scale_max %||% NA_real_) &&
+          input$fixed_scale_max > input$fixed_scale_min
+
+        vals_col <- if (!has_fixed && isTRUE(input$clip_quantiles)) {
+          spatial_clip_quantile_values(df$value, clip_quantiles = TRUE)
+        } else {
+          df$value
+        }
+
+        domain <- if (has_fixed) {
           c(input$fixed_scale_min, input$fixed_scale_max)
-        } else range(df$value[valid])
+        } else range(vals_col[valid])
 
         # Rampe 256 stops factorisee dans R/palettes.R::spatial_color_ramp_hex()
         # (meme logique, meme repli "viridis" pour la palette Défaut).
         pal <- leaflet::colorNumeric(palette = spatial_color_ramp_hex(shared_rv), domain = domain, na.color = "#CCCCCC")
-        cols <- as.character(pal(df$value))
+        cols <- as.character(pal(vals_col))
         cols[!valid | is.na(cols) | !nzchar(cols)] <- "#CCCCCC"
 
         if (identical(input$color_by, "gene") && isTRUE(input$scale_alpha_by_expr)) {
-          alpha <- scale_alpha_by_value(df$value, input$alpha_range %||% c(0.15, 1))
+          alpha <- scale_alpha_by_value(vals_col, input$alpha_range %||% c(0.15, 1))
           return(add_alpha(cols, alpha))
         }
         return(cols)
@@ -1302,6 +1313,15 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       validate(
         shiny::need(nrow(df) > 0L, .tr("Aucune coordonnée spatiale finie à afficher."))
       )
+
+      has_fixed <- isTRUE(input$fixed_scale) &&
+        is.finite(input$fixed_scale_min %||% NA_real_) &&
+        is.finite(input$fixed_scale_max %||% NA_real_) &&
+        input$fixed_scale_max > input$fixed_scale_min
+
+      if (!has_fixed && isTRUE(input$clip_quantiles) && is.numeric(df$value)) {
+        df$value <- spatial_clip_quantile_values(df$value, clip_quantiles = TRUE)
+      }
       
       use_alpha_scale <- identical(input$color_by, "gene") &&
         isTRUE(input$scale_alpha_by_expr) &&

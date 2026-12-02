@@ -59,11 +59,18 @@
 #'   par l'appelant ; "default" preserve le rendu historique a l'identique).
 #' @param manual_gradient Optional list(low=, high=), palette=="manual".
 #' @param manual_discrete Optional named vector (level -> hex), palette=="manual".
+#' @param histology Optional histology overlay list (bounds, rgba).
+#' @param clip_quantiles Logical (default `FALSE`); when `TRUE` and `df$value`
+#'   is numeric, clamps values to the 1st/99th percentile (BK-04).
 #' @return A ggplot object.
 render_spatial_static_map <- function(df, title = NULL, palette = "default",
                                       manual_gradient = NULL, manual_discrete = NULL,
-                                      histology = NULL) {
+                                      histology = NULL, clip_quantiles = FALSE) {
   df <- df[stats::complete.cases(df[, c("x", "y")]), , drop = FALSE]
+  if (isTRUE(clip_quantiles) && is.numeric(df$value) &&
+      exists("spatial_clip_quantile_values", mode = "function")) {
+    df$value <- spatial_clip_quantile_values(df$value, clip_quantiles = TRUE)
+  }
   p <- ggplot2::ggplot(df, ggplot2::aes(x = x, y = -y, color = value))
   # Optional tissue background (report/export parity with the app views).
   .hist_bounds <- NULL

@@ -8,6 +8,32 @@
 # and recomputes LIVE on input$lfc_thresh/padj_thresh, with no DE recalculation.
 # =============================================================================
 
+.bulk_dedup_reverse_contrasts <- function(contrasts, active_contrast = NULL) {
+  if (is.null(contrasts) || length(contrasts) <= 1L) return(contrasts)
+  nms <- names(contrasts)
+  if (is.null(nms)) return(contrasts)
+  keep <- rep(TRUE, length(nms))
+  seen <- list()
+  for (i in seq_along(nms)) {
+    nm <- nms[i]
+    parts <- strsplit(nm, "_vs_", fixed = TRUE)[[1]]
+    if (length(parts) != 2L || !nzchar(parts[1]) || !nzchar(parts[2])) next
+    key <- paste(sort(parts), collapse = "\x1f")
+    if (is.null(seen[[key]])) {
+      seen[[key]] <- i
+    } else {
+      prev_i <- seen[[key]]
+      if (!is.null(active_contrast) && identical(nm, active_contrast)) {
+        keep[prev_i] <- FALSE
+        seen[[key]] <- i
+      } else {
+        keep[i] <- FALSE
+      }
+    }
+  }
+  contrasts[keep]
+}
+
 .de_summary_server <- function(input, output, session, ns, global_data, shared_rv) {
 
   .tr <- function(key) {
@@ -19,7 +45,8 @@
 
   updown_summary <- reactive({
     req(length(shared_rv$contrasts) > 0)
-    summarize_contrasts_updown(shared_rv$contrasts, lfc_thresh = input$lfc_thresh,
+    dedup <- .bulk_dedup_reverse_contrasts(shared_rv$contrasts, shared_rv$active_contrast)
+    summarize_contrasts_updown(dedup, lfc_thresh = input$lfc_thresh,
                                padj_thresh = input$padj_thresh,
                                active_contrast = shared_rv$active_contrast)
   })
@@ -85,6 +112,13 @@
 
   dtu_res_rv <- reactiveVal(NULL)
   tx2gene_preview_rv <- reactiveVal(NULL)
+
+  observeEvent(global_data$bulk_obj_epoch, {
+    dtu_res_rv(NULL)
+    tx2gene_preview_rv(NULL)
+    try(updateSelectInput(session, "dtu_plot_gene", choices = character(0L), selected = character(0L)),
+        silent = TRUE)
+  }, ignoreInit = TRUE)
 
   observeEvent(input$btn_build_tx2gene, {
     global_data$language

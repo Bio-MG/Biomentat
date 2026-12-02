@@ -96,6 +96,38 @@ test_that(".de_dtu_server runs DTU on transcript counts + tx2gene", {
       expect_true(grepl("4 gènes testés", st, fixed = TRUE))
       expect_false(is.null(output$dtu_gene_table))
       expect_false(is.null(output$dtu_tx_table))
+
+      # Dataset switch (bulk_obj_epoch bump) must clear DTU results & tx2gene preview
+      global_data$bulk_obj_epoch <- 2L
+      session$flushReact()
+      expect_true(grepl("En attente", output$dtu_status, fixed = TRUE))
+      expect_identical(output$dtu_tx2gene_preview, "")
     }
   )
+})
+
+test_that("mod_bulk_de_summary deduplicates reverse-pair contrasts and engine register_contrast replaces reverse pair", {
+  e_sum <- new.env(parent = globalenv())
+  sys.source(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_summary.R"), envir = e_sum)
+  mk_df <- function(v) data.frame(gene = "G1", log2FoldChange = v, padj = 0.01)
+  contrasts <- list(B_vs_A = mk_df(2), A_vs_B = mk_df(-2), C_vs_A = mk_df(1.5))
+  dedup <- e_sum$.bulk_dedup_reverse_contrasts(contrasts, active_contrast = "A_vs_B")
+  expect_setequal(names(dedup), c("A_vs_B", "C_vs_A"))
+
+  e_eng <- new.env(parent = globalenv())
+  e_eng$`%||%` <- function(a, b) if (is.null(a)) b else a
+  e_eng$bulk_de_stamp_engine <- function(res, engine = NULL) res
+  sys.source(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_engine.R"), envir = e_eng)
+  rv <- shiny::reactiveValues(
+    contrasts = list(B_vs_A = mk_df(2)),
+    active_contrast = "B_vs_A",
+    de_padj_ctx = list(B_vs_A = list(method = "BH"))
+  )
+  h <- e_eng$.de_make_helpers(list(), rv)
+  shiny::isolate({
+    h$register_contrast("A_vs_B", mk_df(-2), engine = "deseq2")
+    expect_identical(names(rv$contrasts), "A_vs_B")
+    expect_identical(rv$active_contrast, "A_vs_B")
+    expect_false("B_vs_A" %in% names(rv$de_padj_ctx))
+  })
 })

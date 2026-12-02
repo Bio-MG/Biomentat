@@ -223,3 +223,32 @@ sort_cluster_labels <- function(x) {
   if (length(x) == 0) return(x)
   if (all(grepl("^[0-9]+$", x))) x[order(as.integer(x))] else sort(x)
 }
+
+#' BK-04 : borner un vecteur numérique aux quantiles (q1-q99 par défaut)
+#'
+#' @param values Vecteur (numérique ou non ; inchangé si non numérique ou si
+#'   `clip_quantiles` est FALSE).
+#' @param clip_quantiles Logique (défaut `FALSE`) : active le bornage.
+#' @param probs Paire de probabilités `(low, high)` dans `[0, 1]`.
+#' @return Vecteur de même longueur avec les valeurs finies hors `[q_low, q_high]`
+#'   ramenées aux bornes (NA/Inf conservés).
+spatial_clip_quantile_values <- function(values, clip_quantiles = FALSE,
+                                         probs = c(0.01, 0.99)) {
+  if (!isTRUE(clip_quantiles) || !is.numeric(values)) {
+    return(values)
+  }
+  q <- if (exists("ts_clip_quantile_limits", mode = "function")) {
+    ts_clip_quantile_limits(values, probs = probs)
+  } else {
+    fin_vals <- as.numeric(values[is.finite(values)])
+    if (length(fin_vals) < 2L) NULL else {
+      qs <- as.numeric(stats::quantile(fin_vals, probs = probs, na.rm = TRUE, names = FALSE))
+      if (length(qs) == 2L && all(is.finite(qs)) && qs[1L] < qs[2L]) qs else NULL
+    }
+  }
+  if (is.null(q)) return(values)
+  fin <- is.finite(values)
+  values[fin & values < q[1L]] <- q[1L]
+  values[fin & values > q[2L]] <- q[2L]
+  values
+}

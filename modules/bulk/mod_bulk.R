@@ -40,6 +40,39 @@
   .BULK_TAB_STEP_MAP[[tab]]
 }
 
+.bulk_wf_mode_css <- function(acc_id, open) {
+  sprintf(
+    "#%1$s > .accordion-item:not([data-value='%2$s']):not([data-value='0_autopipeline']):not([data-value='panel_mapping']) { display: none; }",
+    acc_id, open
+  )
+}
+
+.bulk_dedup_reverse_contrasts_local <- function(contrasts, active_contrast = NULL) {
+  if (is.null(contrasts) || length(contrasts) <= 1L) return(contrasts)
+  nms <- names(contrasts)
+  if (is.null(nms)) return(contrasts)
+  keep <- rep(TRUE, length(nms))
+  seen <- list()
+  for (i in seq_along(nms)) {
+    nm <- nms[i]
+    parts <- strsplit(nm, "_vs_", fixed = TRUE)[[1]]
+    if (length(parts) != 2L || !nzchar(parts[1]) || !nzchar(parts[2])) next
+    key <- paste(sort(parts), collapse = "\x1f")
+    if (is.null(seen[[key]])) {
+      seen[[key]] <- i
+    } else {
+      prev_i <- seen[[key]]
+      if (!is.null(active_contrast) && identical(nm, active_contrast)) {
+        keep[prev_i] <- FALSE
+        seen[[key]] <- i
+      } else {
+        keep[i] <- FALSE
+      }
+    }
+  }
+  contrasts[keep]
+}
+
 .bulk_signatures_ready <- function(shared_rv) {
   has_vst <- !is.null(shared_rv$vst_mat)
   ac <- shared_rv$active_contrast
@@ -104,9 +137,7 @@ mod_bulk_ui <- function(id) {
             # LOT 1 (V1.x UX): paradigm badge — guided manual pipeline is the norm here.
             div(class = "alert alert-warning", style = "font-size:0.8rem;padding:5px;margin-bottom:5px;",
                 icon("list-check"), " ", i18n$t("Mode guidé — suivez les étapes numérotées dans l'ordre")),
-            div(class = "alert alert-info", style = "font-size:0.8rem;padding:5px;margin-bottom:4px;",
-                bsicons::bs_icon("info-circle"),
-                " ", i18n$t("Importez d'abord vos donn\u00e9es dans l'onglet 'Import Donn\u00e9es > RNA Bulk'.")),
+            uiOutput(ns("bulk_import_hint_ui")),
             uiOutput(ns("bulk_progress_ribbon_ui"))),
         # Mutualized auto-pipeline paradigm (V1.x UX): in EVERY domain the
         # 1-click auto pipeline is the FIRST accordion panel (0.).
@@ -407,8 +438,10 @@ mod_bulk_server <- function(id, global_data) {
       if (!is.null(panels) && length(panels) > 0) {
         p <- utils::tail(panels, 1)
         if (length(p) == 1L && !is.na(p) && nzchar(p)) {
-          .ts_wf_last_panel(p)
-          if (p %in% .step_order) current_step_rv(p)
+          if (p %in% .step_order) {
+            .ts_wf_last_panel(p)
+            current_step_rv(p)
+          }
         }
       } else if (identical(global_data$workflow_display_mode %||% "specialise", "specialise")) {
         # P1-FLICKER parity : open() (idempotent) au lieu de set() (toggle).
@@ -425,12 +458,18 @@ mod_bulk_server <- function(id, global_data) {
       mode <- global_data$workflow_display_mode %||% "specialise"
       if (identical(mode, "complet")) return(NULL)
       open <- .ts_wf_last_panel()
-      tags$style(HTML(sprintf(
-        "#%1$s > .accordion-item:not([data-value='%2$s']) { display: none; }",
-        session$ns("acc_bulk"), open)))
+      tags$style(HTML(.bulk_wf_mode_css(session$ns("acc_bulk"), open)))
     })
     # P1-ÉTAPE 3 (MEASURÉ boot34c) : sortie de suspension (cf. mod_spatial.R).
     outputOptions(output, "wf_mode_style", suspendWhenHidden = FALSE)
+
+    output$bulk_import_hint_ui <- renderUI({
+      global_data$language
+      if (!is.null(global_data$bulk_obj)) return(NULL)
+      div(class = "alert alert-info", style = "font-size:0.8rem;padding:5px;margin-bottom:4px;",
+          bsicons::bs_icon("info-circle"),
+          " ", .tr("Importez d'abord vos donn\u00e9es dans l'onglet 'Import Donn\u00e9es > RNA Bulk'."))
+    })
 
     # FIX UX (2026-11-29, « panel way thinner ») : l'ancienne barre de sync
     # dédiée (renderUI `bulk_step_sync_bar`) est supprimée — elle doublait le
@@ -596,8 +635,9 @@ mod_bulk_server <- function(id, global_data) {
       sig_txt <- if (is.null(sig_rec)) "⚪"
         else paste0("✅ ", sig_rec$resource %||% "?", " (", sig_rec$method %||% "?",
                     ") · ", nrow(sig_rec$scores), " sets")
-      cons <- if (length(shared_rv$contrasts) > 0)
-        summarize_contrasts_updown(shared_rv$contrasts,
+      dedup_c <- .bulk_dedup_reverse_contrasts_local(shared_rv$contrasts, shared_rv$active_contrast)
+      cons <- if (length(dedup_c) > 0)
+        summarize_contrasts_updown(dedup_c,
                                    lfc_thresh      = shared_rv$lfc_thresh,
                                    padj_thresh     = shared_rv$padj_thresh,
                                    active_contrast = shared_rv$active_contrast)
@@ -613,7 +653,7 @@ mod_bulk_server <- function(id, global_data) {
             if (!is.null(shared_rv$vst_mat)) "✅ VST" else "⚪"),
         row(.tr("Contraste actif"),
             if (!is.null(shared_rv$active_contrast))
-              paste0(shared_rv$active_contrast, " (", length(shared_rv$contrasts), ")")
+              paste0(shared_rv$active_contrast, " (", length(dedup_c), ")")
             else .tr("aucun")),
         row(.tr("Seuils (|Log2FC| / P-adj)"),
             paste0(shared_rv$lfc_thresh, " / ", shared_rv$padj_thresh)),

@@ -75,7 +75,22 @@
   # donc le contraste affiché même si l'utilisateur change `de_engine` après
   # coup (ou si le contraste vient du panneau pairwise / du mode sans réplicat).
   register_contrast <- function(name, res, engine = NULL) {
-    current <- shared_rv$contrasts
+    current <- shared_rv$contrasts %||% list()
+    parts <- strsplit(as.character(name), "_vs_", fixed = TRUE)[[1]]
+    if (length(parts) == 2L && nzchar(parts[1]) && nzchar(parts[2])) {
+      rev_name <- paste0(parts[2], "_vs_", parts[1])
+      if (rev_name %in% names(current) && !identical(rev_name, name)) {
+        current[[rev_name]] <- NULL
+        if (!is.null(shared_rv$de_padj_ctx) && rev_name %in% names(shared_rv$de_padj_ctx)) {
+          pctx <- shared_rv$de_padj_ctx
+          pctx[[rev_name]] <- NULL
+          shared_rv$de_padj_ctx <- pctx
+        }
+        if (identical(shared_rv$active_contrast, rev_name)) {
+          shared_rv$active_contrast <- name
+        }
+      }
+    }
     current[[name]] <- bulk_de_stamp_engine(res, engine)
     shared_rv$contrasts <- current
   }
@@ -379,10 +394,11 @@
   })
 
   observeEvent(shared_rv$contrasts, {
-    nm  <- names(shared_rv$contrasts)
+    nm  <- names(shared_rv$contrasts) %||% character(0)
     cur <- shared_rv$active_contrast
-    sel <- if (!is.null(cur) && cur %in% nm) cur else if (length(nm) > 0) nm[1] else NULL
+    sel <- if (!is.null(cur) && cur %in% nm) cur else if (length(nm) > 0) nm[1] else character(0)
     updateSelectInput(session, "active_contrast_view", choices = nm, selected = sel)
+    updateSelectInput(session, "active_contrast_sticky", choices = nm, selected = sel)
   }, ignoreNULL = FALSE)
 
   output$de_status <- renderText({
