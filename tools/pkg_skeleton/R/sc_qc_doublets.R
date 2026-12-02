@@ -366,11 +366,32 @@ sc_filter_doublets_and_ambient <- function(obj, params = list()) {
 
   # ── Détection doublets : PRÉ-FILTRE, sur l'objet d'ENTRÉE, une seule fois ──
   cnt_in <- .sc_qc_counts_matrix(obj)
+  sce_in <- Seurat::as.SingleCellExperiment(obj)
   det <- withr::with_seed(seed, {
-    scDblFinder::scDblFinder(Seurat::as.SingleCellExperiment(obj),
-                             samples = samples_vec,
-                             BPPARAM = BiocParallel::SerialParam(),
-                             verbose = FALSE)
+    if (!is.null(samples_vec)) {
+      tryCatch(
+        scDblFinder::scDblFinder(sce_in,
+                                 samples = samples_vec,
+                                 BPPARAM = BiocParallel::SerialParam(),
+                                 verbose = FALSE),
+        error = function(e) {
+          warnings_vec <<- c(warnings_vec,
+            paste0("scDblFinder multi-échantillons (batch_var='", batch_used,
+                   "') a échoué (", conditionMessage(e),
+                   ") — repli sur détection mono-échantillon."))
+          batch_used <<- NULL
+          scDblFinder::scDblFinder(sce_in,
+                                   samples = NULL,
+                                   BPPARAM = BiocParallel::SerialParam(),
+                                   verbose = FALSE)
+        }
+      )
+    } else {
+      scDblFinder::scDblFinder(sce_in,
+                               samples = NULL,
+                               BPPARAM = BiocParallel::SerialParam(),
+                               verbose = FALSE)
+    }
   })
   cd <- as.data.frame(SummarizedExperiment::colData(det))
   scores <- as.numeric(cd[["scDblFinder.score"]])

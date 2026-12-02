@@ -548,7 +548,7 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
         err <- res$error
         .tl_end(ok = FALSE, failed_step = res$step)
         showNotification(paste(.tr("Erreur pipeline:"),
-                               if (inherits(err, "error")) err$message else as.character(err)),
+                               if (inherits(err, "error")) conditionMessage(err) else as.character(err)),
                          type = "error", duration = 10)
         return(invisible())
       }
