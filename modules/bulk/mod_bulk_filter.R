@@ -335,10 +335,21 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
       }
 
       opt_cols <- c("", cat_cols)
+      batch_cands <- c("batch", "batch_id", "lot", "plate", "run", "cohort", "center", "dataset_origin")
+      batch_hit <- cat_cols[tolower(cat_cols) %in% batch_cands]
+      default_batch <- if (length(batch_hit) > 0L) {
+        batch_hit[1L]
+      } else if (length(cat_cols) > 1L && tolower(cat_cols[1L]) %in% c("condition", "treatment", "group", "status")) {
+        cat_cols[2L]
+      } else if (length(cat_cols) > 0L) {
+        cat_cols[1L]
+      } else {
+        character(0)
+      }
       updateSelectizeInput(session, "pca_color_by",  choices = cat_cols, server = FALSE)
       updateSelectizeInput(session, "pca_shape_by",  choices = opt_cols, selected = "", server = FALSE)
       updateSelectizeInput(session, "qc_corr_annot", choices = cat_cols, server = FALSE)
-      updateSelectizeInput(session, "batch_col", choices = cat_cols, server = FALSE)
+      updateSelectizeInput(session, "batch_col", choices = cat_cols, selected = default_batch, server = FALSE)
       updateSelectizeInput(session, "batch_cond_col", choices = opt_cols, selected = "", server = FALSE)
     }, ignoreNULL = TRUE)
 

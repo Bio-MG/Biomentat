@@ -807,7 +807,9 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
                         selected = if ("seurat_clusters" %in% meta_cols) "seurat_clusters" else meta_cols[1])
       opt_choices <- c(setNames("", .tr("(aucune)")), setNames(meta_cols, meta_cols))
       default_sample <- if ("sample_id" %in% meta_cols) "sample_id" else if ("orig.ident" %in% meta_cols) "orig.ident" else ""
-      default_cond <- if ("condition" %in% meta_cols) "condition" else ""
+      cond_cands <- c("condition", "Condition", "treatment", "group", "status", "phenotype", "disease")
+      cond_hit <- cond_cands[cond_cands %in% meta_cols]
+      default_cond <- if (length(cond_hit) > 0L) cond_hit[1L] else ""
       updateSelectInput(session, "comm_liana_sample_col", choices = opt_choices,
                         selected = default_sample)
       updateSelectInput(session, "comm_liana_condition_col", choices = opt_choices,
@@ -2080,10 +2082,25 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       dt
     }
 
+    .prep_comm_dt_df <- function(df) {
+      if (!is.data.frame(df) || nrow(df) == 0L) return(df)
+      drop_if_empty <- intersect(c("p_adjusted", "source_file"), colnames(df))
+      if (length(drop_if_empty) == 0L) return(df)
+      is_empty <- vapply(drop_if_empty, function(col) {
+        vals <- df[[col]]
+        all(is.na(vals) | !nzchar(trimws(as.character(vals))))
+      }, logical(1))
+      to_drop <- drop_if_empty[is_empty]
+      if (length(to_drop) > 0L) {
+        df <- df[, setdiff(colnames(df), to_drop), drop = FALSE]
+      }
+      df
+    }
+
     output$comm_table <- DT::renderDataTable({
       req(comm_state$result)
       .check_fingerprint()
-      df <- comm_state$result$canonical_table
+      df <- .prep_comm_dt_df(comm_state$result$canonical_table)
       dt <- ts_datatable(
         df,
         page_length = 15L,
@@ -2095,7 +2112,7 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
     output$comm_table_filtered <- DT::renderDataTable({
       req(comm_state$result)
       .check_fingerprint()
-      df <- comm_filtered()$table
+      df <- .prep_comm_dt_df(comm_filtered()$table)
       dt <- ts_datatable(
         df,
         page_length = 15L,
