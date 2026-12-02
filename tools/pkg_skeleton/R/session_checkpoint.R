@@ -461,11 +461,27 @@ ts_session_checkpoint_env_fingerprint <- function() {
 #' @param now Timestamp override (tests / deterministic replays).
 #' @return list(ok = TRUE, id, path, manifest, bytes_total, retention) or
 #'   list(ok = FALSE, refused = TRUE, reasons) — never throws.
+.sc_checkpoint_codec <- function(codec = NULL) {
+  raw <- codec
+  if (is.null(raw) || !nzchar(as.character(raw)[1L])) {
+    raw <- getOption("biomentat.checkpoint_codec", NULL)
+  }
+  if (is.null(raw) || !nzchar(as.character(raw)[1L])) {
+    raw <- Sys.getenv("BIOMENTAT_CHECKPOINT_CODEC", unset = "")
+  }
+  val <- tolower(trimws(as.character(raw %||% "rds")[1L]))
+  if (identical(val, "qs2") && requireNamespace("qs2", quietly = TRUE)) {
+    return("qs2")
+  }
+  "rds"
+}
+
 ts_session_checkpoint_write <- function(layers, dir = NULL, trigger = "manual",
                                         dataset_ids = character(0),
                                         retention_n = TS_SESSION_CHECKPOINT_RETENTION_N,
                                         disk_cap_bytes = TS_SESSION_CHECKPOINT_DISK_CAP_BYTES,
-                                        now = Sys.time()) {
+                                        now = Sys.time(),
+                                        codec = NULL) {
   refuse <- function(reasons) {
     list(ok = FALSE, refused = TRUE, reasons = as.character(reasons))
   }
@@ -511,19 +527,24 @@ ts_session_checkpoint_write <- function(layers, dir = NULL, trigger = "manual",
     return(refuse(sprintf("building directory '%s' cannot be created", building)))
   }
 
+  use_qs2 <- identical(.sc_checkpoint_codec(codec), "qs2")
+  l1_ext <- if (use_qs2) ".qs2" else ".rds"
   l1_sizes <- list()
   l2_bytes <- 0
   l3_bytes <- 0
   ok_all <- TRUE
   err <- NULL
   for (nm in names(l1)) {
-    bytes <- tryCatch(serialize(l1[[nm]], connection = NULL), error = function(e) NULL)
+    bytes <- tryCatch(
+      if (use_qs2) qs2::qs_serialize(l1[[nm]]) else serialize(l1[[nm]], connection = NULL),
+      error = function(e) NULL
+    )
     if (is.null(bytes)) {
       ok_all <- FALSE
       err <- sprintf("layer1 object '%s' cannot be serialized: %s", nm, nm)
       break
     }
-    w <- ts_session_atomic_write_bytes(bytes, file.path(building, paste0("layer1_", nm, ".rds")))
+    w <- ts_session_atomic_write_bytes(bytes, file.path(building, paste0("layer1_", nm, l1_ext)))
     if (!isTRUE(w$ok)) {
       ok_all <- FALSE
       err <- sprintf("layer1 '%s': %s", nm, w$error)
@@ -1059,9 +1080,9 @@ ts_session_checkpoint_restore_plan <- function(id, dir = NULL,
   man <- v$manifest
   ck_dir <- file.path(store, idc)
 
-  # --- layer 1: one verified payload per couche-1 named target --------------
-  l1_files <- sort(list.files(ck_dir, pattern = "^layer1_.+\\.rds$", full.names = FALSE))
-  l1_names <- sub("^layer1_(.+)\\.rds$", "\\1", l1_files)
+  # --- layer 1: one verified payload per couche-1 named target (.rds or .qs2) -
+  l1_files <- sort(list.files(ck_dir, pattern = "^layer1_.+\\.(rds|qs2)$", full.names = FALSE))
+  l1_names <- sub("^layer1_(.+)\\.(rds|qs2)$", "\\1", l1_files)
   foreign <- setdiff(l1_names, TS_SESSION_CHECKPOINT_LAYER1_TARGETS)
   if (length(foreign)) {
     return(.sc_restore_refusal(sprintf(
@@ -1075,7 +1096,15 @@ ts_session_checkpoint_restore_plan <- function(id, dir = NULL,
   items <- list()
   for (i in seq_along(l1_files)) {
     err <- tryCatch({
-      payload <- readRDS(file.path(ck_dir, l1_files[i]))
+      f_path <- file.path(ck_dir, l1_files[i])
+      if (grepl("\\.qs2$", l1_files[i], ignore.case = TRUE)) {
+        if (!requireNamespace("qs2", quietly = TRUE)) {
+          stop("qs2 package is required to restore .qs2 checkpoint", call. = FALSE)
+        }
+        payload <- qs2::qs_read(f_path)
+      } else {
+        payload <- readRDS(f_path)
+      }
       NULL
     }, error = function(e) conditionMessage(e))
     if (!is.null(err)) {
