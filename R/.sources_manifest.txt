@@ -166,6 +166,7 @@ modules/bulk/mod_bulk_report.R
 modules/bulk/mod_bulk.R
 modules/spatial/mod_spatial_qc.R
 modules/spatial/mod_spatial_cluster.R
+modules/spatial/mod_spatial_viz_roi.R
 modules/spatial/mod_spatial_viz.R
 modules/spatial/mod_spatial_multi.R
 modules/spatial/mod_spatial_niche.R

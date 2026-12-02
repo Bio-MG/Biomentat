@@ -375,6 +375,7 @@ source("modules/bulk/mod_bulk.R")
 # ── Bloc 12 : modules/spatial ────────────────────────────────────────────────
 source("modules/spatial/mod_spatial_qc.R")
 source("modules/spatial/mod_spatial_cluster.R")
+source("modules/spatial/mod_spatial_viz_roi.R")
 source("modules/spatial/mod_spatial_viz.R")
 source("modules/spatial/mod_spatial_multi.R")
 source("modules/spatial/mod_spatial_niche.R")

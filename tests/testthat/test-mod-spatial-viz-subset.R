@@ -24,7 +24,7 @@
 source_project_file("tools/pkg_skeleton/R/spatial_io.R")   # materialize_seurat_subset()
 
 test_that("materialize_seurat_subset est appelé avec ses vrais noms d'arguments", {
-  relpath <- "modules/spatial/mod_spatial_viz.R"
+  relpath <- "modules/spatial/mod_spatial_viz_roi.R"
   p <- ts_ast_parse(relpath)
 
   calls <- ts_ast_find_all(p, function(x) ts_ast_is_call_to(x, "materialize_seurat_subset"))
