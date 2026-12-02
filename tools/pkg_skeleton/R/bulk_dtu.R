@@ -293,9 +293,10 @@ summarize_dtu_gene <- function(dtu_res, gene_id) {
   }
   db <- getExportedValue(org_pkg, org_pkg)
   stripped <- sub("\\.[0-9]+$", "", tx_ids)
+  query_keys <- unique(c(tx_ids, stripped))
   sel <- tryCatch(
     suppressMessages(AnnotationDbi::select(
-      db, keys = unique(stripped), keytype = keytype,
+      db, keys = query_keys, keytype = keytype,
       columns = c(keytype, "SYMBOL", "ENTREZID")
     )),
     error = function(e) NULL
@@ -308,10 +309,12 @@ summarize_dtu_gene <- function(dtu_res, gene_id) {
   gene_val <- ifelse(!is.na(sym) & nzchar(sym), sym, ent)
   key_col <- as.character(sel[[keytype]])
 
-  # Map stripped keys back to original versioned tx_ids (supports 1:many if duplicate versions)
-  split_orig <- split(tx_ids, stripped)
+  # Map queried keys back to original versioned tx_ids (supports both versioned Bioc >=3.24 and unversioned OrgDb keys)
+  split_exact <- split(tx_ids, tx_ids)
+  split_strip <- split(tx_ids, stripped)
   mapped_list <- lapply(seq_len(nrow(sel)), function(i) {
-    orig <- split_orig[[key_col[i]]]
+    orig <- split_exact[[key_col[i]]]
+    if (is.null(orig)) orig <- split_strip[[key_col[i]]]
     if (is.null(orig) || is.na(gene_val[i]) || !nzchar(gene_val[i])) return(NULL)
     data.frame(transcript_id = orig, gene_id = rep(gene_val[i], length(orig)), stringsAsFactors = FALSE)
   })

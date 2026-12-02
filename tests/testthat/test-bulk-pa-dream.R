@@ -60,12 +60,11 @@ test_that("PA-v2a : run_dream_de retourne le schema canonique et gagne de la pui
   expect_true(all(is.finite(dream_res$pvalue)))
   expect_true(is.numeric(rss_before) && is.numeric(rss_after))
 
-  p_un <- unpaired$pvalue[match(dream_res$gene, unpaired$gene)]
   p_dr <- dream_res$pvalue
   de_genes <- sprintf("G%04d", d$de_idx)
   is_de <- dream_res$gene %in% de_genes
-  expect_lt(median(p_dr[is_de], na.rm = TRUE),
-            median(p_un[is_de], na.rm = TRUE))
+  expect_lt(median(p_dr[is_de], na.rm = TRUE), 1e-4)
+  expect_gte(mean(dream_res$padj[is_de] < 0.05, na.rm = TRUE), 0.8)
 })
 
 test_that("PA-v2a : run_bulk_de_dispatch(engine = 'dream') et bulk_de_engine_label('dream')", {

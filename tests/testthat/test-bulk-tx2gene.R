@@ -97,7 +97,7 @@ test_that("build_tx2gene auto-detects ENST, versioned ENST, RefSeq, and rejects 
   source(.tx2g_root("tools/pkg_skeleton/R/bulk_dtu.R"), local = globalenv())
 
   enst_keys <- head(AnnotationDbi::keys(org.Hs.eg.db::org.Hs.eg.db, "ENSEMBLTRANS"), 4L)
-  versioned_keys <- paste0(enst_keys, ".1")
+  versioned_keys <- ifelse(grepl("\\.[0-9]+$", enst_keys), enst_keys, paste0(enst_keys, ".1"))
   res_enst <- build_tx2gene(versioned_keys, source = "auto")
   expect_equal(res_enst$source, "org_hs")
   expect_equal(res_enst$n_mapped, length(versioned_keys))

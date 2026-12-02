@@ -262,7 +262,9 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # Wave 3 moteurs bulk (2026-11-22, 9978cd8 / 92a1fef / 73424eb + BK-06) :
                           # DTU (#10), meta-analyse horizontale (BK-07), DE MNAR/MAR (BK-05), multi-blocs (BK-06).
                           "bulk_dtu.R", "bulk_meta_analysis.R", "bulk_mnar_de.R",
-                          "bulk_multiblock.R", "cohort_attrition.R", "spatial_hd_ingest.R")),
+                          "bulk_multiblock.R", "cohort_attrition.R", "spatial_hd_ingest.R",
+                          # W8.2c (2026-12-02, 875cdf1) : plan reproductible biomentat-workflow/v1.
+                          "workflow_plan.R")),
                    info = "le perimetre du paquet doit etre exactement 103 fichiers R/ (102 + spatial_hd_ingest)")
 })
 
