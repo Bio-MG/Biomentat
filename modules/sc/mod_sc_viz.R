@@ -336,6 +336,154 @@ mod_sc_viz_output_ui <- function(id) {
   sc_subsample_umap_indices(n_cells, max_points = budget$target_points, groups = groups)
 }
 
+# W6 (I1) : rendu interactif WebGL direct (plotly::plot_ly type="scattergl")
+# pour les embeddings SC (> 2000 points), évitant la conversion coûteuse
+# ggplot2 -> ggplotly -> toWebGL tout en préservant palette (catégorielle ou
+# continue), infobulles, légende et titre.
+.sc_viz_plotly_scattergl <- function(x, y, color_vals,
+                                     is_continuous = is.numeric(color_vals),
+                                     color_label = "",
+                                     palette = "default",
+                                     manual_colors = NULL,
+                                     manual_gradient = NULL,
+                                     pt_size = 0.5,
+                                     title = NULL,
+                                     xlab = "Dim 1",
+                                     ylab = "Dim 2",
+                                     cell_ids = NULL) {
+  x <- as.numeric(x)
+  y <- as.numeric(y)
+  n <- length(x)
+  if (n == 0L || length(y) != n || length(color_vals) != n) {
+    return(plotly::plotly_empty())
+  }
+
+  marker_size <- max(2, as.numeric(pt_size %||% 0.5) * 6)
+  id_prefix <- if (!is.null(cell_ids) && length(cell_ids) == n) {
+    paste0("<b>", as.character(cell_ids), "</b><br>")
+  } else {
+    ""
+  }
+  lbl <- if (!is.null(color_label) && nzchar(color_label)) color_label else "Value"
+
+  if (isTRUE(is_continuous)) {
+    vals <- as.numeric(color_vals)
+    pal_key <- palette %||% "default"
+    cscale <- if (identical(pal_key, "manual") && !is.null(manual_gradient)) {
+      list(
+        list(0, manual_gradient$low  %||% "#2166AC"),
+        list(1, manual_gradient$high %||% "#B2182B")
+      )
+    } else if (pal_key %in% c("okabeito", "viridis")) {
+      "Plasma"
+    } else {
+      "Viridis"
+    }
+
+    df <- data.frame(
+      x = x,
+      y = y,
+      val = vals,
+      hover = paste0(
+        id_prefix,
+        lbl, ": ", signif(vals, 4),
+        "<br>", xlab, ": ", round(x, 3),
+        "<br>", ylab, ": ", round(y, 3)
+      ),
+      stringsAsFactors = FALSE
+    )
+
+    p <- plotly::plot_ly(
+      data = df,
+      x = ~x,
+      y = ~y,
+      type = "scattergl",
+      mode = "markers",
+      marker = list(
+        color = ~val,
+        colorscale = cscale,
+        showscale = TRUE,
+        colorbar = list(title = lbl),
+        size = marker_size,
+        opacity = 0.85,
+        line = list(width = 0)
+      ),
+      text = ~hover,
+      hoverinfo = "text"
+    )
+    return(plotly::layout(
+      p,
+      title = title,
+      xaxis = list(title = xlab, zeroline = FALSE),
+      yaxis = list(title = ylab, zeroline = FALSE),
+      showlegend = FALSE
+    ))
+  }
+
+  raw_grp <- as.character(color_vals)
+  raw_grp[is.na(raw_grp)] <- "NA"
+  lvls <- if (is.factor(color_vals)) {
+    base_lvls <- levels(color_vals)
+    if (any(raw_grp == "NA") && !"NA" %in% base_lvls) c(base_lvls, "NA") else base_lvls
+  } else {
+    sort(unique(raw_grp))
+  }
+  lvls <- lvls[lvls %in% raw_grp]
+  if (!length(lvls)) lvls <- unique(raw_grp)
+
+  cols <- if (exists("sc_discrete_colors", mode = "function")) {
+    tryCatch(sc_discrete_colors(lvls, palette = palette %||% "default",
+                                manual_colors = manual_colors),
+             error = function(e) NULL)
+  } else {
+    NULL
+  }
+  if (is.null(cols) || !length(cols)) {
+    cols <- if (requireNamespace("scales", quietly = TRUE)) {
+      scales::hue_pal()(length(lvls))
+    } else {
+      grDevices::hcl.colors(length(lvls), palette = "Dark 3")
+    }
+  }
+  if (is.null(names(cols))) {
+    cols <- stats::setNames(rep(cols, length.out = length(lvls)), lvls)
+  }
+
+  df <- data.frame(
+    x = x,
+    y = y,
+    group = factor(raw_grp, levels = lvls),
+    hover = paste0(
+      id_prefix,
+      lbl, ": ", raw_grp,
+      "<br>", xlab, ": ", round(x, 3),
+      "<br>", ylab, ": ", round(y, 3)
+    ),
+    stringsAsFactors = FALSE
+  )
+
+  p <- plotly::plot_ly(
+    data = df,
+    x = ~x,
+    y = ~y,
+    color = ~group,
+    colors = cols,
+    type = "scattergl",
+    mode = "markers",
+    marker = list(size = marker_size, opacity = 0.8, line = list(width = 0)),
+    text = ~hover,
+    hoverinfo = "text"
+  )
+  plotly::layout(
+    p,
+    title = title,
+    xaxis = list(title = xlab, zeroline = FALSE),
+    yaxis = list(title = ylab, zeroline = FALSE),
+    showlegend = TRUE,
+    legend = list(title = list(text = lbl))
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 mod_sc_viz_server <- function(id, global_data, shared_rv) {
@@ -812,6 +960,72 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       # Step-3.8B: fast preview on large objects (see .preview_obj() above) --
       # export_plot() re-renders on the untouched `obj`/full dataset separately.
       obj <- .preview_obj(obj, type, cfg$group_by %||% "seurat_clusters")
+
+      # W6 (I1): direct WebGL scattergl for large interactive SC embeddings
+      # (> 2000 cells) — avoids ggplot2 -> ggplotly -> toWebGL overhead while
+      # keeping ggplot2 static export paths (export_plot / report) untouched.
+      if (ncol(obj) > 2000L && type %in% c("dim", "feature")) {
+        pl_gl <- tryCatch({
+          if (identical(type, "dim")) {
+            red <- cfg$reduction %||% "umap"
+            grp <- cfg$group_by %||% "seurat_clusters"
+            if (red %in% names(obj@reductions) && grp %in% colnames(obj@meta.data)) {
+              emb <- Seurat::Embeddings(obj, red)
+              if (ncol(emb) >= 2L) {
+                .sc_viz_plotly_scattergl(
+                  x = emb[, 1], y = emb[, 2],
+                  color_vals = obj@meta.data[[grp]],
+                  is_continuous = is.numeric(obj@meta.data[[grp]]),
+                  color_label = grp,
+                  palette = input$sc_palette %||% "default",
+                  manual_colors = sc_manual_colors_vec(),
+                  manual_gradient = sc_gradient_vec(),
+                  pt_size = cfg$pt_size,
+                  title = paste(toupper(red), "\u2014", grp),
+                  xlab = colnames(emb)[1] %||% paste0(toupper(red), "_1"),
+                  ylab = colnames(emb)[2] %||% paste0(toupper(red), "_2"),
+                  cell_ids = rownames(emb)
+                )
+              }
+            }
+          } else {
+            valid <- intersect(cfg$feat_sel %||% character(0), rownames(obj))
+            if (length(valid) == 1L) {
+              avail_red <- names(obj@reductions)
+              red <- if (!is.null(cfg$reduction) && cfg$reduction %in% avail_red) {
+                cfg$reduction
+              } else {
+                pref <- intersect(c("umap", "tsne", "pca"), avail_red)
+                if (length(pref)) pref[1] else avail_red[1]
+              }
+              if (!is.null(red) && nzchar(red) && red %in% avail_red) {
+                emb <- Seurat::Embeddings(obj, red)
+                if (ncol(emb) >= 2L) {
+                  expr <- as.numeric(Seurat::FetchData(obj, vars = valid[1])[, 1])
+                  if (isTRUE(cfg$clip_quantiles)) {
+                    qs <- stats::quantile(expr, probs = c(0.01, 0.99), na.rm = TRUE, names = FALSE)
+                    expr <- pmin(pmax(expr, qs[1]), qs[2])
+                  }
+                  .sc_viz_plotly_scattergl(
+                    x = emb[, 1], y = emb[, 2],
+                    color_vals = expr,
+                    is_continuous = TRUE,
+                    color_label = valid[1],
+                    palette = input$sc_palette %||% "default",
+                    manual_gradient = sc_gradient_vec(),
+                    pt_size = cfg$pt_size,
+                    title = valid[1],
+                    xlab = colnames(emb)[1] %||% paste0(toupper(red), "_1"),
+                    ylab = colnames(emb)[2] %||% paste0(toupper(red), "_2"),
+                    cell_ids = rownames(emb)
+                  )
+                }
+              }
+            }
+          }
+        }, error = function(e) NULL)
+        if (!is.null(pl_gl)) return(pl_gl)
+      }
 
       p_gg <- tryCatch(
         build_sc_viz_plot(obj, cfg, input$sc_palette, sc_manual_colors_vec(),
