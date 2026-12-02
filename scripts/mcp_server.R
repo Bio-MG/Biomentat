@@ -112,6 +112,7 @@ if ("--check" %in% .args) {
   .ts_stderr("                 transcripto_drive_set_armed (M2: arm/disarm; writes arm.json only)")
   .ts_stderr("                 transcripto_drive_export (S2/S2b: the artefact of ONE declared route)")
   .ts_stderr("                 transcripto_drive_read (R1: bounded read of the CURRENT export verdict)")
+  .ts_stderr("                 transcripto_drive_abort_inflight (W6.3: deadlock recovery, clears scenario.json)")
   .ts_stderr("  dependencies : mcptools/btw/ellmer NOT required")
   # The tool-schema and reader checks need the drive files SOURCED, so they run
   # in a SECOND phase further down (section 1b). Everything above is
@@ -989,6 +990,84 @@ ts_drive_boot(.project_root)
   .ts_tool_ok(structured,
               sprintf("%s: arm.json written (armed=%s, pid %s)",
                       structured$action, isTRUE(armed), pid))
+}
+
+#' Emergency in-band deadlock recovery (Tool 13, ANTIGRAVITY_PROPOSALS.md):
+#' purges an orphaned/stalled `scenario.json`, records an `"aborted"` receipt
+#' in `result.json` (when an inflight seq was present), and releases the
+#' `SCENARIO_IN_FLIGHT` lock without requiring manual filesystem surgery.
+.ts_tool_abort_inflight <- function(expect = NULL) {
+  a <- .ts_session_assert(expect, rescue_pinned_alive = TRUE)
+  if (!isTRUE(a$ok)) return(a$error)
+  hb <- a$hb; pid <- a$pid; started <- a$started; token <- a$token; age <- a$age
+
+  scn_path <- ts_drive_path("scenario.json")
+  res_path <- ts_drive_path("result.json")
+  last_seq <- suppressWarnings(as.integer(.as_chr(hb$last_seq) %|NA|% 0L))
+  if (is.na(last_seq)) last_seq <- 0L
+
+  had_scenario <- file.exists(scn_path)
+  scn <- if (had_scenario) {
+    tryCatch(jsonlite::fromJSON(scn_path, simplifyVector = FALSE), error = function(e) NULL)
+  } else NULL
+  prev_seq <- suppressWarnings(as.integer(.as_chr(scn$seq) %|NA|% NA_integer_))
+  same_token <- is.null(scn$session_token) ||
+    identical(.as_chr(scn$session_token %|NA|% ""), token)
+
+  removed <- FALSE
+  wrote_receipt <- FALSE
+  if (had_scenario) {
+    unlink(scn_path)
+    if (file.exists(scn_path)) {
+      return(.ts_tool_err(
+        "ABORT_FAILED",
+        "Could not remove tools/_drive/scenario.json.",
+        "Another process may be holding scenario.json; retry or inspect tools/check_writers.R."))
+    }
+    removed <- TRUE
+    if (!is.na(prev_seq) && prev_seq >= 1L && same_token) {
+      receipt <- list(
+        protocol      = TS_DRIVE_PROTOCOL,
+        session_token = token,
+        seq           = prev_seq,
+        ack_seq       = prev_seq,
+        status        = "aborted",
+        reason        = "aborted_by_transcripto_drive_abort_inflight",
+        aborted_at    = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+      )
+      wrote_receipt <- isTRUE(tryCatch(
+        ts_drive_write_json(receipt, res_path),
+        error = function(e) FALSE
+      ))
+    }
+  }
+
+  structured <- list(
+    aborted          = isTRUE(removed),
+    removed_scenario = isTRUE(removed),
+    wrote_receipt    = isTRUE(wrote_receipt),
+    previous_seq     = if (is.na(prev_seq)) NULL else prev_seq,
+    last_seq         = last_seq,
+    scenario_file    = "scenario.json",
+    result_file      = "result.json",
+    rescued_stale    = !isTRUE(a$fresh),
+    session = list(
+      pid                 = pid,
+      started_at          = .ts_clean(started, 40L),
+      viewer              = .ts_clean(.as_chr(hb$viewer) %|NA|% "unknown", 40L),
+      heartbeat_age_s     = if (is.finite(age)) round(age, 1) else NA_real_,
+      heartbeat_timeout_s = ts_drive_hb_timeout(),
+      session_token       = "<redacted>"
+    )
+  )
+  msg <- if (isTRUE(removed)) {
+    sprintf("abort_inflight: removed scenario.json (previous_seq=%s, pid %s)",
+            if (is.na(prev_seq)) "unknown" else as.character(prev_seq), pid)
+  } else {
+    sprintf("abort_inflight: no scenario.json on wire (last_seq=%d, pid %s)",
+            last_seq, pid)
+  }
+  .ts_tool_ok(structured, msg)
 }
 
 # --- 7d. M3a — the PASSIVE, READ-ONLY snapshot tool -------------------------
@@ -3549,7 +3628,7 @@ TS_MCP_SEMANTIC_CATEGORIES <- c(
   "configuration", "execution", "export"
 )
 TS_MCP_SEMANTIC_MODALITIES <- c("bulk", "sc", "spatial", "session")
-TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_json")
+TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_json", "clears_scenario_json")
 
 .ts_tool_registry <- new.env(parent = emptyenv())
 .ts_tool_order <- character(0L)
@@ -4299,6 +4378,47 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
     )
   )
 
+  # 13. transcripto_drive_abort_inflight (W6.3 / ANTIGRAVITY_PROPOSALS Tool 12)
+  .ts_register_tool(
+    name = "transcripto_drive_abort_inflight",
+    description = paste0(
+      "Emergency deadlock recovery: purges an orphaned or stalled scenario.json ",
+      "from the drive slot, writes an 'aborted' receipt in result.json when an ",
+      "inflight seq for the current session was present, and clears SCENARIO_IN_FLIGHT ",
+      "locks so subsequent writes can proceed."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        expect = list(
+          type = "object",
+          description = paste0(
+            "Optional pin. Each field provided must match the live session ",
+            "EXACTLY, otherwise SESSION_MISMATCH."),
+          properties = list(
+            session_id = list(type = "string"),
+            pid = list(type = "integer"),
+            started_at = list(type = "string"),
+            session_token = list(type = "string")),
+          additionalProperties = FALSE)),
+      additionalProperties = FALSE),
+    handler = .ts_tool_abort_inflight,
+    annotations = list(
+      title = "Abort In-Flight Scenario",
+      readOnlyHint = FALSE,
+      destructiveHint = TRUE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "session_control",
+      modalities = c("session"),
+      intents = c("abort_inflight_scenario", "recover_wedged_drive"),
+      side_effects = "clears_scenario_json",
+      requires_armed = FALSE,
+      requires_session = TRUE
+    )
+  )
+
   invisible(.ts_tool_order)
 }
 
@@ -4336,8 +4456,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
 #' Audit semantic tool registry completeness and consistency
 .ts_mcp_semantic_problems <- function() {
   problems <- character(0L)
-  if (length(.ts_tool_order) != 12L) {
-    problems <- c(problems, sprintf("expected 12 registered tools, got %d", length(.ts_tool_order)))
+  if (length(.ts_tool_order) != 13L) {
+    problems <- c(problems, sprintf("expected 13 registered tools, got %d", length(.ts_tool_order)))
   }
   for (nm in .ts_tool_order) {
     if (!exists(nm, envir = .ts_tool_registry, inherits = FALSE)) {
@@ -4658,6 +4778,27 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
       }
       return(.ts_result(id, .ts_tool_read(sq, mr, ex)))
     }
+    if (identical(nm, "transcripto_drive_abort_inflight")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      unknown <- setdiff(names(args), "expect")
+      if (length(unknown)) {
+        return(.ts_error(id, -32602, sprintf(
+          "Invalid params: unknown argument(s) for transcripto_drive_abort_inflight: %s",
+          paste(unknown, collapse = ", "))))
+      }
+      ex <- args$expect
+      if (!is.null(ex)) {
+        if (!is.list(ex) || length(ex) == 0L) {
+          return(.ts_error(id, -32602, "Invalid params: 'expect' must be a non-empty object."))
+        }
+        bad <- setdiff(names(ex), .ts_expect_fields)
+        if (length(bad)) {
+          return(.ts_error(id, -32602, sprintf(
+            "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
+        }
+      }
+      return(.ts_result(id, .ts_tool_abort_inflight(ex)))
+    }
     return(.ts_error(id, -32602, sprintf("Unknown tool: %s", nm)))
   }
 
@@ -4800,5 +4941,5 @@ if ("--check" %in% .args) {
        save = "no")
 }
 
-.ts_stderr("mcp_server: serving 12 drive tools (6 read-only: status/verdict/state/snapshot/read/datasets + import + set_inputs + run + wait + arm/disarm + export) (stdio, NDJSON, native JSON-RPC)")
+.ts_stderr("mcp_server: serving 13 drive tools (6 read-only: status/verdict/state/snapshot/read/datasets + import + set_inputs + run + wait + arm/disarm + export + abort_inflight) (stdio, NDJSON, native JSON-RPC)")
 .ts_serve()

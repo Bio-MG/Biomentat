@@ -406,6 +406,8 @@ test_that("additivity: the MCP tool set stays EXACTLY the frozen set (§6 non-go
   # PROPOSAL_DATASET_DIRECTORY_POC_2026-11-02.md §3.4) : le 12e outil,
   # transcripto_drive_datasets, est PASSIF et LECTURE SEULE (listing du
   # répertoire de datasets) — l'additivité du tracker n'est pas touchée.
+  # Re-basage 12 -> 13 (W6.3, ANTIGRAVITY_PROPOSALS.md Tool 12) :
+  # transcripto_drive_abort_inflight purge scenario.json bloqué.
   expect_setequal(
     tool_names,
     c("transcripto_drive_export", "transcripto_drive_read",
@@ -413,9 +415,10 @@ test_that("additivity: the MCP tool set stays EXACTLY the frozen set (§6 non-go
       "transcripto_drive_read_result", "transcripto_drive_snapshot",
       "transcripto_drive_set_inputs", "transcripto_drive_run",
       "transcripto_drive_wait", "transcripto_drive_set_armed",
-      "transcripto_drive_state", "transcripto_drive_datasets")
+      "transcripto_drive_state", "transcripto_drive_datasets",
+      "transcripto_drive_abort_inflight")
   )
-  expect_identical(length(tool_names), 12L)
+  expect_identical(length(tool_names), 13L)
 })
 
 # ── §3.3 / §8.2 — O18 recency unchanged; manual status fills the idle gap ────

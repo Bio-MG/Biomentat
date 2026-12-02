@@ -24,11 +24,11 @@
   e
 }
 
-test_that("BK-12 semantic registry registers all 12 tools cleanly", {
+test_that("BK-12 semantic registry registers all 13 tools cleanly", {
   e <- .mcp_sem_env()
   expect_identical(e$.ts_mcp_semantic_problems(), character(0L))
   tools <- e$.ts_tools()
-  expect_length(tools, 12L)
+  expect_length(tools, 13L)
   for (tl in tools) {
     expect_true("annotations" %in% names(tl))
     expect_true("x_semantic" %in% names(tl))

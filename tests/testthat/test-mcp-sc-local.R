@@ -78,14 +78,17 @@ test_that("local MCP keeps the TWELVE declared tools and resolves the three SC a
   # `transcripto_drive_datasets` is the SECOND passive READ-ONLY tool (6e
   # read-only) and SESSION-FREE — a filesystem listing of the datasets root,
   # not a new module surface ; the rule above is untouched.
-  expect_length(tools, 12L)
+  # THIRTEEN since W6.3 (`transcripto_drive_abort_inflight`): emergency
+  # deadlock recovery clearing an orphaned scenario.json (ANTIGRAVITY_PROPOSALS).
+  expect_length(tools, 13L)
   expect_setequal(vapply(tools, function(x) x$name, character(1)), c(
     "transcripto_drive_status", "transcripto_drive_read_result",
     "transcripto_drive_snapshot", "transcripto_drive_set_inputs",
     "transcripto_drive_run", "transcripto_drive_wait",
     "transcripto_drive_set_armed", "transcripto_drive_export",
     "transcripto_drive_import", "transcripto_drive_read",
-    "transcripto_drive_state", "transcripto_drive_datasets"
+    "transcripto_drive_state", "transcripto_drive_datasets",
+    "transcripto_drive_abort_inflight"
   ))
   # THE RULE, enforced where it can be: every module in the app's own table must be
   # reachable through the EXISTING tools, so a new module is a new entry in
@@ -1131,10 +1134,9 @@ test_that("indexed inputs are validated against the published vocabulary, and th
                          collapse = " "), scn_bytes)
 
   # 7. Les cinq ids restent des ENTRÉES : le compte d'outils ne bouge pas.
-  # (Re-basage 11 -> 12, PoC dataset directory P2 2026-11-03 : le 12e outil
-  # transcripto_drive_datasets est PASSIF LECTURE SEULE, fiche §3.4.)
+  # (Re-basage 12 -> 13, W6.3 : transcripto_drive_abort_inflight.)
   tools <- e$.ts_tools()
-  expect_length(tools, 12L)
+  expect_length(tools, 13L)
 })
 
 # =============================================================================

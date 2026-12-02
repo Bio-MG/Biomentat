@@ -40,14 +40,16 @@ test_that("local MCP keeps the TWELVE declared tools and resolves only the Spati
   # PROPOSAL_DATASET_DIRECTORY_POC_2026-11-02.md §3.4) : le 12e outil,
   # transcripto_drive_datasets, est PASSIF LECTURE SEULE et SANS session
   # (listing du répertoire de datasets) — pas une surface de module.
-  expect_length(tools, 12L)
+  # Re-basage 12 -> 13 (W6.3) : ajout transcripto_drive_abort_inflight.
+  expect_length(tools, 13L)
   expect_setequal(vapply(tools, function(x) x$name, character(1)), c(
     "transcripto_drive_status", "transcripto_drive_read_result",
     "transcripto_drive_snapshot", "transcripto_drive_set_inputs",
     "transcripto_drive_run", "transcripto_drive_wait",
     "transcripto_drive_set_armed", "transcripto_drive_export",
     "transcripto_drive_import", "transcripto_drive_read",
-    "transcripto_drive_state", "transcripto_drive_datasets"
+    "transcripto_drive_state", "transcripto_drive_datasets",
+    "transcripto_drive_abort_inflight"
   ))
   expect_length(e$.ts_mcp_run_problems(), 0L)
   expect_identical(e$TS_MCP_RUN_ACTIONS, "run_pipeline")

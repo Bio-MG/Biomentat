@@ -184,3 +184,42 @@ test_that("F3: every scenario write site carries the guard (static pin)", {
                 info = sprintf("F3: line %d writes scenario.json without the guard nearby", h))
   }
 })
+
+test_that("W6.3: transcripto_drive_abort_inflight clears SCENARIO_IN_FLIGHT and writes aborted receipt", {
+  e <- .mcp_guard_env()
+  fx <- .mcp_guard_session(e, last_seq = 0L)
+  on.exit(unlink(e$ts_drive_root(), recursive = TRUE, force = TRUE), add = TRUE)
+  .mcp_guard_leftover(e, 5L)
+  expect <- list(session_id = fx$session_id)
+
+  # Before abort: set_inputs is refused with SCENARIO_IN_FLIGHT
+  blocked <- e$.ts_tool_set_inputs(11L, "bulk_de",
+                                   list(`bulk-de-de_engine` = "deseq2"), TRUE, expect)
+  expect_true(blocked$isError)
+  expect_identical(blocked$structuredContent$code, "SCENARIO_IN_FLIGHT")
+
+  # Abort clears scenario.json and records an aborted receipt in result.json
+  ab <- e$.ts_tool_abort_inflight(expect)
+  expect_false(ab$isError)
+  expect_true(ab$structuredContent$aborted)
+  expect_true(ab$structuredContent$removed_scenario)
+  expect_true(ab$structuredContent$wrote_receipt)
+  expect_identical(as.integer(ab$structuredContent$previous_seq), 5L)
+  expect_false(file.exists(e$ts_drive_path("scenario.json")))
+
+  res <- jsonlite::fromJSON(e$ts_drive_path("result.json"), simplifyVector = FALSE)
+  expect_identical(res$status, "aborted")
+  expect_identical(as.integer(res$seq), 5L)
+
+  # After abort: set_inputs succeeds again
+  unblocked <- e$.ts_tool_set_inputs(11L, "bulk_de",
+                                     list(`bulk-de-de_engine` = "deseq2"), TRUE, expect)
+  expect_false(unblocked$isError)
+
+  # Idempotent when scenario.json is absent
+  unlink(e$ts_drive_path("scenario.json"))
+  ab2 <- e$.ts_tool_abort_inflight(expect)
+  expect_false(ab2$isError)
+  expect_false(ab2$structuredContent$aborted)
+  expect_false(ab2$structuredContent$removed_scenario)
+})
