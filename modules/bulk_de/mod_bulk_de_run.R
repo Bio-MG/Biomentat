@@ -628,7 +628,8 @@
       out <- tryCatch(do.call(run_de_core, core), error = function(e) e)
       if (inherits(out, "error")) {
         job_state$outcome <- "failed"
-        job_state$finish("error", .de_drive_fail(ctx, conditionMessage(out)))
+        err_msg <- .de_drive_fail(ctx, conditionMessage(out))
+        job_state$finish("error", err_msg)
       } else {
         job_state$outcome <- "ok"
         .de_drive_commit(out, ctx)
@@ -678,7 +679,8 @@
       removeNotification("de_drive_progress")
       out <- tryCatch(de_drive_task$result(), error = function(e) e)
       if (inherits(out, "error")) {
-        cell$finish("error", .de_drive_fail(cell$ctx, conditionMessage(out)))
+        err_msg <- .de_drive_fail(cell$ctx, conditionMessage(out))
+        cell$finish("error", err_msg)
       } else {
         .de_drive_commit(out, cell$ctx)
         cell$finish("done", NULL)
@@ -693,7 +695,8 @@
         err <- tryCatch(de_drive_task$result(), error = function(e) e)
         msg <- if (inherits(err, "error")) conditionMessage(err)
                else .tr("le calcul DE a \u00e9chou\u00e9 dans le pool")
-        cell$finish("error", .de_drive_fail(cell$ctx, msg))
+        err_msg <- .de_drive_fail(cell$ctx, msg)
+        cell$finish("error", err_msg)
       }
     }
   })

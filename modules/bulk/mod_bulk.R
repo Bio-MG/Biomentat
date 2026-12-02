@@ -789,6 +789,7 @@ mod_bulk_server <- function(id, global_data) {
     # filtre était `length(tab) < 2`) : il laissait remonter le message brut
     # de DESeq2 jusqu'à la notification « Erreur pipeline: ».
     output$ap_no_rep_ui <- renderUI({
+      ns_m <- session$ns
       req(input$ap_condition)
       meta <- global_data$bulk_obj$metadata
       if (is.null(meta) || !input$ap_condition %in% colnames(meta)) return(NULL)
