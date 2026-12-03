@@ -2228,8 +2228,6 @@ mod_sc_server <- function(id, global_data) {
                       paste("\U0001f9ec", .tr("Trajectory / Pseudotemps (UMAP, racine auto)")), value=FALSE),
         checkboxInput(ns_m("sc_ap_population_rarity"),
                       paste("\U0001f9ec", .tr("Rareté par population (descriptif)")), value=FALSE),
-        checkboxInput(ns_m("sc_ap_communication"),
-                      paste("\U0001f9ec", .tr("Communication cellulaire (CellChat + contextes multi-modaux)")), value=FALSE),
         conditionalPanel(
           condition = sprintf("input['%s'] == true", ns_m("sc_ap_population_rarity")),
           fluidRow(
@@ -2242,6 +2240,8 @@ mod_sc_server <- function(id, global_data) {
                        value = 20, min = 1))
           )
         ),
+        checkboxInput(ns_m("sc_ap_communication"),
+                      paste("\U0001f9ec", .tr("Communication cellulaire (CellChat + contextes multi-modaux)")), value=FALSE),
 
         footer=tagList(
           modalButton(.tr("Annuler")),

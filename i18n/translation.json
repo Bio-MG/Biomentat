@@ -15608,6 +15608,18 @@
     {
       "fr": "Référence scRNA-seq partagée — pour Déconvolution Spatiale (RCTD / Label Transfer, Optionnel)",
       "en": "Shared scRNA-seq reference — for Spatial Deconvolution (RCTD / Label Transfer, Optional)"
+    },
+    {
+      "fr": "Cliquez sur la roue pour ajouter une couleur",
+      "en": "Click the wheel to add a color"
+    },
+    {
+      "fr": "CellChat non installé — calcul ignoré.",
+      "en": "CellChat not installed — computation skipped."
+    },
+    {
+      "fr": "Calcul CellChat en daemon (auto-pipeline)…",
+      "en": "Running CellChat in daemon (auto-pipeline)…"
     }
   ]
 }

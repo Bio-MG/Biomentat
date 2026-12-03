@@ -938,6 +938,17 @@ ui_static <- page_navbar(
                 actionButton("pip_rem_color", "-", class = "btn btn-outline-secondary btn-xs")
               )
             ),
+            div(
+              class = "text-center mb-2",
+              tags$canvas(
+                id = "pip_chroma_wheel",
+                width = "140",
+                height = "140",
+                style = "border-radius:50%;cursor:crosshair;border:1px solid rgba(0,0,0,0.15);"
+              ),
+              div(class = "text-muted", style = "font-size:0.7rem;",
+                  i18n$t("Cliquez sur la roue pour ajouter une couleur"))
+            ),
             uiOutput("pip_manual_hex_ui")
           )
         ),
@@ -962,6 +973,50 @@ ui_static <- page_navbar(
               el.style.left = Math.max(8, el.offsetLeft - dx) + 'px';
             };
           };
+          var cvs = document.getElementById('pip_chroma_wheel');
+          if (cvs && cvs.getContext) {
+            var ctx = cvs.getContext('2d');
+            var r = cvs.width / 2;
+            var cx = r, cy = r;
+            var img = ctx.createImageData(cvs.width, cvs.height);
+            for (var y = 0; y < cvs.height; y++) {
+              for (var x = 0; x < cvs.width; x++) {
+                var dx0 = x - cx, dy0 = y - cy;
+                var dist = Math.sqrt(dx0*dx0 + dy0*dy0);
+                var idx = (y * cvs.width + x) * 4;
+                if (dist <= r) {
+                  var hue = (Math.atan2(dy0, dx0) * 180 / Math.PI + 360) % 360;
+                  var sat = dist / r;
+                  var c = sat, h6 = hue / 60, xval = c * (1 - Math.abs(h6 % 2 - 1));
+                  var r1=0, g1=0, b1=0;
+                  if (h6 < 1) { r1=c; g1=xval; }
+                  else if (h6 < 2) { r1=xval; g1=c; }
+                  else if (h6 < 3) { g1=c; b1=xval; }
+                  else if (h6 < 4) { g1=xval; b1=c; }
+                  else if (h6 < 5) { r1=xval; b1=c; }
+                  else { r1=c; b1=xval; }
+                  var m = 1 - c;
+                  img.data[idx] = Math.round((r1+m)*255);
+                  img.data[idx+1] = Math.round((g1+m)*255);
+                  img.data[idx+2] = Math.round((b1+m)*255);
+                  img.data[idx+3] = 255;
+                }
+              }
+            }
+            ctx.putImageData(img, 0, 0);
+            cvs.addEventListener('click', function(ev) {
+              var rect = cvs.getBoundingClientRect();
+              var px = Math.floor(ev.clientX - rect.left);
+              var py = Math.floor(ev.clientY - rect.top);
+              var d = ctx.getImageData(px, py, 1, 1).data;
+              if (d[3] === 0) return;
+              var hex = '#' + [d[0], d[1], d[2]].map(function(v){
+                var s = v.toString(16).toUpperCase();
+                return s.length < 2 ? '0' + s : s;
+              }).join('');
+              if (window.Shiny) Shiny.setInputValue('pip_wheel_hex', hex, {priority: 'event'});
+            });
+          }
         })();
       "))
     )
@@ -2230,6 +2285,18 @@ server <- function(input, output, session) {
       extra <- c("#CC79A7", "#FA8072", "#2A9D8F", "#3C5488", "#8491B4", "#7E6148")
       next_col <- extra[((length(cols)) %% length(extra)) + 1L]
       pip_manual_colors_rv(c(cols, next_col))
+    }
+  })
+
+  observeEvent(input$pip_wheel_hex, {
+    hx <- input$pip_wheel_hex
+    if (is.null(hx) || !grepl("^#[0-9A-Fa-f]{6}$", hx)) return()
+    cols <- pip_manual_colors_rv()
+    if (length(cols) < 16L) {
+      pip_manual_colors_rv(c(cols, hx))
+    } else {
+      cols[length(cols)] <- hx
+      pip_manual_colors_rv(cols)
     }
   })
 

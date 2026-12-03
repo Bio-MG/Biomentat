@@ -1474,25 +1474,54 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       observeEvent(state_get(shared_rv, "auto_run_comm_token"), {
         tok <- state_get(shared_rv, "auto_run_comm_token")
         if (is.null(tok) || !nzchar(as.character(tok))) return()
+        obj <- global_data$sc_obj
+        if (is.null(obj)) return()
         auto_run_comm_pending(TRUE)
         updateRadioButtons(session, "comm_source", selected = "cellchat_engine")
         sp <- input$comm_engine_species %||% ""
-        if (!nzchar(sp) && !is.null(global_data$sc_obj)) {
-          g_sample <- utils::head(rownames(global_data$sc_obj), 200L)
+        if (!nzchar(sp)) {
+          g_sample <- utils::head(rownames(obj), 200L)
           sp <- if (length(g_sample) > 0L && mean(grepl("^[A-Z0-9-]+$", g_sample)) > 0.5) "human" else "mouse"
           updateSelectInput(session, "comm_engine_species", selected = sp)
         }
         id_col <- input$comm_identity_column %||% ""
-        if (!nzchar(id_col) && !is.null(global_data$sc_obj)) {
-          mcols <- colnames(global_data$sc_obj@meta.data)
+        if (!nzchar(id_col) || !id_col %in% colnames(obj@meta.data)) {
+          mcols <- colnames(obj@meta.data)
           id_col <- if ("seurat_clusters" %in% mcols) "seurat_clusters" else mcols[1]
           if (!is.null(id_col) && nzchar(id_col)) {
             updateSelectInput(session, "comm_identity_column", selected = id_col)
           }
         }
-        session$onFlushed(function() {
-          try(shinyjs::click("comm_compute"), silent = TRUE)
-        }, once = TRUE)
+        tryCatch({
+          if (!cellchat_engine_available()) {
+            showNotification(.tr("CellChat non installé — calcul ignoré."), type = "warning", duration = 6)
+            auto_run_comm_pending(FALSE)
+            return()
+          }
+          cc_input <- build_cellchat_input(obj, group_by = id_col, species = sp)
+          args <- list(seed = as.integer(input$comm_engine_seed %||% 1L),
+                       nboot = as.integer(input$comm_engine_nboot %||% 100L),
+                       seurat_obj = obj)
+          cc_sig <- list(fingerprint = velocity_object_fingerprint(obj),
+                         identity = id_col, seed = args$seed,
+                         nboot = args$nboot, species = sp)
+          last_cellchat_sig(cc_sig)
+          pool_ok <- isTRUE(tryCatch(ensure_app_daemons(), error = function(e) FALSE))
+          if (!is.null(cellchat_task) && pool_ok) {
+            showNotification(
+              .tr("Calcul CellChat en daemon (auto-pipeline)…"),
+              type = "message", duration = 6)
+            cellchat_task$invoke(cc_input, args)
+          } else {
+            result <- run_cellchat(cc_input, seed = args$seed, nboot = args$nboot, seurat_obj = obj)
+            .apply_cellchat_result(result, obj, compute_signature = cc_sig)
+            auto_run_comm_pending(FALSE)
+          }
+        }, error = function(e) {
+          auto_run_comm_pending(FALSE)
+          showNotification(paste(.tr("Erreur calcul communication :"), conditionMessage(e)),
+                           type = "error", duration = 8)
+        })
       }, ignoreInit = TRUE)
     }
     cellchat_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
