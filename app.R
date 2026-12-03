@@ -922,7 +922,7 @@ ui_static <- page_navbar(
         p(class = "small text-muted mb-2",
           i18n$t("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
         selectInput("global_palette_select", i18n$t("Palette active"),
-                    choices = ts_palette_choices(i18n$t, include_manual = TRUE),
+                    choices = ts_palette_choices(.tr_plain, include_manual = TRUE),
                     selected = "default", width = "100%"),
         uiOutput("global_palette_swatches"),
         conditionalPanel(
