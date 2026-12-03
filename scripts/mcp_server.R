@@ -153,6 +153,10 @@ if (!.ts_have_jsonlite) {
                            "biomentat_handoff.R"))
 .ts_source_quiet(file.path(.project_root, "tools", "pkg_skeleton", "R",
                            "dataset_directory.R"))
+.ts_bulk_sig_path <- file.path(.project_root, "tools", "pkg_skeleton", "R", "bulk_signatures.R")
+if (file.exists(.ts_bulk_sig_path)) {
+  .ts_source_quiet(.ts_bulk_sig_path)
+}
 ts_drive_boot(.project_root)
 
 # --- 3. Framing: newline-delimited JSON (MCP stdio) -------------------------
@@ -633,6 +637,98 @@ ts_drive_boot(.project_root)
                   if (is.list(state$errors)) length(state$errors) else 0L,
                   state$content_hash %|NA|% "none")
   .ts_tool_ok(state, text)
+}
+
+.ts_tool_read_audit <- function(max_rows = 50L) {
+  max_rows <- if (is.null(max_rows)) 50L else as.integer(max_rows)[1L]
+  if (is.na(max_rows) || max_rows < 1L || max_rows > 500L) {
+    return(.ts_tool_err("INVALID_BOUNDS", "max_rows must be between 1 and 500."))
+  }
+  df <- tryCatch(ts_drive_read_audit(), error = function(e) NULL)
+  if (is.null(df)) {
+    return(.ts_tool_err("AUDIT_READ_ERROR", "Failed to read agent_audit.jsonl."))
+  }
+  total <- nrow(df)
+  tail_df <- if (total > 0L) utils::tail(df, min(total, max_rows)) else df
+  by_tool <- if (total > 0L) as.list(table(as.character(df$tool))) else list()
+  by_status <- if (total > 0L) as.list(table(as.character(df$status))) else list()
+  payload <- list(
+    total_events = total,
+    returned_events = nrow(tail_df),
+    by_tool = by_tool,
+    by_status = by_status,
+    events = tail_df
+  )
+  text <- sprintf("audit log: %d total event(s), %d returned", total, nrow(tail_df))
+  .ts_tool_ok(payload, text)
+}
+
+.ts_tool_export_audit <- function(format = "qmd", title = "Biomentat Agent Audit Notebook") {
+  format <- tolower(as.character(format %||% "qmd")[1L])
+  if (!format %in% c("qmd", "rmd")) {
+    return(.ts_tool_err("INVALID_FORMAT", "format must be 'qmd' or 'rmd'."))
+  }
+  title <- as.character(title %||% "Biomentat Agent Audit Notebook")[1L]
+  if (!nzchar(trimws(title))) title <- "Biomentat Agent Audit Notebook"
+  out_path <- ts_drive_path(sprintf("audit_notebook.%s", format))
+  df <- tryCatch(ts_drive_read_audit(), error = function(e) data.frame())
+  lines <- tryCatch(
+    ts_drive_export_audit_qmd(out_path = out_path, title = title, format = format),
+    error = function(e) e
+  )
+  if (inherits(lines, "error")) {
+    return(.ts_tool_err("AUDIT_EXPORT_ERROR", conditionMessage(lines)))
+  }
+  payload <- list(
+    path = gsub("\\\\", "/", out_path),
+    format = format,
+    n_events = nrow(df),
+    n_lines = length(lines),
+    preview = paste(utils::head(lines, 25L), collapse = "\n")
+  )
+  text <- sprintf("exported %s audit notebook (%d events) to %s", format, nrow(df), basename(out_path))
+  .ts_tool_ok(payload, text)
+}
+
+.ts_tool_analyze_cmap <- function(up_genes, down_genes = character(0), top_n = 10L) {
+  if (!exists("score_cmap_connectivity", mode = "function") ||
+      !exists(".cmap_builtin_perturbagen_pack", mode = "function")) {
+    return(.ts_tool_err("CMAP_UNAVAILABLE", "bulk_signatures.R CMap engine is not loaded."))
+  }
+  up_genes <- unique(trimws(as.character(unlist(up_genes))))
+  up_genes <- up_genes[nzchar(up_genes)]
+  down_genes <- unique(trimws(as.character(unlist(down_genes))))
+  down_genes <- down_genes[nzchar(down_genes) & !down_genes %in% up_genes]
+  if (length(up_genes) + length(down_genes) < 4L) {
+    return(.ts_tool_err("EMPTY_SIGNATURE", "Provide at least 4 distinct genes across up_genes and down_genes."))
+  }
+  top_n <- if (is.null(top_n)) 10L else as.integer(top_n)[1L]
+  if (is.na(top_n) || top_n < 1L || top_n > 50L) {
+    return(.ts_tool_err("INVALID_BOUNDS", "top_n must be between 1 and 50."))
+  }
+  de_stats <- c(
+    stats::setNames(rep(1.0, length(up_genes)), up_genes),
+    stats::setNames(rep(-1.0, length(down_genes)), down_genes)
+  )
+  pack <- .cmap_builtin_perturbagen_pack()
+  res <- tryCatch(
+    score_cmap_connectivity(de_stats = de_stats, signatures_pack = pack),
+    error = function(e) e
+  )
+  if (inherits(res, "error")) {
+    return(.ts_tool_err("CMAP_ERROR", conditionMessage(res)))
+  }
+  tbl <- if (is.list(res) && is.data.frame(res$table)) res$table else res
+  hits <- if (is.data.frame(tbl) && nrow(tbl) > 0L) utils::head(tbl, top_n) else tbl
+  payload <- list(
+    n_up = length(up_genes),
+    n_down = length(down_genes),
+    pack_size = length(unique(pack$perturbagen)),
+    hits = hits
+  )
+  text <- sprintf("CMap connectivity scored %d up / %d down genes against %d perturbagens",
+                  length(up_genes), length(down_genes), length(unique(pack$perturbagen)))
+  .ts_tool_ok(payload, text)
 }
 
 # --- 7a2. PoC datasets (P2, 2026-11-03) — the SECOND passive tool ------------
@@ -3628,7 +3724,9 @@ TS_MCP_SEMANTIC_CATEGORIES <- c(
   "configuration", "execution", "export"
 )
 TS_MCP_SEMANTIC_MODALITIES <- c("bulk", "sc", "spatial", "session")
-TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_json", "clears_scenario_json")
+TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
+  "none", "writes_arm_json", "writes_scenario_json", "clears_scenario_json", "writes_audit_notebook"
+)
 
 .ts_tool_registry <- new.env(parent = emptyenv())
 .ts_tool_order <- character(0L)
@@ -4419,6 +4517,101 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
     )
   )
 
+  # 14. transcripto_drive_read_audit (SOTA R3 / audit analysis)
+  .ts_register_tool(
+    name = "transcripto_drive_read_audit",
+    description = paste0(
+      "Read and summarize the session agent_audit.jsonl log (total events, ",
+      "per-tool and per-status counts, and the most recent audit entries). ",
+      "READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        max_rows = list(type = "integer", minimum = 1L, maximum = 500L)
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_read_audit,
+    annotations = list(
+      title = "Read Agent Audit Log",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("session"),
+      intents = c("read_audit_log", "inspect_mcp_history"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
+  # 15. transcripto_drive_export_audit (SOTA R3 / Quarto audit report)
+  .ts_register_tool(
+    name = "transcripto_drive_export_audit",
+    description = paste0(
+      "Export agent_audit.jsonl into a reproducible Quarto (.qmd) or RMarkdown (.rmd) ",
+      "audit notebook in tools/_drive/ via ts_drive_export_audit_qmd()."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        format = list(type = "string", enum = c("qmd", "rmd")),
+        title = list(type = "string")
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_export_audit,
+    annotations = list(
+      title = "Export Audit Notebook (.qmd/.rmd)",
+      readOnlyHint = FALSE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "export",
+      modalities = c("session"),
+      intents = c("export_audit_notebook", "generate_reproducible_report"),
+      side_effects = "writes_audit_notebook",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
+  # 16. transcripto_analyze_cmap (SOTA R3 / built-in CMap connectivity)
+  .ts_register_tool(
+    name = "transcripto_analyze_cmap",
+    description = paste0(
+      "Score up- and down-regulated gene signatures against the built-in Biomentat ",
+      "12-perturbagen CMap connectivity pack via score_cmap_connectivity(). ",
+      "READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        up_genes = list(type = "array", items = list(type = "string")),
+        down_genes = list(type = "array", items = list(type = "string")),
+        top_n = list(type = "integer", minimum = 1L, maximum = 50L)
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_analyze_cmap,
+    annotations = list(
+      title = "Analyze CMap Connectivity",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("bulk"),
+      intents = c("score_cmap_connectivity", "perturbagen_lookup"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
   invisible(.ts_tool_order)
 }
 
@@ -4456,8 +4649,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
 #' Audit semantic tool registry completeness and consistency
 .ts_mcp_semantic_problems <- function() {
   problems <- character(0L)
-  if (length(.ts_tool_order) != 13L) {
-    problems <- c(problems, sprintf("expected 13 registered tools, got %d", length(.ts_tool_order)))
+  if (length(.ts_tool_order) != 16L) {
+    problems <- c(problems, sprintf("expected 16 registered tools, got %d", length(.ts_tool_order)))
   }
   for (nm in .ts_tool_order) {
     if (!exists(nm, envir = .ts_tool_registry, inherits = FALSE)) {
@@ -4799,6 +4992,55 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c("none", "writes_arm_json", "writes_scenario_js
       }
       return(.ts_result(id, .ts_tool_abort_inflight(ex)))
     }
+    if (identical(nm, "transcripto_drive_read_audit")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      unknown <- setdiff(names(args), "max_rows")
+      if (length(unknown)) {
+        return(.ts_error(id, -32602, sprintf(
+          "Invalid params: unknown argument(s) for transcripto_drive_read_audit: %s",
+          paste(unknown, collapse = ", "))))
+      }
+      if (!is.null(args$max_rows) && !is.numeric(args$max_rows)) {
+        return(.ts_error(id, -32602, "Invalid params: 'max_rows' must be an integer."))
+      }
+      return(.ts_result(id, .ts_tool_read_audit(max_rows = args$max_rows)))
+    }
+    if (identical(nm, "transcripto_drive_export_audit")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      unknown <- setdiff(names(args), c("format", "title"))
+      if (length(unknown)) {
+        return(.ts_error(id, -32602, sprintf(
+          "Invalid params: unknown argument(s) for transcripto_drive_export_audit: %s",
+          paste(unknown, collapse = ", "))))
+      }
+      if (!is.null(args$format) && (!is.character(args$format) || length(args$format) != 1L)) {
+        return(.ts_error(id, -32602, "Invalid params: 'format' must be a string ('qmd' or 'rmd')."))
+      }
+      if (!is.null(args$title) && (!is.character(args$title) || length(args$title) != 1L)) {
+        return(.ts_error(id, -32602, "Invalid params: 'title' must be a string."))
+      }
+      return(.ts_result(id, .ts_tool_export_audit(
+        format = args$format %||% "qmd",
+        title = args$title %||% "Biomentat Agent Audit Notebook"
+      )))
+    }
+    if (identical(nm, "transcripto_analyze_cmap")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      unknown <- setdiff(names(args), c("up_genes", "down_genes", "top_n"))
+      if (length(unknown)) {
+        return(.ts_error(id, -32602, sprintf(
+          "Invalid params: unknown argument(s) for transcripto_analyze_cmap: %s",
+          paste(unknown, collapse = ", "))))
+      }
+      if (!is.null(args$top_n) && !is.numeric(args$top_n)) {
+        return(.ts_error(id, -32602, "Invalid params: 'top_n' must be an integer."))
+      }
+      return(.ts_result(id, .ts_tool_analyze_cmap(
+        up_genes = args$up_genes %||% character(0),
+        down_genes = args$down_genes %||% character(0),
+        top_n = args$top_n %||% 10L
+      )))
+    }
     return(.ts_error(id, -32602, sprintf("Unknown tool: %s", nm)))
   }
 
@@ -4941,5 +5183,5 @@ if ("--check" %in% .args) {
        save = "no")
 }
 
-.ts_stderr("mcp_server: serving 13 drive tools (6 read-only: status/verdict/state/snapshot/read/datasets + import + set_inputs + run + wait + arm/disarm + export + abort_inflight) (stdio, NDJSON, native JSON-RPC)")
+.ts_stderr("mcp_server: serving 16 tools (8 read-only + drive control + audit export + CMap) (stdio, NDJSON, native JSON-RPC)")
 .ts_serve()

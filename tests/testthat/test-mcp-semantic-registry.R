@@ -24,11 +24,11 @@
   e
 }
 
-test_that("BK-12 semantic registry registers all 13 tools cleanly", {
+test_that("BK-12 semantic registry registers all 16 tools cleanly", {
   e <- .mcp_sem_env()
   expect_identical(e$.ts_mcp_semantic_problems(), character(0L))
   tools <- e$.ts_tools()
-  expect_length(tools, 13L)
+  expect_length(tools, 16L)
   for (tl in tools) {
     expect_true("annotations" %in% names(tl))
     expect_true("x_semantic" %in% names(tl))
@@ -77,12 +77,13 @@ test_that("BK-12 .ts_register_tool enforces schema, handler, and readOnlyHint in
 test_that("BK-12 .ts_resolve_semantic_tools filters by read_only, category, modality, and intent", {
   e <- .mcp_sem_env()
   ro <- e$.ts_resolve_semantic_tools(read_only = TRUE)
-  expect_length(ro, 5L)
+  expect_length(ro, 7L)
   ro_names <- vapply(ro, function(x) x$name, character(1L))
   expect_setequal(ro_names, c(
     "transcripto_drive_status", "transcripto_drive_read_result",
     "transcripto_drive_snapshot", "transcripto_drive_state",
-    "transcripto_drive_datasets"
+    "transcripto_drive_datasets", "transcripto_drive_read_audit",
+    "transcripto_analyze_cmap"
   ))
 
   exec_tools <- e$.ts_resolve_semantic_tools(category = "execution")
@@ -106,4 +107,18 @@ test_that("scripts/mcp_server.R --check passes with semantic check OK", {
   status <- attr(out, "status")
   expect_true(is.null(status) || identical(status, 0L))
   expect_true(any(grepl("semantic check: OK", out, fixed = TRUE)))
+})
+
+test_that("SOTA R3 audit and CMap MCP handlers execute cleanly", {
+  e <- .mcp_sem_env()
+  ra <- e$.ts_tool_read_audit(max_rows = 10L)
+  expect_false(isTRUE(ra$isError))
+
+  ea <- e$.ts_tool_export_audit(format = "qmd", title = "Test Audit")
+  expect_false(isTRUE(ea$isError))
+  expect_true(file.exists(ts_drive_path("audit_notebook.qmd")))
+
+  cm <- e$.ts_tool_analyze_cmap(up_genes = c("CDKN1A", "BAX", "MDM2"), down_genes = c("MYC"), top_n = 5L)
+  expect_false(isTRUE(cm$isError))
+  expect_match(cm$content[[1L]]$text, "CMap connectivity scored 3 up / 1 down")
 })
