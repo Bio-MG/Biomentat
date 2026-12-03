@@ -943,9 +943,14 @@ ui_static <- page_navbar(
             
             mod_spatial_ui("spatial")),
 
-  nav_panel(tagList("🤖 ", i18n$t("Assistant Bio IA")), value = "tab_bio_ai",
-            icon = icon("robot"),
-            mod_bio_ai_ui("bio_ai"))
+  # W8.2b: masked by default; enable via options(biomentat.enable_bio_ai = TRUE)
+  # or env BIOMENTAT_ENABLE_BIO_AI=true.
+  if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
+      identical(tolower(Sys.getenv("BIOMENTAT_ENABLE_BIO_AI", "false")), "true")) {
+    nav_panel(tagList("🤖 ", i18n$t("Assistant Bio IA")), value = "tab_bio_ai",
+              icon = icon("robot"),
+              mod_bio_ai_ui("bio_ai"))
+  }
   
 )
 
@@ -2569,8 +2574,11 @@ server <- function(input, output, session) {
   # effets session par seams à défauts de production (en-tête mod_tour.R).
   mod_tour_server("tour")
 
-  # W8.2b: Opt-in Bio AI Assistant (mounted after session_ckpt and tour).
-  mod_bio_ai_server("bio_ai", global_data)
+  # W8.2b: Opt-in Bio AI Assistant (mounted only when enabled by parameter).
+  if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
+      identical(tolower(Sys.getenv("BIOMENTAT_ENABLE_BIO_AI", "false")), "true")) {
+    mod_bio_ai_server("bio_ai", global_data)
+  }
   
 }
 
