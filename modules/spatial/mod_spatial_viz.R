@@ -128,6 +128,18 @@ mod_spatial_viz_controls_ui <- function(id) {
       ),
       
       uiOutput(ns("histology_status_ui")),
+      checkboxInput(ns("show_ome_ngff_panel"), i18n$t("Pyramide OME-NGFF / OpenSeadragon (BK-09)"), value = FALSE),
+      conditionalPanel(
+        condition = sprintf("input['%s'] == true", ns("show_ome_ngff_panel")),
+        div(
+          class = "border rounded p-2 mb-2 bg-light",
+          textInput(ns("ome_ngff_dir"), i18n$t("Dossier OME-NGFF (.zarr)"), placeholder = "path/to/image.zarr"),
+          numericInput(ns("ome_ngff_tile_size"), i18n$t("Taille de tuile (px)"), value = 256L, min = 64L, max = 2048L, step = 64L),
+          actionButton(ns("btn_build_osd_config"), i18n$t("Générer config OpenSeadragon"),
+                       icon = icon("layer-group"), class = "btn-outline-primary btn-sm w-100 mb-1"),
+          uiOutput(ns("osd_config_ui"))
+        )
+      ),
       
       div(
         class = "border-top pt-2 mt-2",
@@ -525,6 +537,56 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         label = .tr("\U0001f50d Isoler cette s\u00e9lection (ROI)"))
       updateActionButton(session, "btn_clear_roi", label = .tr("Vider la ROI"))
     }, ignoreInit = TRUE)
+
+    osd_cfg_rv <- reactiveVal(NULL)
+    osd_err_rv <- reactiveVal(NULL)
+
+    observeEvent(input$btn_build_osd_config, {
+      raw_dir <- trimws(as.character(input$ome_ngff_dir %||% "")[1L])
+      if (!nzchar(raw_dir)) {
+        osd_cfg_rv(NULL)
+        osd_err_rv(.tr("Veuillez indiquer un dossier OME-NGFF (.zarr)."))
+        return()
+      }
+      resolved_dir <- if (exists("ts_resolve_data_path", mode = "function")) {
+        tryCatch(ts_resolve_data_path(raw_dir), error = function(e) raw_dir)
+      } else {
+        raw_dir
+      }
+      tryCatch({
+        meta <- read_ome_ngff_metadata(resolved_dir)
+        cfg <- build_openseadragon_tile_config(
+          meta,
+          tile_size = as.integer(input$ome_ngff_tile_size %||% 256L)
+        )
+        osd_cfg_rv(list(meta = meta, config = cfg))
+        osd_err_rv(NULL)
+      }, error = function(e) {
+        osd_cfg_rv(NULL)
+        osd_err_rv(conditionMessage(e))
+      })
+    })
+
+    output$osd_config_ui <- renderUI({
+      err <- osd_err_rv()
+      if (!is.null(err) && nzchar(err)) {
+        return(div(class = "small text-danger mt-1", err))
+      }
+      val <- osd_cfg_rv()
+      if (is.null(val)) return(NULL)
+      cfg <- val$config
+      tagList(
+        div(
+          class = "small text-success mt-1",
+          sprintf("%s · %d niveau(x) · %dpx", cfg$type, length(cfg$levels), cfg$tileSize)
+        ),
+        tags$pre(
+          class = "small bg-white border rounded p-1 mt-1",
+          style = "max-height:140px;overflow:auto;font-size:0.72em;",
+          jsonlite::toJSON(cfg, auto_unbox = TRUE, pretty = TRUE)
+        )
+      )
+    })
     
     # --------------------------------------------------------------------------
     # Helper pour extraire les résolutions disponibles

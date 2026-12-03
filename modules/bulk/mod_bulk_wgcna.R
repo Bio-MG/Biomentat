@@ -22,6 +22,12 @@ mod_bulk_wgcna_ui <- function(id) {
                 value = TS_BULK_WGCNA_MAX_GENES, step = 500),
     actionButton(ns("run_wgcna_power"), i18n$t("Analyser le power"),
                  class = "btn-warning w-100", icon = icon("chart-line")),
+    shinyjs::hidden(actionButton(
+      ns("btn_cancel_wgcna_power"),
+      i18n$t("Annuler le calcul"),
+      icon = icon("stop"),
+      class = "btn-outline-danger btn-sm w-100 mt-1"
+    )),
     div(class = "small text-muted mt-1", textOutput(ns("wgcna_power_status"))),
 
     hr(),
@@ -33,6 +39,12 @@ mod_bulk_wgcna_ui <- function(id) {
                    options = list(placeholder = .tr_placeholder())),
     actionButton(ns("run_wgcna_modules"), i18n$t("Construire les modules"),
                  class = "btn-danger w-100", icon = icon("project-diagram")),
+    shinyjs::hidden(actionButton(
+      ns("btn_cancel_wgcna_modules"),
+      i18n$t("Annuler le calcul"),
+      icon = icon("stop"),
+      class = "btn-outline-danger btn-sm w-100 mt-1"
+    )),
     div(class = "small text-muted mt-1", textOutput(ns("wgcna_status"))),
 
     hr(),
@@ -242,61 +254,242 @@ mod_bulk_wgcna_output_ui <- function(id) {
     })
 
     # ── Étape 1 : power analysis ─────────────────────────────────────────
+    .apply_wgcna_power_result <- function(pw) {
+      shared_rv$wgcna_power <- pw
+      if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+        provenance_append(shared_rv, new_provenance_entry(
+          analysis_id = paste0("bulk-wgcna-power-", format(Sys.time(), "%Y%m%d%H%M%S")),
+          method = pw$provenance$method %||% "WGCNA::pickSoftThreshold",
+          parameters = list(n_genes_used = pw$n_genes_used, chosen_power = pw$chosen$power),
+          dataset = shared_rv$vst_mat
+        ))
+      }
+      bo <- global_data$bulk_obj
+      if (!is.list(bo$wgcna)) bo$wgcna <- list()
+      bo$wgcna$power <- list(chosen_power = pw$chosen$power,
+                             r2 = pw$chosen$r2, n_genes_used = pw$n_genes_used)
+      bo <- bulk_ensure_provenance(bo)
+      global_data$bulk_obj <- bo
+      if (!isTRUE(pw$chosen$target_reached)) {
+        showNotification(.tr("\u26a0\ufe0f Aucun power n'atteint R2 = 0.80 \u2014 le meilleur compromis est retenu (voir sous-titre du graphique)."),
+                         type = "warning", duration = 8)
+      }
+      showNotification(.t_fmt(.tr("\u2713 Power retenu : {p} (R2 = {r})."),
+                               p = format(pw$chosen$power), r = round(pw$chosen$r2, 3)),
+                       type = "message")
+      nav_select(id = "wgcna_tabs", selected = "wgcna_power_tab", session = session)
+    }
+
+    .apply_wgcna_modules_result <- function(md) {
+      shared_rv$wgcna_modules <- md
+      if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+        provenance_append(shared_rv, new_provenance_entry(
+          analysis_id = paste0("bulk-wgcna-modules-", format(Sys.time(), "%Y%m%d%H%M%S")),
+          method = md$provenance$method %||% "WGCNA::blockwiseModules",
+          parameters = list(power = md$power, n_modules = md$n_modules, n_genes_used = md$n_genes_used),
+          dataset = shared_rv$vst_mat
+        ))
+      }
+      bo <- global_data$bulk_obj
+      if (!is.list(bo$wgcna)) bo$wgcna <- list()
+      bo$wgcna$modules <- list(power = md$power, n_modules = md$n_modules,
+                               module_sizes = as.list(md$module_sizes))
+      bo <- bulk_ensure_provenance(bo)
+      global_data$bulk_obj <- bo
+      showNotification(.t_fmt(.tr("\u2713 {k} modules d\u00e9tect\u00e9s."),
+                               k = md$n_modules), type = "message")
+      nav_select(id = "wgcna_tabs", selected = "wgcna_trait_tab", session = session)
+    }
+
+    .wgcna_ext_task_cls <- if (exists("ExtendedTask", where = asNamespace("shiny"), inherits = FALSE)) {
+      get("ExtendedTask", envir = asNamespace("shiny"))
+    } else if (exists("ExtendedTask", where = asNamespace("bslib"), inherits = FALSE)) {
+      get("ExtendedTask", envir = asNamespace("bslib"))
+    } else {
+      get0("ExtendedTask", envir = globalenv())
+    }
+    .wgcna_daemon_root <- tryCatch(
+      if (exists("ts_project_root", mode = "function")) ts_project_root() else ".",
+      error = function(e) "."
+    )
+    .wgcna_deps <- c(
+      file.path(.wgcna_daemon_root, "tools", "pkg_skeleton", "R", "defaults.R"),
+      file.path(.wgcna_daemon_root, "tools", "pkg_skeleton", "R", "thresholds.R"),
+      file.path(.wgcna_daemon_root, "tools", "pkg_skeleton", "R", "error_state.R"),
+      file.path(.wgcna_daemon_root, "tools", "pkg_skeleton", "R", "bulk_wgcna.R")
+    )
+
+    wgcna_power_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
+    wgcna_power_drive_active <- shiny::reactiveVal(FALSE)
+    wgcna_power_task <- if (!is.null(.wgcna_ext_task_cls) &&
+                            requireNamespace("mirai", quietly = TRUE) &&
+                            exists("ensure_app_daemons", mode = "function")) {
+      t <- .wgcna_ext_task_cls$new(function(vst_mat, n_top, deps = .wgcna_deps) {
+        ensure_app_daemons()
+        m <- mirai::mirai(
+          {
+            for (f in deps) if (file.exists(f)) source(f, local = FALSE, encoding = "UTF-8")
+            bulk_wgcna_pick_power(vst_mat, n_top = n_top)
+          },
+          vst_mat = vst_mat, n_top = n_top, deps = .wgcna_deps
+        )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(wgcna_power_handle, m) else m
+      })
+      tryCatch(bslib::bind_task_button(t, "run_wgcna_power"), error = function(e) NULL)
+      observe({
+        shinyjs::toggle("btn_cancel_wgcna_power", condition = identical(t$status(), "running"))
+      })
+      observeEvent(input$btn_cancel_wgcna_power, {
+        if (exists("ts_async_handle_cancel", mode = "function")) ts_async_handle_cancel(wgcna_power_handle)
+        if (isTRUE(wgcna_power_drive_active())) {
+          wgcna_power_drive_active(FALSE)
+          ts_drive_job_finish("bulk-wgcna-run_wgcna_power", status = "invalid", error = "cancelled by user")
+        }
+        showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
+      })
+      observeEvent(t$status(), {
+        st <- t$status()
+        if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(wgcna_power_handle))) {
+            return()
+          }
+          tryCatch({
+            .apply_wgcna_power_result(t$result())
+            if (isTRUE(wgcna_power_drive_active())) {
+              wgcna_power_drive_active(FALSE)
+              ts_drive_job_finish("bulk-wgcna-run_wgcna_power", status = "done")
+            }
+          }, error = function(e) {
+            showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(e)), type = "error", duration = 10)
+            shared_rv$wgcna_power <- NULL
+            if (isTRUE(wgcna_power_drive_active())) {
+              wgcna_power_drive_active(FALSE)
+              ts_drive_job_finish("bulk-wgcna-run_wgcna_power", status = "error",
+                                  error = "the power analysis raised — see the app notification")
+            }
+          })
+        } else if (identical(st, "error")) {
+          err <- tryCatch(t$result(), error = function(e) e)
+          showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(err)), type = "error", duration = 10)
+          shared_rv$wgcna_power <- NULL
+          if (isTRUE(wgcna_power_drive_active())) {
+            wgcna_power_drive_active(FALSE)
+            ts_drive_job_finish("bulk-wgcna-run_wgcna_power", status = "error",
+                                error = "the power analysis raised — see the app notification")
+          }
+        }
+      })
+      t
+    } else {
+      NULL
+    }
+
+    wgcna_modules_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
+    wgcna_modules_drive_active <- shiny::reactiveVal(FALSE)
+    wgcna_modules_task <- if (!is.null(.wgcna_ext_task_cls) &&
+                              requireNamespace("mirai", quietly = TRUE) &&
+                              exists("ensure_app_daemons", mode = "function")) {
+      t <- .wgcna_ext_task_cls$new(function(vst_mat, power, n_top, deps = .wgcna_deps) {
+        ensure_app_daemons()
+        m <- mirai::mirai(
+          {
+            for (f in deps) if (file.exists(f)) source(f, local = FALSE, encoding = "UTF-8")
+            bulk_wgcna_build_modules(vst_mat, power = power, n_top = n_top)
+          },
+          vst_mat = vst_mat, power = power, n_top = n_top, deps = .wgcna_deps
+        )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(wgcna_modules_handle, m) else m
+      })
+      tryCatch(bslib::bind_task_button(t, "run_wgcna_modules"), error = function(e) NULL)
+      observe({
+        shinyjs::toggle("btn_cancel_wgcna_modules", condition = identical(t$status(), "running"))
+      })
+      observeEvent(input$btn_cancel_wgcna_modules, {
+        if (exists("ts_async_handle_cancel", mode = "function")) ts_async_handle_cancel(wgcna_modules_handle)
+        if (isTRUE(wgcna_modules_drive_active())) {
+          wgcna_modules_drive_active(FALSE)
+          ts_drive_job_finish("bulk-wgcna-run_wgcna_modules", status = "invalid", error = "cancelled by user")
+        }
+        showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
+      })
+      observeEvent(t$status(), {
+        st <- t$status()
+        if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(wgcna_modules_handle))) {
+            return()
+          }
+          tryCatch({
+            .apply_wgcna_modules_result(t$result())
+            if (isTRUE(wgcna_modules_drive_active())) {
+              wgcna_modules_drive_active(FALSE)
+              ts_drive_job_finish("bulk-wgcna-run_wgcna_modules", status = "done")
+            }
+          }, error = function(e) {
+            showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(e)), type = "error", duration = 10)
+            shared_rv$wgcna_modules <- NULL
+            if (isTRUE(wgcna_modules_drive_active())) {
+              wgcna_modules_drive_active(FALSE)
+              ts_drive_job_finish("bulk-wgcna-run_wgcna_modules", status = "error",
+                                  error = "the module construction raised — see the app notification")
+            }
+          })
+        } else if (identical(st, "error")) {
+          err <- tryCatch(t$result(), error = function(e) e)
+          showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(err)), type = "error", duration = 10)
+          shared_rv$wgcna_modules <- NULL
+          if (isTRUE(wgcna_modules_drive_active())) {
+            wgcna_modules_drive_active(FALSE)
+            ts_drive_job_finish("bulk-wgcna-run_wgcna_modules", status = "error",
+                                error = "the module construction raised — see the app notification")
+          }
+        }
+      })
+      t
+    } else {
+      NULL
+    }
+
     observeEvent(drive_trigger_power(), {
-      # ── DECLARE THE JOB OVER (drive job contract, spec §5) ────────────────
-      # Ce jeton est DÉCLARÉ long (pickSoftThreshold est synchrone et long) :
-      # il doit fermer son job sur TOUTE sortie, y compris les `req()` qui
-      # avortent en silence. L'on.exit est enregistré AVANT eux — c'est lui
-      # qui transforme un clic à sec en verdict `invalid` honnête au lieu
-      # d'un `running` sans fin (la panne la plus coûteuse du contrat long).
       outcome <- new.env(parent = emptyenv())
       outcome$v <- "refused"
-      if (isTRUE(ts_drive_job_busy()) &&
-          identical(ts_drive_job_state()$button, "bulk-wgcna-run_wgcna_power")) {
-        # F4 (2026-10-06) : la raison du refus voyage sur le wire.
-        on.exit(ts_drive_job_finish("bulk-wgcna-run_wgcna_power",
-          status = switch(outcome$v, ok = "done", failed = "error", "invalid"),
-          error = if (identical(outcome$v, "failed")) {
-            "the power analysis raised — see the app notification"
-          } else outcome$reason
-        ), add = TRUE)
+      outcome$async <- FALSE
+      drive_busy_here <- isTRUE(ts_drive_job_busy()) &&
+        identical(ts_drive_job_state()$button, "bulk-wgcna-run_wgcna_power")
+      if (drive_busy_here) {
+        on.exit({
+          if (!isTRUE(outcome$async)) {
+            ts_drive_job_finish("bulk-wgcna-run_wgcna_power",
+              status = switch(outcome$v, ok = "done", failed = "error", "invalid"),
+              error = if (identical(outcome$v, "failed")) {
+                "the power analysis raised — see the app notification"
+              } else outcome$reason
+            )
+          }
+        }, add = TRUE)
       }
 
       req(input$run_wgcna_power > 0 || shiny::isolate(drive_counter_power()) > 0)
-      # F4 : un `req()` avorte en silence — la même absence, énoncée, devient
-      # la raison du verdict `invalid` (cf. drive_ready_power, même miroir).
       if (is.null(shiny::isolate(shared_rv$vst_mat))) {
         outcome$reason <- "no VST matrix yet: run step 1 first"
+        return(invisible(NULL))
+      }
+      if (!is.null(wgcna_power_task)) {
+        if (identical(wgcna_power_task$status(), "running")) {
+          outcome$reason <- "power analysis is already running"
+          return(invisible(NULL))
+        }
+        outcome$async <- TRUE
+        if (drive_busy_here) wgcna_power_drive_active(TRUE)
+        wgcna_power_task$invoke(shiny::isolate(shared_rv$vst_mat), input$wgcna_n_genes)
         return(invisible(NULL))
       }
       p <- shiny::Progress$new(); on.exit(p$close(), add = TRUE)
       p$set(message = .tr("Analyse du power (soft-thresholding)..."), value = 0.2)
       tryCatch({
         pw <- bulk_wgcna_pick_power(shared_rv$vst_mat, n_top = input$wgcna_n_genes)
-        shared_rv$wgcna_power <- pw
-        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
-          provenance_append(shared_rv, new_provenance_entry(
-            analysis_id = paste0("bulk-wgcna-power-", format(Sys.time(), "%Y%m%d%H%M%S")),
-            method = pw$provenance$method %||% "WGCNA::pickSoftThreshold",
-            parameters = list(n_genes_used = pw$n_genes_used, chosen_power = pw$chosen$power),
-            dataset = shared_rv$vst_mat
-          ))
-        }
-        # Stockage récapitulatif côté bulk_obj (traçabilité de session).
-        bo <- global_data$bulk_obj
-        if (!is.list(bo$wgcna)) bo$wgcna <- list()
-        bo$wgcna$power <- list(chosen_power = pw$chosen$power,
-                               r2 = pw$chosen$r2, n_genes_used = pw$n_genes_used)
-        bo <- bulk_ensure_provenance(bo)
-        global_data$bulk_obj <- bo
-        if (!isTRUE(pw$chosen$target_reached)) {
-          showNotification(.tr("\u26a0\ufe0f Aucun power n'atteint R2 = 0.80 — le meilleur compromis est retenu (voir sous-titre du graphique)."),
-                           type = "warning", duration = 8)
-        }
-        showNotification(.t_fmt(.tr("\u2713 Power retenu : {p} (R2 = {r})."),
-                                 p = format(pw$chosen$power), r = round(pw$chosen$r2, 3)),
-                         type = "message")
-        nav_select(id = "wgcna_tabs", selected = "wgcna_power_tab", session = session)
+        .apply_wgcna_power_result(pw)
         outcome$v <- "ok"
       }, error = function(e) {
         showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(e)),
@@ -307,31 +500,26 @@ mod_bulk_wgcna_output_ui <- function(id) {
     })
 
     # ── Étape 2 : modules + traits ───────────────────────────────────────
-    # ⚠️ PRÉREQUIS DÉCLARÉ : cette étape consomme `shared_rv$wgcna_power`
-    # (l'étape 1). Sans étape 1, le dispatch est refusé par la garde de
-    # readiness AVANT tout feu ; si l'état change entre le dispatch et le
-    # battement (fenêtre TOCTOU), l'on.exit du contrat long transforme le
-    # `req()` avorté en verdict `invalid` — jamais un `running` sans fin.
     observeEvent(drive_trigger_modules(), {
-      # ── DECLARE THE JOB OVER (drive job contract, spec §5) ────────────────
-      # Même contrat que l'observateur du power ci-dessus : blockwiseModules
-      # est synchrone et long, le job doit être fermé sur TOUTE sortie.
       outcome <- new.env(parent = emptyenv())
       outcome$v <- "refused"
-      if (isTRUE(ts_drive_job_busy()) &&
-          identical(ts_drive_job_state()$button, "bulk-wgcna-run_wgcna_modules")) {
-        # F4 (2026-10-06) : la raison du refus voyage sur le wire.
-        on.exit(ts_drive_job_finish("bulk-wgcna-run_wgcna_modules",
-          status = switch(outcome$v, ok = "done", failed = "error", "invalid"),
-          error = if (identical(outcome$v, "failed")) {
-            "the module construction raised — see the app notification"
-          } else outcome$reason
-        ), add = TRUE)
+      outcome$async <- FALSE
+      drive_busy_here <- isTRUE(ts_drive_job_busy()) &&
+        identical(ts_drive_job_state()$button, "bulk-wgcna-run_wgcna_modules")
+      if (drive_busy_here) {
+        on.exit({
+          if (!isTRUE(outcome$async)) {
+            ts_drive_job_finish("bulk-wgcna-run_wgcna_modules",
+              status = switch(outcome$v, ok = "done", failed = "error", "invalid"),
+              error = if (identical(outcome$v, "failed")) {
+                "the module construction raised — see the app notification"
+              } else outcome$reason
+            )
+          }
+        }, add = TRUE)
       }
 
       req(input$run_wgcna_modules > 0 || shiny::isolate(drive_counter_modules()) > 0)
-      # F4 : les prérequis de l'étape 2, énoncés (miroir de drive_ready_modules)
-      # au lieu d'un `req()` muet — le verdict `invalid` dit alors POURQUOI.
       if (is.null(shiny::isolate(shared_rv$vst_mat)) ||
           is.null(shiny::isolate(shared_rv$wgcna_power))) {
         outcome$reason <- "needs step 1: a VST matrix and the power result; run the power step first"
@@ -340,29 +528,22 @@ mod_bulk_wgcna_output_ui <- function(id) {
       power <- if (!is.na(input$wgcna_power_override) && !is.null(input$wgcna_power_override)) {
         input$wgcna_power_override
       } else shared_rv$wgcna_power$chosen$power
+      if (!is.null(wgcna_modules_task)) {
+        if (identical(wgcna_modules_task$status(), "running")) {
+          outcome$reason <- "module construction is already running"
+          return(invisible(NULL))
+        }
+        outcome$async <- TRUE
+        if (drive_busy_here) wgcna_modules_drive_active(TRUE)
+        wgcna_modules_task$invoke(shiny::isolate(shared_rv$vst_mat), power, input$wgcna_n_genes)
+        return(invisible(NULL))
+      }
       p <- shiny::Progress$new(); on.exit(p$close(), add = TRUE)
       p$set(message = .tr("Construction des modules (blockwiseModules)..."), value = 0.2)
       tryCatch({
         md <- bulk_wgcna_build_modules(shared_rv$vst_mat, power = power,
                                        n_top = input$wgcna_n_genes)
-        shared_rv$wgcna_modules <- md
-        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
-          provenance_append(shared_rv, new_provenance_entry(
-            analysis_id = paste0("bulk-wgcna-modules-", format(Sys.time(), "%Y%m%d%H%M%S")),
-            method = md$provenance$method %||% "WGCNA::blockwiseModules",
-            parameters = list(power = md$power, n_modules = md$n_modules, n_genes_used = md$n_genes_used),
-            dataset = shared_rv$vst_mat
-          ))
-        }
-        bo <- global_data$bulk_obj
-        if (!is.list(bo$wgcna)) bo$wgcna <- list()
-        bo$wgcna$modules <- list(power = md$power, n_modules = md$n_modules,
-                                 module_sizes = as.list(md$module_sizes))
-        bo <- bulk_ensure_provenance(bo)
-        global_data$bulk_obj <- bo
-        showNotification(.t_fmt(.tr("\u2713 {k} modules d\u00e9tect\u00e9s."),
-                                 k = md$n_modules), type = "message")
-        nav_select(id = "wgcna_tabs", selected = "wgcna_trait_tab", session = session)
+        .apply_wgcna_modules_result(md)
         outcome$v <- "ok"
       }, error = function(e) {
         showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(e)),

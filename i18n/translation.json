@@ -15516,6 +15516,26 @@
     {
       "fr": "Calcul annulé.",
       "en": "Computation cancelled."
+    },
+    {
+      "fr": "Pyramide OME-NGFF / OpenSeadragon (BK-09)",
+      "en": "OME-NGFF / OpenSeadragon Pyramid (BK-09)"
+    },
+    {
+      "fr": "Dossier OME-NGFF (.zarr)",
+      "en": "OME-NGFF directory (.zarr)"
+    },
+    {
+      "fr": "Taille de tuile (px)",
+      "en": "Tile size (px)"
+    },
+    {
+      "fr": "Générer config OpenSeadragon",
+      "en": "Build OpenSeadragon config"
+    },
+    {
+      "fr": "Veuillez indiquer un dossier OME-NGFF (.zarr).",
+      "en": "Please provide an OME-NGFF (.zarr) directory."
     }
   ]
 }
