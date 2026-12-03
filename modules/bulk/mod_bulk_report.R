@@ -190,7 +190,12 @@ mod_bulk_report_ui <- function(id) {
     conditionalPanel(condition = "input.report_format != 'pdf'", ns = ns,
       checkboxInput(ns("report_interactive"),
                     i18n$t("Graphiques interactifs (PCA, Volcano, MA individuel) — HTML uniquement"), value = TRUE)),
-    div(class = "small text-muted", i18n$t("Le PDF requiert LaTeX (tinytex::install_tinytex()).")),
+    div(class = "small text-muted",
+        if (exists("ts_latex_pdf_available", mode = "function") && ts_latex_pdf_available()) {
+          i18n$t("\u2705 LaTeX d\u00e9tect\u00e9 \u2014 export PDF pr\u00eat.")
+        } else {
+          i18n$t("Le PDF requiert LaTeX (tinytex::install_tinytex()).")
+        }),
 
     downloadButton(ns("dl_report"), i18n$t("📄 Générer le Rapport"),
                    class = "btn-dark w-100 mt-2"),

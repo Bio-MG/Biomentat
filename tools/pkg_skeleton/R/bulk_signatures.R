@@ -435,3 +435,51 @@ score_cmap_connectivity <- function(de_stats, signatures_pack, top_k = 150L) {
   )
 }
 
+#' Pack integre de signatures de perturbateurs de reference (hors-ligne)
+#'
+#' Fournit un jeu de 12 signatures consensus (medicaments / modulateurs de voies)
+#' pret a l'emploi pour le scoreur CMAP hors-ligne lorsqu'aucun fichier externe
+#' n'est fourni.
+#'
+#' @return Liste de signatures compatible avec `score_cmap_connectivity()`.
+.cmap_builtin_perturbagen_pack <- function() {
+  list(
+    list(id = "Dexamethasone", target = "NR3C1", moa = "Glucocorticoid receptor agonist",
+         up = c("FKBP5", "TSC22D3", "DUSP1", "PER1", "SGK1", "ERRFI1", "ZBTB16", "NFKBIA", "CEBPD", "KLF9", "DDIT4", "PDK4"),
+         down = c("IL6", "IL1B", "TNF", "CCL2", "CXCL8", "PTGS2", "MMP1", "MMP3", "VCAM1", "ICAM1", "SELE", "NFKB1")),
+    list(id = "Sirolimus (Rapamycin)", target = "MTOR", moa = "mTOR inhibitor",
+         up = c("DDIT4", "SQSTM1", "MAP1LC3B", "BECN1", "ULK1", "FOXO3", "CDKN1B", "SESN2", "TXNIP", "GABARAPL1"),
+         down = c("MYC", "CCND1", "CDK4", "EIF4EBP1", "RPS6KB1", "HIF1A", "VEGFA", "LDHA", "HK2", "FASN")),
+    list(id = "Vorinostat (SAHA)", target = "HDAC1/2/3/6", moa = "HDAC inhibitor",
+         up = c("CDKN1A", "GADD45A", "BTG2", "TXNIP", "RHOB", "HIST1H1C", "DDIT3", "PMAIP1", "BAX", "FAS"),
+         down = c("MYC", "CCNA2", "CCNB1", "CDK1", "AURKA", "BIRC5", "TOP2A", "TYMS", "E2F1", "EZH2")),
+    list(id = "Metformin", target = "PRKAA1 / Complex I", moa = "AMPK activator",
+         up = c("PRKAA1", "DDIT4", "SESN2", "PPARGC1A", "FOXO3", "TXNIP", "GDF15", "ATF4", "SLC2A4", "CDKN1A"),
+         down = c("SREBF1", "FASN", "ACACA", "SCD", "HMGCR", "MTOR", "CCND1", "MYC", "IL6", "NFKB1")),
+    list(id = "Bortezomib", target = "PSMB5", moa = "Proteasome inhibitor",
+         up = c("HSPA1A", "HSPA1B", "HSP90AA1", "DNAJB1", "DDIT3", "ATF3", "ATF4", "PMAIP1", "CDKN1A", "HMOX1", "SQSTM1"),
+         down = c("MYC", "CCND1", "NFKBIA", "BCL2", "BIRC5", "TOP2A", "MKI67", "CDK1", "PCNA", "MCM2")),
+    list(id = "Doxorubicin", target = "TOP2A", moa = "Topoisomerase II inhibitor / DNA damage",
+         up = c("CDKN1A", "MDM2", "GADD45A", "BAX", "BBC3", "PMAIP1", "FAS", "TP53I3", "BTG2", "DDB2", "RRM2B"),
+         down = c("TOP2A", "BIRC5", "CCNB1", "CDK1", "MKI67", "AURKB", "PLK1", "E2F1", "CDC20", "CENPA")),
+    list(id = "Tamoxifen", target = "ESR1", moa = "Estrogen receptor modulator",
+         up = c("CDKN1A", "CDKN1B", "BTG2", "GADD45A", "FOXO3", "TGFB1", "KLF4", "NFKBIA"),
+         down = c("TFF1", "GREB1", "PGR", "ESR1", "CCND1", "MYC", "E2F1", "MKI67", "TOP2A", "BIRC5")),
+    list(id = "Imatinib", target = "ABL1 / KIT / PDGFR", moa = "Tyrosine kinase inhibitor",
+         up = c("CDKN1B", "FOXO3", "BCL2L11", "GADD45A", "DUSP1", "KLF4", "ID2"),
+         down = c("MYC", "CCND1", "STAT5A", "BIRC5", "MCL1", "BCL2L1", "CDK4", "TYMS", "HK2", "SLC2A1")),
+    list(id = "Gefitinib", target = "EGFR", moa = "EGFR tyrosine kinase inhibitor",
+         up = c("CDKN1B", "FOXO3", "DUSP6", "ERRFI1", "BCL2L11", "CDH1", "KRT19"),
+         down = c("MYC", "CCND1", "FOS", "JUN", "EGR1", "DUSP4", "VEGFA", "MMP9", "SNAI2", "VIM")),
+    list(id = "LY-294002", target = "PIK3CA/B/D", moa = "PI3K inhibitor",
+         up = c("FOXO1", "FOXO3", "CDKN1B", "BCL2L11", "TXNIP", "SOD2", "CAT", "GADD45A"),
+         down = c("AKT1", "CCND1", "MYC", "SLC2A1", "HK2", "LDHA", "VEGFA", "BIRC5", "MCL1", "MDM2")),
+    list(id = "IFNA2 / IFN-I", target = "IFNAR1/2", moa = "Type I Interferon agonist",
+         up = c("ISG15", "MX1", "OAS1", "IFIT1", "IFIT3", "STAT1", "IRF7", "IFI44L", "CXCL10", "RSAD2", "BST2", "B2M"),
+         down = c("CCND1", "MYC", "TOP2A", "MKI67", "CDK1", "E2F1", "FASN", "SREBF1")),
+    list(id = "TNF / NF-kB stimulus", target = "TNFRSF1A", moa = "Pro-inflammatory NF-kB activator",
+         up = c("NFKBIA", "TNFAIP3", "CCL2", "CXCL8", "IL6", "ICAM1", "VCAM1", "SELE", "PTGS2", "MMP9", "RELB", "BIRC3"),
+         down = c("CDH1", "PPARG", "KLF4", "FOXO1", "ID1", "BMP4", "IGF1", "COL1A1"))
+  )
+}
+

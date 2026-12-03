@@ -15380,6 +15380,30 @@
     {
       "fr": "Omics générique (limma / Welch t)",
       "en": "Generic omics (limma / Welch t)"
+    },
+    {
+      "fr": "✅ LaTeX détecté — export PDF prêt.",
+      "en": "✅ LaTeX detected — PDF export ready."
+    },
+    {
+      "fr": "✅ LaTeX détecté sur cette machine — export PDF prêt.",
+      "en": "✅ LaTeX detected on this machine — PDF export ready."
+    },
+    {
+      "fr": "Pack signatures perturbateurs (.rds / .csv — optionnel, pack intégré actif par défaut)",
+      "en": "Perturbagen signature pack (.rds / .csv — optional, built-in pack active by default)"
+    },
+    {
+      "fr": "Panneau",
+      "en": "Panel"
+    },
+    {
+      "fr": "Prêt : pack intégré Biomentat (12 perturbateurs) auto-sélectionné (ou importez un pack .rds/.csv).",
+      "en": "Ready: built-in Biomentat pack (12 perturbagens) auto-selected (or upload a .rds/.csv pack)."
+    },
+    {
+      "fr": "Scoreur hors-ligne par rang KS comparant le contraste DE actif au pack intégré Biomentat (12 perturbateurs) ou à un pack local importé.",
+      "en": "Offline KS rank-based scorer comparing the active DE contrast against the built-in Biomentat pack (12 perturbagens) or an uploaded local pack."
     }
   ]
 }

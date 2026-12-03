@@ -964,6 +964,15 @@ mod_import_spatial_server <- function(id, global_data) {
       })
     }
 
+    .sc_entry_path <- function(e) {
+      if (!is.list(e)) return("")
+      f <- e[["paths"]][["file"]]
+      if (is.character(f) && length(f) == 1L && !is.na(f) && nzchar(f)) return(f)
+      d <- e[["paths"]][["dir"]]
+      if (is.character(d) && length(d) == 1L && !is.na(d) && nzchar(d)) return(d)
+      ""
+    }
+
     observeEvent(input$btn_scan_shared_ref_ds, {
       if (!exists("ts_sc_dataset_dir_scan", mode = "function")) {
         showNotification(.tr("Scanner SC indisponible."), type = "warning")
@@ -971,7 +980,9 @@ mod_import_spatial_server <- function(id, global_data) {
       }
       sc_dir <- if (exists("ts_datasets_dir", mode = "function")) ts_datasets_dir(modality = "sc") else NULL
       sc_res <- tryCatch(ts_sc_dataset_dir_scan(datasets_dir = sc_dir), error = function(e) list())
-      valid_res <- sc_res[vapply(sc_res, function(e) identical(e$status, "valid") && nzchar(e$path %||% ""), logical(1))]
+      valid_res <- sc_res[vapply(sc_res, function(e) {
+        identical(e[["status"]], "valid") && nzchar(.sc_entry_path(e))
+      }, logical(1))]
       shared_ref_ds_rv(valid_res)
       if (!length(valid_res)) {
         showNotification(.tr("Aucune référence SC valide trouvée dans les dossiers scRNA-seq."), type = "warning", duration = 5)
@@ -997,14 +1008,18 @@ mod_import_spatial_server <- function(id, global_data) {
       ds <- shared_ref_ds_rv()
       sel <- input$shared_ref_ds_select %||% ""
       req(length(ds) > 0L, nzchar(sel), sel %in% names(ds))
-      .load_shared_ref_path(ds[[sel]]$path, source_label = sel)
+      p <- .sc_entry_path(ds[[sel]])
+      req(nzchar(p))
+      .load_shared_ref_path(p, source_label = sel)
     })
 
     observeEvent(input$btn_use_active_sc_ref, {
       obj <- global_data$sc_obj
       if (is.null(obj) || !inherits(obj, "Seurat")) {
-        showNotification(.tr("Aucun objet Single-Cell actif en mémoire — importez un jeu SC ou scannez les références."),
-                         type = "warning", duration = 5)
+        msg <- .tr("Aucun objet Single-Cell actif en mémoire — importez un jeu SC ou scannez les références.")
+        shared_ref_state$status  <- "error"
+        shared_ref_state$message <- msg
+        showNotification(msg, type = "warning", duration = 5)
         return()
       }
       .set_shared_ref_obj(obj, source_label = "Active SC object")

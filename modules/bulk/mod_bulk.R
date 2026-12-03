@@ -240,8 +240,10 @@ mod_bulk_ui <- function(id) {
         # Sa fonction (ouvrir le panneau sidebar correspondant) vit désormais
         # dans le bouton icône du fil d'Ariane (input `sync_sidebar_step`,
         # observateur inchangé). Header ≈ 215 px → ≈ 85 px.
-        header = div(
-          style = "overflow:visible;flex-shrink:0;",
+        header = bslib::card_body(
+          fill = FALSE,
+          class = "p-0 m-0",
+          style = "overflow:visible;flex:0 0 auto;margin-top:0;margin-bottom:0;",
           mod_bulk_de_contrast_bar_ui(ns("de")),
           uiOutput(ns("active_step_breadcrumb_ui")),
           uiOutput(ns("bulk_signatures_guard_ui"))
@@ -502,10 +504,11 @@ mod_bulk_server <- function(id, global_data) {
         ),
         div(
           class = "d-flex align-items-center gap-1 flex-shrink-0",
-          actionLink(session$ns("sync_sidebar_step"), label = NULL,
-                     icon = icon("arrows-rotate"),
+          actionLink(session$ns("sync_sidebar_step"),
+                     label = span(class = "small", .tr("Panneau")),
+                     icon = icon("sliders"),
                      title = .tr("Ouvrir cette \u00e9tape dans la barre lat\u00e9rale"),
-                     class = "btn btn-sm btn-outline-secondary border-0 py-0 px-2 text-body"),
+                     class = "btn btn-sm btn-outline-secondary py-0 px-2 text-body"),
           actionButton(session$ns("btn_prev_step"), NULL, icon = icon("chevron-left"),
                        class = paste("btn-sm btn-outline-secondary py-0 px-2",
                                      if (idx <= 1L) "disabled")),

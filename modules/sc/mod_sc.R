@@ -1167,7 +1167,12 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                 selected = "html"),
               conditionalPanel(condition = "input.report_format != 'pdf'", ns = ns,
                 checkboxInput(ns("report_interactive"), i18n$t("Graphiques interactifs (HTML)"), value = TRUE)),
-              div(class = "small text-muted", i18n$t("PDF requiert tinytex::install_tinytex().")),
+              div(class = "small text-muted",
+                  if (exists("ts_latex_pdf_available", mode = "function") && ts_latex_pdf_available()) {
+                    i18n$t("\u2705 LaTeX d\u00e9tect\u00e9 \u2014 export PDF pr\u00eat.")
+                  } else {
+                    i18n$t("PDF requiert tinytex::install_tinytex().")
+                  }),
               downloadButton(ns("dl_report"), i18n$t("📄 Générer le Rapport"), class = "btn-dark w-100 mt-2"),
               hr(),
               div(class = "alert alert-light", style = "font-size:0.82em;border-left:3px solid #18BC9C;",

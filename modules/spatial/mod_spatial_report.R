@@ -63,7 +63,11 @@ mod_spatial_report_controls_ui <- function(id) {
       checkboxGroupInput(ns("formats"), i18n$t("Format(s) de sortie"),
                          choices = c("HTML" = "html", "PDF" = "pdf"), selected = "html"),
       div(class = "text-muted", style = "font-size:0.8rem;",
-          i18n$t("PDF nécessite une distribution LaTeX (ex: tinytex::install_tinytex()) sur la machine qui heberge l'app -- en son absence le rendu PDF echoue proprement avec un message clair (notification), sans bloquer un eventuel export HTML demande en parallele.")),
+          if (exists("ts_latex_pdf_available", mode = "function") && ts_latex_pdf_available()) {
+            i18n$t("\u2705 LaTeX d\u00e9tect\u00e9 sur cette machine \u2014 export PDF pr\u00eat.")
+          } else {
+            i18n$t("PDF nécessite une distribution LaTeX (ex: tinytex::install_tinytex()) sur la machine qui heberge l'app -- en son absence le rendu PDF echoue proprement avec un message clair (notification), sans bloquer un eventuel export HTML demande en parallele.")
+          }),
 
       downloadButton(ns("dl_report"), i18n$t("\U0001f4c4 G\u00e9n\u00e9rer le Rapport"), class = "btn-success w-100 mt-2"),
       div(class = "small text-muted mt-1", textOutput(ns("report_status")))

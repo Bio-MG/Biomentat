@@ -329,3 +329,17 @@ ts_require_online <- function(egress_id, detail = NULL) {
   )
   stop(errorCondition(msg, class = "biomentat_offline_error", egress_id = egress_id))
 }
+
+#' Detecte si un compilateur LaTeX (TinyTeX ou MiKTeX/TeX Live) est disponible
+#' pour l'export PDF RMarkdown/Quarto.
+#' @return Logique scalaire (`TRUE` si `pdflatex`, `xelatex`, `lualatex` ou
+#'   `tinytex::is_tinytex()` est disponible).
+#' @export
+ts_latex_pdf_available <- function() {
+  if (any(nzchar(Sys.which(c("pdflatex", "xelatex", "lualatex"))))) return(TRUE)
+  if (requireNamespace("tinytex", quietly = TRUE)) {
+    ok <- tryCatch(isTRUE(tinytex::is_tinytex()), error = function(e) FALSE)
+    if (ok) return(TRUE)
+  }
+  FALSE
+}

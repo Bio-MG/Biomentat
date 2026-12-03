@@ -316,9 +316,9 @@ mod_bulk_signatures_output_ui <- function(id) {
           i18n$t("Connectivité CMAP (hors-ligne)"),
           value = "sig_cmap_tab",
           div(class = "small text-muted mt-2 mb-2",
-              i18n$t("Scoreur hors-ligne par rang KS comparant le contraste DE actif à un pack local de signatures perturbateurs.")),
+              i18n$t("Scoreur hors-ligne par rang KS comparant le contraste DE actif au pack intégré Biomentat (12 perturbateurs) ou à un pack local importé.")),
           fluidRow(
-            column(7, fileInput(ns("cmap_pack_file"), i18n$t("Pack signatures perturbateurs (.rds / .csv)"),
+            column(7, fileInput(ns("cmap_pack_file"), i18n$t("Pack signatures perturbateurs (.rds / .csv — optionnel, pack intégré actif par défaut)"),
                                 accept = c(".rds", ".RDS", ".csv", ".tsv"),
                                 buttonLabel = i18n$t("Parcourir..."))),
             column(3, numericInput(ns("cmap_top_k"), i18n$t("Top K gènes"),
@@ -579,7 +579,7 @@ mod_bulk_signatures_server <- function(id, global_data, shared_rv) {
     # 3778) — TOUTE session naissait dégradée. isolate() à l'init : lecture
     # sûre, texte initial inchangé.
     cmap_res_rv <- reactiveVal(NULL)
-    cmap_status_rv <- reactiveVal(shiny::isolate(.tr("En attente : lancez une analyse DE puis chargez un pack CMAP local.")))
+    cmap_status_rv <- reactiveVal(shiny::isolate(.tr("Prêt : pack intégré Biomentat (12 perturbateurs) auto-sélectionné (ou importez un pack .rds/.csv).")))
 
     output$cmap_status <- renderText({
       global_data$language
@@ -599,23 +599,28 @@ mod_bulk_signatures_server <- function(id, global_data, shared_rv) {
         return()
       }
       f_info <- input$cmap_pack_file
-      if (is.null(f_info) || is.null(f_info$datapath) || !file.exists(f_info$datapath)) {
+      pack_label <- "Pack intégré Biomentat"
+      if (!is.null(f_info) && !is.null(f_info$datapath) && file.exists(f_info$datapath)) {
+        pack_label <- f_info$name %||% "pack local"
+        pack <- tryCatch({
+          if (grepl("\\.rds$", f_info$name %||% "", ignore.case = TRUE)) {
+            readRDS(f_info$datapath)
+          } else if (grepl("\\.tsv$", f_info$name %||% "", ignore.case = TRUE)) {
+            utils::read.delim(f_info$datapath, stringsAsFactors = FALSE)
+          } else {
+            utils::read.csv(f_info$datapath, stringsAsFactors = FALSE)
+          }
+        }, error = function(e) e)
+        if (inherits(pack, "error")) {
+          showNotification(conditionMessage(pack), type = "error", duration = 8)
+          cmap_status_rv(conditionMessage(pack))
+          return()
+        }
+      } else if (exists(".cmap_builtin_perturbagen_pack", mode = "function")) {
+        pack <- .cmap_builtin_perturbagen_pack()
+      } else {
         showNotification(.tr("Chargez d'abord un fichier pack CMAP local."),
                          type = "warning", duration = 6)
-        return()
-      }
-      pack <- tryCatch({
-        if (grepl("\\.rds$", f_info$name %||% "", ignore.case = TRUE)) {
-          readRDS(f_info$datapath)
-        } else if (grepl("\\.tsv$", f_info$name %||% "", ignore.case = TRUE)) {
-          utils::read.delim(f_info$datapath, stringsAsFactors = FALSE)
-        } else {
-          utils::read.csv(f_info$datapath, stringsAsFactors = FALSE)
-        }
-      }, error = function(e) e)
-      if (inherits(pack, "error")) {
-        showNotification(conditionMessage(pack), type = "error", duration = 8)
-        cmap_status_rv(conditionMessage(pack))
         return()
       }
       if (!any(c("stat", "t", "logFC", "score") %in% colnames(de_df)) &&
