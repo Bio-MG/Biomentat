@@ -15536,6 +15536,14 @@
     {
       "fr": "Veuillez indiquer un dossier OME-NGFF (.zarr).",
       "en": "Please provide an OME-NGFF (.zarr) directory."
+    },
+    {
+      "fr": "📦 Session & Objets",
+      "en": "📦 Session & Objects"
+    },
+    {
+      "fr": "⚙️ Paramètres & Workflow",
+      "en": "⚙️ Settings & Workflow"
     }
   ]
 }

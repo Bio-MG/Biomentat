@@ -618,8 +618,9 @@ ui_static <- page_navbar(
     
     title = i18n$t("Système"),
     
-    width = 250,
+    width = 270,
     
+    # ── Top Compact Status Bar (Language · RAM · Notifications) ────────────────
     # ── i18n (Phase 1): language selector ────────────────────────────────────
     # VALUES ("fr"/"en") are the contract — server logic keys off them.
     # DISPLAY names are endonyms (each language in its own name) and are
@@ -637,200 +638,119 @@ ui_static <- page_navbar(
                   selected = I18N_DEFAULT_LANG, width = "100%")
     } else NULL,
 
-    # ── Chantier 6 (fix 2026-11-08) : lifecycle des notifications ───────────
-    # Mesuré (REPORT_BULK) : 286/411 showNotification sont persistants (sans
-    # duration) -> la pile accumule des heures d'historique. Deux niveaux :
-    # (1) auto-expire côté client à 15 s (script dans header=, ne touche AUCUN
-    # des 411 sites : les persistantes ont un bouton close que le timer
-    # clique ; les auto-expirantes se ferment seules avant) ; (2) bouton
-    # « Tout effacer » (onclick pur client, aucun aller-retour serveur).
-    actionButton("clear_notifications",
-                 label = i18n$t("🧹 Tout effacer les notifications"),
-                 class = "btn btn-outline-secondary btn-sm w-100",
-                 onclick = paste(
-                   "document.querySelectorAll",
-                   "('#shiny-notification-panel .shiny-notification-close')",
-                   ".forEach(function(b){b.click()});", sep = "")),
-    
-    # ── AGENT CONTROL (MCP / Live Control) ───────────────────────────────────
-    # The drive protocol used to be ONE-WAY: only an external agent could arm a
-    # session, so a human had no way to tell whether an agent was in control.
-    # MEASURED (2026-10-24): the operator could not see the drive at all — the
-    # handshake named a dead pid, the serving process never heartbeated, and
-    # `arm.json` held a token nobody owned. This panel is the human's side of
-    # `arm.json`: it always shows the state, and lets the operator hand control
-    # over (or take it back) without touching a file.
-    #
-    # Gated at BUILD time on the same predicate that keeps production inert
-    # (`ts_drive_interactive()`): a deployed app can never be armed, so a
-    # permanent grey line there would advertise a capability that does not
-    # exist — and the spec requires the UI to be unchanged when the protocol is
-    # off. Dev/`Run App` sessions get the panel; production gets nothing.
-    if (isTRUE(ts_drive_interactive())) tagList(
-      hr(),
-      h6(i18n$t("Contrôle agent (MCP)"), style = "font-weight: bold;"),
-      uiOutput("drive_control_ui"),
-      # DSTV-3 (C2, fiche :83-85) : la ligne d'activité du pilote —
-      # « Agent : module X — action A — il y a Ns ». Abonnée au CHANGEMENT DE
-      # HASH de state.json (un événement par écriture réelle, jamais au tick :
-      # zéro churn, même discipline que le badge ci-dessus). Hors headless
-      # uniquement (C3 — la porte vit dans le renderUI, pas ici).
-      uiOutput("drive_activity_line")
-    ) else NULL,
-    
-    
-    
-    h6(i18n$t("Mémoire Utilisée"), style = "font-weight: bold;"),
-    
-    textOutput("mem_usage"),
-    
-    actionButton("gc_btn", i18n$t("🧹 Nettoyer RAM"), 
-                 
-                 class = "btn-xs btn-outline-secondary w-100 mt-2"),
-    
-    
-    
-    hr(),
+    div(
+      class = "p-2 rounded border bg-body-tertiary mb-2",
+      div(
+        class = "d-flex justify-content-between align-items-center mb-1",
+        span(class = "small fw-bold", i18n$t("Mémoire Utilisée")),
+        span(class = "small text-muted", textOutput("mem_usage", inline = TRUE))
+      ),
+      actionButton("gc_btn", i18n$t("🧹 Nettoyer RAM"),
+                   class = "btn-xs btn-outline-secondary w-100"),
+      # ── Chantier 6 (fix 2026-11-08) : lifecycle des notifications ─────────
+      actionButton("clear_notifications",
+                   label = i18n$t("🧹 Tout effacer les notifications"),
+                   class = "btn btn-outline-secondary btn-xs w-100 mt-1",
+                   onclick = paste(
+                     "document.querySelectorAll",
+                     "('#shiny-notification-panel .shiny-notification-close')",
+                     ".forEach(function(b){b.click()});", sep = ""))
+    ),
 
-    # P3-ÉTAPE 1 (proposal PROPOSAL_UX_UI_HARMONISATION_WORKFLOW_2026-11-15,
-    # arbitrage opérateur) : NOUVELLE SECTION « Paramètres » — regroupe les
-    # réglages d'exécution (RAM) et l'activation des checkpoints (déménagés
-    # de la section Session) ; accueillera aussi le mode d'affichage du
-    # workflow (P1, étape 3). Les ids des inputs sont INTACTS
-    # (ram_future_gb / ram_upload_gb / apply_ram_settings / session_ckpt) —
-    # le déplacement est purement positionnel (tests ASR : montage
-    # source-level, insensible à la position).
-    h6(i18n$t("\u2699\ufe0f Param\u00e8tres"), style = "font-weight: bold;"),
+    # ── Accordion sections (Session & Objets open by default) ────────────────
+    {
+      .sys_panels <- list(
+        bslib::accordion_panel(
+          title = i18n$t("📦 Session & Objets"),
+          value = "session_objects",
+          h6(i18n$t("Objets Chargés"), class = "small fw-bold text-uppercase text-muted mb-1"),
+          uiOutput("global_status_panel"),
+          hr(class = "my-2"),
+          h6(i18n$t("Session"), class = "small fw-bold text-uppercase text-muted mb-1"),
+          downloadButton("save_session_btn", i18n$t("💾 Sauvegarder Session"),
+                         class = "btn-sm btn-outline-primary w-100"),
+          # Lane 3 (2026-11-14) : poids estimé du snapshot AVANT écriture
+          div(class = "small text-muted mt-1", textOutput("save_session_weight")),
+          fileInput("load_session_file", i18n$t("📂 Charger Session (.rds)"),
+                    accept = c(".rds", ".rda", ".RData"), width = "100%",
+                    buttonLabel = i18n$t("Parcourir...")),
+          div(class = "small text-muted", style = "font-size:0.75rem;",
+              i18n$t("La sauvegarde capture l'ensemble des données chargées (Single-Cell, Bulk, Spatial) —"),
+              " ",
+              i18n$t("elle est déclenchée uniquement par ce bouton, jamais automatiquement. Pour le Spatial,"),
+              " ",
+              i18n$t("seul le \"sketch\" (échantillon RAM) est garanti portable : les données BPCells sur"),
+              " ",
+              i18n$t("disque doivent rester disponibles au même chemin pour relancer clustering/deconvolution.")),
+          # P3-ÉTAPE 1 : « Purger » = l'INVERSE du « Charger »
+          actionButton("purge_data_btn", i18n$t("\U0001F9F9 Purger les donn\u00e9es charg\u00e9es"),
+                       class = "btn-sm btn-outline-danger w-100 mt-2"),
+          div(class = "small text-muted", style = "font-size:0.75rem; margin-top:2px;",
+              i18n$t("L'inverse du chargement : efface les jeux et les résultats dérivés — les réglages (RAM, checkpoints, langue) sont conservés."))
+        ),
+        bslib::accordion_panel(
+          title = i18n$t("⚙️ Paramètres & Workflow"),
+          value = "params_workflow",
+          # P1-ÉTAPE 3 : mode d'affichage du workflow latéral
+          div(class = "small text-muted", style = "font-size:0.75rem;",
+              i18n$t("Affichage du workflow latéral :")),
+          radioButtons("workflow_display_mode", NULL,
+                       choiceNames = list(
+                         i18n$t("Spécialisé — une seule étape à la fois"),
+                         i18n$t("Complet — toutes les étapes empilées")),
+                       choiceValues = c("specialise", "complet"),
+                       selected = "specialise"),
+          hr(class = "my-2"),
+          div(class = "small text-muted", style = "font-size:0.75rem;",
+              i18n$t("Bulk n'est presque jamais limité par la RAM (matrices de quelques Mo)."),
+              " ",
+              i18n$t("La pression vient surtout du Single-Cell/Spatial (objets Seurat volumineux) —"),
+              " ",
+              i18n$t("ajustez ici si vous travaillez avec de très gros jeux de données.")),
+          numericInput("ram_future_gb", i18n$t("Limite mémoire par tâche parallèle (Go)"),
+                       value = 10, min = 1, max = 64, step = 1),
+          numericInput("ram_upload_gb", i18n$t("Taille maximale d'upload (Go)"),
+                       value = 5, min = 1, max = 50, step = 1),
+          actionButton("apply_ram_settings", i18n$t("Appliquer"),
+                       class = "btn-sm btn-outline-primary w-100"),
+          hr(class = "my-2"),
+          # ASR-3 (O29) — checkpoints de session
+          mod_session_checkpoint_ui("session_ckpt")
+        )
+      )
+      # ── AGENT CONTROL (MCP / Live Control) ─────────────────────────────────
+      if (isTRUE(ts_drive_interactive())) {
+        .sys_panels <- c(.sys_panels, list(
+          bslib::accordion_panel(
+            title = i18n$t("Contrôle agent (MCP)"),
+            value = "mcp_control",
+            uiOutput("drive_control_ui"),
+            uiOutput("drive_activity_line")
+          )
+        ))
+      }
+      do.call(
+        bslib::accordion,
+        c(list(
+          id = "sidebar_sys_accordion",
+          open = "session_objects",
+          multiple = TRUE,
+          class = "accordion-flush border-top border-bottom my-2"
+        ), .sys_panels)
+      )
+    },
 
-    # P1-ÉTAPE 3 (proposal 2026-11-15, arbitrage opérateur : « défaut =
-    # specialize ») : mode d'affichage du workflow latéral. SPÉCIALISÉ =
-    # l'ancien Spatial — « si je clique déconvolution, il n'ouvre QUE
-    # déconvolution » (les autres étapes sont masquées ; navigation par les
-    # onglets de résultats + barre de synchro). COMPLET = statu quo option A
-    # (pile complète + scroll indépendant + bande sticky). Le paramètre vit
-    # dans global_data (sérialisé avec la session) ; les modules Spatial/
-    # Bulk/SC consomment la valeur — mécanique par sélecteurs CSS sur les
-    # .accordion-item[data-value] (AUCUN id/value changé — garde drive).
-    div(class = "small text-muted", style = "font-size:0.75rem;",
-        i18n$t("Affichage du workflow latéral :")),
-    # FIX i18n (2026-11-22, relevé opérateur « i18n not trad ») : ces 3 chaînes
-    # passaient par .tr_plain (span STRIPPÉ) → invisibles au shim JS update_lang
-    # et jamais traduites en EN (spans sans data-key, mesuré DOM). En contexte
-    # HTML le pattern correct pour des radios est choiceNames=list(tag,...) —
-    # qui ACCEPTE des tags (la contrainte boot33 « c(tag,tag) » ne visait que
-    # le canal choices=setNames()). Les EN existent déjà dans translation.json.
-    radioButtons("workflow_display_mode", NULL,
-                 choiceNames = list(
-                   i18n$t("Spécialisé — une seule étape à la fois"),
-                   i18n$t("Complet — toutes les étapes empilées")),
-                 choiceValues = c("specialise", "complet"),
-                 selected = "specialise"),
-
-    hr(),
-
-    div(class = "small text-muted", style = "font-size:0.75rem;",
-
-        i18n$t("Bulk n'est presque jamais limité par la RAM (matrices de quelques Mo)."),
-        " ",
-        i18n$t("La pression vient surtout du Single-Cell/Spatial (objets Seurat volumineux) —"),
-        " ",
-        i18n$t("ajustez ici si vous travaillez avec de très gros jeux de données.")),
-
-    numericInput("ram_future_gb", i18n$t("Limite mémoire par tâche parallèle (Go)"),
-
-                 value = 10, min = 1, max = 64, step = 1),
-
-    numericInput("ram_upload_gb", i18n$t("Taille maximale d'upload (Go)"),
-
-                 value = 5, min = 1, max = 50, step = 1),
-
-    actionButton("apply_ram_settings", i18n$t("Appliquer"),
-
-                 class = "btn-sm btn-outline-primary w-100"),
-
-    hr(),
-
-    # ASR-3 (O29) — checkpoints de session : toggle opt-in (OFF par défaut)
-    # + ligne d'état du dernier checkpoint. DÉMÉNAGÉ de la section Session
-    # vers « Paramètres » (P3-ÉTAPE 1) : c'est un réglage d'exécution, pas
-    # une action de persistance. Tant que le toggle est OFF : AUCUN appel
-    # moteur, AUCUN rendu (contrat §4/§7.5 — comportement inchangé).
-    mod_session_checkpoint_ui("session_ckpt"),
-
-    hr(),
-
-
-
-    h6(i18n$t("Objets Chargés"), style = "font-weight: bold;"),
-    
-    uiOutput("global_status_panel"),
-    
-    
-    
-    hr(),
-    
-    
-    
-    h6(i18n$t("Session"), style = "font-weight: bold;"),
-    
-    downloadButton("save_session_btn", i18n$t("💾 Sauvegarder Session"),
-
-                   class = "btn-sm btn-outline-primary w-100"),
-
-    # Lane 3 (2026-11-14) : poids estimé du snapshot AVANT écriture +
-    # énoncé honnête de ce qui est embarqué (datasets + résultats d'analyse).
-    div(class = "small text-muted", textOutput("save_session_weight")),
-    
-    fileInput("load_session_file", i18n$t("📂 Charger Session (.rds)"),
-
-              accept = c(".rds", ".rda", ".RData"), width = "100%",
-              buttonLabel = i18n$t("Parcourir...")),
-    
-    div(class = "small text-muted", style = "font-size:0.75rem;",
-
-        i18n$t("La sauvegarde capture l'ensemble des données chargées (Single-Cell, Bulk, Spatial) —"),
-        " ",
-        i18n$t("elle est déclenchée uniquement par ce bouton, jamais automatiquement. Pour le Spatial,"),
-        " ",
-        i18n$t("seul le \"sketch\" (échantillon RAM) est garanti portable : les données BPCells sur"),
-        " ",
-        i18n$t("disque doivent rester disponibles au même chemin pour relancer clustering/deconvolution.")),
-
-    # P3-ÉTAPE 1 : « Purger » = l'INVERSE du « Charger » (arbitrage
-    # opérateur 2026-11-15) — efface les jeux + résultats dérivés de la
-    # session courante, SANS toucher aux réglages (RAM/checkpoints/langue).
-    # AUCUNE purge automatique au chargement : le multi-chargement
-    # (session traitement A puis B) reste tel quel. Idéation long terme
-    # (cumul 2-3 sessions en RAM) : docs/ideation/
-    # IDEATION_MULTI_SESSIONS_2026-11-15.md.
-    actionButton("purge_data_btn", i18n$t("\U0001F9F9 Purger les donn\u00e9es charg\u00e9es"),
-                 class = "btn-sm btn-outline-danger w-100 mt-1"),
-
-    div(class = "small text-muted", style = "font-size:0.75rem; margin-top:2px;",
-        i18n$t("L'inverse du chargement : efface les jeux et les résultats dérivés — les réglages (RAM, checkpoints, langue) sont conservés.")),
-
-    hr(),
-
-    # P3-ÉTAPE 1 : « Réinitialiser l'App » DÉMÉNAGÉ du footer de la modale
-    # Guide/Aide (il y était invisible — arbitrage opérateur 2026-11-15 :
-    # « de guide aide -> au dessus du bouton guide aide ») vers la sidebar
-    # Système, en position dominante. La modal de confirmation
-    # (observeEvent input$reset_app -> confirm_reset) est inchangée.
-    actionButton("reset_app", i18n$t("\U0001F504 R\u00e9initialiser l'App"),
-                 class = "btn-warning btn-sm w-100 mb-1"),
-
-    actionButton("help_btn", i18n$t("📖 Guide / Aide"),
-                 
-                 icon = icon("question-circle"), 
-                 
-                 class = "btn-info w-100"),
-    
-    # N4 biomentat-tour (satellites slice S6, mission A) : lance la visite
-    # guidée à la demande ; le premier lancement (clé localStorage absente)
-    # démarre aussi la visite automatiquement. Registre = tour_registry.R
-    # (ancres ⊆ vocabulaire gelé drive_allowlist.R). Modèle
-    # mod_session_checkpoint : module transversal, zéro écriture disque.
-    mod_tour_ui("tour")
+    # ── Footer (Help, Tour, Reset) ───────────────────────────────────────────
+    div(
+      class = "pt-1",
+      actionButton("help_btn", i18n$t("📖 Guide / Aide"),
+                   icon = icon("question-circle"),
+                   class = "btn-info btn-sm w-100 mb-1"),
+      # N4 biomentat-tour (satellites slice S6, mission A)
+      mod_tour_ui("tour"),
+      actionButton("reset_app", i18n$t("\U0001F504 R\u00e9initialiser l'App"),
+                   class = "btn-outline-warning btn-sm w-100 mt-1")
+    )
     
   ),
   
