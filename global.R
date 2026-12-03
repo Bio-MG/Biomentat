@@ -804,6 +804,10 @@ clean_mem <- function() { gc() }
     plan(multisession, workers = min(4L, max(1L, parallel::detectCores() - 2)))
     options(future.globals.maxSize = 10000 * 1024^2)  # 10GB
   }
+  # Tier-1 cold-boot sweep of orphaned ASR .building_* staging directories
+  if (exists("ts_session_checkpoint_init", mode = "function")) {
+    try(ts_session_checkpoint_init(), silent = TRUE)
+  }
   # Marqueur non bufferisé pour le log de boot (boot_diagnose lit app_r.log).
   message("[F2] deferred boot init done: analysis packages attached, future plan=",
           if (require("future", quietly = TRUE)) class(future::plan())[1] else "absent",

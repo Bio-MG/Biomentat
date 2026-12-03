@@ -886,6 +886,46 @@ ts_session_checkpoint_validate <- function(id, dir = NULL,
 #' @param n Keep-N per dataset (invalid -> TS_SESSION_CHECKPOINT_RETENTION_N).
 #' @param cap Disk cap in bytes (invalid -> the engine default; Inf disables).
 #' @return list(removed, kept, cap_satisfied, bytes_total).
+.sc_sweep_building <- function(store, max_age_secs = 3600) {
+  if (!dir.exists(store)) {
+    return(list(swept = character(0), remaining_bytes = 0))
+  }
+  staging_dirs <- list.dirs(store, full.names = TRUE, recursive = FALSE)
+  staging_dirs <- staging_dirs[grepl("^\\.building_", basename(staging_dirs))]
+  swept <- character(0)
+  remaining_bytes <- 0
+  if (length(staging_dirs) == 0L) {
+    return(list(swept = swept, remaining_bytes = remaining_bytes))
+  }
+  cutoff <- Sys.time() - max(0, as.numeric(max_age_secs)[1])
+  for (sd in staging_dirs) {
+    mt <- suppressWarnings(file.info(sd)$mtime)
+    if (isTRUE(max_age_secs <= 0) || (!is.na(mt) && mt < cutoff)) {
+      suppressWarnings(try(unlink(sd, recursive = TRUE, force = TRUE), silent = TRUE))
+      if (!dir.exists(sd)) swept <- c(swept, basename(sd))
+    } else {
+      files <- list.files(sd, all.files = TRUE, full.names = TRUE, recursive = TRUE)
+      if (length(files) > 0L) {
+        remaining_bytes <- remaining_bytes +
+          sum(suppressWarnings(as.numeric(file.info(files)$size)), na.rm = TRUE)
+      }
+    }
+  }
+  list(swept = swept, remaining_bytes = remaining_bytes)
+}
+
+#' Cold-boot Tier-1 sweep for orphaned `.building_*` staging directories.
+#'
+#' @param dir Store directory (defaults to [ts_session_checkpoint_dir()]).
+#' @param max_age_secs Age threshold in seconds (`0` sweeps all `.building_*`
+#'   directories on cold boot since no write can be legitimately in flight).
+#' @return Invisible list(swept, remaining_bytes).
+ts_session_checkpoint_init <- function(dir = NULL, max_age_secs = 0) {
+  store <- ts_session_checkpoint_dir(dir)
+  res <- .sc_sweep_building(store, max_age_secs = max_age_secs)
+  invisible(res)
+}
+
 .sc_apply_retention <- function(store, n = TS_SESSION_CHECKPOINT_RETENTION_N,
                                 cap = TS_SESSION_CHECKPOINT_DISK_CAP_BYTES) {
   n <- suppressWarnings(as.integer(n)[1])
@@ -893,10 +933,14 @@ ts_session_checkpoint_validate <- function(id, dir = NULL,
   cap <- suppressWarnings(as.numeric(cap)[1])
   if (length(cap) != 1L || is.na(cap)) cap <- TS_SESSION_CHECKPOINT_DISK_CAP_BYTES
 
+  sweep_res <- .sc_sweep_building(store, max_age_secs = 3600)
+  staging_bytes <- sweep_res$remaining_bytes
+
   df <- ts_session_checkpoint_list(dir = store)
   if (nrow(df) == 0L) {
     return(list(removed = character(0), kept = character(0),
-                cap_satisfied = TRUE, bytes_total = 0))
+                cap_satisfied = is.infinite(cap) || staging_bytes <= cap,
+                bytes_total = staging_bytes))
   }
   scopes <- lapply(df$dataset_ids, function(ds) {
     ds <- as.character(ds)
@@ -915,7 +959,7 @@ ts_session_checkpoint_validate <- function(id, dir = NULL,
     protected[idx[1]] <- TRUE
   }
   # Disk cap: purge oldest-first among the keep set, newest-per-scope protected.
-  total <- sum(suppressWarnings(as.numeric(df$total_bytes[keep])), na.rm = TRUE)
+  total <- sum(suppressWarnings(as.numeric(df$total_bytes[keep])), na.rm = TRUE) + staging_bytes
   cap_satisfied <- TRUE
   if (is.finite(cap) && total > cap) {
     cand <- which(keep & !protected)
@@ -931,18 +975,6 @@ ts_session_checkpoint_validate <- function(id, dir = NULL,
   for (i in gone) {
     suppressWarnings(try(unlink(file.path(store, df$id[i]), recursive = TRUE, force = TRUE),
                          silent = TRUE))
-  }
-  # Sweep orphaned .building_* staging directories older than 1 hour (3600 s).
-  staging_dirs <- list.dirs(store, full.names = TRUE, recursive = FALSE)
-  staging_dirs <- staging_dirs[grepl("^\\.building_", basename(staging_dirs))]
-  if (length(staging_dirs) > 0L) {
-    cutoff <- Sys.time() - 3600
-    for (sd in staging_dirs) {
-      mt <- suppressWarnings(file.info(sd)$mtime)
-      if (!is.na(mt) && mt < cutoff) {
-        suppressWarnings(try(unlink(sd, recursive = TRUE, force = TRUE), silent = TRUE))
-      }
-    }
   }
   list(removed = df$id[gone], kept = df$id[keep],
        cap_satisfied = cap_satisfied, bytes_total = total)

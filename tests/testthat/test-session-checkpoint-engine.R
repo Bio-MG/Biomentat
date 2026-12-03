@@ -586,3 +586,17 @@ test_that("Lead J : .building_* > 1h est purgé par la rétention, .building_* r
   expect_false(dir.exists(old_b))
   expect_true(dir.exists(new_b))
 })
+
+test_that("Tier-1 cold-boot sweep removes all .building_* dirs and retention counts staging bytes", {
+  store <- .scratch_store()
+  fresh_b <- file.path(store, ".building_fresh_bytes")
+  dir.create(fresh_b)
+  writeBin(raw(2048), file.path(fresh_b, "payload.bin"))
+  ret <- ts_session_checkpoint_retention(dir = store, n = 3)
+  expect_true(dir.exists(fresh_b))
+  expect_gte(ret$bytes_total, 2048)
+
+  init_res <- ts_session_checkpoint_init(dir = store, max_age_secs = 0)
+  expect_false(dir.exists(fresh_b))
+  expect_true(".building_fresh_bytes" %in% init_res$swept)
+})
