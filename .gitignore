@@ -99,6 +99,7 @@ repomix-core-output.xml
 # -------------------------------------------------
 tools/_drive/*.json
 tools/_drive/*.jsonl
+tools/_drive/*.jsonl.*
 tools/_drive/*.tmp
 # N3 biomentat-dock : etat runtime des satellites (pid+log), local only
 tools/_drive/satellites/
@@ -125,3 +126,6 @@ TEST_READY.md
 /datasets/
 # Debris de tests (regenere par test-sc-communication-liana-engine.R) — passe 2026-11-01
 tests/testthat/omnipathr-log/
+tools/upgrade/backups/
+tools/upgrade/state/
+tools/upgrade/sandbox/

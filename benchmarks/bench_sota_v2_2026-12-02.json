@@ -1,0 +1,87 @@
+{
+  "counts": {
+    "head": "b1deb4d",
+    "full_sha": "b1deb4dbff4a027184b1eff051505c9f72f525d4",
+    "date": "2026-12-02T15:56:18Z",
+    "contracts_md": 40,
+    "test_files": 431,
+    "freeze_files": 27,
+    "renv_packages": 512,
+    "mirai_version": "2.7.4",
+    "nanonext_version": "1.10.4",
+    "qs2_version": "0.4.0",
+    "seurat_version": "5.6.0",
+    "mixOmics_in_lock": false,
+    "MOFA2_in_lock": false,
+    "openseadragon_ui_wired": false
+  },
+  "offline_strict_verified": true,
+  "host_rss_before_mb": 532.63,
+  "host_rss_after_mb": 526.7,
+  "cold": {
+    "rep1": {
+      "pid": 49308,
+      "elapsed_s": 6.06,
+      "rss_before_mb": 503.21,
+      "rss_after_mb": 502.46,
+      "rss_delta_mb": -0.75,
+      "io_read_bytes": 17810964,
+      "io_write_bytes": 17680786,
+      "rds_size_mb": 14.417,
+      "qs2_size_mb": 2.445,
+      "rds_write_s": 0.07,
+      "rds_read_s": 0.05,
+      "qs2_write_s": 0.07,
+      "qs2_read_s": 0.01
+    },
+    "rep2": {
+      "pid": 53040,
+      "elapsed_s": 6.14,
+      "rss_before_mb": 502.93,
+      "rss_after_mb": 502.93,
+      "rss_delta_mb": -0,
+      "io_read_bytes": 17810966,
+      "io_write_bytes": 17680788,
+      "rds_size_mb": 14.417,
+      "qs2_size_mb": 2.445,
+      "rds_write_s": 0.06,
+      "rds_read_s": 0.05,
+      "qs2_write_s": 0.06,
+      "qs2_read_s": 0.02
+    }
+  },
+  "warm": {
+    "rep1": {
+      "pid": 49308,
+      "elapsed_s": 2.81,
+      "rss_before_mb": 486.96,
+      "rss_after_mb": 501.41,
+      "rss_delta_mb": 14.45,
+      "io_read_bytes": 17690343,
+      "io_write_bytes": 17680786,
+      "rds_size_mb": 14.417,
+      "qs2_size_mb": 2.445,
+      "rds_write_s": 0.07,
+      "rds_read_s": 0.05,
+      "qs2_write_s": 0.06,
+      "qs2_read_s": 0.04
+    },
+    "rep2": {
+      "pid": 53040,
+      "elapsed_s": 2.61,
+      "rss_before_mb": 487.29,
+      "rss_after_mb": 505.31,
+      "rss_delta_mb": 18.03,
+      "io_read_bytes": 17690344,
+      "io_write_bytes": 17680787,
+      "rds_size_mb": 14.417,
+      "qs2_size_mb": 2.445,
+      "rds_write_s": 0.07,
+      "rds_read_s": 0.05,
+      "qs2_write_s": 0.07,
+      "qs2_read_s": 0.03
+    }
+  },
+  "parity_exact_identical": true,
+  "total_elapsed_s": 11.66
+}

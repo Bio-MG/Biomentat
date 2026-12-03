@@ -18,11 +18,11 @@
 #      does not require a DESCRIPTION file) and creates renv.lock +
 #      .Rprofile + renv/ (activation script).
 #   4. Prints the resolved Bioconductor release so it can be pasted into the
-#      project README (see RENV_SETUP.md for the exact paragraph to use).
+#      project README (see docs/RENV_SETUP.md for the exact paragraph to use).
 #
 # WHAT THIS DOES NOT DO:
 #   - Install the GitHub-only packages (BPCells, spacexr, schard, and
-#     optionally Banksy/SeuratWrappers) — see RENV_SETUP.md for the explicit
+#     optionally Banksy/SeuratWrappers) — see docs/RENV_SETUP.md for the explicit
 #     renv::install() calls for each, to run AFTER this bootstrap and BEFORE
 #     the final renv::snapshot().
 # =============================================================================
@@ -58,7 +58,7 @@ message(sprintf(
 renv::init(bare = FALSE)
 
 message(
-  "\nrenv initialise. PROCHAINES ETAPES (voir RENV_SETUP.md) :\n",
+  "\nrenv initialise. PROCHAINES ETAPES (voir docs/RENV_SETUP.md) :\n",
   "  1. Installez les paquets GitHub-only (BPCells, spacexr, ...) via\n",
   "     renv::install('owner/repo') — PAS install.packages().\n",
   "  2. Une fois TOUT installe et l'app testee, figez l'etat exact :\n",

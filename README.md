@@ -381,7 +381,7 @@ Le **rapport consolidé (4F)** va plus loin : les rapports sont des **compilateu
 
 **Exports avancés** : export d'un **Biomentat-Lite** autonome (mini-application de consultation embarquant les résultats) ; diagramme + CSV d'**attrition de cohorte** ; notebook d'audit **Quarto (`.qmd`)** ; et une **CLI batch headless** (`tools/biomentat_cli.R` : `bulk_de`, `meta_de` — méta-analyse multi-études, `attrition`) pour enchaîner les traitements sans interface.
 
-**Environnement gelé :** `renv` est la voie supportée pour figer l'environnement (voir `RENV_SETUP.md` + `scripts/renv_bootstrap.R`). Les paquets GitHub-only (BPCells, spacexr, schard, …) s'installent via `renv::install()`.
+**Environnement gelé :** `renv` est la voie supportée pour figer l'environnement (voir `docs/RENV_SETUP.md` + `scripts/renv_bootstrap.R`). Les paquets GitHub-only (BPCells, spacexr, schard, …) s'installent via `renv::install()`.
 
 La reproductibilité et la validité scientifique dépendent également :
 
@@ -810,7 +810,7 @@ The **consolidated report (4F)** goes further: reports are **compilers of state 
 
 **Advanced exports**: a standalone **Biomentat-Lite** export (self-contained mini-app embedding the results); a cohort **attrition diagram + CSV**; a **Quarto (`.qmd`)** audit notebook; and a headless **batch CLI** (`tools/biomentat_cli.R`: `bulk_de`, `meta_de` — multi-study meta-analysis, `attrition`) to run analyses without the interface.
 
-**Frozen environment:** `renv` is the supported way to freeze the environment (see `RENV_SETUP.md` + `scripts/renv_bootstrap.R`). GitHub-only packages (BPCells, spacexr, schard, …) must be installed via `renv::install()`.
+**Frozen environment:** `renv` is the supported way to freeze the environment (see `docs/RENV_SETUP.md` + `scripts/renv_bootstrap.R`). GitHub-only packages (BPCells, spacexr, schard, …) must be installed via `renv::install()`.
 
 However, true reproducibility and scientific validity also depend on:
 - The exact input files and their formatting.

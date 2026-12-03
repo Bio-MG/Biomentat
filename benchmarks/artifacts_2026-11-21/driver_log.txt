@@ -1,0 +1,15 @@
+[02:21:56] dims small: 33538 genes x 1000 cells, 2056170 nz 
+[02:21:56] dims large: 35635 genes x 29065 cells, 17570845 nz 
+[02:21:56] drive drop dir cleaned 
+[02:21:56] app process launched pid=6664 port=7689 
+[02:21:56] RSS sampler launched (script file) 
+[02:22:17] listening after 20.5 s 
+[02:22:17] ws client launched 
+[02:22:32] ready.json: pid=3904 port=7689 (36.39 s after spawn) 
+[02:23:14] armed+heartbeat=TRUE (0.51 s after arm) 
+[02:23:22] [small] import: status=done cells=1000 in 2.02 s 
+[02:24:11] [small] pipeline: status=done wall=40.17 s steps=qc=1 norm=2 pca=1 clusters=23 umap=5 tsne=1 markers=1 trajectory=0 
+[02:24:31] [large] import: status=done cells=29065 in 15.4 s 
+[02:35:08] [large] pipeline: status=done wall=623.31 s steps=qc=2 norm=4 pca=8 clusters=383 umap=47 tsne=102 markers=2 trajectory=1 
+[02:35:08] report written: benchmarks/bench_sc_2026-11-21.json 
+[02:35:11] cleanup done 

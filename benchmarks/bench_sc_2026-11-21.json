@@ -1,0 +1,187 @@
+{
+  "timestamp": "2026-11-21T01:21:53Z",
+  "r_version": "4.4.2",
+  "git_head": "3ac2880",
+  "machine": {
+    "os": "Windows 10 x64",
+    "r_version": "4.4.2",
+    "ram_total_mb": 32679,
+    "ram_available_mb": 16018,
+    "cpu": "AMD Ryzen 7 5800X 8-Core Processor | cores=8 | logical=16"
+  },
+  "app": {
+    "entry": "app.R",
+    "launch": "Rscript -e options(shiny.port=...); sys.source('tools/launch_dev_drive.R') (headless, drive ON)",
+    "protocol": "ts-drive/1",
+    "pid": 3904,
+    "port": "7689",
+    "session_token_chars": 8,
+    "viewer": "headless"
+  },
+  "datasets": {
+    "small": {
+      "path": "D:/Data_science/SHINYAPP test (git work)/SHINYAPP test/data_sc/pbmc_1000cells",
+      "n_genes": 33538,
+      "n_cells": 1000,
+      "n_values_nonzero": 2056170,
+      "file_mb": 6.4,
+      "has_metadata": true,
+      "name": "pbmc_1000cells"
+    },
+    "large": {
+      "path": "D:/Data_science/SHINYAPP test (git work)/SHINYAPP test/data_sc/GSE96583_merged",
+      "n_genes": 35635,
+      "n_cells": 29065,
+      "n_values_nonzero": 17570845,
+      "file_mb": 59.3,
+      "has_metadata": true,
+      "name": "GSE96583_merged"
+    }
+  },
+  "startup": {
+    "spawn_to_listening_s": 20.5,
+    "spawn_to_readyjson_s": 36.39,
+    "http_status": 200,
+    "http_get_ms": 41250,
+    "armed": true,
+    "spawn_to_ready_fresh_s": 78.17,
+    "arm_honoured_s": 0.51
+  },
+  "runs": {
+    "baseline_snapshot": {
+      "wall_s": 1.248,
+      "status": "invalid",
+      "has_data": false
+    },
+    "small": {
+      "dataset": {
+        "name": "pbmc_1000cells",
+        "n_cells": 1000,
+        "n_genes": 33538,
+        "n_values_nonzero": 2056170
+      },
+      "import": {
+        "scenario_status": "done",
+        "timed_out": false,
+        "wall_s": 2.02,
+        "errors": null,
+        "n_cells": 1000,
+        "n_genes": 33538,
+        "sample_name": "pbmc_1000cells",
+        "rss_before_app_mb": 2182.6,
+        "rss_after_app_mb": 2242.1,
+        "rss_children_after_mb": 4272.4
+      },
+      "pipeline": {
+        "scenario_status": "done",
+        "first_ack_status": "running",
+        "wall_s": 40.17,
+        "probe_elapsed_final_s": 0,
+        "snapshot_polls": 1,
+        "steps": {
+          "qc": 1,
+          "norm": 2,
+          "pca": 1,
+          "clusters": 23,
+          "umap": 5,
+          "tsne": 1,
+          "markers": 1,
+          "trajectory": 0
+        },
+        "steps_parse_total_s": 34,
+        "steps_parse_events": 12,
+        "steps_final_states": {
+          "mapping": "skipped",
+          "qc": "ran",
+          "norm": "ran",
+          "pca": "ran",
+          "clusters": "ran",
+          "umap": "ran",
+          "tsne": "ran",
+          "singler": "skipped",
+          "markers": "ran",
+          "pathway": "skipped",
+          "correlation": "skipped",
+          "trajectory": "ran"
+        },
+        "n_results": 6,
+        "business_state": null,
+        "rss_before_app_mb": 2165.2,
+        "rss_after_app_mb": 2365.3,
+        "rss_children_after_mb": 4815.2,
+        "log_file_found": true,
+        "log_artifact": "C:/Users/marcg/AppData/Local/Temp/bench_sc/ap_log_small.txt"
+      }
+    },
+    "large": {
+      "dataset": {
+        "name": "GSE96583_merged",
+        "n_cells": 29065,
+        "n_genes": 35635,
+        "n_values_nonzero": 17570845
+      },
+      "import": {
+        "scenario_status": "done",
+        "timed_out": false,
+        "wall_s": 15.4,
+        "errors": null,
+        "n_cells": 29065,
+        "n_genes": 35635,
+        "sample_name": "GSE96583_merged",
+        "rss_before_app_mb": 2358.7,
+        "rss_after_app_mb": 3087.3,
+        "rss_children_after_mb": 4815.2
+      },
+      "pipeline": {
+        "scenario_status": "done",
+        "first_ack_status": "running",
+        "wall_s": 623.31,
+        "probe_elapsed_final_s": 0,
+        "snapshot_polls": 14,
+        "steps": {
+          "qc": 2,
+          "norm": 4,
+          "pca": 8,
+          "clusters": 383,
+          "umap": 47,
+          "tsne": 102,
+          "markers": 2,
+          "trajectory": 1
+        },
+        "steps_parse_total_s": 550,
+        "steps_parse_events": 12,
+        "steps_final_states": {
+          "mapping": "skipped",
+          "qc": "ran",
+          "norm": "ran",
+          "pca": "ran",
+          "clusters": "ran",
+          "umap": "ran",
+          "tsne": "ran",
+          "singler": "skipped",
+          "markers": "ran",
+          "pathway": "skipped",
+          "correlation": "skipped",
+          "trajectory": "ran"
+        },
+        "n_results": 6,
+        "business_state": null,
+        "rss_before_app_mb": 2821.2,
+        "rss_after_app_mb": 8006.1,
+        "rss_children_after_mb": 9471.9,
+        "log_file_found": true,
+        "log_artifact": "C:/Users/marcg/AppData/Local/Temp/bench_sc/ap_log_large.txt"
+      }
+    }
+  },
+  "notes": ["Startup 'ready' = fresh heartbeat in tools/_drive/ready.json (hb_n >= 1 within hb_timeout_s), the repo's own liveness contract.", "Ingestion = drive action import_file on module import_sc (10x v3 triplet dir); wall time measured by the driver (scenario write -> terminal verdict), includes <= 1 poller tick (800 ms).", "Pipeline = drive action run_pipeline on module sc_pipeline (button sc-pipeline-run_auto_pipeline), canonical declared drive params (QC 100/8000/20 pct, log-norm, 20 PCA dims, res 0.5, UMAP+t-SNE, markers, trajectory; sketch=max => FULL dataset).", "Per-step pipeline timings parsed from the app's own pipeline log (sc_ap_log_*.txt written by run_sc_auto_pipeline_core), timestamp resolution 1 s.", "RSS = ps::ps_memory_info (same convention as ts_process_rss_mb), app pid + child processes (mirai daemons), 1 s background timeline.", "Plot first-render timing NOT measured: the headless WebSocket client holds the session without a browser DOM, so UI outputs never render. Documented, not skipped silently."],
+  "warnings": [],
+  "rss_timeline": {
+    "file": "C:/Users/marcg/AppData/Local/Temp/bench_sc/rss_timeline.csv",
+    "n_samples": 257,
+    "app_peak_mb": 7,
+    "app_final_mb": 6.6,
+    "children_peak_mb": 22019.8,
+    "peak_total_mb": 22026.8
+  }
+}
