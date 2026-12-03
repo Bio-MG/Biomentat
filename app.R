@@ -896,7 +896,7 @@ ui_static <- page_navbar(
     actionButton(
       "open_global_palette_modal",
       i18n$t("🎨 Palette"),
-      class = "btn btn-sm btn-outline-primary my-1",
+      class = "btn btn-sm btn-warning fw-semibold text-dark my-1 shadow-sm",
       onclick = "var p=document.getElementById('global_palette_pip'); if(p){ p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; }"
     )
   ),
