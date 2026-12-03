@@ -2180,7 +2180,7 @@ server <- function(input, output, session) {
   output$global_palette_swatches <- renderUI({
     pal <- input$global_palette_select %||% "default"
     cols <- if (exists("sc_discrete_colors", mode = "function")) {
-      sc_discrete_colors(8L, palette = pal)
+      sc_discrete_colors(seq_len(8L), palette = pal)
     } else {
       c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#999999")
     }
