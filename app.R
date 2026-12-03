@@ -47,6 +47,26 @@ if (!requireNamespace("shinyjs", quietly = TRUE)) {
 # ── Bloc 01 : global (options & packages) ────────────────────────────────────
 source("global.R")
 
+# Auto-detect pandoc when launched outside RStudio (e.g., native Rscript.exe)
+if (requireNamespace("rmarkdown", quietly = TRUE) &&
+    !isTRUE(tryCatch(rmarkdown::pandoc_available("2.8"), error = function(e) FALSE))) {
+  .pandoc_candidates <- c(
+    Sys.getenv("RSTUDIO_PANDOC", unset = ""),
+    "C:/Program Files/RStudio/resources/app/bin/quarto/bin/tools",
+    "C:/Program Files/Quarto/bin/tools",
+    file.path(Sys.getenv("LOCALAPPDATA", unset = ""), "Programs", "Quarto", "bin", "tools"),
+    "C:/Program Files/Pandoc"
+  )
+  .pandoc_candidates <- .pandoc_candidates[nzchar(.pandoc_candidates)]
+  for (.pd in .pandoc_candidates) {
+    if (file.exists(file.path(.pd, "pandoc.exe")) || file.exists(file.path(.pd, "pandoc"))) {
+      Sys.setenv(RSTUDIO_PANDOC = .pd)
+      try(rmarkdown::find_pandoc(cache = FALSE, dir = .pd), silent = TRUE)
+      break
+    }
+  }
+}
+
 # ── Bloc 02 : config (gardes défensives) ─────────────────────────────────────
 # D2 M5 lot 5 (2026-10-25, mini-cartographie docs/audits/
 # d2_core_config_cartography.md) : defaults.R + thresholds.R déménagent dans
@@ -654,7 +674,10 @@ ui_static <- page_navbar(
                    onclick = paste(
                      "document.querySelectorAll",
                      "('#shiny-notification-panel .shiny-notification-close')",
-                     ".forEach(function(b){b.click()});", sep = ""))
+                     ".forEach(function(b){b.click()});", sep = "")),
+      actionButton("open_global_palette_modal",
+                   label = i18n$t("🎨 Palette globale"),
+                   class = "btn btn-outline-primary btn-xs w-100 mt-1")
     ),
 
     # ── Accordion sections (Session & Objets open by default) ────────────────
@@ -1741,18 +1764,19 @@ server <- function(input, output, session) {
     } else {
       total_bytes / 1024^2
     }
+    global_data$language
     has_results <- !is.null(shared) &&
       (!is.null(shared$velocity_result) || !is.null(shared$communication_result))
     n_runs <- length(shared$communication_ccc_registry %||% list())
     if (total_mb < 0.1 && !has_results) {
-      return("Snapshot : vide — importez d'abord des données.")
+      return(.tr("Snapshot : vide — importez d'abord des données."))
     }
-    paste0(
-      sprintf("Snapshot estimé ≈ %.0f Mo — datasets + %s",
-              total_mb,
-              if (has_results) paste0("résultats d'analyse (CellChat ×", n_runs,
-                                      " run(s), velocity ✓)") else "aucun résultat d'analyse"),
-      ".")
+    res_label <- if (has_results) {
+      sprintf(.tr("résultats d'analyse (CellChat ×%d run(s), velocity ✓)"), n_runs)
+    } else {
+      .tr("aucun résultat d'analyse")
+    }
+    sprintf(.tr("Snapshot estimé ≈ %.0f Mo — datasets + %s."), total_mb, res_label)
   })
 
   output$save_session_btn <- downloadHandler(
@@ -2126,6 +2150,60 @@ server <- function(input, output, session) {
   
   
   
+  # === PALETTE GLOBALE PARTAGÉE (SC / Bulk / Spatial) ===
+  observeEvent(input$open_global_palette_modal, {
+    cur_pal <- global_data$global_palette %||% "default"
+    ch <- if (exists("ts_palette_choices", mode = "function")) {
+      ts_palette_choices(.tr)
+    } else {
+      setNames(
+        c("default", "okabeito", "viridis", "set2", "salmon_coral", "wes_zissou", "wes_darjeeling", "npg"),
+        c(.tr("Défaut (Seurat/ggplot)"), .tr("Okabe-Ito (daltonien)"), "Viridis",
+          "Set2 (ColorBrewer)", "Salmon & Teal", "Zissou1", "Darjeeling1", "Nature (NPG)")
+      )
+    }
+    showModal(modalDialog(
+      title = .tr("🎨 Palette de couleurs partagée"),
+      size = "m",
+      easyClose = TRUE,
+      p(class = "small text-muted",
+        .tr("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
+      selectInput("global_palette_select", .tr("Palette active"), choices = ch, selected = cur_pal, width = "100%"),
+      uiOutput("global_palette_swatches"),
+      footer = tagList(
+        modalButton(.tr("Fermer")),
+        actionButton("apply_global_palette", .tr("Appliquer"), class = "btn-primary")
+      )
+    ))
+  })
+
+  output$global_palette_swatches <- renderUI({
+    pal <- input$global_palette_select %||% "default"
+    cols <- if (exists("sc_discrete_colors", mode = "function")) {
+      sc_discrete_colors(8L, palette = pal)
+    } else {
+      c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#999999")
+    }
+    div(
+      class = "d-flex flex-wrap gap-2 mt-2 mb-1",
+      lapply(cols, function(col) {
+        span(style = sprintf("display:inline-block;width:28px;height:28px;border-radius:6px;border:1px solid rgba(0,0,0,0.15);background:%s;", col), title = col)
+      })
+    )
+  })
+
+  observeEvent(input$apply_global_palette, {
+    pal <- input$global_palette_select %||% "default"
+    global_data$global_palette <- pal
+    if (!is.null(global_data$sc_shared)) {
+      state_set(global_data$sc_shared, "sc_palette", pal)
+    }
+    try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
+    try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
+    removeModal()
+    showNotification(sprintf(.tr("🎨 Palette appliquée : %s"), pal), type = "message", duration = 3)
+  })
+
   # === AIDE DIDACTIQUE ===
   
   observeEvent(input$help_btn, {

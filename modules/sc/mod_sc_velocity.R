@@ -1491,6 +1491,17 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
                   choices = choices, selected = "", width = "100%")
     })
 
+    # Auto-select matching import mode when a discovered file on disk is picked
+    observeEvent(input$velocity_ds_select, {
+      sel <- input$velocity_ds_select %||% ""
+      if (!nzchar(sel)) return()
+      if (grepl("\\.(loom|h5ad)$", sel, ignore.case = TRUE)) {
+        updateRadioButtons(session, "velocity_import_mode", selected = "loom")
+      } else if (grepl("\\.rds$", sel, ignore.case = TRUE)) {
+        updateRadioButtons(session, "velocity_import_mode", selected = "rds")
+      }
+    }, ignoreInit = TRUE)
+
     # Validation button (BUG 1-8, 10)
     observeEvent(drive_trigger_validate(), {
       req(global_data$sc_obj)

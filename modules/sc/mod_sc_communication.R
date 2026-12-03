@@ -1469,6 +1469,18 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
     # la relit à l'achèvement (l'objet args du mirai n'est pas relisibles par
     # l'observateur) ; posée à l'invoke, consommée au dépôt.
     last_cellchat_sig <- reactiveVal(NULL)
+    auto_run_comm_pending <- reactiveVal(FALSE)
+    if (!is.null(shared_rv)) {
+      observeEvent(state_get(shared_rv, "auto_run_comm_token"), {
+        tok <- state_get(shared_rv, "auto_run_comm_token")
+        if (is.null(tok) || !nzchar(as.character(tok))) return()
+        auto_run_comm_pending(TRUE)
+        updateRadioButtons(session, "comm_source", selected = "cellchat_engine")
+        session$onFlushed(function() {
+          try(shinyjs::click("comm_compute"), silent = TRUE)
+        }, once = TRUE)
+      }, ignoreInit = TRUE)
+    }
     cellchat_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     cellchat_task <- if (!is.null(ext_task_cls_cellchat) && requireNamespace("mirai", quietly = TRUE)) {
       t <- ext_task_cls_cellchat$new(function(cc_input, args, deps = cellchat_core_deps) {
@@ -1656,6 +1668,19 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
             # la garde de recalcul décrit le résultat affiché.
             .apply_cellchat_result(cellchat_task$result(), global_data$sc_obj,
                                    compute_signature = last_cellchat_sig())
+            if (isTRUE(auto_run_comm_pending())) {
+              auto_run_comm_pending(FALSE)
+              if (!is.null(global_data$spatial_obj) ||
+                  (!is.null(global_data$sc_obj) && length(Seurat::Reductions(global_data$sc_obj)) > 0L)) {
+                try(shinyjs::click("spatial-spc_compute"), silent = TRUE)
+              }
+              if (!is.null(state_get(shared_rv, "traj_res"))) {
+                try(shinyjs::click("trajectory-trj_compute"), silent = TRUE)
+              }
+              if (!is.null(state_get(shared_rv, "velocity_result"))) {
+                try(shinyjs::click("velocity_ctx-vel_compute"), silent = TRUE)
+              }
+            }
           }, error = function(e) {
             .clear_result_state()
             stt <- cellchat_engine_error_state(e)

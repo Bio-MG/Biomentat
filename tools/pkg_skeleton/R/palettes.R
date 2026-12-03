@@ -12,9 +12,46 @@
 # test-pipe-or-null-unification.R.
 `%||%` <- function(a, b) if (is.null(a) || length(a) == 0) b else a
 
-# Okabe-Ito colorblind-safe palette
+# Okabe-Ito colorblind-safe palette & curated biomedical/editorial presets
 .sc_okabe <- c("#E69F00","#56B4E9","#009E73","#F0E442",
                "#0072B2","#D55E00","#CC79A7","#999999")
+
+.ts_extra_palettes <- list(
+  salmon_coral   = c("#FA8072", "#2A9D8F", "#264653", "#E9C46A",
+                     "#E76F51", "#457B9D", "#A8DADC", "#F4A261"),
+  wes_zissou     = c("#3B9AB2", "#78B7C5", "#EBCC2A", "#E1AF00",
+                     "#F21A00", "#5BBCD6", "#FF0000", "#00A08A"),
+  wes_darjeeling = c("#FF0000", "#00A08A", "#F2AD00", "#F98400",
+                     "#5BBCD6", "#ECCBAE", "#046C9A", "#D69C4E"),
+  npg            = c("#E64B35", "#4DBBD5", "#00A087", "#3C5488",
+                     "#F39B7F", "#8491B4", "#91D1C2", "#DC0000",
+                     "#7E6148", "#B09C85")
+)
+
+.ts_expand_pal <- function(cols, n) {
+  if (n <= 0L) return(character(0))
+  if (n <= length(cols)) cols[seq_len(n)] else grDevices::colorRampPalette(cols)(n)
+}
+
+ts_palette_choices <- function(tr = function(x) x, include_manual = TRUE) {
+  ids <- c("default", "okabeito", "viridis", "set2",
+           "salmon_coral", "wes_zissou", "wes_darjeeling", "npg")
+  lbls <- c(
+    tr("Défaut (Seurat/ggplot)"),
+    tr("Okabe-Ito (daltonien)"),
+    "Viridis",
+    "Set2 (ColorBrewer)",
+    "Salmon & Teal",
+    "Zissou1",
+    "Darjeeling1",
+    "Nature (NPG)"
+  )
+  if (isTRUE(include_manual)) {
+    ids  <- c(ids, "manual")
+    lbls <- c(lbls, tr("Manuel"))
+  }
+  stats::setNames(ids, lbls)
+}
 
 .default_manual_colors <- function(n) {
   base <- c("#E69F00","#56B4E9","#009E73","#F0E442",
@@ -109,8 +146,19 @@ sc_discrete_scale <- function(palette = "default", manual_colors = NULL, aesthet
   if (identical(palette, "manual") && length(manual_colors) > 0)
     return(fn_m(values = manual_colors))
 
+  if (palette %in% names(.ts_extra_palettes)) {
+    pal_cols <- .ts_extra_palettes[[palette]]
+    return(ggplot2::discrete_scale(
+      aesthetics = aesthetic,
+      palette = function(n) .ts_expand_pal(pal_cols, n)
+    ))
+  }
+
   switch(palette %||% "default",
-    okabeito = fn_m(values = .sc_okabe),
+    okabeito = ggplot2::discrete_scale(
+      aesthetics = aesthetic,
+      palette = function(n) .ts_expand_pal(.sc_okabe, n)
+    ),
     viridis  = fn_v(option = "turbo"),
     set2     = fn_b(palette = "Set2"),
     NULL)
@@ -183,19 +231,22 @@ sc_discrete_colors <- function(levels, palette = "default", manual_colors = NULL
     if (!is.null(hex)) return(stats::setNames(rep(hex, length.out = n), levels))
     palette <- "default"
   }
+  if ((palette %||% "default") %in% names(.ts_extra_palettes)) {
+    return(.ts_expand_pal(.ts_extra_palettes[[palette]], n))
+  }
   switch(palette %||% "default",
-    okabeito = rep(.sc_okabe, length.out = n),
+    okabeito = .ts_expand_pal(.sc_okabe, n),
     viridis  = {
       if (requireNamespace("viridis", quietly = TRUE)) viridis::viridis(n, option = "turbo")
       else if (requireNamespace("viridisLite", quietly = TRUE)) viridisLite::viridis(n)
-      else rep(.sc_okabe, length.out = n)
+      else .ts_expand_pal(.sc_okabe, n)
     },
     set2     = {
       if (requireNamespace("scales", quietly = TRUE) && requireNamespace("RColorBrewer", quietly = TRUE))
         scales::brewer_pal(palette = "Set2")(n)
-      else rep(.sc_okabe, length.out = n)
+      else .ts_expand_pal(.sc_okabe, n)
     },
-    NULL)
+    grDevices::hcl.colors(n, palette = "Dark 3"))
 }
 
 # ---------------------------------------------------------------------------

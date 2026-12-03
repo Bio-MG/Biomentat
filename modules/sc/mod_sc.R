@@ -816,7 +816,7 @@ run_markers <- function(input, global_data, shared_rv, session) {
                    class = paste("btn-sm btn-outline-secondary py-0 px-2",
                                  if (idx >= length(step_order)) "disabled")),
       actionButton(ns("sc_sync_open_step"), NULL, icon = icon("sliders"),
-                   title = lbl,
+                   title = tr("Synchroniser le panneau latéral avec cet onglet"),
                    class = "btn-sm btn-outline-primary py-0 px-2 flex-shrink-0")
     )
   )
@@ -2064,6 +2064,7 @@ mod_sc_server <- function(id, global_data) {
     }, ignoreInit = TRUE)
 
     observeEvent(input$btn_auto_pipeline_sc, {
+      state_set(shared_rv, "population_rarity_result", NULL)
       req(global_data$sc_obj)
       ns_m <- session$ns
       detected_map_org <- tryCatch(detect_organism_from_ids(rownames(global_data$sc_obj)),
@@ -2213,6 +2214,8 @@ mod_sc_server <- function(id, global_data) {
                       paste("\U0001f9ec", .tr("Trajectory / Pseudotemps (UMAP, racine auto)")), value=FALSE),
         checkboxInput(ns_m("sc_ap_population_rarity"),
                       paste("\U0001f9ec", .tr("Rareté par population (descriptif)")), value=FALSE),
+        checkboxInput(ns_m("sc_ap_communication"),
+                      paste("\U0001f9ec", .tr("Communication cellulaire (CellChat + contextes multi-modaux)")), value=FALSE),
         conditionalPanel(
           condition = sprintf("input['%s'] == true", ns_m("sc_ap_population_rarity")),
           fluidRow(
@@ -2444,6 +2447,9 @@ mod_sc_server <- function(id, global_data) {
               deconv_done = FALSE)
             if (is.function(global_data$session_checkpoint_publish)) global_data$session_checkpoint_publish("pipeline_step_complete")  # ASR-WIRING : point de pose (contrat SESSION_CHECKPOINT_RESTORE_CONTRACT.md §3.1)
             showNotification(.tr("✓ Pipeline Single-Cell terminé avec succès."), type = "message", duration = 8)
+            if (isTRUE(ctx$run_comm)) {
+              state_set(shared_rv, "auto_run_comm_token", paste0("ap_", as.numeric(Sys.time())))
+            }
             if (!is.null(ctx$job_id)) {
               produced <- .sc_ap_produced(shared_rv)
               n_genes_before <- if (inherits(ctx$obj_before, "Seurat")) nrow(ctx$obj_before) else NA_integer_
@@ -2499,7 +2505,8 @@ mod_sc_server <- function(id, global_data) {
         .sc_qc_capture_applied(params)
         obj <- shiny::isolate(global_data$sc_obj)
         cat("", file = sc_ap_log_file)
-        sc_task_context(list(mode = "ui", job_id = NULL, params = params, obj_before = obj))
+        sc_task_context(list(mode = "ui", job_id = NULL, params = params, obj_before = obj,
+                             run_comm = isTRUE(input$sc_ap_communication)))
         drive_run_state("running")
         sc_pipeline_task$invoke(obj, params, sc_ap_log_file)
       } else {

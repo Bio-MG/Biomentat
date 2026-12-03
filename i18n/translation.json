@@ -15544,6 +15544,50 @@
     {
       "fr": "⚙️ Paramètres & Workflow",
       "en": "⚙️ Settings & Workflow"
+    },
+    {
+      "fr": "🎨 Palette globale",
+      "en": "🎨 Global palette"
+    },
+    {
+      "fr": "🎨 Palette de couleurs partagée",
+      "en": "🎨 Shared color palette"
+    },
+    {
+      "fr": "Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.",
+      "en": "Applies a consistent palette across Single-Cell plots (Visualization, Gene Correlation, Annotation, Trajectory, Pathways) and Bulk/Spatial."
+    },
+    {
+      "fr": "Palette active",
+      "en": "Active palette"
+    },
+    {
+      "fr": "🎨 Palette appliquée : %s",
+      "en": "🎨 Palette applied: %s"
+    },
+    {
+      "fr": "Snapshot : vide — importez d'abord des données.",
+      "en": "Snapshot: empty — import data first."
+    },
+    {
+      "fr": "résultats d'analyse (CellChat ×%d run(s), velocity ✓)",
+      "en": "analysis results (CellChat ×%d run(s), velocity ✓)"
+    },
+    {
+      "fr": "aucun résultat d'analyse",
+      "en": "no analysis results"
+    },
+    {
+      "fr": "Snapshot estimé ≈ %.0f Mo — datasets + %s.",
+      "en": "Estimated snapshot ≈ %.0f MB — datasets + %s."
+    },
+    {
+      "fr": "Synchroniser le panneau latéral avec cet onglet",
+      "en": "Sync left panel with active tab"
+    },
+    {
+      "fr": "Communication cellulaire (CellChat + contextes multi-modaux)",
+      "en": "Cell communication (CellChat + multi-modal contexts)"
     }
   ]
 }

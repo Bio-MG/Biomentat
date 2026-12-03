@@ -219,11 +219,8 @@ mod_sc_viz_ui <- function(id) {
          tooltip(bsicons::bs_icon("info-circle"),
                  i18n$t("Appliqué aux groupes/clusters colorés. Okabe-Ito = sûre pour daltoniens."))),
     selectInput(ns("sc_palette"), NULL,
-                choices = setNames(
-                  c("default", "okabeito", "viridis", "set2", "manual"),
-                  c(.tr_plain("Défaut (Seurat/ggplot)"), .tr_plain("Okabe-Ito (daltonien)"), "Viridis", "Set2 (ColorBrewer)", .tr_plain("Manuel"))
-                )
-    ), # <-- FIX syntax error (closing parenthesis was missing)
+                choices = ts_palette_choices(.tr_plain, include_manual = TRUE)
+    ),
     uiOutput(ns("sc_manual_palette_ui")),
     uiOutput(ns("sc_manual_gradient_ui")),
     uiOutput(ns("sc_manual_volcano_ui"))
@@ -517,10 +514,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "sc_palette",
         label = NULL,
         choices = c(
-          setNames(
-            c("default", "okabeito", "viridis", "set2", "manual"),
-            c(.tr("Défaut (Seurat/ggplot)"), .tr("Okabe-Ito (daltonien)"), "Viridis", "Set2 (ColorBrewer)", .tr("Manuel"))
-          ),
+          ts_palette_choices(.tr, include_manual = TRUE),
           # PK-4 (pilier 5) : palettes de packs (hex embarqués, scan PK-1)
           packs_palette_choices(shiny::isolate(global_data$packs %||% list()))
         ),
@@ -534,10 +528,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     updateSelectInput(session, "sc_palette",
       label = NULL,
       choices = c(
-        setNames(
-          c("default", "okabeito", "viridis", "set2", "manual"),
-          c(.tr("Défaut (Seurat/ggplot)"), .tr("Okabe-Ito (daltonien)"), "Viridis", "Set2 (ColorBrewer)", .tr("Manuel"))
-        ),
+        ts_palette_choices(.tr, include_manual = TRUE),
         packs_palette_choices(shiny::isolate(global_data$packs %||% list()))
       ),
       selected = isolate(input$sc_palette) %||% "default"

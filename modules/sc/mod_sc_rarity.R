@@ -93,15 +93,18 @@ mod_sc_rarity_server <- function(id, global_data, shared_rv) {
     if (!is.null(shared_rv)) {
       observeEvent(state_get(shared_rv, "population_rarity_result"), {
         r <- state_get(shared_rv, "population_rarity_result")
-        if (!is.null(r)) rarity_state$result <- r
-      }, ignoreInit = TRUE)
+        rarity_state$result <- r
+      }, ignoreInit = FALSE, ignoreNULL = FALSE)
     }
 
-    # UN SEUL observateur par declencheur (garde anti-duplication) : reset +
+    # UN SEUL observateur par declencheur (garde anti-duplication) :
     # synchronisation des choix depuis l'objet Seurat courant.
+    # Ne jamais ecraser shared_rv$population_rarity_result ici : lorsque
+    # l'auto-pipeline met a jour sc_obj ET population_rarity_result dans le meme
+    # flush, l'effacement ici detruisait le resultat tout juste calcule.
     observeEvent(global_data$sc_obj, {
-      rarity_state$result <- NULL
-      if (!is.null(shared_rv)) shared_rv$population_rarity_result <- NULL  # purge champ partagé (audit §1.5 : résultat périmé exporté sinon)
+      cur_shared <- if (!is.null(shared_rv)) state_get(shared_rv, "population_rarity_result") else NULL
+      rarity_state$result <- cur_shared
       obj <- global_data$sc_obj
       if (is.null(obj)) {
         updateSelectInput(session, "rarity_identity", choices = character(0), selected = character(0))

@@ -201,18 +201,28 @@ mod_sc_corr_server <- function(id, global_data, shared_rv) {
       edges <- data.frame(from=seed, to=top$gene,
                           weight=top$abs_correlation, correlation=top$correlation)
       g <- graph_from_data_frame(edges, directed=FALSE)
-      edge_colors <- ifelse(edges$correlation > 0, "#27AE60", "#E74C3C")
+      pal_key <- state_get(shared_rv, "sc_palette") %||% global_data$global_palette %||% "default"
+      pal_cols <- if (!identical(pal_key, "default") && exists("sc_discrete_colors", mode = "function")) {
+        sc_discrete_colors(c("pos", "neg", "seed"), palette = pal_key,
+                           manual_colors = state_get(shared_rv, "sc_manual_colors"))
+      } else {
+        c(pos = "#27AE60", neg = "#E74C3C", seed = "#3498DB")
+      }
+      col_pos  <- unname(pal_cols[1] %||% "#27AE60")
+      col_neg  <- unname(pal_cols[2] %||% "#E74C3C")
+      col_seed <- unname(pal_cols[3] %||% "#3498DB")
+      edge_colors <- ifelse(edges$correlation > 0, col_pos, col_neg)
       edge_widths <- scales::rescale(edges$weight, to=c(1,5))
       layout      <- layout_with_fr(g)
       node_sizes  <- ifelse(V(g)$name == seed, 15, 8)
-      node_colors <- ifelse(V(g)$name == seed, "#3498DB", "#95A5A6")
+      node_colors <- ifelse(V(g)$name == seed, col_seed, "#95A5A6")
       par(mar=c(0,0,2,0))
       plot(g, layout=layout, vertex.size=node_sizes, vertex.color=node_colors,
            vertex.label.cex=0.7, vertex.label.color="black", vertex.label.family="sans",
            edge.color=edge_colors, edge.width=edge_widths,
            main=paste(.tr("Réseau de Corrélation -"), seed), edge.curved=0.2)
       legend("bottomleft", legend=c(.tr("Corrélation positive"),.tr("Corrélation négative"),.tr("Gène cible")),
-             col=c("#27AE60","#E74C3C","#3498DB"), pch=c(15,15,19), pt.cex=c(2,2,2.5), bty="n", cex=0.9)
+             col=c(col_pos, col_neg, col_seed), pch=c(15,15,19), pt.cex=c(2,2,2.5), bty="n", cex=0.9)
     })
 
     # ── 1D (O28) : badge d'écart sélecteur ↔ seed (au-dessus du graphe) ────
