@@ -1541,6 +1541,13 @@ mod_sc_server <- function(id, global_data) {
         .sync_sc_step_to_tab(input[[acc_id]])
       }, ignoreInit = TRUE)
     })
+    session$onFlushed(function() {
+      try(bslib::accordion_panel_close(
+        id = "acc_prep",
+        values = c("0_mapping", "0_metadata", "0_sc_datasets"),
+        session = session
+      ), silent = TRUE)
+    }, once = TRUE)
     observeEvent(list(input$da_tabs, input$da_methods_tabs), {
       if (identical(isolate(active_sc_step_rv()), "8_da_merged")) {
         .sync_sc_step_to_tab("8_da_merged")

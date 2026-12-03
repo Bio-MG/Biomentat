@@ -15588,6 +15588,26 @@
     {
       "fr": "Communication cellulaire (CellChat + contextes multi-modaux)",
       "en": "Cell communication (CellChat + multi-modal contexts)"
+    },
+    {
+      "fr": "🎨 Palette",
+      "en": "🎨 Palette"
+    },
+    {
+      "fr": "Couleurs personnalisées (hex)",
+      "en": "Custom colors (hex)"
+    },
+    {
+      "fr": "Aucun fichier .rds velocity sélectionné (importez un fichier ou choisissez-en un sur disque).",
+      "en": "No velocity .rds file selected (upload a file or pick one from disk)."
+    },
+    {
+      "fr": "Aucun fichier .loom / .h5ad sélectionné (importez un fichier ou choisissez-en un sur disque).",
+      "en": "No .loom / .h5ad file selected (upload a file or pick one from disk)."
+    },
+    {
+      "fr": "Référence scRNA-seq partagée — pour Déconvolution Spatiale (RCTD / Label Transfer, Optionnel)",
+      "en": "Shared scRNA-seq reference — for Spatial Deconvolution (RCTD / Label Transfer, Optional)"
     }
   ]
 }

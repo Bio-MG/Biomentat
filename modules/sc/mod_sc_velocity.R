@@ -1416,12 +1416,13 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
         return("no Seurat object loaded (global_data$sc_obj is NULL)")
       }
       mode <- tryCatch(shiny::isolate(input$velocity_import_mode), error = function(e) NULL) %||% "rds"
+      sel_ds <- tryCatch(shiny::isolate(input$velocity_ds_select), error = function(e) "") %||% ""
       f <- if (identical(mode, "loom")) {
         tryCatch(shiny::isolate(input$velocity_loom_file), error = function(e) NULL)
       } else {
         tryCatch(shiny::isolate(input$velocity_rds_file), error = function(e) NULL)
       }
-      if (is.null(f)) {
+      if (is.null(f) && !nzchar(sel_ds)) {
         return(sprintf("no velocity file selected for mode '%s'", mode))
       }
       TRUE
@@ -1535,7 +1536,10 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
             } else if (nzchar(sel_ds) && file.exists(sel_ds) && grepl("\\.rds$", sel_ds, ignore.case = TRUE)) {
               sel_ds
             } else NULL
-            req(rds_path)
+            if (is.null(rds_path) || !file.exists(rds_path)) {
+              .velocity_stop("invalid_input",
+                .tr("Aucun fichier .rds velocity sélectionné (importez un fichier ou choisissez-en un sur disque)."))
+            }
             # read_velocity_rds() enforces the whitelist AND validates metadata
             velocity_input <- read_velocity_rds(rds_path)
             vf <- NULL; vm <- NULL
@@ -1562,7 +1566,10 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
             } else if (nzchar(sel_ds) && file.exists(sel_ds) && grepl("\\.(loom|h5ad)$", sel_ds, ignore.case = TRUE)) {
               sel_ds
             } else NULL
-            req(loom_path)
+            if (is.null(loom_path) || !file.exists(loom_path)) {
+              .velocity_stop("invalid_input",
+                .tr("Aucun fichier .loom / .h5ad sélectionné (importez un fichier ou choisissez-en un sur disque)."))
+            }
             lname <- if (!is.null(input$velocity_loom_file)) (input$velocity_loom_file$name %||% "") else basename(loom_path)
             velocity_input <- if (grepl("\\.h5ad$", lname, ignore.case = TRUE)) {
               read_velocity_h5ad(loom_path)

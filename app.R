@@ -674,10 +674,7 @@ ui_static <- page_navbar(
                    onclick = paste(
                      "document.querySelectorAll",
                      "('#shiny-notification-panel .shiny-notification-close')",
-                     ".forEach(function(b){b.click()});", sep = "")),
-      actionButton("open_global_palette_modal",
-                   label = i18n$t("🎨 Palette globale"),
-                   class = "btn btn-outline-primary btn-xs w-100 mt-1")
+                     ".forEach(function(b){b.click()});", sep = ""))
     ),
 
     # ── Accordion sections (Session & Objets open by default) ────────────────
@@ -893,8 +890,82 @@ ui_static <- page_navbar(
     nav_panel(tagList("🤖 ", i18n$t("Assistant Bio IA")), value = "tab_bio_ai",
               icon = icon("robot"),
               mod_bio_ai_ui("bio_ai"))
-  }
-  
+  },
+  nav_spacer(),
+  nav_item(
+    actionButton(
+      "open_global_palette_modal",
+      i18n$t("🎨 Palette"),
+      class = "btn btn-sm btn-outline-primary my-1",
+      onclick = "var p=document.getElementById('global_palette_pip'); if(p){ p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; }"
+    )
+  ),
+  footer = tagList(
+    div(
+      id = "global_palette_pip",
+      class = "card shadow-lg border-primary",
+      style = "display:none; position:fixed; bottom:18px; right:18px; width:345px; max-height:80vh; overflow-y:auto; z-index:1055;",
+      div(
+        id = "global_palette_pip_header",
+        class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
+        style = "cursor:move; user-select:none;",
+        span(class = "small fw-bold", i18n$t("🎨 Palette de couleurs partagée")),
+        tags$button(
+          type = "button",
+          class = "btn-close btn-close-white btn-sm",
+          `aria-label` = "Close",
+          onclick = "document.getElementById('global_palette_pip').style.display='none';"
+        )
+      ),
+      div(
+        class = "card-body p-3",
+        p(class = "small text-muted mb-2",
+          i18n$t("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
+        selectInput("global_palette_select", i18n$t("Palette active"),
+                    choices = ts_palette_choices(i18n$t, include_manual = TRUE),
+                    selected = "default", width = "100%"),
+        uiOutput("global_palette_swatches"),
+        conditionalPanel(
+          condition = "input.global_palette_select == 'manual'",
+          div(
+            class = "border rounded p-2 mt-2 bg-body-tertiary",
+            div(
+              class = "d-flex justify-content-between align-items-center mb-1",
+              span(class = "small fw-bold", i18n$t("Couleurs personnalisées (hex)")),
+              div(
+                class = "btn-group btn-group-sm",
+                actionButton("pip_add_color", "+", class = "btn btn-outline-secondary btn-xs"),
+                actionButton("pip_rem_color", "-", class = "btn btn-outline-secondary btn-xs")
+              )
+            ),
+            uiOutput("pip_manual_hex_ui")
+          )
+        ),
+        actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2")
+      ),
+      tags$script(HTML("
+        (function(){
+          var el = document.getElementById('global_palette_pip');
+          var hdr = document.getElementById('global_palette_pip_header');
+          if (!el || !hdr) return;
+          var dx = 0, dy = 0, sx = 0, sy = 0;
+          hdr.onmousedown = function(e) {
+            if (e.target.closest('button')) return;
+            e.preventDefault();
+            sx = e.clientX; sy = e.clientY;
+            document.onmouseup = function() { document.onmouseup = null; document.onmousemove = null; };
+            document.onmousemove = function(ev) {
+              dx = sx - ev.clientX; dy = sy - ev.clientY;
+              sx = ev.clientX; sy = ev.clientY;
+              el.style.right = 'auto'; el.style.bottom = 'auto';
+              el.style.top = Math.max(8, el.offsetTop - dy) + 'px';
+              el.style.left = Math.max(8, el.offsetLeft - dx) + 'px';
+            };
+          };
+        })();
+      "))
+    )
+  )
 )
 
 # ── F2 (2026-11-12) : cache du rendu HTML de la page GET / ──────────────────
@@ -2150,36 +2221,62 @@ server <- function(input, output, session) {
   
   
   
-  # === PALETTE GLOBALE PARTAGÉE (SC / Bulk / Spatial) ===
-  observeEvent(input$open_global_palette_modal, {
-    cur_pal <- global_data$global_palette %||% "default"
-    ch <- if (exists("ts_palette_choices", mode = "function")) {
-      ts_palette_choices(.tr)
-    } else {
-      setNames(
-        c("default", "okabeito", "viridis", "set2", "salmon_coral", "wes_zissou", "wes_darjeeling", "npg"),
-        c(.tr("Défaut (Seurat/ggplot)"), .tr("Okabe-Ito (daltonien)"), "Viridis",
-          "Set2 (ColorBrewer)", "Salmon & Teal", "Zissou1", "Darjeeling1", "Nature (NPG)")
-      )
+  # === PALETTE GLOBALE PARTAGÉE (PiP flottant + configurateur hex) ===
+  pip_manual_colors_rv <- reactiveVal(c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00"))
+
+  observeEvent(input$pip_add_color, {
+    cols <- pip_manual_colors_rv()
+    if (length(cols) < 16L) {
+      extra <- c("#CC79A7", "#FA8072", "#2A9D8F", "#3C5488", "#8491B4", "#7E6148")
+      next_col <- extra[((length(cols)) %% length(extra)) + 1L]
+      pip_manual_colors_rv(c(cols, next_col))
     }
-    showModal(modalDialog(
-      title = .tr("🎨 Palette de couleurs partagée"),
-      size = "m",
-      easyClose = TRUE,
-      p(class = "small text-muted",
-        .tr("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
-      selectInput("global_palette_select", .tr("Palette active"), choices = ch, selected = cur_pal, width = "100%"),
-      uiOutput("global_palette_swatches"),
-      footer = tagList(
-        modalButton(.tr("Fermer")),
-        actionButton("apply_global_palette", .tr("Appliquer"), class = "btn-primary")
-      )
-    ))
+  })
+
+  observeEvent(input$pip_rem_color, {
+    cols <- pip_manual_colors_rv()
+    if (length(cols) > 2L) {
+      pip_manual_colors_rv(cols[-length(cols)])
+    }
+  })
+
+  output$pip_manual_hex_ui <- renderUI({
+    cols <- pip_manual_colors_rv()
+    div(
+      class = "d-flex flex-column gap-1",
+      lapply(seq_along(cols), function(i) {
+        cid <- paste0("pip_hex_", i)
+        cur <- isolate(input[[cid]]) %||% cols[i]
+        div(
+          class = "d-flex align-items-center gap-2",
+          tags$input(
+            type = "color",
+            value = cur,
+            style = "width:28px;height:24px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
+            onchange = sprintf("var t=document.getElementById('%s'); if(t){t.value=this.value; Shiny.setInputValue('%s', this.value);}", cid, cid)
+          ),
+          tags$input(
+            id = cid,
+            type = "text",
+            class = "form-control form-control-sm",
+            value = cur,
+            style = "font-family:monospace;font-size:0.78rem;height:24px;",
+            onchange = sprintf("Shiny.setInputValue('%s', this.value);", cid)
+          )
+        )
+      })
+    )
   })
 
   output$global_palette_swatches <- renderUI({
     pal <- input$global_palette_select %||% "default"
-    cols <- if (exists("sc_discrete_colors", mode = "function")) {
+    cols <- if (identical(pal, "manual")) {
+      base <- pip_manual_colors_rv()
+      vapply(seq_along(base), function(i) {
+        v <- input[[paste0("pip_hex_", i)]]
+        if (!is.null(v) && grepl("^#[0-9A-Fa-f]{6}$", v)) v else base[i]
+      }, character(1))
+    } else if (exists("sc_discrete_colors", mode = "function")) {
       sc_discrete_colors(seq_len(8L), palette = pal)
     } else {
       c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#999999")
@@ -2187,20 +2284,32 @@ server <- function(input, output, session) {
     div(
       class = "d-flex flex-wrap gap-2 mt-2 mb-1",
       lapply(cols, function(col) {
-        span(style = sprintf("display:inline-block;width:28px;height:28px;border-radius:6px;border:1px solid rgba(0,0,0,0.15);background:%s;", col), title = col)
+        span(style = sprintf("display:inline-block;width:24px;height:24px;border-radius:6px;border:1px solid rgba(0,0,0,0.15);background:%s;", col), title = col)
       })
     )
   })
 
   observeEvent(input$apply_global_palette, {
     pal <- input$global_palette_select %||% "default"
+    manual_vec <- NULL
+    if (identical(pal, "manual")) {
+      base <- pip_manual_colors_rv()
+      manual_vec <- vapply(seq_along(base), function(i) {
+        v <- input[[paste0("pip_hex_", i)]]
+        if (!is.null(v) && grepl("^#[0-9A-Fa-f]{6}$", v)) v else base[i]
+      }, character(1))
+      pip_manual_colors_rv(manual_vec)
+      global_data$global_manual_colors <- manual_vec
+    }
     global_data$global_palette <- pal
     if (!is.null(global_data$sc_shared)) {
       state_set(global_data$sc_shared, "sc_palette", pal)
+      if (!is.null(manual_vec)) {
+        state_set(global_data$sc_shared, "sc_manual_colors", manual_vec)
+      }
     }
     try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
-    removeModal()
     showNotification(sprintf(.tr("🎨 Palette appliquée : %s"), pal), type = "message", duration = 3)
   })
 

@@ -1476,6 +1476,20 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
         if (is.null(tok) || !nzchar(as.character(tok))) return()
         auto_run_comm_pending(TRUE)
         updateRadioButtons(session, "comm_source", selected = "cellchat_engine")
+        sp <- input$comm_engine_species %||% ""
+        if (!nzchar(sp) && !is.null(global_data$sc_obj)) {
+          g_sample <- utils::head(rownames(global_data$sc_obj), 200L)
+          sp <- if (length(g_sample) > 0L && mean(grepl("^[A-Z0-9-]+$", g_sample)) > 0.5) "human" else "mouse"
+          updateSelectInput(session, "comm_engine_species", selected = sp)
+        }
+        id_col <- input$comm_identity_column %||% ""
+        if (!nzchar(id_col) && !is.null(global_data$sc_obj)) {
+          mcols <- colnames(global_data$sc_obj@meta.data)
+          id_col <- if ("seurat_clusters" %in% mcols) "seurat_clusters" else mcols[1]
+          if (!is.null(id_col) && nzchar(id_col)) {
+            updateSelectInput(session, "comm_identity_column", selected = id_col)
+          }
+        }
         session$onFlushed(function() {
           try(shinyjs::click("comm_compute"), silent = TRUE)
         }, once = TRUE)

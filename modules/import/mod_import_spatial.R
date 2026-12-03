@@ -326,7 +326,7 @@ mod_import_spatial_ui <- function(id) {
       # reference partagee existe (voir son radio "Source de la référence").
       card(
         fill = FALSE,
-        card_header(i18n$t("Référence scRNA-seq partagée (RCTD / Label Transfer)")),
+        card_header(i18n$t("Référence scRNA-seq partagée — pour Déconvolution Spatiale (RCTD / Label Transfer, Optionnel)")),
         card_body(
           fillable = FALSE,
           div(class = "alert alert-light", style = "font-size:0.8rem;",
