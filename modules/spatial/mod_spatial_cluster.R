@@ -281,6 +281,7 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
         h <- get0("cluster_handle", inherits = TRUE)
         if (!(!is.null(h) && exists("ts_async_handle_is_cancelled", mode = "function") &&
               ts_async_handle_is_cancelled(h))) {
+          if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(cluster_task)
           showNotification(
             .tr("Erreur (ou depassement du délai de 20 min) pendant le clustering — voir le log. Essayez 'Reinitialiser les daemons' dans l'entete Spatial puis relancez."),
             type = "error", duration = 12)
@@ -393,6 +394,7 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
         showNotification(.t_fmt(.tr("Marqueurs trouves : {n} gènes (tous clusters confondus)."),
                                   n = nrow(shared_rv$cluster_markers)), type = "message", duration = 5)
       } else if (markers_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(markers_task)
         showNotification(
           .tr("Erreur (ou depassement du délai) pendant la recherche de marqueurs — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
           type = "error", duration = 12)

@@ -1365,6 +1365,17 @@ mod_import_sc_server <- function(id, global_data) {
         h5_path <- file.path(path, "filtered_feature_bc_matrix.h5")
         if (file.exists(h5_path)) return(Read10X_h5(h5_path))
 
+        # Wave 8: Zarr AnnData store (.zgroup / zarr.json) via anndataR + Rarr
+        if ((file.exists(file.path(path, ".zgroup")) || file.exists(file.path(path, "zarr.json"))) &&
+            requireNamespace("anndataR", quietly = TRUE)) {
+          z_res <- tryCatch(anndataR::read_zarr(path, as = "Seurat"), error = function(e) e)
+          if (!inherits(z_res, "error")) {
+            log("  \u2713 Store .zarr charg\u00e9 via anndataR/Rarr (natif R, sans Python)")
+            return(z_res)
+          }
+          log(paste("  \u26a0 anndataR zarr :", .sc_utf8(conditionMessage(z_res))))
+        }
+
         # Only call Read10X when matrix.mtx actually exists
         has_matrix <- any(file.exists(file.path(path, c("matrix.mtx", "matrix.mtx.gz"))))
         if (!has_matrix) {
@@ -1502,6 +1513,18 @@ mod_import_sc_server <- function(id, global_data) {
                   h5ad_errs <<- c(h5ad_errs, paste0("BPCells : ", em))
                   log(paste("  ⚠ BPCells h5ad :", em))
                   NULL })
+        }
+        if (requireNamespace("anndataR", quietly=TRUE)) {
+          tryCatch({
+            seu <- anndataR::read_h5ad(path, as = "Seurat")
+            log("  \u2713 .h5ad charg\u00e9 via anndataR (natif R, sans Python)")
+            return(seu)
+          }, error = function(e) {
+            em <- .sc_utf8(conditionMessage(e))
+            h5ad_errs <<- c(h5ad_errs, paste0("anndataR : ", em))
+            log(paste("  \u26a0 anndataR h5ad :", em))
+            NULL
+          })
         }
         if (requireNamespace("zellkonverter", quietly=TRUE)) {
           tryCatch({ sce <- zellkonverter::readH5AD(file=path, use_hdf5=TRUE, raw=TRUE)

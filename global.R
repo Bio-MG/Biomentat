@@ -797,11 +797,10 @@ clean_mem <- function() { gc() }
       message(sprintf("[spatial] Package(s) pour '%s' non installe(s) — fonctionnalite associee indisponible tant que non installee (voir commentaire ci-dessus pour la commande d'installation).", dep))
     }
   }
-  # 6) Plan future — bloc déplacé VERBATIM du light (voir le commentaire
-  #    PARALLÉLISATION en amont : un seul plan, plafonné, jamais le pool
-  #    mirai). Spawn des workers post-écoute, jamais dans la fenêtre.
+  # 6) Plan future — C11: mirai est le seul pool parallèle actif (pas de
+  #    spawn multisession au boot; future::plan("sequential") sans workers).
   if (require("future", quietly = TRUE)) {
-    plan(multisession, workers = min(4L, max(1L, parallel::detectCores() - 2)))
+    plan("sequential")
     options(future.globals.maxSize = 10000 * 1024^2)  # 10GB
   }
   # Tier-1 cold-boot sweep of orphaned ASR .building_* staging directories

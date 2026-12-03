@@ -20,9 +20,20 @@ cat("Lock R     :", lk$R$Version, "\n")
 cat("Lock Bioc  :", lk$Bioconductor$Version %||% "NA", "\n")
 cat("Lock pkgs  :", length(pkgs), "\n")
 
-# 1. Host R & Rtools scan
-r_dirs <- c(Sys.glob("D:/Data_science/R-*"), Sys.glob("C:/Program Files/R/R-*"))
-rtools_dirs <- c(Sys.glob("C:/rtools*"), Sys.glob("D:/rtools*"), Sys.glob("D:/Data_science/rtools*"))
+# 1. Host R & Rtools scan (parameterized via env vars, no hardcoded drive paths)
+tc_root <- Sys.getenv("BIOMENTAT_TOOLCHAIN_ROOT", "")
+r_globs <- c(
+  if (nzchar(tc_root)) file.path(tc_root, "R-*") else character(0),
+  file.path(dirname(R.home()), "R-*"),
+  "C:/Program Files/R/R-*"
+)
+r_dirs <- unique(unlist(lapply(r_globs, Sys.glob)))
+rtools_globs <- c(
+  "C:/rtools*",
+  if (nzchar(tc_root)) file.path(tc_root, "rtools*") else character(0),
+  Filter(nzchar, c(Sys.getenv("RTOOLS45_HOME", ""), Sys.getenv("RTOOLS46_HOME", "")))
+)
+rtools_dirs <- unique(unlist(lapply(rtools_globs, function(g) if (dir.exists(g)) g else Sys.glob(g))))
 cat("Host R dirs:", if (length(r_dirs)) paste(r_dirs, collapse = "; ") else "NONE", "\n")
 cat("Rtools dirs:", if (length(rtools_dirs)) paste(rtools_dirs, collapse = "; ") else "NONE (C/C++ GitHub pkgs need Rtools46!)", "\n")
 

@@ -546,11 +546,23 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
         }
       }
       b <- pl$banner
+      fb_assets <- Filter(function(a) is.list(a) && identical(a$resolution, "fallback"),
+                          after$session_checkpoint_assets %||% list())
+      if (length(fb_assets) > 0L) {
+        fb_desc <- paste(vapply(names(fb_assets), function(nm) {
+          src <- fb_assets[[nm]]$rematerialize_from %sc_ckpt_or% "?"
+          sprintf("%s <- %s", nm, src)
+        }, character(1)), collapse = "; ")
+        shiny::showNotification(
+          .fmt(.tr_ui("Actif(s) BPCells absent(s) du disque (non re-mat\u00e9rialis\u00e9s automatiquement) \u2014 r\u00e9-importez depuis : {srcs}"),
+               srcs = fb_desc),
+          type = "warning", duration = 15)
+      }
       shiny::showNotification(
         .fmt(.tr_ui("Session restaur\u00e9e depuis le checkpoint du {ts} \u2014 {r} \u00e9l\u00e9ment(s) restaur\u00e9(s), {s} ignor\u00e9(s), {l} perte(s)."),
              ts = .disp_ts(b$timestamp), r = res$counts[["restored"]],
              s = res$counts[["skipped"]], l = res$counts[["lost"]]),
-        type = if (length(res$lost)) "warning" else "message", duration = 10)
+        type = if (length(res$lost) || length(fb_assets)) "warning" else "message", duration = 10)
       invisible(NULL)
     })
 

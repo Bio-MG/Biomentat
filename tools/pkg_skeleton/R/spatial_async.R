@@ -807,3 +807,46 @@ ts_async_cancel_mirai <- function(m) {
     TRUE
   }, error = function(e) FALSE))
 }
+
+#' Detect whether an ExtendedTask error or mirai errorValue is a timeout
+#'
+#' @param err A condition, character string, or `mirai` `errorValue`.
+#' @return Logical scalar: `TRUE` if `err` represents a timeout.
+#' @export
+ts_async_is_timeout_error <- function(err) {
+  if (is.null(err)) return(FALSE)
+  if (requireNamespace("mirai", quietly = TRUE) &&
+      isTRUE(tryCatch(mirai::is_error_value(err), error = function(e) FALSE))) {
+    code <- suppressWarnings(tryCatch(as.integer(err), error = function(e) NA_integer_))
+    if (identical(code, 5L)) return(TRUE)
+  }
+  msg <- if (inherits(err, "condition")) {
+    conditionMessage(err)
+  } else if (is.character(err)) {
+    paste(err, collapse = " ")
+  } else {
+    tryCatch(as.character(err)[1L], error = function(e) "")
+  }
+  is.character(msg) && length(msg) >= 1L &&
+    grepl("timed?\\s*out|timeout|operation timed out", msg, ignore.case = TRUE)
+}
+
+#' Automatically recycle mirai daemons when an ExtendedTask fails due to timeout
+#'
+#' @param task_or_err Either an `ExtendedTask` object (whose `$result()` is
+#'   inspected safely) or an already-caught condition / `errorValue` / string.
+#' @param reset_fn Function called with no args to recycle the daemon pool
+#'   (default: [reset_spatial_daemons()]).
+#' @return Logical scalar: `TRUE` if a timeout was detected and `reset_fn()`
+#'   succeeded, `FALSE` otherwise.
+#' @export
+ts_async_reset_on_timeout <- function(task_or_err, reset_fn = reset_spatial_daemons) {
+  err <- if (is.environment(task_or_err) && is.function(task_or_err$result)) {
+    tryCatch(task_or_err$result(), error = function(e) e)
+  } else {
+    task_or_err
+  }
+  if (!ts_async_is_timeout_error(err)) return(FALSE)
+  message("[spatial_async] ExtendedTask timeout detected -> recycling daemons via reset_spatial_daemons()")
+  isTRUE(tryCatch(reset_fn(), error = function(e) FALSE))
+}

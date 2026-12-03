@@ -30,7 +30,7 @@
 .BACKDIR <- file.path(.ROOT, "tools", "upgrade", "backups")
 .STATEDIR <- file.path(.ROOT, "tools", "upgrade", "state")
 .SANDBOX <- normalizePath(
-  .parse_flag(.args, "--sandbox", "D:/Data_science/biomentat_r462_sandbox"),
+  .parse_flag(.args, "--sandbox", Sys.getenv("BIOMENTAT_SANDBOX_DIR", file.path(dirname(.ROOT), "biomentat_r462_sandbox"))),
   winslash = "/", mustWork = FALSE
 )
 .ENV_FILES <- c(".Rprofile", "renv.lock", "renv/settings.json", "renv/activate.R", "scripts/renv_bootstrap.R")
@@ -313,14 +313,16 @@ cmd_upgrade <- function(new_r, bioc = "3.24", seed_lib = NULL) {
     if (is.na(old_rtools)) Sys.unsetenv("RTOOLS45_HOME") else Sys.setenv(RTOOLS45_HOME = old_rtools)
     if (is.na(old_rlibs)) Sys.unsetenv("R_LIBS_USER") else Sys.setenv(R_LIBS_USER = old_rlibs)
   }, add = TRUE)
-  if (dir.exists("D:/Data_science/rtools45")) {
+  rtools_home <- Sys.getenv("RTOOLS45_HOME", Sys.getenv("RTOOLS46_HOME", ""))
+  if (nzchar(rtools_home) && dir.exists(rtools_home)) {
+    rtools_norm <- normalizePath(rtools_home, winslash = "\\", mustWork = FALSE)
     new_path <- paste(
-      "D:\\Data_science\\rtools45\\x86_64-w64-mingw32.static.posix\\bin",
-      "D:\\Data_science\\rtools45\\usr\\bin",
+      file.path(rtools_norm, "x86_64-w64-mingw32.static.posix", "bin", fsep = "\\"),
+      file.path(rtools_norm, "usr", "bin", fsep = "\\"),
       old_path, sep = ";"
     )
     Sys.setenv(
-      RTOOLS45_HOME = "D:/Data_science/rtools45",
+      RTOOLS45_HOME = normalizePath(rtools_home, winslash = "/", mustWork = FALSE),
       PATH = new_path,
       R_LIBS_USER = lib_dir
     )
@@ -424,13 +426,17 @@ switch(
   subcmd,
   backup = cmd_backup(),
   sandbox = cmd_sandbox(force = .has_flag(.args, "--force")),
+  default_r <- Sys.getenv(
+    "BIOMENTAT_R_RSCRIPT",
+    file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  )
   upgrade = cmd_upgrade(
-    new_r = .parse_flag(.args, "--new-r", "D:/Data_science/R-4.6.2/bin/x64/Rscript.exe"),
+    new_r = .parse_flag(.args, "--new-r", default_r),
     bioc = .parse_flag(.args, "--bioc", "3.24"),
     seed_lib = .parse_flag(.args, "--seed-lib", NULL)
   ),
   verify = cmd_verify(
-    new_r = .parse_flag(.args, "--new-r", "D:/Data_science/R-4.6.2/bin/x64/Rscript.exe"),
+    new_r = .parse_flag(.args, "--new-r", default_r),
     filter = .parse_flag(.args, "--filter", NULL)
   ),
   promote = cmd_promote(approved = .has_flag(.args, "--approve")),

@@ -67,7 +67,7 @@
 
 TS_SESSION_CHECKPOINT_SCHEMA_VERSION <- 1L
 TS_SESSION_CHECKPOINT_RETENTION_N <- 3L
-TS_SESSION_CHECKPOINT_DISK_CAP_BYTES <- 4294967296  # 4 GiB (contract §3.4, open point — conservative default)
+TS_SESSION_CHECKPOINT_DISK_CAP_BYTES <- 4294967296  # 4 GiB (contract §3.4 conservative default; supersedes 10 GB draft)
 TS_SESSION_CHECKPOINT_TRIGGERS <- c("import_complete", "pipeline_step_complete",
                                     "deconv_complete", "manual")
 
@@ -799,8 +799,11 @@ ts_session_checkpoint_list <- function(dir = NULL, include_incomplete = FALSE) {
 #'     incompatibility and is NOT a refusal;
 #'   * layer-3 assets are REPORTED per the recorded validation rules
 #'     (present / missing / recoverable-from-fallback) — a missing
-#'     bpcells_dir is NOT a refusal: re-materialisation is ASR-2's job
-#'     (contract §5.3). An asset that is missing AND whose fallback source
+#'     bpcells_dir with a live fallback_source is NOT a refusal: restore_plan()
+#'     surfaces `resolution = "fallback"` + `rematerialize_from`, and
+#'     restore_apply() records it in `session_checkpoint_assets` (pure rebind,
+#'     no heavy import I/O; UI notifies the user to re-import from
+#'     `rematerialize_from`). An asset that is missing AND whose fallback source
 #'     is gone too is surfaced in `losses` — the exact list an honest
 #'     restore refusal must present (contract §5.3, §6).
 #'

@@ -816,6 +816,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
         shared_rv$moran_results <- moran_task$result()
         showNotification(.tr("Autocorrelation spatiale terminée."), type = "message", duration = 4)
       } else if (moran_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(moran_task)
         showNotification(
           .tr("Erreur (ou depassement du délai) pendant le calcul de Moran — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
           type = "error", duration = 10)

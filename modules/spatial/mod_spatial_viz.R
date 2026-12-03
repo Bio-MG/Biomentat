@@ -1661,6 +1661,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         shared_rv$umap_df <- umap_task$result()
         showNotification(.tr("UMAP calcule."), type = "message", duration = 3)
       } else if (umap_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(umap_task)
         showNotification(.tr("Erreur pendant le calcul UMAP."), type = "error", duration = 10)
       }
     })

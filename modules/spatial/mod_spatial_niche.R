@@ -294,6 +294,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         }
         showNotification(msg, type = "message", duration = 5)
       } else if (niche_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(niche_task)
         showNotification(
           .tr("Erreur pendant le calcul des niches — voir le log. Essayez 'Reinitialiser les daemons' dans l'entete Spatial puis relancez."),
           type = "error", duration = 10)
@@ -423,6 +424,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         shared_rv$enrichment_result <- enrichment_task$result()
         showNotification(.tr("Enrichissement de voisinage calcule."), type = "message", duration = 4)
       } else if (enrichment_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(enrichment_task)
         showNotification(
           .tr("Erreur pendant le calcul de l'enrichissement — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
           type = "error", duration = 10)
@@ -529,6 +531,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         shared_rv$ripley_result <- ripley_task$result()
         showNotification(.tr("Ripley's K calcule."), type = "message", duration = 4)
       } else if (ripley_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(ripley_task)
         showNotification(
           .tr("Erreur pendant le calcul de Ripley's K — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
           type = "error", duration = 10)
