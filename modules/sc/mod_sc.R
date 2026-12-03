@@ -1019,6 +1019,12 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             # l'ancienne reste au fichier (append-only).
                             actionButton(ns("btn_auto_pipeline_sc"), i18n$t("▶ Pipeline guidé (paramètres)"),
                                          icon = icon("play-circle"), class = "btn-outline-success w-100 mb-1"),
+                            shinyjs::hidden(actionButton(
+                              ns("btn_cancel_sc_pipeline"),
+                              i18n$t("Annuler le calcul"),
+                              icon = icon("stop"),
+                              class = "btn-outline-danger btn-sm w-100 mb-1"
+                            )),
                             # 3A (O28, UX-1) : le compte « retirées: » du log est
                             # la valeur la plus importante du QC — `pre` ne doit
                             # JAMAIS la couper par la largeur de colonne. Le
@@ -2240,20 +2246,33 @@ mod_sc_server <- function(id, global_data) {
       get0("ExtendedTask", envir = globalenv())
     }
 
+    sc_pipeline_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     sc_pipeline_task <- if (!is.null(ext_task_cls)) {
       ext_task_cls$new(function(obj, params, log_file) {
         ensure_app_daemons()
-        mirai::mirai(
+        m <- mirai::mirai(
           run_sc_auto_pipeline_core(obj, params, log_file = log_file),
           obj = obj, params = params, log_file = log_file,
           .timeout = TS_SC_AUTO_PIPELINE_TIMEOUT_S * 1000L
         )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(sc_pipeline_handle, m) else m
       })
     } else {
       NULL
     }
     if (!is.null(sc_pipeline_task)) {
       tryCatch(bslib::bind_task_button(sc_pipeline_task, "btn_auto_pipeline_sc"), error = function(e) NULL)
+      observe({
+        shinyjs::toggle("btn_cancel_sc_pipeline", condition = identical(sc_pipeline_task$status(), "running"))
+      })
+      observeEvent(input$btn_cancel_sc_pipeline, {
+        if (exists("ts_async_handle_cancel", mode = "function")) {
+          ts_async_handle_cancel(sc_pipeline_handle)
+        }
+        drive_run_state("idle")
+        global_data$manual_pipeline <- ts_drive_feed_manual_pipeline(status = "idle", step = "")
+        showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
+      })
     }
 
     # Reactive log tracker for streaming background daemon log lines
@@ -2334,6 +2353,10 @@ mod_sc_server <- function(id, global_data) {
       }
 
       if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(sc_pipeline_handle))) {
+            return()
+          }
           drive_run_state("done")
           res <- tryCatch(sc_pipeline_task$result(), error = function(e) e)
           if (inherits(res, "error")) {

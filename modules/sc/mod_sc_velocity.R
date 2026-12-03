@@ -151,6 +151,12 @@ mod_sc_velocity_ui <- function(id) {
     # résultat produit (uiOutput conditionnel ci-dessous).
     actionButton(ns("velocity_scvelo_run"), i18n$t("Calculer les vecteurs (scVelo — opt-in)"),
                  class = "btn-warning w-100", icon = icon("paper-plane")),
+    shinyjs::hidden(actionButton(
+      ns("btn_cancel_scvelo"),
+      i18n$t("Annuler le calcul"),
+      icon = icon("stop"),
+      class = "btn-outline-danger btn-sm w-100 mt-1"
+    )),
     uiOutput(ns("velocity_scvelo_banner")),
     # Journal leger (2026-11-17, item #10) : place dans la sidebar sous le
     # bouton opt-in (preference operateur) au lieu de la carte de resultats.
@@ -844,10 +850,11 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
       file.path(.ts_sc_daemon_root(), "tools", "pkg_skeleton", "R", "sc_velocity.R"),
       file.path(.ts_sc_daemon_root(), "tools", "pkg_skeleton", "R", "error_state.R")
     )
+    scvelo_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     scvelo_task <- if (!is.null(ext_task_cls_vel) && requireNamespace("mirai", quietly = TRUE)) {
       t <- ext_task_cls_vel$new(function(canon, emb, params, deps = scvelo_core_deps) {
         ensure_app_daemons()
-        mirai::mirai(
+        m <- mirai::mirai(
           {
             for (f in deps) if (file.exists(f)) source(f, local = FALSE, encoding = "UTF-8")
             sc_velocity_scvelo_optin_infer(canon, embedding = emb, params = params)
@@ -855,8 +862,20 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
           canon = canon, emb = emb, params = params, deps = scvelo_core_deps,
           .timeout = TS_SC_AUTO_PIPELINE_TIMEOUT_S * 1000L
         )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(scvelo_handle, m) else m
       })
       tryCatch(bslib::bind_task_button(t, "velocity_scvelo_run"), error = function(e) NULL)
+      observe({
+        shinyjs::toggle("btn_cancel_scvelo", condition = identical(t$status(), "running"))
+      })
+      observeEvent(input$btn_cancel_scvelo, {
+        if (exists("ts_async_handle_cancel", mode = "function")) {
+          ts_async_handle_cancel(scvelo_handle)
+        }
+        velocity_state$optin_status <- "idle"
+        .velocity_publish_state()
+        showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
+      })
       t
     } else {
       NULL
@@ -1051,6 +1070,10 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
           velocity_state$optin_status <- "running"
           .velocity_publish_state()
         } else if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(scvelo_handle))) {
+            return()
+          }
           tryCatch({
             res_clean <- .vel_sanitize_payload(scvelo_task$result())
             .apply_scvelo_result(res_clean, scvelo_ctx$sel_red, scvelo_ctx$canon)

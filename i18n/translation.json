@@ -15508,6 +15508,14 @@
     {
       "fr": "Erreur inconnue de l'assistant.",
       "en": "Unknown assistant error."
+    },
+    {
+      "fr": "Annuler le calcul",
+      "en": "Cancel computation"
+    },
+    {
+      "fr": "Calcul annulé.",
+      "en": "Computation cancelled."
     }
   ]
 }

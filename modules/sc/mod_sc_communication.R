@@ -162,6 +162,12 @@ mod_sc_communication_ui <- function(id) {
           i18n$t("La graine et le minimum de cellules sont des paramètres du calcul et sont conservés dans la provenance.")),
       actionButton(ns("comm_compute_liana"), i18n$t("Lancer le calcul LIANA"),
                    class = "btn-primary w-100", icon = icon("cogs")),
+      shinyjs::hidden(actionButton(
+        ns("btn_cancel_liana"),
+        i18n$t("Annuler le calcul"),
+        icon = icon("stop"),
+        class = "btn-outline-danger btn-sm w-100 mt-1"
+      )),
       selectInput(ns("comm_active_sample"), i18n$t("Echantillon actif (LIANA)"),
                   choices = character(0), width = "100%"),
       div(class = "small text-muted mt-1", textOutput(ns("comm_collection_status")))
@@ -196,7 +202,13 @@ mod_sc_communication_ui <- function(id) {
       actionButton(ns("comm_compute_by_condition"),
                    i18n$t("Lancer CellChat par condition (CC-2)"),
                    class = "btn-outline-primary w-100 mt-2",
-                   icon = icon("layer-group"))
+                   icon = icon("layer-group")),
+      shinyjs::hidden(actionButton(
+        ns("btn_cancel_cellchat"),
+        i18n$t("Annuler le calcul"),
+        icon = icon("stop"),
+        class = "btn-outline-danger btn-sm w-100 mt-1"
+      ))
     )
       )
     ),
@@ -1457,10 +1469,11 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
     # la relit à l'achèvement (l'objet args du mirai n'est pas relisibles par
     # l'observateur) ; posée à l'invoke, consommée au dépôt.
     last_cellchat_sig <- reactiveVal(NULL)
+    cellchat_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     cellchat_task <- if (!is.null(ext_task_cls_cellchat) && requireNamespace("mirai", quietly = TRUE)) {
       t <- ext_task_cls_cellchat$new(function(cc_input, args, deps = cellchat_core_deps) {
         ensure_app_daemons()
-        mirai::mirai(
+        m <- mirai::mirai(
           {
             # ORDRE DES DEPS MESURÉ (E2E daemon 2026-11-14) : input.R AVANT
             # engine.R — run_cellchat vérifie exists(assert_cellchat_input) et
@@ -1475,6 +1488,7 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
           cc_input = cc_input, args = args, deps = cellchat_core_deps,
           .timeout = TS_SC_AUTO_PIPELINE_TIMEOUT_S * 1000L
         )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(cellchat_handle, m) else m
       })
       tryCatch(bslib::bind_task_button(t, "comm_compute"), error = function(e) NULL)
       t
@@ -1633,6 +1647,10 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       observeEvent(cellchat_task$status(), {
         st <- cellchat_task$status()
         if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(cellchat_handle))) {
+            return()
+          }
           tryCatch({
             # §H.9b : la signature posée à l'INVOKE est reposee au depot —
             # la garde de recalcul décrit le résultat affiché.
@@ -1664,10 +1682,11 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
     # ── CC-2 (W1.2) : CellChat par condition sur objet Seurat fusionne ──────
     # Meme architecture ExtendedTask + mirai + repli synchrone trace que
     # cellchat_task ; la signature de .apply_cellchat_result reste figee.
+    cellchat_cond_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     cellchat_batch_task <- if (!is.null(ext_task_cls_cellchat) && requireNamespace("mirai", quietly = TRUE)) {
       t <- ext_task_cls_cellchat$new(function(obj, args, deps = cellchat_core_deps) {
         ensure_app_daemons()
-        mirai::mirai(
+        m <- mirai::mirai(
           {
             for (f in deps) if (file.exists(f)) source(f, local = FALSE, encoding = "UTF-8")
             run_cellchat_by_condition(
@@ -1683,8 +1702,22 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
           obj = obj, args = args, deps = cellchat_core_deps,
           .timeout = TS_SC_AUTO_PIPELINE_TIMEOUT_S * 1000L
         )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(cellchat_cond_handle, m) else m
       })
       tryCatch(bslib::bind_task_button(t, "comm_compute_by_condition"), error = function(e) NULL)
+      observe({
+        cc_run <- (!is.null(cellchat_task) && identical(cellchat_task$status(), "running")) ||
+                  identical(t$status(), "running")
+        shinyjs::toggle("btn_cancel_cellchat", condition = cc_run)
+      })
+      observeEvent(input$btn_cancel_cellchat, {
+        if (exists("ts_async_handle_cancel", mode = "function")) {
+          ts_async_handle_cancel(cellchat_handle)
+          ts_async_handle_cancel(cellchat_cond_handle)
+        }
+        comm_status_rv(.tr("Calcul annulé."))
+        showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
+      })
       t
     } else {
       NULL
@@ -1834,6 +1867,10 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       observeEvent(cellchat_batch_task$status(), {
         st <- cellchat_batch_task$status()
         if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(cellchat_cond_handle))) {
+            return()
+          }
           tryCatch({
             .apply_cellchat_batch_result(cellchat_batch_task$result(), global_data$sc_obj)
           }, error = function(e) {
@@ -1876,10 +1913,11 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       file.path(.ts_sc_daemon_root(), "tools", "pkg_skeleton", "R", "sc_communication_engine.R"),
       file.path(.ts_sc_daemon_root(), "tools", "pkg_skeleton", "R", "error_state.R")
     )
+    liana_handle <- if (exists("ts_async_handle_new", mode = "function")) ts_async_handle_new() else NULL
     liana_task <- if (!is.null(ext_task_cls_liana) && requireNamespace("mirai", quietly = TRUE)) {
       t <- ext_task_cls_liana$new(function(obj, args, deps = liana_core_deps) {
         ensure_app_daemons()
-        mirai::mirai(
+        m <- mirai::mirai(
           {
             for (f in deps) if (file.exists(f)) source(f, local = FALSE, encoding = "UTF-8")
             run_liana_by_sample(
@@ -1897,8 +1935,19 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
           obj = obj, args = args, deps = liana_core_deps,
           .timeout = TS_SC_AUTO_PIPELINE_TIMEOUT_S * 1000L
         )
+        if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(liana_handle, m) else m
       })
       tryCatch(bslib::bind_task_button(t, "comm_compute_liana"), error = function(e) NULL)
+      observe({
+        shinyjs::toggle("btn_cancel_liana", condition = identical(t$status(), "running"))
+      })
+      observeEvent(input$btn_cancel_liana, {
+        if (exists("ts_async_handle_cancel", mode = "function")) {
+          ts_async_handle_cancel(liana_handle)
+        }
+        comm_status_rv(.tr("Calcul annulé."))
+        showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
+      })
       t
     } else {
       NULL
@@ -2032,6 +2081,10 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       observeEvent(liana_task$status(), {
         st <- liana_task$status()
         if (identical(st, "success")) {
+          if (exists("ts_async_handle_is_cancelled", mode = "function") &&
+              isTRUE(ts_async_handle_is_cancelled(liana_handle))) {
+            return()
+          }
           tryCatch({
             .apply_liana_result(liana_task$result(), global_data$sc_obj)
           }, error = function(e) {
