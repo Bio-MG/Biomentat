@@ -15404,6 +15404,110 @@
     {
       "fr": "Scoreur hors-ligne par rang KS comparant le contraste DE actif au pack intégré Biomentat (12 perturbateurs) ou à un pack local importé.",
       "en": "Offline KS rank-based scorer comparing the active DE contrast against the built-in Biomentat pack (12 perturbagens) or an uploaded local pack."
+    },
+    {
+      "fr": "Assistant Bio IA",
+      "en": "Bio AI Assistant"
+    },
+    {
+      "fr": "Configuration Bio IA",
+      "en": "Bio AI Configuration"
+    },
+    {
+      "fr": "Activer l'assistant Bio IA (opt-in)",
+      "en": "Enable Bio AI Assistant (opt-in)"
+    },
+    {
+      "fr": "Désactivé par défaut. Aucune donnée n'est envoyée sans activation explicite.",
+      "en": "Disabled by default. No data is sent without explicit activation."
+    },
+    {
+      "fr": "Fournisseur IA",
+      "en": "AI Provider"
+    },
+    {
+      "fr": "Clé API (session uniquement)",
+      "en": "API Key (session only)"
+    },
+    {
+      "fr": "Contexte agrégé à joindre",
+      "en": "Aggregated context to attach"
+    },
+    {
+      "fr": "Assistant scientifique multi-omiques (W8.2b)",
+      "en": "Multi-omics Scientific Assistant (W8.2b)"
+    },
+    {
+      "fr": "Désactivé (opt-in)",
+      "en": "Disabled (opt-in)"
+    },
+    {
+      "fr": "Erreur",
+      "en": "Error"
+    },
+    {
+      "fr": "Local / Prêt",
+      "en": "Local / Ready"
+    },
+    {
+      "fr": "Assistant Bio IA (mode opt-in)",
+      "en": "Bio AI Assistant (opt-in mode)"
+    },
+    {
+      "fr": "Activez l'interrupteur dans le panneau de gauche pour interroger l'assistant. Seuls des résumés agrégés (gènes de tête, effectifs de clusters) sont utilisés — jamais les matrices brutes.",
+      "en": "Enable the switch in the left panel to query the assistant. Only aggregated summaries (top genes, cluster counts) are used — never raw matrices."
+    },
+    {
+      "fr": "Interpréter top gènes Bulk DE",
+      "en": "Interpret top Bulk DE genes"
+    },
+    {
+      "fr": "Résumer clusters Single-Cell",
+      "en": "Summarize Single-Cell clusters"
+    },
+    {
+      "fr": "Synthèse Spatiale",
+      "en": "Spatial summary"
+    },
+    {
+      "fr": "Question scientifique",
+      "en": "Scientific question"
+    },
+    {
+      "fr": "Ex. : Quelles voies biologiques expliquent les gènes de tête du contraste actif ?",
+      "en": "E.g.: Which biological pathways explain the top genes of the active contrast?"
+    },
+    {
+      "fr": "Analyser avec l'assistant",
+      "en": "Analyze with assistant"
+    },
+    {
+      "fr": "Effacer",
+      "en": "Clear"
+    },
+    {
+      "fr": "Aperçu du contexte JSON agrégé (lecture seule)",
+      "en": "Aggregated JSON context preview (read-only)"
+    },
+    {
+      "fr": "Interprète les gènes différentiellement exprimés de tête du contraste Bulk actif et propose des vérifications.",
+      "en": "Interpret the top differentially expressed genes for the active Bulk contrast and suggest checks."
+    },
+    {
+      "fr": "Résume la distribution des clusters Single-Cell et suggère les prochaines étapes d'annotation.",
+      "en": "Summarize the Single-Cell cluster distribution and suggest next annotation steps."
+    },
+    {
+      "fr": "Synthétise les métriques du jeu Spatial actif et les domaines détectés.",
+      "en": "Summarize metrics of the active Spatial dataset and detected domains."
+    },
+    {
+      "fr": "Veuillez saisir une question avant d'envoyer.",
+      "en": "Please enter a question before sending."
+    },
+    {
+      "fr": "Erreur inconnue de l'assistant.",
+      "en": "Unknown assistant error."
     }
   ]
 }

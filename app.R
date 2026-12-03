@@ -62,6 +62,8 @@ source("tools/pkg_skeleton/R/thresholds.R")
 # après thresholds.R, bloc 02 — le manifeste R/.sources_manifest.txt suit
 # (régénéré par tools/sources_manifest.R --build, jamais à la main).
 source("tools/pkg_skeleton/R/biostat_tree.R")
+# W8.2b: Opt-in Bio AI Assistant (pure R logic, offline-safe, privacy-first).
+source("tools/pkg_skeleton/R/bio_ai_assistant.R")
 
 # ── Bloc 03 : R/core (infrastructure transverse) ─────────────────────────────
 # Contrat d'etat transversal source EN PREMIER (TREE BIOMENTAT step 3 :
@@ -405,6 +407,8 @@ source("modules/session/mod_session_checkpoint.R")
 # skippable, first-run localStorage (clé TS_TOUR_STORAGE_KEY, côté navigateur,
 # JAMAIS une écriture disque app), easyClose=FALSE (aucune sortie silencieuse).
 source("modules/session/mod_tour.R")
+# W8.2b: Opt-in Bio AI Assistant module (OFF by default, zero network calls until enabled).
+source("modules/session/mod_bio_ai.R")
 
 
 
@@ -937,7 +941,11 @@ ui_static <- page_navbar(
             
             icon = icon("layer-group"),
             
-            mod_spatial_ui("spatial"))
+            mod_spatial_ui("spatial")),
+
+  nav_panel(tagList("🤖 ", i18n$t("Assistant Bio IA")), value = "tab_bio_ai",
+            icon = icon("robot"),
+            mod_bio_ai_ui("bio_ai"))
   
 )
 
@@ -2560,6 +2568,9 @@ server <- function(input, output, session) {
   # server()) ; consomme le registre PUR verbatim — machine à états pure,
   # effets session par seams à défauts de production (en-tête mod_tour.R).
   mod_tour_server("tour")
+
+  # W8.2b: Opt-in Bio AI Assistant (mounted after session_ckpt and tour).
+  mod_bio_ai_server("bio_ai", global_data)
   
 }
 
