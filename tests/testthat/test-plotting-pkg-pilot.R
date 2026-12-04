@@ -26,6 +26,19 @@
 # ASCII pur : un garde ne doit pas dependre de la locale (cf. CONVENTIONS C7).
 # =============================================================================
 
+# RED MESURÉ 2026-12-04 (série 436 fichiers, une seule process) : quatre
+# symboles laissés dans globalenv par des fichiers ANTÉRIEURS faisaient échouer
+# les gardes « pas de double définition » de ce fichier, alors que le paquet
+# lui-même est propre (MESURÉ : les mêmes 4 assertions passent en isolement et
+# dans les 6 shards). La garde porte sur load_project_pkg(), pas sur l'état
+# hérité d'un autre test : nettoyer ces noms AVANT le chargement la rend
+# indépendante de l'ordre, exactement comme dans un shard.
+.ppp_inherited <- c("bulk_diverging_ramp", "bulk_sequential_ramp",
+                    "ts_export_plot", ".ts_export_stop")
+.ppp_inherited <- .ppp_inherited[vapply(.ppp_inherited, exists, logical(1),
+                                        envir = globalenv(), inherits = FALSE)]
+if (length(.ppp_inherited)) rm(list = .ppp_inherited, envir = globalenv())
+
 load_project_pkg()
 
 .ppp_symbols <- c("ts_plot_min_dims", "ts_clamp_dim", "ts_plot_dim",
