@@ -1,0 +1,57 @@
+# Biomentat public CI smoke workflow (BK-85)
+# Note: The full 556-package Bioconductor O40 N=6 suite runs locally via
+# tools/launch_shards.R (436 files, 24,035 tests).
+name: CI Smoke & Conventions
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  conventions-and-mcp-check:
+    runs-on: ubuntu-latest
+    env:
+      BIOMENTAT_OFFLINE_STRICT: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - name: Install lightweight test dependencies
+        run: |
+          Rscript -e "install.packages(c('jsonlite', 'testthat'), repos = 'https://cloud.r-project.org')"
+
+      - name: Check repository conventions
+        run: Rscript tools/check_conventions.R
+
+      - name: Check tools and tests tracking
+        run: Rscript tools/check_tools_tracked.R
+
+      - name: Check MCP server semantic registry
+        run: Rscript --no-init-file scripts/mcp_server.R --check
+
+      - name: Run targeted pure-R & MCP smoke tests
+        run: |
+          Rscript -e "
+            files <- c(
+              'tests/testthat/test-mcp-semantic-registry.R',
+              'tests/testthat/test-mcp-blind-spots.R',
+              'tests/testthat/test-mcp-guard-inflight.R',
+              'tests/testthat/test-mcp-dryrun-approval.R',
+              'tests/testthat/test-spatial-osd-viewer.R'
+            )
+            for (f in files) {
+              if (file.exists(f)) {
+                cat('=== Running', f, '===\n')
+                testthat::test_file(f, stop_on_failure = TRUE)
+              }
+            }
+          "
