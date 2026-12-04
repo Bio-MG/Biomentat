@@ -1,0 +1,152 @@
+{
+  "counts": {
+    "head": "21dd579",
+    "full_sha": "21dd5793627b96d20fcb403467203109a64ed22a",
+    "date": "2026-12-04T03:17:08Z",
+    "r_version": "R version 4.6.2 (2026-10-29 ucrt)",
+    "bioc_version": "3.24",
+    "renv_lock_r_version": "4.6.2",
+    "contracts_md": 40,
+    "test_files": 436,
+    "freeze_files": 27,
+    "mcp_tools": 16,
+    "renv_packages": 556,
+    "mirai_version": "2.7.4",
+    "nanonext_version": "1.10.4",
+    "qs2_version": "0.5.0",
+    "seurat_version": "6.0.1",
+    "anndataR_version": "1.4.0",
+    "Rarr_version": "2.2.1",
+    "edgeR_version": "5.0.0",
+    "limma_version": "4.0.0",
+    "shiny_i18n_installed": "0.3.0",
+    "shiny_i18n_in_lock": true,
+    "mixOmics_in_lock": false,
+    "MOFA2_in_lock": false,
+    "pure_r_multiblock_wired": true,
+    "scattergl_sc_wired": true,
+    "scattergl_spatial_wired": true,
+    "openseadragon_ui_wired": true,
+    "openseadragon_js_viewer_wired": false,
+    "anndatar_h5ad_wired": true,
+    "anndatar_zarr_wired": true
+  },
+  "offline_strict_verified": true,
+  "host_rss_before_mb": 483.18,
+  "host_rss_after_mb": 468.68,
+  "cold": {
+    "rep1": {
+      "pid": 43476,
+      "elapsed_s": 5.94,
+      "rss_before_mb": 405.89,
+      "rss_after_mb": 411.47,
+      "rss_delta_mb": 5.59,
+      "io_read_bytes": 12310436,
+      "io_write_bytes": 12178077,
+      "rds_size_mb": 9.521,
+      "qs2_size_mb": 2.093,
+      "rds_write_s": 0,
+      "rds_read_s": 0.02,
+      "qs2_write_s": 0.03,
+      "qs2_read_s": 0.01
+    },
+    "rep2": {
+      "pid": 25148,
+      "elapsed_s": 5.87,
+      "rss_before_mb": 405.05,
+      "rss_after_mb": 411.02,
+      "rss_delta_mb": 5.97,
+      "io_read_bytes": 12310438,
+      "io_write_bytes": 12178079,
+      "rds_size_mb": 9.521,
+      "qs2_size_mb": 2.093,
+      "rds_write_s": 0.02,
+      "rds_read_s": 0.01,
+      "qs2_write_s": 0.02,
+      "qs2_read_s": 0
+    }
+  },
+  "warm": {
+    "rep1": {
+      "pid": 43476,
+      "elapsed_s": 2.81,
+      "rss_before_mb": 412.61,
+      "rss_after_mb": 413.02,
+      "rss_delta_mb": 0.41,
+      "io_read_bytes": 12187485,
+      "io_write_bytes": 12178074,
+      "rds_size_mb": 9.521,
+      "qs2_size_mb": 2.093,
+      "rds_write_s": 0.01,
+      "rds_read_s": 0.01,
+      "qs2_write_s": 0.01,
+      "qs2_read_s": 0.02
+    },
+    "rep2": {
+      "pid": 25148,
+      "elapsed_s": 2.78,
+      "rss_before_mb": 412.18,
+      "rss_after_mb": 412.61,
+      "rss_delta_mb": 0.43,
+      "io_read_bytes": 12187485,
+      "io_write_bytes": 12178074,
+      "rds_size_mb": 9.521,
+      "qs2_size_mb": 2.093,
+      "rds_write_s": 0.01,
+      "rds_read_s": 0.01,
+      "qs2_write_s": 0.03,
+      "qs2_read_s": 0.01
+    }
+  },
+  "parity_exact_identical": true,
+  "wave8_anndatar_rarr": {
+    "n_cells": 2000,
+    "n_genes": 500,
+    "h5ad": {
+      "status": "OK",
+      "write_s": 0.49,
+      "read_s": 0.24,
+      "file_size_mb": 2.04,
+      "dims_match": true,
+      "n_cells_back": 2000,
+      "n_genes_back": 500,
+      "python_initialized": false
+    },
+    "zarr": {
+      "status": "OK",
+      "write_s": 0.55,
+      "read_s": 0.22,
+      "store_size_mb": 0.251,
+      "dims_match": true,
+      "n_cells_back": 2000,
+      "n_genes_back": 500,
+      "python_initialized": false
+    },
+    "rarr_direct": {
+      "status": "OK",
+      "write_s": 0.03,
+      "read_s": 0,
+      "exact_match": true,
+      "python_initialized": false
+    }
+  },
+  "wave8_bulk_de": {
+    "n_genes": 15000,
+    "n_samples": 12,
+    "edgeR": {
+      "status": "OK",
+      "version": "5.0.0",
+      "elapsed_s": 2.44,
+      "n_genes_tested": 14907,
+      "n_sig_fdr05": 989
+    },
+    "limma": {
+      "status": "OK",
+      "version": "4.0.0",
+      "elapsed_s": 0.22,
+      "n_genes_tested": 14907,
+      "n_sig_fdr05": 973
+    }
+  },
+  "total_elapsed_s": 18.3
+}
