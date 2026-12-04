@@ -30,7 +30,7 @@ mod_bulk_multi_controls_ui <- function(id) {
                  min = 0, step = 0.25),
     numericInput(ns("padj_thresh"), i18n$t("Seuil p-adj"), 0.05,
                  min = 1e-04, max = 1, step = 0.01),
-    selectInput(ns("meta_method"), i18n$t("Méthode méta-analyse (BK-07)"),
+    selectInput(ns("meta_method"), i18n$t("Méthode méta-analyse"),
                 choices = stats::setNames(
                   c("stouffer", "fisher", "maxP", "minP"),
                   c("Stouffer (Z-score)", "Fisher (chi2)", "maxP (Wilkinson)", "minP (Tippett)")
@@ -58,12 +58,12 @@ mod_bulk_multi_output_ui <- function(id) {
               DTOutput(ns("concordance_table"))),
     nav_panel(i18n$t("Détail des datasets"), value = "tab_detail",
               DTOutput(ns("per_dataset_table"))),
-    nav_panel(i18n$t("Méta-analyse (BK-07)"), value = "tab_meta",
+    nav_panel(i18n$t("Méta-analyse"), value = "tab_meta",
               div(class = "alert alert-light", style = "font-size:0.8rem;",
                   i18n$t("Combinaison horizontale inter-études sans fusion des matrices brutes (Stouffer / Fisher / maxP / minP).")),
               verbatimTextOutput(ns("meta_summary"), placeholder = TRUE),
               DTOutput(ns("meta_table"))),
-    nav_panel(i18n$t("Intégration multi-blocs (BK-06)"), value = "tab_multiblock",
+    nav_panel(i18n$t("Intégration multi-blocs"), value = "tab_multiblock",
               div(class = "alert alert-light", style = "font-size:0.8rem;",
                   i18n$t("Intégration verticale multi-blocs sur les datasets sélectionnés : NEMO (non-supervisé, tolère les blocs partiels) ou DIABLO (supervisé sur échantillons communs).")),
               fluidRow(
@@ -85,7 +85,7 @@ mod_bulk_multi_output_ui <- function(id) {
               ),
               verbatimTextOutput(ns("multiblock_summary"), placeholder = TRUE),
               DTOutput(ns("multiblock_table"))),
-    nav_panel(i18n$t("Protéomique subcellulaire (BK-14)"), value = "tab_subcellular",
+    nav_panel(i18n$t("Protéomique subcellulaire"), value = "tab_subcellular",
               div(class = "alert alert-light", style = "font-size:0.8rem;",
                   i18n$t("Assignation d'organites par similarité cosinus sur profils de fractionnement (protéomique subcellulaire).")),
               fluidRow(
@@ -377,7 +377,7 @@ mod_bulk_multi_server <- function(id, global_data) {
         return()
       }
       multiblock_result(list(mode = mode, res = res_mb))
-      showNotification(.tr("✓ Intégration multi-blocs (BK-06) terminée."), type = "message", duration = 5)
+      showNotification(.tr("✓ Intégration multi-blocs terminée."), type = "message", duration = 5)
     })
 
     output$multiblock_summary <- renderText({
@@ -493,7 +493,7 @@ mod_bulk_multi_server <- function(id, global_data) {
       global_data$language
       r <- subcell_result()
       if (is.null(r)) return(.tr("En attente — importez les marqueurs d'organites et cliquez sur « Assigner les organites »."))
-      sprintf(.tr("BK-14 : %d / %d protéines assignées sur %d organites"),
+      sprintf(.tr("Subcellulaire : %d / %d protéines assignées sur %d organites"),
               r$n_assigned, r$n_proteins, r$n_organelles)
     })
 

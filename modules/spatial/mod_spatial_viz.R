@@ -128,7 +128,7 @@ mod_spatial_viz_controls_ui <- function(id) {
       ),
       
       uiOutput(ns("histology_status_ui")),
-      checkboxInput(ns("show_ome_ngff_panel"), i18n$t("Pyramide OME-NGFF / OpenSeadragon (BK-09)"), value = FALSE),
+      checkboxInput(ns("show_ome_ngff_panel"), i18n$t("Pyramide OME-NGFF / OpenSeadragon"), value = FALSE),
       conditionalPanel(
         condition = sprintf("input['%s'] == true", ns("show_ome_ngff_panel")),
         div(
