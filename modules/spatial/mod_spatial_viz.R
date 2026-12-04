@@ -12,6 +12,10 @@
 mod_spatial_viz_controls_ui <- function(id) {
   ns <- NS(id)
   tagList(
+      shiny::singleton(tags$head(
+        tags$script(src = "vendor/openseadragon/openseadragon.min.js"),
+        tags$script(src = "js/biomentat_osd.js")
+      )),
       uiOutput(ns("sketch_norm_status_ui")),
       
       selectInput(
@@ -541,6 +545,30 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     osd_cfg_rv <- reactiveVal(NULL)
     osd_err_rv <- reactiveVal(NULL)
 
+    osd_tile_url <- session$registerDataObj(
+      name = "osd_tile",
+      data = list(cfg_rv = osd_cfg_rv),
+      filterFunc = function(data, req) {
+        q <- shiny::parseQueryString(req$QUERY_STRING %||% "")
+        val <- data$cfg_rv()
+        if (is.null(val)) {
+          return(shiny::httpResponse(
+            status = 404L,
+            content_type = "text/plain",
+            content = "No OME-NGFF config loaded"
+          ))
+        }
+        lvl <- suppressWarnings(as.integer(q$level %||% 0L))
+        tx  <- suppressWarnings(as.integer(q$x %||% 0L))
+        ty  <- suppressWarnings(as.integer(q$y %||% 0L))
+        if (is.na(lvl)) lvl <- 0L
+        if (is.na(tx))  tx  <- 0L
+        if (is.na(ty))  ty  <- 0L
+        raw_png <- ts_osd_render_tile_png(val$meta$path, val$config, level = lvl, x = tx, y = ty)
+        shiny::httpResponse(status = 200L, content_type = "image/png", content = raw_png)
+      }
+    )
+
     observeEvent(input$btn_build_osd_config, {
       raw_dir <- trimws(as.character(input$ome_ngff_dir %||% "")[1L])
       if (!nzchar(raw_dir)) {
@@ -561,6 +589,15 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         )
         osd_cfg_rv(list(meta = meta, config = cfg))
         osd_err_rv(NULL)
+        session$sendCustomMessage("biomentat_osd_init", list(
+          containerId = session$ns("osd_viewer"),
+          tileEndpoint = osd_tile_url,
+          width = cfg$width,
+          height = cfg$height,
+          tileSize = cfg$tileSize,
+          minLevel = cfg$minLevel,
+          maxLevel = cfg$maxLevel
+        ))
       }, error = function(e) {
         osd_cfg_rv(NULL)
         osd_err_rv(conditionMessage(e))
@@ -580,10 +617,19 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           class = "small text-success mt-1",
           sprintf("%s · %d niveau(x) · %dpx", cfg$type, length(cfg$levels), cfg$tileSize)
         ),
-        tags$pre(
-          class = "small bg-white border rounded p-1 mt-1",
-          style = "max-height:140px;overflow:auto;font-size:0.72em;",
-          jsonlite::toJSON(cfg, auto_unbox = TRUE, pretty = TRUE)
+        div(
+          id = session$ns("osd_viewer"),
+          class = "border rounded mt-2",
+          style = "width:100%;height:360px;background:#111;"
+        ),
+        tags$details(
+          class = "mt-2",
+          tags$summary(class = "small text-muted", .tr("Configuration JSON OpenSeadragon")),
+          tags$pre(
+            class = "small bg-white border rounded p-1 mt-1",
+            style = "max-height:140px;overflow:auto;font-size:0.72em;",
+            jsonlite::toJSON(cfg, auto_unbox = TRUE, pretty = TRUE)
+          )
         )
       )
     })

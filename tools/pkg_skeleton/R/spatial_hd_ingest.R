@@ -455,3 +455,110 @@ build_openseadragon_tile_config <- function(ngff_meta,
     levels = lvl_cfg
   )
 }
+
+#' Render a PNG tile for an OpenSeadragon OME-NGFF pyramidal viewer
+#'
+#' Attempts to read the `(x, y)` tile slice at `level` from the local Zarr
+#' directory via `Rarr::read_zarr_array()`, and falls back to a diagnostic dark
+#' grid tile when the Zarr array is absent, out-of-bounds, or unsupported.
+#'
+#' @param ngff_dir Character path to the OME-NGFF `.zarr` root directory.
+#' @param cfg List returned by `build_openseadragon_tile_config()`.
+#' @param level Non-negative integer pyramid level.
+#' @param x Non-negative integer tile column index.
+#' @param y Non-negative integer tile row index.
+#' @return Raw vector of PNG bytes.
+#' @export
+ts_osd_render_tile_png <- function(ngff_dir, cfg, level = 0L, x = 0L, y = 0L) {
+  lvl <- suppressWarnings(as.integer(level)[1L])
+  tx  <- suppressWarnings(as.integer(x)[1L])
+  ty  <- suppressWarnings(as.integer(y)[1L])
+  if (is.na(lvl) || lvl < 0L) stop(.spatial_hd_stop("'level' must be a non-negative integer."))
+  if (is.na(tx)  || tx  < 0L) stop(.spatial_hd_stop("'x' must be a non-negative integer."))
+  if (is.na(ty)  || ty  < 0L) stop(.spatial_hd_stop("'y' must be a non-negative integer."))
+
+  ts_px <- suppressWarnings(as.integer(cfg$tileSize %||% 256L)[1L])
+  if (is.na(ts_px) || ts_px < 64L) ts_px <- 64L
+  if (ts_px > 1024L) ts_px <- 1024L
+
+  raster_mat <- NULL
+  lvls <- cfg$levels %||% list()
+  lvl_entry <- NULL
+  for (item in lvls) {
+    if (identical(as.integer(item$level), lvl)) {
+      lvl_entry <- item
+      break
+    }
+  }
+
+  if (!is.null(lvl_entry) && !is.null(ngff_dir) && nzchar(ngff_dir) &&
+      requireNamespace("Rarr", quietly = TRUE)) {
+    zarr_lvl_dir <- file.path(ngff_dir, as.character(lvl_entry$path %||% as.character(lvl)))
+    if (dir.exists(zarr_lvl_dir)) {
+      raster_mat <- tryCatch({
+        arr_meta <- Rarr::zarr_overview(zarr_lvl_dir, as_data_frame = TRUE)
+        # Try reading a 2D or 3D/4D slice via Rarr::read_zarr_array
+        full_arr <- Rarr::read_zarr_array(zarr_lvl_dir)
+        dims <- dim(full_arr)
+        if (length(dims) >= 2L) {
+          h <- dims[length(dims) - 1L]
+          w <- dims[length(dims)]
+          y0 <- ty * ts_px + 1L
+          x0 <- tx * ts_px + 1L
+          if (y0 <= h && x0 <= w) {
+            y1 <- min(h, y0 + ts_px - 1L)
+            x1 <- min(w, x0 + ts_px - 1L)
+            if (length(dims) == 2L) {
+              sub_m <- full_arr[y0:y1, x0:x1, drop = FALSE]
+            } else if (length(dims) == 3L) {
+              sub_m <- full_arr[1L, y0:y1, x0:x1, drop = TRUE]
+            } else {
+              idx <- c(rep(list(1L), length(dims) - 2L), list(y0:y1, x0:x1))
+              sub_m <- do.call(`[`, c(list(full_arr), idx, list(drop = TRUE)))
+            }
+            sub_m <- as.matrix(sub_m)
+            rng <- range(sub_m, na.rm = TRUE)
+            if (is.finite(rng[1L]) && is.finite(rng[2L]) && rng[2L] > rng[1L]) {
+              norm_m <- (sub_m - rng[1L]) / (rng[2L] - rng[1L])
+            } else {
+              norm_m <- matrix(0.15, nrow = nrow(sub_m), ncol = ncol(sub_m))
+            }
+            norm_m[is.na(norm_m)] <- 0
+            out_m <- matrix(0.06, nrow = ts_px, ncol = ts_px)
+            out_m[seq_len(nrow(norm_m)), seq_len(ncol(norm_m))] <- norm_m
+            out_m
+          } else {
+            NULL
+          }
+        } else {
+          NULL
+        }
+      }, error = function(e) NULL)
+    }
+  }
+
+  tmp <- tempfile(fileext = ".png")
+  on.exit(unlink(tmp), add = TRUE)
+
+  grDevices::png(filename = tmp, width = ts_px, height = ts_px, bg = "#111827")
+  op <- graphics::par(mar = c(0, 0, 0, 0), xaxs = "i", yaxs = "i")
+  on.exit(graphics::par(op), add = TRUE)
+  graphics::plot.new()
+  graphics::plot.window(xlim = c(0, 1), ylim = c(0, 1))
+  if (!is.null(raster_mat)) {
+    graphics::rasterImage(grDevices::as.raster(raster_mat), 0, 0, 1, 1, interpolate = FALSE)
+  } else {
+    graphics::rect(0, 0, 1, 1, col = "#111827", border = "#374151", lwd = 1)
+    graphics::abline(h = seq(0.25, 0.75, by = 0.25), col = "#1f2937", lty = 3)
+    graphics::abline(v = seq(0.25, 0.75, by = 0.25), col = "#1f2937", lty = 3)
+    graphics::text(
+      0.5, 0.5,
+      labels = sprintf("L%d (%d,%d)", lvl, tx, ty),
+      col = "#9ca3af", cex = 0.9, font = 2
+    )
+  }
+  grDevices::dev.off()
+
+  sz <- file.info(tmp)$size
+  readBin(tmp, what = "raw", n = sz)
+}

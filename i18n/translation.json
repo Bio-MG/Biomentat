@@ -15538,6 +15538,10 @@
       "en": "Please provide an OME-NGFF (.zarr) directory."
     },
     {
+      "fr": "Configuration JSON OpenSeadragon",
+      "en": "OpenSeadragon JSON configuration"
+    },
+    {
       "fr": "📦 Session & Objets",
       "en": "📦 Session & Objects"
     },
