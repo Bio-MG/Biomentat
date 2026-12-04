@@ -111,6 +111,7 @@ source("tools/pkg_skeleton/R/validation.R")   # <-- NEW
 source("tools/pkg_skeleton/R/provenance.R")   # <-- CHRYSALIS 2C : manifeste de provenance
 source("tools/pkg_skeleton/R/jobs.R")         # <-- CHRYSALIS 2D : wrapper fin sync/async
 source("tools/pkg_skeleton/R/memory.R")       # <-- QW-1 : RSS résident du processus (indicateur RAM)
+source("tools/pkg_skeleton/R/capability_registry.R") # <-- BH-03 / BK-81 : registre capacites + estimateur RAM
 source("tools/pkg_skeleton/R/error_log.R")
 source("tools/pkg_skeleton/R/caching.R")      # <-- CHRYSALIS 2D : memoisation a portee contrainte
 source("tools/pkg_skeleton/R/pathway_helpers.R")

@@ -10,6 +10,7 @@ tools/pkg_skeleton/R/validation.R
 tools/pkg_skeleton/R/provenance.R
 tools/pkg_skeleton/R/jobs.R
 tools/pkg_skeleton/R/memory.R
+tools/pkg_skeleton/R/capability_registry.R
 tools/pkg_skeleton/R/error_log.R
 tools/pkg_skeleton/R/caching.R
 tools/pkg_skeleton/R/pathway_helpers.R

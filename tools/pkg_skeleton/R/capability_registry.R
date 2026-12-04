@@ -1,0 +1,293 @@
+# =============================================================================
+# tools/pkg_skeleton/R/capability_registry.R — BH-03 / BK-81
+# =============================================================================
+# Registre declaratif des capacites par operation (SOTA Bench v2 — BH-03) +
+# estimateur RAM de materialisation matricielle / heatmap (BK-81).
+#
+# RÔLE :
+#   - Declarer pour chaque operation majeure (Bulk, Single-Cell, Spatial, Core)
+#     ses contraintes de stockage, materialisation, sous-echantillonnage,
+#     worker d'execution et politique reseau.
+#   - Fournir un estimateur deterministe de RAM avant materialisation dense.
+#   - Logique PURE R (C2 : ZERO appel Shiny).
+# =============================================================================
+
+TS_CAPABILITY_ENUMS <- list(
+  domain = c("bulk", "sc", "spatial", "core"),
+  storage = c("in_memory", "bpcells_disk", "anndata_disk", "both"),
+  materialization = c("none", "sparse_subset", "dense_matrix", "png_raster",
+                      "html_widget", "tabular"),
+  subset_strategy = c("none", "top_variable", "sketch_or_cap", "sample_cells",
+                      "quantile_clip"),
+  worker_mode = c("sync", "mirai_daemon", "python_optin", "sync_or_mirai"),
+  network_policy = c("offline_strict", "optin_online")
+)
+
+.ts_cap_stop <- function(msg, class = "ts_capability_error") {
+  stop(errorCondition(msg, class = c(class, "error", "condition")))
+}
+
+.ts_cap_row <- function(operation_id, domain, storage, materialization,
+                        subset_strategy, worker_mode, network_policy,
+                        max_items = NA_integer_, description = "") {
+  data.frame(
+    operation_id = as.character(operation_id),
+    domain = as.character(domain),
+    storage = as.character(storage),
+    materialization = as.character(materialization),
+    subset_strategy = as.character(subset_strategy),
+    worker_mode = as.character(worker_mode),
+    network_policy = as.character(network_policy),
+    max_items = as.integer(max_items),
+    description = as.character(description),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' Registre declaratif des capacites par operation (BH-03)
+#'
+#' Retourne un data.frame immuable decrivant les contraintes de stockage,
+#' materialisation, sous-echantillonnage, worker et reseau de chaque
+#' operation Biomentat.
+#'
+#' @return data.frame avec 9 colonnes normalisees.
+ts_capability_registry <- function() {
+  rows <- list(
+    # --- Core / Session / Export ---
+    .ts_cap_row("core_session_save", "core", "both", "none", "none",
+                "sync", "offline_strict", NA_integer_,
+                "Sauvegarde session .rds/.qs2 avec checksum et provenance"),
+    .ts_cap_row("core_packs_scan", "core", "in_memory", "tabular", "none",
+                "sync", "offline_strict", NA_integer_,
+                "Scan passif lecture seule des packs locaux datasets/packs/"),
+    .ts_cap_row("core_enrichr_download", "core", "in_memory", "tabular", "none",
+                "sync", "optin_online", NA_integer_,
+                "Telechargement opt-in de librairies GMT Enrichr"),
+    .ts_cap_row("core_report_bundle", "core", "in_memory", "html_widget", "none",
+                "sync", "offline_strict", NA_integer_,
+                "Generation du rapport consolide HTML/ZIP multi-domaines"),
+
+    # --- Bulk RNA & Multi-omics ---
+    .ts_cap_row("bulk_de_run", "bulk", "in_memory", "dense_matrix", "none",
+                "sync_or_mirai", "offline_strict", 100000L,
+                "Analyse differentielle Bulk (DESeq2, edgeR, limma-voom, dream)"),
+    .ts_cap_row("bulk_heatmap_de", "bulk", "in_memory", "dense_matrix",
+                "quantile_clip", "sync", "offline_strict", 5000L,
+                "Heatmap DE avec clip_quantiles et garde memoire"),
+    .ts_cap_row("bulk_wgcna", "bulk", "in_memory", "dense_matrix",
+                "top_variable", "mirai_daemon", "offline_strict", 25000L,
+                "Reseaux de co-expression WGCNA en daemon mirai"),
+    .ts_cap_row("bulk_ora_gsea", "bulk", "in_memory", "tabular", "none",
+                "sync_or_mirai", "offline_strict", NA_integer_,
+                "Enrichissement ORA/GSEA/fgsea hors-ligne sur packs locaux"),
+    .ts_cap_row("bulk_multiblock", "bulk", "in_memory", "dense_matrix",
+                "top_variable", "sync", "offline_strict", 20000L,
+                "Integration multi-blocs DIABLO/NEMO en R pur"),
+    .ts_cap_row("bulk_dtu", "bulk", "in_memory", "tabular", "none",
+                "sync_or_mirai", "offline_strict", 200000L,
+                "Usage differentiel des transcrits (DRIMSeq/DEXSeq/t-test)"),
+
+    # --- Single-Cell ---
+    .ts_cap_row("sc_import_10x", "sc", "both", "sparse_subset", "none",
+                "sync", "offline_strict", 1000000L,
+                "Import 10x / h5ad / BPCells avec bascule disque optionnelle"),
+    .ts_cap_row("sc_auto_pipeline", "sc", "both", "sparse_subset",
+                "sketch_or_cap", "sync_or_mirai", "offline_strict", 500000L,
+                "Normalisation, HVG, PCA, clustering et UMAP"),
+    .ts_cap_row("sc_umap_scattergl", "sc", "both", "html_widget",
+                "sample_cells", "sync", "offline_strict", 150000L,
+                "Visualisation UMAP/tSNE WebGL scattergl avec plafond points"),
+    .ts_cap_row("sc_markers_wilcox", "sc", "both", "tabular",
+                "sketch_or_cap", "sync_or_mirai", "offline_strict", 250000L,
+                "Detection de marqueurs (presto / Seurat FindAllMarkers)"),
+    .ts_cap_row("sc_pseudobulk_de", "sc", "both", "dense_matrix", "none",
+                "sync_or_mirai", "offline_strict", 500000L,
+                "Agregation pseudobulk par donneur/condition + DE"),
+    .ts_cap_row("sc_cellchat", "sc", "in_memory", "dense_matrix",
+                "sample_cells", "mirai_daemon", "offline_strict", 80000L,
+                "Communication cellulaire CellChat en daemon mirai"),
+    .ts_cap_row("sc_velocity_scvelo", "sc", "anndata_disk", "dense_matrix",
+                "sample_cells", "python_optin", "offline_strict", 100000L,
+                "Velocite ARN scVelo opt-in via environnement Python local"),
+    .ts_cap_row("sc_abundance_milo", "sc", "in_memory", "dense_matrix",
+                "sketch_or_cap", "sync_or_mirai", "offline_strict", 100000L,
+                "Abondance differentielle MiloR (multi-echantillons)"),
+
+    # --- Spatial ---
+    .ts_cap_row("spatial_import_visium", "spatial", "both", "sparse_subset",
+                "none", "sync", "offline_strict", 500000L,
+                "Import Visium / Visium HD / OME-Zarr hors-ligne"),
+    .ts_cap_row("spatial_openseadragon", "spatial", "anndata_disk",
+                "html_widget", "none", "sync", "offline_strict", NA_integer_,
+                "Viewer pyramidal OpenSeadragon hors-ligne pour images HD"),
+    .ts_cap_row("spatial_moran_svg", "spatial", "both", "tabular",
+                "top_variable", "sync_or_mirai", "offline_strict", 200000L,
+                "Detection de genes spatialement variables (Moran I)"),
+    .ts_cap_row("spatial_deconv_rctd", "spatial", "in_memory", "dense_matrix",
+                "sample_cells", "mirai_daemon", "offline_strict", 100000L,
+                "Deconvolution spatiale RCTD en daemon mirai"),
+    .ts_cap_row("spatial_banksy_niche", "spatial", "in_memory", "sparse_subset",
+                "none", "sync", "offline_strict", 200000L,
+                "Clustering spatial BANKSY-lite et niches MRF")
+  )
+  do.call(rbind, rows)
+}
+
+#' Valide l'integrite structurelle du registre de capacites
+#'
+#' @param reg data.frame retourne par `ts_capability_registry()`.
+#' @return TRUE invisible si valide ; leve `ts_capability_error` sinon.
+ts_capability_validate <- function(reg = ts_capability_registry()) {
+  req_cols <- c("operation_id", "domain", "storage", "materialization",
+                "subset_strategy", "worker_mode", "network_policy",
+                "max_items", "description")
+  if (!is.data.frame(reg) || !all(req_cols %in% names(reg))) {
+    .ts_cap_stop("Registre de capacites invalide : colonnes requises manquantes.")
+  }
+  if (nrow(reg) == 0L) {
+    .ts_cap_stop("Registre de capacites vide.")
+  }
+  if (anyNA(reg$operation_id) || any(!nzchar(reg$operation_id))) {
+    .ts_cap_stop("operation_id vide ou NA detecte dans le registre.")
+  }
+  if (anyDuplicated(reg$operation_id) > 0L) {
+    dups <- unique(reg$operation_id[duplicated(reg$operation_id)])
+    .ts_cap_stop(sprintf("operation_id duplique(s) : %s", paste(dups, collapse = ", ")))
+  }
+  for (col in names(TS_CAPABILITY_ENUMS)) {
+    allowed <- TS_CAPABILITY_ENUMS[[col]]
+    bad <- setdiff(unique(reg[[col]]), allowed)
+    if (length(bad) > 0L) {
+      .ts_cap_stop(sprintf("Valeur(s) invalide(s) pour %s : %s",
+                           col, paste(bad, collapse = ", ")))
+    }
+  }
+  invisible(TRUE)
+}
+
+#' Recupere la fiche de capacite d'une operation
+#'
+#' @param operation_id Identifiant exact de l'operation.
+#' @param reg Registre (defaut: `ts_capability_registry()`).
+#' @return Liste nommee correspondant a la ligne.
+ts_capability_get <- function(operation_id, reg = ts_capability_registry()) {
+  if (!is.character(operation_id) || length(operation_id) != 1L || !nzchar(operation_id)) {
+    .ts_cap_stop("operation_id doit etre une chaine non vide.")
+  }
+  idx <- match(operation_id, reg$operation_id)
+  if (is.na(idx)) {
+    .ts_cap_stop(sprintf("Operation inconnue dans le registre : '%s'", operation_id),
+                 class = "ts_capability_unknown")
+  }
+  as.list(reg[idx, , drop = FALSE])
+}
+
+#' Filtre le registre selon un ou plusieurs criteres
+#'
+#' @param domain,storage,worker_mode,network_policy Filtres optionnels (NULL = tous).
+#' @param reg Registre source.
+#' @return Sous-ensemble data.frame du registre.
+ts_capability_list <- function(domain = NULL, storage = NULL,
+                               worker_mode = NULL, network_policy = NULL,
+                               reg = ts_capability_registry()) {
+  keep <- rep(TRUE, nrow(reg))
+  if (!is.null(domain)) keep <- keep & (reg$domain %in% domain)
+  if (!is.null(storage)) keep <- keep & (reg$storage %in% storage)
+  if (!is.null(worker_mode)) keep <- keep & (reg$worker_mode %in% worker_mode)
+  if (!is.null(network_policy)) keep <- keep & (reg$network_policy %in% network_policy)
+  out <- reg[keep, , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' Verifie si une operation est compatible avec le contexte d'execution
+#'
+#' @param operation_id Identifiant de l'operation.
+#' @param storage Mode de stockage courant (`"in_memory"`, `"bpcells_disk"`, `"anndata_disk"`).
+#' @param offline_strict Booleen (defaut: `TRUE` si `BIOMENTAT_OFFLINE_STRICT` actif).
+#' @param n_items Nombre d'entites (cellules/genes) soumis, ou NULL.
+#' @param reg Registre source.
+#' @return Liste `list(allowed = TRUE/FALSE, reason = character(1), capability = list(...))`.
+ts_capability_check <- function(operation_id,
+                                storage = NULL,
+                                offline_strict = NULL,
+                                n_items = NULL,
+                                reg = ts_capability_registry()) {
+  cap <- ts_capability_get(operation_id, reg = reg)
+  if (is.null(offline_strict)) {
+    env_val <- tolower(trimws(Sys.getenv("BIOMENTAT_OFFLINE_STRICT", "")))
+    offline_strict <- env_val %in% c("1", "true", "yes", "on")
+  }
+  if (isTRUE(offline_strict) && identical(cap$network_policy, "optin_online")) {
+    return(list(
+      allowed = FALSE,
+      reason = sprintf("Operation '%s' bloquee en mode BIOMENTAT_OFFLINE_STRICT.", operation_id),
+      capability = cap
+    ))
+  }
+  if (!is.null(storage)) {
+    compatible <- identical(cap$storage, "both") || identical(cap$storage, storage)
+    if (!compatible) {
+      return(list(
+        allowed = FALSE,
+        reason = sprintf("Stockage '%s' incompatible avec '%s' (requis: %s).",
+                         storage, operation_id, cap$storage),
+        capability = cap
+      ))
+    }
+  }
+  if (!is.null(n_items) && !is.na(cap$max_items) && is.numeric(n_items)) {
+    if (n_items > cap$max_items) {
+      return(list(
+        allowed = FALSE,
+        reason = sprintf("Volume %s depasse le plafond declare (%s) pour '%s' (strategie: %s).",
+                         format(n_items, big.mark = " "),
+                         format(cap$max_items, big.mark = " "),
+                         operation_id, cap$subset_strategy),
+        capability = cap
+      ))
+    }
+  }
+  list(allowed = TRUE, reason = "OK", capability = cap)
+}
+
+#' Estime l'empreinte RAM (Mo) d'une materialisation matricielle / heatmap (BK-81)
+#'
+#' @param n_rows Nombre de lignes (genes).
+#' @param n_cols Nombre de colonnes (cellules ou echantillons).
+#' @param storage `"dense_double"`, `"sparse_dgc"`, ou `"bpcells_disk"`.
+#' @param sparsity Proportion de zeros pour `"sparse_dgc"` (defaut 0.90).
+#' @param max_mb Plafond RAM recommande en Mo (defaut 512 Mo).
+#' @return Liste `list(estimated_mb, n_entries, storage, within_budget, max_mb)`.
+ts_estimate_matrix_ram_mb <- function(n_rows, n_cols,
+                                      storage = "dense_double",
+                                      sparsity = 0.90,
+                                      max_mb = 512) {
+  if (!is.numeric(n_rows) || !is.numeric(n_cols) ||
+      length(n_rows) != 1L || length(n_cols) != 1L ||
+      n_rows < 0 || n_cols < 0) {
+    .ts_cap_stop("n_rows et n_cols doivent etre des scalaires numeriques >= 0.")
+  }
+  n_entries <- as.numeric(n_rows) * as.numeric(n_cols)
+  bytes <- switch(
+    storage,
+    dense_double = n_entries * 8,
+    sparse_dgc = {
+      nnz <- n_entries * max(0, min(1, 1 - sparsity))
+      nnz * 12 + (as.numeric(n_cols) + 1) * 4
+    },
+    bpcells_disk = {
+      # Empreinte memoire minimale (index + tampons de lecture par blocs)
+      min(n_entries * 8, (as.numeric(n_rows) + as.numeric(n_cols)) * 8 + 1024 * 1024)
+    },
+    .ts_cap_stop(sprintf("Mode de stockage inconnu pour estimation RAM : '%s'", storage))
+  )
+  est_mb <- round(bytes / (1024^2), 2)
+  list(
+    estimated_mb = est_mb,
+    n_entries = n_entries,
+    storage = storage,
+    within_budget = est_mb <= max_mb,
+    max_mb = as.numeric(max_mb)
+  )
+}

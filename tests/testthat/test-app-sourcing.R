@@ -226,21 +226,9 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # PK-1 ; freeze test test-packs-manifest.R, RED mesuré avant
   # implémentation : fail=0 pass=0 err=1 « Fichier projet introuvable »).
   expect_identical(
-    length(.app_explicit(.app_src)), 185L,
-    info = paste("app.R doit porter exactement 185 source() explicites",
-                 "(M2 : 145 + 10 bulk_de deplies, + 3 export drive M3,",
-                 "+ 1 moteur sc_qc_doublets M4, + 1 module session ASR-3 O29,",
-                 "+ 1 moteur session_checkpoint ASR câblage O29,",
-                 "+ 1 moteur biostat_tree M2 BIOSTAT O27,",
-                 "+ 1 module biostat_tree M3 BIOSTAT O27,",
-                 "+ 1 moteur spatial_meta_col_validation SPMV-1 O-SPMV,",
-                 "+ 1 moteur dataset_directory PoC datasets P0,",
-                 "+ 1 câblage biomentat_handoff PoC datasets P1,",
-                 "+ 1 moteur dataset_health N5 dataset-doctor S2,",
-                 "+ 1 moteur job_timebox N7 timebox S3,",
-                 "+ 1 registre tour_registry N4 biomentat-tour S6,",
-                 "+ 1 module mod_tour N4 biomentat-tour S6,",
-                 "+ 1 moteur packs PK-1)",
+    length(.app_explicit(.app_src)), 186L,
+    info = paste("app.R doit porter exactement 186 source() explicites",
+                 "(185 anterieurs + 1 capability_registry BH-03/BK-81)",
                  "-- le compte observe differe")
   )
   # et plus AUCUNE boucle list.files() de sourcing : M2 a deplie la derniere,

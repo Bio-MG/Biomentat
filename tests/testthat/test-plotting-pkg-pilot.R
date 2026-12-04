@@ -277,8 +277,10 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           "bulk_dtu.R", "bulk_meta_analysis.R", "bulk_mnar_de.R",
                           "bulk_multiblock.R", "cohort_attrition.R", "spatial_hd_ingest.R",
                           # W8.2b/W8.2c (2026-12-02, 875cdf1) : assistant bio & plan reproductible biomentat-workflow/v1.
-                          "bio_ai_assistant.R", "workflow_plan.R")),
-                   info = "le perimetre du paquet doit etre exactement 105 fichiers R/")
+                          "bio_ai_assistant.R", "workflow_plan.R",
+                          # BH-03 / BK-81 (2026-12-04) : registre capacites + estimateur RAM.
+                          "capability_registry.R")),
+                   info = "le perimetre du paquet doit etre exactement 106 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────
