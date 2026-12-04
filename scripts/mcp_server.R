@@ -4711,6 +4711,105 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
   )
 }
 
+.ts_mcp_is_dry_run <- function(args = NULL) {
+  tolower(trimws(Sys.getenv("BIOMENTAT_MCP_DRY_RUN", ""))) %in% c("1", "true", "yes")
+}
+
+.ts_mcp_check_write_approval <- function(tool_name) {
+  req_flag <- tolower(trimws(Sys.getenv("BIOMENTAT_MCP_REQUIRE_APPROVAL", "")))
+  if (!(req_flag %in% c("1", "true", "yes"))) {
+    return(list(ok = TRUE))
+  }
+  deny <- function(reason) {
+    list(
+      ok = FALSE,
+      message = sprintf(
+        "Write approval required for '%s' (%s): provide a valid non-expired tools/_drive/approval.json.",
+        tool_name, reason
+      )
+    )
+  }
+  app_path <- tryCatch(ts_drive_path("approval.json"), error = function(e) "")
+  if (!nzchar(app_path) || !file.exists(app_path) || dir.exists(app_path)) {
+    return(deny("approval.json missing"))
+  }
+  doc <- tryCatch(jsonlite::fromJSON(app_path, simplifyVector = FALSE), error = function(e) NULL)
+  if (!is.list(doc) || !isTRUE(doc$approved)) {
+    return(deny("approved != true"))
+  }
+  doc_tool <- as.character(doc$tool %||% "")[1L]
+  if (!(identical(doc_tool, tool_name) || identical(doc_tool, "*"))) {
+    return(deny(sprintf("tool mismatch ('%s')", doc_tool)))
+  }
+  if (!is.null(doc$expires_at)) {
+    exp_ok <- FALSE
+    if (is.numeric(doc$expires_at) && length(doc$expires_at) == 1L && is.finite(doc$expires_at)) {
+      exp_ok <- as.numeric(doc$expires_at) > as.numeric(Sys.time())
+    } else if (is.character(doc$expires_at) && length(doc$expires_at) == 1L) {
+      ts_exp <- suppressWarnings(as.POSIXct(doc$expires_at, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
+      if (is.na(ts_exp)) {
+        ts_exp <- suppressWarnings(as.POSIXct(doc$expires_at, tz = "UTC"))
+      }
+      exp_ok <- !is.na(ts_exp) && ts_exp > Sys.time()
+    }
+    if (!isTRUE(exp_ok)) {
+      return(deny("approval expired or invalid expires_at"))
+    }
+  }
+  env_tok <- Sys.getenv("BIOMENTAT_MCP_APPROVAL_TOKEN", "")
+  if (nzchar(env_tok)) {
+    doc_tok <- as.character(doc$token %||% "")[1L]
+    if (!identical(doc_tok, env_tok)) {
+      return(deny("token mismatch"))
+    }
+  }
+  list(ok = TRUE)
+}
+
+.ts_mcp_write_guard <- function(tool_name, args = list()) {
+  entry <- if (exists(tool_name, envir = .ts_tool_registry, inherits = FALSE)) {
+    get(tool_name, envir = .ts_tool_registry, inherits = FALSE)
+  } else {
+    NULL
+  }
+  if (is.null(entry)) return(NULL)
+  if (isTRUE(entry$annotations$readOnlyHint) || identical(entry$x_semantic$side_effects, "none")) {
+    return(NULL)
+  }
+  if (.ts_mcp_is_dry_run(args)) {
+    if (exists("ts_drive_append_audit", mode = "function")) {
+      tryCatch(
+        ts_drive_append_audit(list(
+          event = "mcp_dry_run",
+          tool = tool_name,
+          dry_run = TRUE,
+          side_effects = entry$x_semantic$side_effects
+        )),
+        error = function(e) NULL
+      )
+    }
+    return(list(
+      content = list(list(type = "text", text = sprintf(
+        "DRY_RUN: '%s' would execute side_effects='%s' (no state modified).",
+        tool_name, entry$x_semantic$side_effects
+      ))),
+      structuredContent = list(
+        ok = TRUE,
+        dry_run = TRUE,
+        executed = FALSE,
+        tool = tool_name,
+        side_effects = entry$x_semantic$side_effects
+      ),
+      isError = FALSE
+    ))
+  }
+  chk <- .ts_mcp_check_write_approval(tool_name)
+  if (!isTRUE(chk$ok)) {
+    return(.ts_tool_err("APPROVAL_REQUIRED", chk$message))
+  }
+  NULL
+}
+
 .ts_dispatch <- function(req) {
   has_id <- "id" %in% names(req)
   id <- if (has_id) req$id else NULL
@@ -4762,6 +4861,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         return(.ts_error(id, -32602, sprintf(
           "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_import(sq, md, blk, ex)))
     }
     if (identical(nm, "transcripto_drive_read_result")) {
@@ -4812,6 +4913,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         return(.ts_error(id, -32602, sprintf(
           "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_set_inputs(sq, md, ins, pd, ex)))
     }
     if (identical(nm, "transcripto_drive_run")) {
@@ -4842,6 +4945,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         return(.ts_error(id, -32602, sprintf(
           "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_run(sq, md, bt, pd, ex)))
     }
     if (identical(nm, "transcripto_drive_wait")) {
@@ -4884,6 +4989,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         return(.ts_error(id, -32602, sprintf(
           "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_wait(as.integer(sq), md, as.integer(tmo),
                                           as.integer(pms), ob, ex)))
     }
@@ -4905,6 +5012,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
             "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
         }
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_set_armed(isTRUE(armed), ex)))
     }
     # S2/S2b — the export tool. The caller names only WHICH closed route; the
@@ -4940,6 +5049,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
       if (is.null(sq) || !is.numeric(sq)) {
         return(.ts_error(id, -32602, "Invalid params: 'seq' must be an integer >= 1."))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_export(sq, md, ex)))
     }
     # R1 — the bounded read. Protocol-level shape checks stay HERE (-32602:
@@ -4976,6 +5087,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
       if (!is.null(mr) && !is.numeric(mr)) {
         return(.ts_error(id, -32602, "Invalid params: 'max_rows' must be an integer."))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_read(sq, mr, ex)))
     }
     if (identical(nm, "transcripto_drive_abort_inflight")) {
@@ -4997,6 +5110,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
             "Invalid params: unknown 'expect' field(s): %s", paste(bad, collapse = ", "))))
         }
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_abort_inflight(ex)))
     }
     if (identical(nm, "transcripto_drive_read_audit")) {
@@ -5026,6 +5141,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
       if (!is.null(args$title) && (!is.character(args$title) || length(args$title) != 1L)) {
         return(.ts_error(id, -32602, "Invalid params: 'title' must be a string."))
       }
+      guard_res <- .ts_mcp_write_guard(nm, args)
+      if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_export_audit(
         format = args$format %||% "qmd",
         title = args$title %||% "Biomentat Agent Audit Notebook"
