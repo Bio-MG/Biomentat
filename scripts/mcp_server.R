@@ -79,9 +79,16 @@ if (is.null(.project_root)) {
 # Put the project library on the search path WITHOUT activating renv (which is
 # what pollutes stdout). Globs cover both `<os>/R-<ver>/<arch>` and `<os>/R-<ver>`.
 .ts_renv_libs <- function(root) {
+  # 🔴 MESURÉ 2026-12-04 : un glob R-* prenait AUSSI renv/library/.../R-4.4.
+  # Sous R 4.6.2, cette librairie périmée était prépendée AVANT R-4.6 dans
+  # .libPaths() ; DOSE 4.4 (sans export `geneID`) gagnait la résolution et
+  # `library(clusterProfiler)` échouait pour TOUS les fichiers suivants d'une
+  # même process (série polluée / shards propres => EQUIVALENT FALSIFIED).
+  # Un seul runtime de R par process : filtrer sur la version QUI TOURNE.
+  tag <- sprintf("R-%s.%s", getRversion()$major, getRversion()$minor)
   cand <- unique(c(
-    Sys.glob(file.path(root, "renv", "library", "*", "R-*", "*")),
-    Sys.glob(file.path(root, "renv", "library", "*", "R-*"))
+    Sys.glob(file.path(root, "renv", "library", "*", tag, "*")),
+    Sys.glob(file.path(root, "renv", "library", "*", tag))
   ))
   cand[dir.exists(cand)]
 }

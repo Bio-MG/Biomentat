@@ -4,6 +4,11 @@
 
 .mcp_sem_env <- function() {
   e <- new.env(parent = globalenv())
+  # mcp_server.R appelle .libPaths() à SOURCE. Ce test le source 4× dans la
+  # process de la suite : sans restauration, la librairie du mauvais R reste
+  # devant dans .libPaths() et casse les library() suivants (mesuré 12-04).
+  old_libpaths <- .libPaths()
+  on.exit(.libPaths(old_libpaths), add = TRUE)
   old <- commandArgs
   # Load scripts/mcp_server.R without triggering --check or .ts_serve()
   src_lines <- readLines(file.path(ts_project_root(), "scripts", "mcp_server.R"),
@@ -121,4 +126,30 @@ test_that("SOTA R3 audit and CMap MCP handlers execute cleanly", {
   cm <- e$.ts_tool_analyze_cmap(up_genes = c("CDKN1A", "BAX", "MDM2"), down_genes = c("MYC"), top_n = 5L)
   expect_false(isTRUE(cm$isError))
   expect_match(cm$content[[1L]]$text, "CMap connectivity scored 3 up / 1 down")
+})
+
+# --- RED-first garde (2026-12-04) ------------------------------------------
+# Mesuré : .ts_renv_libs() globait TOUS les renv/library/*/R-* du projet. Sous
+# R 4.6.2, sourcing mcp_server.R prépendait donc R-4.4 AVANT R-4.6 dans
+# .libPaths() ; le DOSE 4.4 (sans export `geneID`) gagnait la résolution et
+# `library(clusterProfiler)` échouait ensuite DANS LA MÊME PROCESS pour tous
+# les fichiers de test suivants. Série polluée, shards propres => FALSIFIED.
+test_that(".ts_renv_libs() exposes only the library of the RUNNING R version", {
+  before <- .libPaths()
+  on.exit(.libPaths(before), add = TRUE)
+  e <- .mcp_sem_env()
+  libs <- e$.ts_renv_libs(ts_project_root())
+  # Anti-vacuité : une liste vide rendrait le test vert sur 0 entrée.
+  expect_true(length(libs) > 0L, info = "aucune librairie renv détectée")
+  tag <- sprintf("R-%s.%s", getRversion()$major, getRversion()$minor)
+  expect_true(all(grepl(tag, libs, fixed = TRUE)),
+              info = paste("attendu", tag, "/ obtenu :", paste(libs, collapse = ", ")))
+  expect_false(any(grepl("R-4\\.4", libs)))
+})
+
+test_that("sourcing mcp_server.R in-process does not leak .libPaths()", {
+  before <- .libPaths()
+  on.exit(.libPaths(before), add = TRUE)
+  e <- .mcp_sem_env()  # sourit 4× dans ce fichier : chaque copie doit être locale
+  expect_identical(.libPaths(), before)
 })

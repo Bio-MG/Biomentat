@@ -625,6 +625,11 @@ test_that("Specialise workflow CSS keeps 0_autopipeline and panel_mapping visibl
 test_that("Reverse-pair contrast deduplication collapses 11 contrasts to 6 and preserves active_contrast", {
   e <- new.env(parent = globalenv())
   sys.source(file.path(ts_project_root(), .MBK_FILE), envir = e)
+  # Depuis la garde anti-duplication 21dd579, le helper de dédup est UNIQUE et
+  # vit dans mod_bulk_de_summary.R. `e$nom` ne remonte PAS dans le parent :
+  # charger le bon fichier DANS e, exactement comme pour .MBK_FILE.
+  sys.source(file.path(ts_project_root(), "modules", "bulk_de",
+                       "mod_bulk_de_summary.R"), envir = e)
   mk_df <- function(v) data.frame(gene = "G1", log2FoldChange = v, padj = 0.01)
   contrasts_11 <- list(
     B_vs_A = mk_df(2), C_vs_A = mk_df(2), D_vs_A = mk_df(2),
@@ -632,7 +637,7 @@ test_that("Reverse-pair contrast deduplication collapses 11 contrasts to 6 and p
     A_vs_B = mk_df(-2), A_vs_C = mk_df(-2), A_vs_D = mk_df(-2),
     B_vs_C = mk_df(-2), C_vs_D = mk_df(-2)
   )
-  dedup <- e$.bulk_dedup_reverse_contrasts_local(contrasts_11, active_contrast = "A_vs_B")
+  dedup <- e$.bulk_dedup_reverse_contrasts(contrasts_11, active_contrast = "A_vs_B")
   expect_equal(length(dedup), 6L)
   expect_true("A_vs_B" %in% names(dedup))
   expect_false("B_vs_A" %in% names(dedup))
