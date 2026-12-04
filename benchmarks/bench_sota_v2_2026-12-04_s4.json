@@ -1,0 +1,190 @@
+{
+  "session": 4,
+  "date": "2026-12-04",
+  "timestamp": "2026-12-04T20:14:17+0100",
+  "git": {
+    "head_short": "05e45eb",
+    "head_full": "05e45ebeee16440966802ec2c0b7de0a3edbbced",
+    "branch": "main"
+  },
+  "env": {
+    "r_version": "R version 4.6.2 (2026-10-29 ucrt)",
+    "bioconductor": "3.24",
+    "renv_r_version": "4.6.2",
+    "renv_pkg_count": 556,
+    "bpcells_version": "0.3.1",
+    "seurat_version": "6.0.1",
+    "qs2_version": "0.5.0"
+  },
+  "repo_counts": {
+    "contracts": 40,
+    "test_files": 436,
+    "freeze_suites": 27,
+    "mcp_tools": 16,
+    "has_github_workflows": false,
+    "has_third_party_md": false,
+    "openseadragon_js_viewer_hits": 0,
+    "bh03_capability_registry_files": 0
+  },
+  "bpcells_100k_bench": {
+    "evidence_class": "FRESH (SYNTHETIC-100K)",
+    "cells": 100000,
+    "genes": 2000,
+    "sparsity_nnz_pct": 2,
+    "rss_before_mb": 426.1,
+    "rss_after_write_mb": 417.64,
+    "rss_after_stats_mb": 418.64,
+    "rss_peak_mb": 426.39,
+    "rss_delta_mb": 0.29,
+    "write_s": 3.59,
+    "open_s": 0.02,
+    "matrix_stats_s": 0.03,
+    "disk_mb": 37.93,
+    "dense_ram_equiv_mb": 1525.88,
+    "dims_verified": true,
+    "row_means_n": 2000,
+    "col_means_n": 100000
+  },
+  "targeted_tests": [
+    {
+      "file": "test-golden-bulk-de-parity.R",
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0,
+      "error": 0,
+      "elapsed_s": 5.33
+    },
+    {
+      "file": "test-golden-seurat-parity.R",
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "error": 0,
+      "elapsed_s": 5.91
+    },
+    {
+      "file": "test-mcp-blind-spots.R",
+      "passed": 67,
+      "failed": 0,
+      "skipped": 0,
+      "error": 0,
+      "elapsed_s": 4.26
+    },
+    {
+      "file": "test-mcp-guard-inflight.R",
+      "passed": 42,
+      "failed": 0,
+      "skipped": 0,
+      "error": 0,
+      "elapsed_s": 2.17
+    },
+    {
+      "file": "test-mcp-semantic-registry.R",
+      "passed": 105,
+      "failed": 0,
+      "skipped": 0,
+      "error": 0,
+      "elapsed_s": 2.89
+    },
+    {
+      "file": "test-sc-bpcells.R",
+      "passed": 32,
+      "failed": 0,
+      "skipped": 0,
+      "error": 0,
+      "elapsed_s": 0.5
+    }
+  ],
+  "mcp_security_audit": {
+    "evidence_class": "SOURCE",
+    "total_tools": 16,
+    "read_only_tools": 7,
+    "write_tools": 9,
+    "tools": [
+      {
+        "name": "transcripto_drive_export",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_read",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_import",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_status",
+        "read_only": true
+      },
+      {
+        "name": "transcripto_drive_read_result",
+        "read_only": true
+      },
+      {
+        "name": "transcripto_drive_snapshot",
+        "read_only": true
+      },
+      {
+        "name": "transcripto_drive_set_inputs",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_run",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_wait",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_set_armed",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_state",
+        "read_only": true
+      },
+      {
+        "name": "transcripto_drive_datasets",
+        "read_only": true
+      },
+      {
+        "name": "transcripto_drive_abort_inflight",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_drive_read_audit",
+        "read_only": true
+      },
+      {
+        "name": "transcripto_drive_export_audit",
+        "read_only": false
+      },
+      {
+        "name": "transcripto_analyze_cmap",
+        "read_only": true
+      }
+    ],
+    "guards": {
+      "outside_allowlist_refusal": true,
+      "path_traversal_regex": true,
+      "max_input_bytes_1mb": true,
+      "snapshot_max_bytes_8kb": true,
+      "heartbeat_timeout_guard": true,
+      "readonly_vs_sideeffects_check": true
+    },
+    "gaps": {
+      "dry_run_mode": false,
+      "interactive_write_approval_gate": false,
+      "dedicated_symlink_toctou_threat_doc": false
+    }
+  },
+  "not_run": {
+    "isee_runtime": "NOT RUN (iSEE not installed in R 4.6.2 library)",
+    "python_competitors": "NOT RUN (Vitessce/napari-spatialdata/TissUUmaps/Cellucid/OmicVerse)",
+    "real_atlas_500k_rss": "NOT RUN (only synthetic 100k BPCells measured)",
+    "offline_container_test": "NOT RUN (BIOMENTAT_OFFLINE_STRICT verified at R defaults level only)"
+  },
+  "total_elapsed_s": 26.13
+}
