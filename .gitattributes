@@ -14,3 +14,7 @@ renv.lock  text eol=lf
 # Bash scripts must stay LF: a CRLF checkout breaks the shebang/lines under bash
 # (tools/backup_docs.sh is tracked since 683be5e and runs from schtasks + sessions).
 *.sh text eol=lf
+
+# Exclude internal audit and MCP planning docs from release source archives
+docs/audits/ export-ignore
+docs/mcp/ export-ignore
