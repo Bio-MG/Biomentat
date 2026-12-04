@@ -33,6 +33,7 @@ test_that("save_session_weight uses calibrated ts_estimate_rds_size_mb (~0.22x) 
 
   env <- new.env(parent = baseenv())
   env$`%||%` <- function(a, b) if (is.null(a)) b else a
+  env$.tr <- function(x) x
   env$object.size <- utils::object.size
   env$ts_estimate_rds_size_mb <- ts_estimate_rds_size_mb
   env$global_data <- list(sc_obj = big_vec, sc_shared = NULL)
@@ -54,6 +55,7 @@ test_that("save_session_weight falls back safely when ts_estimate_rds_size_mb is
   # Case 1: function absent from environment
   env_missing <- new.env(parent = baseenv())
   env_missing$`%||%` <- function(a, b) if (is.null(a)) b else a
+  env_missing$.tr <- function(x) x
   env_missing$object.size <- utils::object.size
   env_missing$global_data <- list(sc_obj = big_vec, sc_shared = NULL)
 
@@ -63,6 +65,7 @@ test_that("save_session_weight falls back safely when ts_estimate_rds_size_mb is
   # Case 2: function returns NA_real_
   env_na <- new.env(parent = baseenv())
   env_na$`%||%` <- function(a, b) if (is.null(a)) b else a
+  env_na$.tr <- function(x) x
   env_na$object.size <- utils::object.size
   env_na$ts_estimate_rds_size_mb <- function(...) NA_real_
   env_na$global_data <- list(sc_obj = big_vec, sc_shared = NULL)
@@ -77,6 +80,7 @@ test_that("save_session_weight reports empty snapshot when no data or results ex
 
   env <- new.env(parent = baseenv())
   env$`%||%` <- function(a, b) if (is.null(a)) b else a
+  env$.tr <- function(x) x
   env$object.size <- utils::object.size
   env$ts_estimate_rds_size_mb <- ts_estimate_rds_size_mb
   env$global_data <- list(sc_shared = NULL)

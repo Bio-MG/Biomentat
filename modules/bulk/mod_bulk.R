@@ -47,32 +47,6 @@
   )
 }
 
-.bulk_dedup_reverse_contrasts_local <- function(contrasts, active_contrast = NULL) {
-  if (is.null(contrasts) || length(contrasts) <= 1L) return(contrasts)
-  nms <- names(contrasts)
-  if (is.null(nms)) return(contrasts)
-  keep <- rep(TRUE, length(nms))
-  seen <- list()
-  for (i in seq_along(nms)) {
-    nm <- nms[i]
-    parts <- strsplit(nm, "_vs_", fixed = TRUE)[[1]]
-    if (length(parts) != 2L || !nzchar(parts[1]) || !nzchar(parts[2])) next
-    key <- paste(sort(parts), collapse = "\x1f")
-    if (is.null(seen[[key]])) {
-      seen[[key]] <- i
-    } else {
-      prev_i <- seen[[key]]
-      if (!is.null(active_contrast) && identical(nm, active_contrast)) {
-        keep[prev_i] <- FALSE
-        seen[[key]] <- i
-      } else {
-        keep[i] <- FALSE
-      }
-    }
-  }
-  contrasts[keep]
-}
-
 .bulk_signatures_ready <- function(shared_rv) {
   has_vst <- !is.null(shared_rv$vst_mat)
   ac <- shared_rv$active_contrast
@@ -638,7 +612,7 @@ mod_bulk_server <- function(id, global_data) {
       sig_txt <- if (is.null(sig_rec)) "⚪"
         else paste0("✅ ", sig_rec$resource %||% "?", " (", sig_rec$method %||% "?",
                     ") · ", nrow(sig_rec$scores), " sets")
-      dedup_c <- .bulk_dedup_reverse_contrasts_local(shared_rv$contrasts, shared_rv$active_contrast)
+      dedup_c <- .bulk_dedup_reverse_contrasts(shared_rv$contrasts, shared_rv$active_contrast)
       cons <- if (length(dedup_c) > 0)
         summarize_contrasts_updown(dedup_c,
                                    lfc_thresh      = shared_rv$lfc_thresh,

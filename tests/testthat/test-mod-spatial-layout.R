@@ -203,7 +203,7 @@ test_that("the Spatial sidebar GEOMETRY is read from the real sources, not from 
   # layout, this test must notice — otherwise the arithmetic below asserts a fiction.
   page <- .tsl_sidebar_widths(file.path("app.R"))
   expect_gt(length(page), 0L)
-  expect_identical(as.integer(page[1]), 250L)
+  expect_identical(as.integer(page[1]), 270L)
 
   mod <- .tsl_sidebar_widths(file.path("modules", "spatial", "mod_spatial.R"))
   expect_gt(length(mod), 0L)
@@ -262,9 +262,9 @@ test_that("DISPROVEN PREMISE, KEPT AS A RECORD: 576px is a FLOOR, not a budget",
   mod <- .tsl_sidebar_widths(file.path("modules", "spatial", "mod_spatial.R"))[1]
   chrome <- as.integer(page) + as.integer(mod) + .BSLIB_GUTTER_PX
   need <- chrome + .USABLE_MAIN_PX
-  expect_identical(chrome, 638L)                  # 250 + 340 + 48
-  expect_identical(need, 838L)                    # + 200
-  expect_identical(as.integer(need) - 576L, 262L)  # the "deficit" that never was one
+  expect_identical(chrome, 658L)                  # 270 + 340 + 48
+  expect_identical(need, 858L)                    # + 200
+  expect_identical(as.integer(need) - 576L, 282L)  # the "deficit" that never was one
 
   # The invalid inference, stated as a disproof: a `min-width` on the content is a
   # promise that the content will be AT LEAST that wide (and overflow), not a promise

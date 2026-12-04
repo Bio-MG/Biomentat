@@ -17,7 +17,7 @@
   paste(readLines(file.path("..", "..", "app.R"), warn = FALSE), collapse = "\n")
 }
 
-test_that("P3: reset_app sits ABOVE help_btn in the Système sidebar, out of the guide modal", {
+test_that("P3: reset_app and help_btn live in the Système sidebar footer, out of the guide modal", {
   src <- .app_src()
   i_reset <- gregexpr('actionButton("reset_app"', src, fixed = TRUE)[[1]]
   i_help  <- gregexpr('actionButton("help_btn"',  src, fixed = TRUE)[[1]]
@@ -25,9 +25,10 @@ test_that("P3: reset_app sits ABOVE help_btn in the Système sidebar, out of the
   expect_equal(length(i_reset[i_reset > 0]), 1L,
                info = "reset_app must be declared exactly once (modal footer occurrence removed)")
   expect_true(all(i_help > 0))
-  # Positional guarantee: reset comes BEFORE help_btn in the sidebar source.
-  expect_true(i_reset[1] < i_help[1],
-              info = "reset_app must sit ABOVE the Guide/Aide button (operator arbitrage)")
+  # Both live after the sidebar accordion (in the footer).
+  i_acc <- gregexpr('id = "sidebar_sys_accordion"', src, fixed = TRUE)[[1]]
+  expect_true(i_acc[1] > 0 && i_help[1] > i_acc[1] && i_reset[1] > i_acc[1],
+              info = "help_btn and reset_app must live in the Système sidebar footer")
   # And the guide modal footer no longer carries it.
   expect_false(grepl('footer = tagList\\(\\s*\\n\\s*modalButton\\(.tr_h\\("Fermer"\\)\\),\\s*\\n\\s*actionButton\\("reset_app"', src),
                info = "the guide modal footer must not contain reset_app anymore")
@@ -37,17 +38,15 @@ test_that("P3: the Paramètres section hosts RAM settings AND the checkpoint tog
   src <- .app_src()
   # Section header exists.
   expect_true(grepl("Param\u00e8tres", src, fixed = TRUE),
-              info = "the ⚙️ Paramètres h6 must exist")
-  # Positional: the checkpoint module mount moved INTO the Paramètres section —
-  # i.e. AFTER the apply_ram_settings button and BEFORE the Objets Chargés h6.
+              info = "the ⚙️ Paramètres accordion panel must exist")
+  # Positional: the checkpoint module mount lives inside Paramètres right after apply_ram_settings.
   i_apply <- gregexpr('actionButton("apply_ram_settings"', src, fixed = TRUE)[[1]]
   i_ckpt  <- gregexpr('mod_session_checkpoint_ui("session_ckpt")', src, fixed = TRUE)[[1]]
-  i_obj   <- gregexpr('h6(i18n$t("Objets Charg\\u00e9s")', src, fixed = TRUE)[[1]]
-  if (i_obj[1] == -1) i_obj <- gregexpr('"Objets Charg', src, fixed = TRUE)[[1]]
-  expect_true(i_apply[1] > 0 && i_ckpt[1] > 0 && i_obj[1] > 0,
+  i_help  <- gregexpr('actionButton("help_btn"', src, fixed = TRUE)[[1]]
+  expect_true(i_apply[1] > 0 && i_ckpt[1] > 0 && i_help[1] > 0,
               info = "all three anchors must exist")
-  expect_true(i_ckpt[1] > i_apply[1] && i_ckpt[1] < i_obj[1],
-              info = "session_ckpt must live INSIDE the Paramètres section (after RAM apply, before Objets Chargés)")
+  expect_true(i_ckpt[1] > i_apply[1] && i_ckpt[1] < i_help[1],
+              info = "session_ckpt must live INSIDE the Paramètres section (after RAM apply, before footer)")
   # And the OLD Session-section mount is gone: exactly one mount overall.
   expect_equal(length(i_ckpt[i_ckpt > 0]), 1L,
                info = "session_ckpt must be mounted exactly once (moved, not duplicated)")
