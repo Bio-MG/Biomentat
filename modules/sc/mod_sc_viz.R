@@ -247,7 +247,11 @@ mod_sc_viz_output_ui <- function(id) {
       class = "card-header bg-light",
       div(
         style = "display:flex;justify-content:space-between;align-items:center;",
-        h5(i18n$t("Visualisation Interactive"), class="card-title mb-0"),
+        div(
+          class = "d-flex align-items-center gap-2",
+          h5(i18n$t("Visualisation Interactive"), class="card-title mb-0"),
+          uiOutput(ns("sc_capability_badge"))
+        ),
         div(
           # "Add to report" basket button
           actionButton(ns("add_to_report"), i18n$t("📌 Ajouter au Rapport"),
@@ -895,6 +899,39 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                                    else "rest")
     }, ignoreInit = TRUE)
 
+    output$sc_capability_badge <- renderUI({
+      obj <- global_data$sc_obj
+      if (!exists("ts_capability_badge_info", mode = "function") || is.null(obj)) {
+        return(NULL)
+      }
+      vtype <- input$viz_type %||% "dim"
+      op_id <- if (identical(vtype, "heatmap_hier")) {
+        "sc_heatmap_hier"
+      } else if (vtype %in% c("dim", "feature", "reduction_3d")) {
+        "sc_umap_scattergl"
+      } else {
+        "sc_auto_pipeline"
+      }
+      is_bp <- inherits(tryCatch(SeuratObject::LayerData(obj), error = function(e) NULL),
+                        "IterableMatrix")
+      st <- if (is_bp) "bpcells_disk" else "in_memory"
+      ram_st <- if (is_bp) "bpcells_disk" else if (identical(op_id, "sc_heatmap_hier")) "dense_double" else "sparse_dgc"
+      n_r <- if (identical(op_id, "sc_heatmap_hier")) max(1L, length(input$feat_sel %||% character(0))) else nrow(obj)
+      n_c <- if (identical(op_id, "sc_heatmap_hier")) min(ncol(obj), suppressWarnings(as.integer(input$hier_max_cells %||% 5000L))) else ncol(obj)
+      info <- ts_capability_badge_info(
+        op_id,
+        n_rows = n_r,
+        n_cols = n_c,
+        storage = st,
+        ram_storage = ram_st
+      )
+      tags$span(
+        class = paste0("badge text-bg-", info$badge_tone),
+        title = info$reason,
+        info$badge_label
+      )
+    })
+
     # ── Plot container router ────────────────────────────────────────────────
     # Hauteur 100 % (FIX UX 2026-11-29) : la sortie épouse la zone flexible
     # du card fillable au lieu d’un 600 px rigide qui débordait le pane
@@ -915,6 +952,18 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       obj  <- global_data$sc_obj
       type <- input$viz_type
       if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) return(NULL)
+      if (identical(type, "heatmap_hier") && exists("ts_capability_badge_info", mode = "function")) {
+        n_g <- max(1L, length(input$feat_sel %||% character(0)))
+        n_c <- min(ncol(obj), suppressWarnings(as.integer(input$hier_max_cells %||% 5000L)))
+        info <- ts_capability_badge_info(
+          "sc_heatmap_hier",
+          n_rows = n_g,
+          n_cols = n_c,
+          storage = "in_memory",
+          ram_storage = "dense_double"
+        )
+        shiny::validate(shiny::need(isTRUE(info$allowed), info$reason))
+      }
 
       cfg <- list(type=type, feat_sel=input$feat_sel, group_by=input$group_by,
                   pt_size=input$pt_size, plot_theme=input$plot_theme,

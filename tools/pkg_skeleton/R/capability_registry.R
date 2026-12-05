@@ -97,6 +97,9 @@ ts_capability_registry <- function() {
     .ts_cap_row("sc_umap_scattergl", "sc", "both", "html_widget",
                 "sample_cells", "sync", "offline_strict", 150000L,
                 "Visualisation UMAP/tSNE WebGL scattergl avec plafond points"),
+    .ts_cap_row("sc_heatmap_hier", "sc", "both", "dense_matrix",
+                "sample_cells", "sync", "offline_strict", 20000L,
+                "Heatmap hierarchique SC avec garde RAM et agregation par groupe"),
     .ts_cap_row("sc_markers_wilcox", "sc", "both", "tabular",
                 "sketch_or_cap", "sync_or_mirai", "offline_strict", 250000L,
                 "Detection de marqueurs (presto / Seurat FindAllMarkers)"),
@@ -289,5 +292,81 @@ ts_estimate_matrix_ram_mb <- function(n_rows, n_cols,
     storage = storage,
     within_budget = est_mb <= max_mb,
     max_mb = as.numeric(max_mb)
+  )
+}
+
+#' Resume structuré de capacite et RAM pour pastille UI / garde serveur (BH-03)
+#'
+#' Combine `ts_capability_check()` et `ts_estimate_matrix_ram_mb()` en un
+#' contrat pure R sans dependance Shiny (C2).
+#'
+#' @param operation_id Identifiant d'operation dans `ts_capability_registry()`.
+#' @param n_rows,n_cols Dimensions optionnelles pour estimation RAM.
+#' @param storage Mode de stockage (`"in_memory"`, `"bpcells_disk"`, `"anndata_disk"`).
+#' @param ram_storage Mode d'estimation RAM (`"dense_double"`, `"sparse_dgc"`, `"bpcells_disk"`).
+#' @param sparsity Proportion de zeros (pour `"sparse_dgc"`).
+#' @param max_mb Plafond RAM en Mo (defaut 512).
+#' @param offline_strict Booleen ou NULL (lit `BIOMENTAT_OFFLINE_STRICT`).
+#' @param reg Registre source.
+#' @return Liste `list(allowed, reason, capability, ram, badge_label, badge_tone)`.
+ts_capability_badge_info <- function(operation_id,
+                                     n_rows = NULL,
+                                     n_cols = NULL,
+                                     storage = "in_memory",
+                                     ram_storage = "dense_double",
+                                     sparsity = 0.90,
+                                     max_mb = 512,
+                                     offline_strict = NULL,
+                                     reg = ts_capability_registry()) {
+  n_items <- if (!is.null(n_rows) && is.numeric(n_rows)) n_rows else n_cols
+  chk <- ts_capability_check(
+    operation_id = operation_id,
+    storage = storage,
+    offline_strict = offline_strict,
+    n_items = n_items,
+    reg = reg
+  )
+  ram <- NULL
+  if (!is.null(n_rows) && !is.null(n_cols) &&
+      is.numeric(n_rows) && is.numeric(n_cols)) {
+    ram <- ts_estimate_matrix_ram_mb(
+      n_rows = n_rows,
+      n_cols = n_cols,
+      storage = ram_storage,
+      sparsity = sparsity,
+      max_mb = max_mb
+    )
+  }
+  over_budget <- !is.null(ram) && !isTRUE(ram$within_budget)
+  allowed <- isTRUE(chk$allowed) && !over_budget
+  reason <- if (!isTRUE(chk$allowed)) {
+    chk$reason
+  } else if (over_budget) {
+    sprintf("RAM estimee %.1f Mo > plafond %.0f Mo (%s).",
+            ram$estimated_mb, ram$max_mb, operation_id)
+  } else {
+    "OK"
+  }
+  cap <- chk$capability
+  parts <- c(
+    if (!is.null(ram)) sprintf("~%s Mo", format(ram$estimated_mb, trim = TRUE)) else NULL,
+    cap$network_policy,
+    if (!identical(cap$subset_strategy, "none")) cap$subset_strategy else NULL
+  )
+  tone <- if (!allowed) {
+    "danger"
+  } else if (identical(cap$worker_mode, "mirai_daemon") ||
+             identical(cap$network_policy, "optin_online")) {
+    "warning"
+  } else {
+    "secondary"
+  }
+  list(
+    allowed = allowed,
+    reason = reason,
+    capability = cap,
+    ram = ram,
+    badge_label = paste(parts, collapse = " · "),
+    badge_tone = tone
   )
 }

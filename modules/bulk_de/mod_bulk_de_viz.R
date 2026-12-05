@@ -434,13 +434,26 @@
 
   .heatmap_obj <- function() {
     global_data$language                     # i18n trigger
+    genes <- heatmap_genes()
+    vst_mat <- shared_rv$vst_mat
+    if (exists("ts_capability_badge_info", mode = "function") &&
+        !is.null(vst_mat) && length(genes) > 0L) {
+      info <- ts_capability_badge_info(
+        "bulk_heatmap_de",
+        n_rows = length(genes),
+        n_cols = ncol(vst_mat),
+        storage = "in_memory",
+        ram_storage = "dense_double"
+      )
+      shiny::validate(shiny::need(isTRUE(info$allowed), info$reason))
+    }
     annot <- if (nzchar(input$heatmap_annot %||% "")) input$heatmap_annot else NULL
     pal   <- shared_rv$bulk_palette %||% "default"
     # PLOT-S4 — reglages de clustering. k < 2 (ou vide) = pas de decoupage,
     # ce qui reproduit exactement le rendu anterieur au jalon.
     k_row <- suppressWarnings(as.integer(input$heatmap_k_row %||% 0))
     if (length(k_row) != 1L || is.na(k_row) || k_row < 2L) k_row <- NULL
-    plot_heatmap_bulk(shared_rv$vst_mat, heatmap_genes(), global_data$bulk_obj$metadata,
+    plot_heatmap_bulk(vst_mat, genes, global_data$bulk_obj$metadata,
                       annotation_col = annot, palette = pal,
                       manual_colors = if (identical(pal, "manual")) heatmap_manual_colors() else NULL,
                       subtitle = .heatmap_stat_subtitle(),
@@ -452,6 +465,30 @@
                       clip_quantiles      = isTRUE(input$heatmap_clip_quantiles),
                       tr = .tr_fn(global_data))
   }
+
+  output$heatmap_capability_badge <- renderUI({
+    vst_mat <- shared_rv$vst_mat
+    genes <- tryCatch(heatmap_genes(), error = function(e) character(0))
+    if (!exists("ts_capability_badge_info", mode = "function") ||
+        is.null(vst_mat) || length(genes) == 0L) {
+      return(NULL)
+    }
+    info <- ts_capability_badge_info(
+      "bulk_heatmap_de",
+      n_rows = length(genes),
+      n_cols = ncol(vst_mat),
+      storage = "in_memory",
+      ram_storage = "dense_double"
+    )
+    tags$div(
+      class = "mb-2 d-flex justify-content-end",
+      tags$span(
+        class = paste0("badge text-bg-", info$badge_tone),
+        title = info$reason,
+        info$badge_label
+      )
+    )
+  })
 
   output$plot_heatmap <- renderPlot({
     .safe_plot_render(session, "plot_heatmap", function() .heatmap_obj())

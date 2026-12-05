@@ -272,6 +272,7 @@ mod_bulk_de_heatmap_ui <- function(id) {
           checkboxInput(ns("heatmap_clip_quantiles"), i18n$t("Borner les couleurs (q1-q99)"), value = FALSE)
         )
       ),
+      uiOutput(ns("heatmap_capability_badge")),
       plotOutput(ns("plot_heatmap"), height = "660px"),
       fluidRow(
         column(6, selectInput(ns("heatmap_export_fmt"), i18n$t("Format export"),

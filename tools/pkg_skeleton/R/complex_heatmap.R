@@ -250,6 +250,15 @@ ts_complex_heatmap <- function(
     .ts_hm_stop("invalid_matrix",
                 "ts_complex_heatmap() : la matrice doit avoir au moins 2 lignes et 2 colonnes.")
   }
+  if (exists("ts_estimate_matrix_ram_mb", mode = "function")) {
+    ram <- ts_estimate_matrix_ram_mb(nrow(mat), ncol(mat),
+                                     storage = "dense_double", max_mb = 512)
+    if (!isTRUE(ram$within_budget)) {
+      .ts_hm_stop("ram_budget_exceeded",
+                  sprintf("ts_complex_heatmap() : matrice trop volumineuse (%.1f Mo > %.0f Mo).",
+                          ram$estimated_mb, ram$max_mb))
+    }
+  }
 
   # Validation EXPLICITE (et non match.arg) pour produire des erreurs CLASSEES
   # `plot_heatmap_error` plutot qu'un simpleError de match.arg.

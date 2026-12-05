@@ -84,3 +84,21 @@ test_that("ts_estimate_matrix_ram_mb() estime dense, sparse et bpcells_disk", {
   expect_error(ts_estimate_matrix_ram_mb(-1, 10), class = "ts_capability_error")
   expect_error(ts_estimate_matrix_ram_mb(10, 10, storage = "bad"), class = "ts_capability_error")
 })
+
+test_that("ts_capability_badge_info() combine garde capacite et budget RAM", {
+  ok_info <- ts_capability_badge_info("bulk_heatmap_de", n_rows = 50L, n_cols = 12L)
+  expect_true(ok_info$allowed)
+  expect_equal(ok_info$badge_tone, "secondary")
+  expect_match(ok_info$badge_label, "offline_strict")
+  expect_match(ok_info$badge_label, "Mo")
+
+  over_cap <- ts_capability_badge_info("bulk_heatmap_de", n_rows = 10000L, n_cols = 10L)
+  expect_false(over_cap$allowed)
+  expect_equal(over_cap$badge_tone, "danger")
+
+  over_ram <- ts_capability_badge_info("sc_heatmap_hier", n_rows = 2000L, n_cols = 50000L,
+                                       ram_storage = "dense_double", max_mb = 512)
+  expect_false(over_ram$allowed)
+  expect_equal(over_ram$badge_tone, "danger")
+  expect_match(over_ram$reason, "RAM estimee")
+})
