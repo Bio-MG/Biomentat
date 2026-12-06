@@ -391,8 +391,9 @@ test_that("T6 SPMV-1 pins d'arbre : app.R source, test-app-sourcing 163->164, ma
   # 170 -> 171 avec packs.R) — même leçon que test-biostat-m3-ui (run #10).
   # RE-BASAGE 171 -> 175 (2026-11-20, W2.3/P2.4 : mod_dataset_dirs_options + spatial_roi_de/banksy/milo)
   # RE-BASAGE 182 -> 185 (2026-12-02, W8.2b/W8.2c : bio_ai_assistant.R + workflow_plan.R)
-  expect_true(grepl("185L", pins_src, fixed = TRUE),
-              info = "test-app-sourcing.R doit porter le compte 185L (re-basage W8.2b/W8.2c mesuré)")
+  # RE-BASAGE 185 -> 186 (2026-12-06, 89feb69 BH-03 : R/core/capability_registry.R)
+  expect_true(grepl("186L", pins_src, fixed = TRUE),
+              info = "test-app-sourcing.R doit porter le compte 186L (re-basage 89feb69 BH-03 mesuré)")
 
   # (c) Manifeste des sources contient le chemin (Rscript tools/sources_manifest.R --build).
   man <- file.path(ts_project_root(), "R", ".sources_manifest.txt")
