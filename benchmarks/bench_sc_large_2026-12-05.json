@@ -1,0 +1,49 @@
+{
+  "protocol": "BH-02 / BK-80 Large-Scale SC Benchmark",
+  "date": "2026-12-05T19:55:29+0100",
+  "r_version": "R version 4.6.2 (2026-10-29 ucrt)",
+  "seurat_version": "6.0.1",
+  "bpcells_version": "0.3.1",
+  "dataset": {
+    "source": "datasets/data_sc/GSE96583_merged (real PBMC counts tiled 4x)",
+    "n_genes": 35635,
+    "n_cells": 116260,
+    "storage": "bpcells_disk"
+  },
+  "preflight": {
+    "capability_ok": true,
+    "bpcells_estimated_mb": 2.16,
+    "bpcells_within_budget": true,
+    "sparse_dgc_estimated_mb": 4741.65,
+    "sparse_within_budget": false
+  },
+  "timings_sec": {
+    "base_load_10x": 18.96,
+    "bpcells_write_open": 1.93,
+    "create_seurat": 1.95,
+    "normalize": 0.23,
+    "find_variable_features": 2.25,
+    "scale_data": 0.74,
+    "run_pca": 141.94,
+    "neighbors_clusters": 64.58,
+    "run_umap": 1306.49,
+    "pipeline_total": 1516.28
+  },
+  "memory_mb": {
+    "rss_base_load": 1033.7,
+    "rss_after_import": 799.6,
+    "rss_after_pca": 1268.2,
+    "rss_peak_observed": 1531.0,
+    "rss_after_umap": 1251.3,
+    "bpcells_disk_size_mb": 637.25
+  },
+  "gates": {
+    "n_clusters": 21,
+    "scattergl_cap_allowed": true,
+    "scattergl_max_items": 150000,
+    "heatmap_dense_10k_estimated_mb": 762.94,
+    "heatmap_ram_guard_within_budget": false,
+    "heatmap_ram_guard_max_mb": 512,
+    "verdict": "PASS"
+  }
+}

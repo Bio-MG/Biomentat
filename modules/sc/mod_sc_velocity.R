@@ -917,7 +917,9 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
       }
       if (is.list(obj)) {
         for (i in seq_along(obj)) {
-          obj[[i]] <- .vel_sanitize_payload(obj[[i]])
+          if (!is.null(obj[[i]])) {
+            obj[[i]] <- .vel_sanitize_payload(obj[[i]])
+          }
         }
         if (!is.null(names(obj))) names(obj) <- .vel_sanitize_text(names(obj))
       }
