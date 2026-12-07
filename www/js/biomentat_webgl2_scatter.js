@@ -154,16 +154,23 @@
   }
 
   if (window.Shiny && window.Shiny.addCustomMessageHandler) {
+    const pendingPayloads = new Map();
+
     function renderMessage(msg, attempt) {
       const el = document.getElementById(msg.targetId);
       if (!el) {
+        pendingPayloads.set(msg.targetId, msg);
         if (attempt < 10) {
-          requestAnimationFrame(function () { renderMessage(msg, attempt + 1); });
+          requestAnimationFrame(function () {
+            const latest = pendingPayloads.get(msg.targetId);
+            if (latest) renderMessage(latest, attempt + 1);
+          });
         }
         return;
       }
+      pendingPayloads.delete(msg.targetId);
       let inst = instances.get(msg.targetId);
-      if (!inst) {
+      if (!inst || inst.canvas !== el) {
         inst = initWebGL2(el);
         if (!inst) {
           el.title = "WebGL2 unavailable — fallback to scattermore PNG";
@@ -172,6 +179,7 @@
           }
           return;
         }
+        inst.canvas = el;
         instances.set(msg.targetId, inst);
       }
 
@@ -214,6 +222,23 @@
       el.title = "WebGL2 60 FPS (" + parsed.n.toLocaleString() + " cells) — drag: pan, wheel: zoom, double-click: reset";
       inst.draw();
     }
+
+    function flushPending() {
+      if (!pendingPayloads.size) return;
+      pendingPayloads.forEach(function (msg, targetId) {
+        if (document.getElementById(targetId)) {
+          renderMessage(msg, 0);
+        }
+      });
+    }
+
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      const mo = new MutationObserver(flushPending);
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
+    document.addEventListener("shown.bs.tab", function () {
+      requestAnimationFrame(flushPending);
+    });
 
     window.Shiny.addCustomMessageHandler("biomentat_webgl2_scatter", function (msg) {
       renderMessage(msg, 0);

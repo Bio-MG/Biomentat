@@ -153,3 +153,14 @@ test_that("ts_import_h5ad_obsm imports obsm embeddings and aliases umap", {
   expect_true("umap" %in% SeuratObject::Reductions(seu2))
   expect_equal(dim(SeuratObject::Embeddings(seu2, "umap")), c(12L, 2L))
 })
+
+test_that("bpcells_fetch_gene_vector falls back to counts when data layer is empty", {
+  skip_if_not_installed("Seurat")
+  m <- methods::as(matrix(c(3, 0, 5, 1, 2, 0, 0, 4), nrow = 2, ncol = 4,
+              dimnames = list(c("G1", "G2"), paste0("C", 1:4))), "dgCMatrix")
+  seu <- SeuratObject::CreateSeuratObject(counts = m)
+  vec <- suppressWarnings(bpcells_fetch_gene_vector(seu, "G1", layer = "data"))
+  expect_length(vec, 4L)
+  expect_equal(unname(vec), c(3, 5, 2, 0))
+  expect_equal(names(vec), paste0("C", 1:4))
+})

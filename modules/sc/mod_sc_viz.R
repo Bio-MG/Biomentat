@@ -1010,8 +1010,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       if (identical(type, "feature") && length(input$feat_sel %||% character(0)) >= 1L) {
         g <- input$feat_sel[1L]
         if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
-          df[[g]] <- bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)]
-          col_name <- g
+          g_vec <- tryCatch(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)],
+                            error = function(e) NULL)
+          if (!is.null(g_vec) && length(g_vec) == nrow(df)) {
+            df[[g]] <- g_vec
+            col_name <- g
+          }
         }
       } else if (!is.null(input$group_by) && input$group_by %in% colnames(obj@meta.data)) {
         df[[input$group_by]] <- as.factor(obj@meta.data[rownames(emb), input$group_by])
@@ -1049,8 +1053,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         if (identical(type, "feature") && length(input$feat_sel %||% character(0)) >= 1L) {
           g <- input$feat_sel[1L]
           if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
-            df[[g]] <- bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)]
-            col_name <- g
+            g_vec <- tryCatch(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)],
+                              error = function(e) NULL)
+            if (!is.null(g_vec) && length(g_vec) == nrow(df)) {
+              df[[g]] <- g_vec
+              col_name <- g
+            }
           }
         } else if (!is.null(input$group_by) && input$group_by %in% colnames(obj@meta.data)) {
           df[[input$group_by]] <- as.factor(obj@meta.data[rownames(emb), input$group_by])

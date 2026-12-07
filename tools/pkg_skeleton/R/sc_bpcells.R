@@ -373,21 +373,43 @@ bpcells_fetch_gene_vector <- function(obj, gene, layer = "data") {
   if (!gene %in% rownames(obj)) {
     stop(errorCondition(sprintf("Gène introuvable dans l'objet : '%s'.", gene), class = "sc_bpcells_error"))
   }
-  gm_dir <- tryCatch(obj@misc$bpcells_gene_major_dir, error = function(e) NULL)
-  if (identical(layer, "counts") && !is.null(gm_dir) && dir.exists(gm_dir) && .bpcells_available()) {
+  assay <- SeuratObject::DefaultAssay(obj)
+  avail_layers <- tryCatch(SeuratObject::Layers(obj[[assay]]), error = function(e) character(0))
+  layers_to_try <- unique(c(layer, if (identical(layer, "data")) "counts" else character(0)))
+  layers_to_try <- layers_to_try[!is.na(layers_to_try) & nzchar(layers_to_try)]
+
+  for (lyr in layers_to_try) {
+    if (length(avail_layers) > 0L && !lyr %in% avail_layers) next
+    if (identical(lyr, "counts")) {
+      gm_dir <- tryCatch(obj@misc$bpcells_gene_major_dir, error = function(e) NULL)
+      if (!is.null(gm_dir) && dir.exists(gm_dir) && .bpcells_available()) {
+        vec <- tryCatch({
+          gm <- BPCells::open_matrix_dir(gm_dir)
+          as.numeric(as.matrix(gm[gene, , drop = FALSE])[1L, ])
+        }, error = function(e) NULL)
+        if (!is.null(vec) && length(vec) == ncol(obj)) {
+          names(vec) <- colnames(obj)
+          return(vec)
+        }
+      }
+    }
     vec <- tryCatch({
-      gm <- BPCells::open_matrix_dir(gm_dir)
-      as.numeric(as.matrix(gm[gene, , drop = FALSE])[1L, ])
+      mat <- suppressWarnings(SeuratObject::GetAssayData(obj, assay = assay, layer = lyr))
+      if (is.null(mat) || nrow(mat) == 0L || ncol(mat) == 0L || !gene %in% rownames(mat)) {
+        NULL
+      } else {
+        v <- as.numeric(as.matrix(mat[gene, , drop = FALSE])[1L, ])
+        if (length(v) == ncol(obj)) v else NULL
+      }
     }, error = function(e) NULL)
-    if (!is.null(vec) && length(vec) == ncol(obj)) {
+    if (!is.null(vec)) {
       names(vec) <- colnames(obj)
       return(vec)
     }
   }
-  mat <- SeuratObject::GetAssayData(obj, assay = SeuratObject::DefaultAssay(obj), layer = layer)
-  vec <- as.numeric(as.matrix(mat[gene, , drop = FALSE])[1L, ])
-  names(vec) <- colnames(obj)
-  vec
+
+  warning(sprintf("Couche '%s' (et repli 'counts') vide pour le gène '%s'; vecteur nul renvoyé.", layer, gene))
+  stats::setNames(numeric(ncol(obj)), colnames(obj))
 }
 
 #' Run on-disk PCA via native BPCells::svds() without dense scale.data (Track 1 C1).
