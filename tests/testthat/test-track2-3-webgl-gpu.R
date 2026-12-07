@@ -78,3 +78,37 @@ test_that("G4 ts_detect_gpu_worker and scripts/gpu_worker_rapids.py --dry-run wo
   expect_equal(res$status, "dry_run_ok")
   expect_equal(res$n_cells, 20L)
 })
+
+test_that("D3 ts_build_scatter_quadtree and ts_query_scatter_lod return overview and viewport LOD", {
+  set.seed(42)
+  n <- 3000L
+  df <- data.frame(
+    x = runif(n, -10, 10),
+    y = runif(n, -10, 10),
+    expr = rnorm(n)
+  )
+  qt <- ts_build_scatter_quadtree(df, x_col = "x", y_col = "y", color_col = "expr",
+                                  max_depth = 5L, leaf_capacity = 128L, overview_budget = 500L)
+  expect_s3_class(qt, "ts_scatter_quadtree")
+  expect_equal(qt$n_total, n)
+  expect_true(qt$n_tiles > 1L)
+
+  ov <- ts_query_scatter_lod(qt, zoom = 1.0, max_points = 500L)
+  expect_equal(ov$lod_level, "overview")
+  expect_equal(ov$n_returned, 500L)
+
+  vp <- ts_query_scatter_lod(qt, viewport = list(xmin = -2, xmax = 2, ymin = -2, ymax = 2),
+                             zoom = 4.0, max_points = 5000L)
+  expect_true(vp$lod_level %in% c("viewport_full", "viewport_lod"))
+  expect_true(vp$n_returned > 0L)
+  expect_true(all(vp$df$x >= -2 & vp$df$x <= 2 & vp$df$y >= -2 & vp$df$y <= 2))
+})
+
+test_that("D2/D4 WebGL2 UI wiring exists in mod_sc_viz.R", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), mustWork = FALSE)
+  viz_txt <- paste(readLines(file.path(root, "modules", "sc", "mod_sc_viz.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl("biomentat_webgl2_scatter.js", viz_txt, fixed = TRUE))
+  expect_true(grepl("viz_webgl2_mode", viz_txt, fixed = TRUE))
+  expect_true(grepl("plot_webgl2_canvas", viz_txt, fixed = TRUE))
+  expect_true(grepl("sc_select_scatter_renderer", viz_txt, fixed = TRUE))
+})

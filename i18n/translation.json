@@ -15706,6 +15706,10 @@
       "en": "CPU raster mode (scattermore + ragg)"
     },
     {
+      "fr": "Mode WebGL2 60 FPS (D2/D4)",
+      "en": "WebGL2 60 FPS mode (D2/D4)"
+    },
+    {
       "fr": "Projeter signature Bulk/Cross-Omics (BK-86)",
       "en": "Project Bulk/Cross-Omics signature (BK-86)"
     },

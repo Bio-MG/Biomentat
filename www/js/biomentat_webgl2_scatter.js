@@ -154,14 +154,22 @@
   }
 
   if (window.Shiny && window.Shiny.addCustomMessageHandler) {
-    window.Shiny.addCustomMessageHandler("biomentat_webgl2_scatter", function (msg) {
+    function renderMessage(msg, attempt) {
       const el = document.getElementById(msg.targetId);
-      if (!el) return;
+      if (!el) {
+        if (attempt < 10) {
+          requestAnimationFrame(function () { renderMessage(msg, attempt + 1); });
+        }
+        return;
+      }
       let inst = instances.get(msg.targetId);
       if (!inst) {
         inst = initWebGL2(el);
         if (!inst) {
           el.title = "WebGL2 unavailable — fallback to scattermore PNG";
+          if (msg.fallbackInputId && window.Shiny.setInputValue) {
+            window.Shiny.setInputValue(msg.fallbackInputId, true, { priority: "event" });
+          }
           return;
         }
         instances.set(msg.targetId, inst);
@@ -202,7 +210,13 @@
       const span = Math.max(xmax - xmin, ymax - ymin, 1e-6);
       inst.baseScale = 1.8 / span;
       inst.zoom = 1;
+      el.dataset.nCells = String(parsed.n);
+      el.title = "WebGL2 60 FPS (" + parsed.n.toLocaleString() + " cells) — drag: pan, wheel: zoom, double-click: reset";
       inst.draw();
+    }
+
+    window.Shiny.addCustomMessageHandler("biomentat_webgl2_scatter", function (msg) {
+      renderMessage(msg, 0);
     });
   }
 })();

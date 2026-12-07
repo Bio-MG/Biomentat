@@ -46,6 +46,7 @@
 mod_sc_viz_ui <- function(id) {
   ns <- NS(id)
   tagList(
+    shiny::singleton(tags$head(tags$script(src = "js/biomentat_webgl2_scatter.js"))),
 
     div(class = "alert alert-light", style = "font-size:0.78em;border-left:3px solid #2C3E50;",
         bsicons::bs_icon("diagram-3"), tags$strong(" Bloc 1 — Exploration Core"),
@@ -215,6 +216,7 @@ mod_sc_viz_ui <- function(id) {
       tags$summary(style = "cursor:pointer; font-weight:bold; font-size:0.82rem;",
                    i18n$t("Échelle 1M+ / Sync Multivue / Cross-Omics")),
       div(class = "mt-2",
+          checkboxInput(ns("viz_webgl2_mode"), i18n$t("Mode WebGL2 60 FPS (D2/D4)"), value = TRUE),
           checkboxInput(ns("viz_raster_mode"), i18n$t("Mode raster CPU (scattermore + ragg)"), value = FALSE),
           checkboxInput(ns("lock_selection"), i18n$t("Sync sélection liée (BK-80)"), value = TRUE),
           checkboxInput(ns("lock_camera"), i18n$t("Verrouiller caméra multivue (BK-84)"), value = FALSE),
@@ -946,23 +948,86 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       )
     })
 
+    # ── Track 3 D4/D2/D1 scatter renderer router ─────────────────────────────
+    active_scatter_renderer <- reactive({
+      obj <- global_data$sc_obj
+      if (is.null(obj) || !isTRUE(input$viz_type %in% c("dim", "feature"))) {
+        return("plotly")
+      }
+      if (isTRUE(input$viz_raster_mode)) {
+        return("scattermore_ragg")
+      }
+      if (exists("sc_select_scatter_renderer", mode = "function")) {
+        has_gl <- isTRUE(input$viz_webgl2_mode) && !isTRUE(input$webgl2_unavailable)
+        return(sc_select_scatter_renderer(ncol(obj), has_webgl2 = has_gl))
+      }
+      if (exists("sc_use_scattermore_raster", mode = "function") && sc_use_scattermore_raster(ncol(obj))) {
+        return("scattermore_ragg")
+      }
+      "plotly"
+    })
+
     # ── Plot container router ────────────────────────────────────────────────
     # Hauteur 100 % (FIX UX 2026-11-29) : la sortie épouse la zone flexible
     # du card fillable au lieu d’un 600 px rigide qui débordait le pane
     # verrouillé (scroll imbriqué). Le pane Graphiques est toujours en
     # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
-      use_d1_raster <- (isTRUE(input$viz_raster_mode) ||
-                          (exists("sc_use_scattermore_raster", mode = "function") &&
-                             !is.null(global_data$sc_obj) &&
-                             sc_use_scattermore_raster(ncol(global_data$sc_obj)))) &&
-        isTRUE(input$viz_type %in% c("dim", "feature"))
-      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) || use_d1_raster)
+      r_mode <- active_scatter_renderer()
+      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) ||
+          identical(r_mode, "scattermore_ragg")) {
         plotOutput(ns("plot_static"), height="100%")
-      else if (identical(input$viz_type, "reduction_3d"))
+      } else if (identical(r_mode, "webgl2")) {
+        tags$div(
+          style = "position:relative;width:100%;height:100%;min-height:420px;",
+          tags$canvas(
+            id = ns("plot_webgl2_canvas"),
+            style = "width:100%;height:100%;display:block;cursor:grab;"
+          )
+        )
+      } else if (identical(input$viz_type, "reduction_3d")) {
         plotlyOutput(ns("plot_3d"), height="100%")
-      else
+      } else {
         plotlyOutput(ns("plot_interactive"), height="100%")
+      }
+    })
+
+    # ── Track 3 D2/S1/D3 WebGL2 binary payload push ──────────────────────────
+    observe({
+      req(global_data$sc_obj)
+      if (!identical(active_scatter_renderer(), "webgl2")) return()
+      if (!exists("ts_encode_scatter_binary", mode = "function")) return()
+      obj <- global_data$sc_obj
+      type <- input$viz_type
+      red <- input$viz_reduction %||% "umap"
+      reds <- SeuratObject::Reductions(obj)
+      if (length(reds) == 0L) return()
+      if (!red %in% reds) red <- reds[1L]
+      emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
+      df <- data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE)
+      col_name <- NULL
+      if (identical(type, "feature") && length(input$feat_sel %||% character(0)) >= 1L) {
+        g <- input$feat_sel[1L]
+        if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
+          df[[g]] <- bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)]
+          col_name <- g
+        }
+      } else if (!is.null(input$group_by) && input$group_by %in% colnames(obj@meta.data)) {
+        df[[input$group_by]] <- as.factor(obj@meta.data[rownames(emb), input$group_by])
+        col_name <- input$group_by
+      }
+      if (nrow(df) > 1000000L && exists("ts_build_scatter_quadtree", mode = "function")) {
+        qt <- ts_build_scatter_quadtree(df, x_col = "x", y_col = "y", color_col = col_name, overview_budget = 1000000L)
+        lod <- ts_query_scatter_lod(qt, zoom = 1, max_points = 1000000L)
+        enc <- ts_encode_scatter_binary(lod$df, x_col = "x", y_col = "y", color_col = "val")
+      } else {
+        enc <- ts_encode_scatter_binary(df, x_col = "x", y_col = "y", color_col = col_name)
+      }
+      session$sendCustomMessage("biomentat_webgl2_scatter", list(
+        targetId = session$ns("plot_webgl2_canvas"),
+        payload_b64 = enc$payload_b64,
+        fallbackInputId = session$ns("webgl2_unavailable")
+      ))
     })
 
     # ── Static render (heatmap / stacked_violin / D1 scattermore raster) ─────
@@ -970,12 +1035,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
       type <- input$viz_type
-      use_d1_raster <- (isTRUE(input$viz_raster_mode) ||
-                          (exists("sc_use_scattermore_raster", mode = "function") &&
-                             sc_use_scattermore_raster(ncol(obj)))) &&
-        isTRUE(type %in% c("dim", "feature"))
+      use_d1_raster <- identical(active_scatter_renderer(), "scattermore_ragg")
       if (use_d1_raster && exists("sc_render_scattermore_plot", mode = "function")) {
-        red <- input$red_dim %||% "umap"
+        red <- input$viz_reduction %||% "umap"
         if (!red %in% SeuratObject::Reductions(obj)) red <- SeuratObject::Reductions(obj)[1L]
         emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
         df <- data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE)
