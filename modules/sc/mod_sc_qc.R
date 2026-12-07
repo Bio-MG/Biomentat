@@ -5,7 +5,7 @@
 mod_sc_qc_ui <- function(id, i18n) {
   ns <- NS(id)
   tagList(
-    h6(i18n$t("Rapport QC Multi-Échantillons (BK-82)"), style = "font-weight:bold;"),
+    h6(i18n$t("Rapport QC Multi-Échantillons"), style = "font-weight:bold;"),
     selectInput(ns("sample_col"), i18n$t("Colonne échantillon / donneur"), choices = c("orig.ident")),
     fluidRow(
       column(4, numericInput(ns("min_features"), i18n$t("Min gènes"), value = 200L, min = 0L, step = 50L)),

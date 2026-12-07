@@ -199,7 +199,7 @@ mod_sc_report_consolidated_server <- function(id, global_data, shared_rv = NULL)
       })
       xomics_li <- if (exists("ts_summarize_cross_omics_bridge", mode = "function")) {
         xdf <- ts_summarize_cross_omics_bridge(global_data$sc_obj, global_data$spatial_obj)
-        if (nrow(xdf) > 0L) li(nrow(xdf), .tr("groupe(s) projetés Cross-Omics (BK-86)")) else NULL
+        if (nrow(xdf) > 0L) li(nrow(xdf), .tr("groupe(s) projetés Cross-Omics")) else NULL
       } else NULL
       tags$div(
         tags$ul(class = "list-unstyled mb-0", head),

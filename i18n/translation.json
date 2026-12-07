@@ -15626,8 +15626,8 @@
       "en": "Running CellChat in daemon (auto-pipeline)…"
     },
     {
-      "fr": "0b. Rapport QC Multi-Échantillons (BK-82)",
-      "en": "0b. Multi-Sample QC Report (BK-82)"
+      "fr": "0b. Rapport QC Multi-Échantillons",
+      "en": "0b. Multi-Sample QC Report"
     },
     {
       "fr": "Aucune signature Cross-Omics publiée depuis Bulk Multi.",
@@ -15638,12 +15638,12 @@
       "en": "Compute QC"
     },
     {
-      "fr": "Code R du panneau (BK-80)",
-      "en": "Panel R Code (BK-80)"
+      "fr": "Code R du panneau",
+      "en": "Panel R Code"
     },
     {
-      "fr": "Code R reproductible du panneau (BK-80)",
-      "en": "Reproducible Panel R Code (BK-80)"
+      "fr": "Code R reproductible du panneau",
+      "en": "Reproducible Panel R Code"
     },
     {
       "fr": "Colonne doublets (opt.)",
@@ -15662,8 +15662,8 @@
       "en": "1M+ Scale / Multiview Sync / Cross-Omics"
     },
     {
-      "fr": "Échelle couleur partagée (BK-84)",
-      "en": "Shared color scale (BK-84)"
+      "fr": "Échelle couleur partagée",
+      "en": "Shared color scale"
     },
     {
       "fr": "Erreur filtrage QC:",
@@ -15686,8 +15686,8 @@
       "en": "Filter by donor"
     },
     {
-      "fr": "groupe(s) projetés Cross-Omics (BK-86)",
-      "en": "projected Cross-Omics group(s) (BK-86)"
+      "fr": "groupe(s) projetés Cross-Omics",
+      "en": "projected Cross-Omics group(s)"
     },
     {
       "fr": "Max % mito",
@@ -15706,24 +15706,24 @@
       "en": "CPU raster mode (scattermore + ragg)"
     },
     {
-      "fr": "Mode WebGL2 60 FPS (D2/D4)",
-      "en": "WebGL2 60 FPS mode (D2/D4)"
+      "fr": "Mode WebGL2 60 FPS",
+      "en": "WebGL2 60 FPS mode"
     },
     {
-      "fr": "Projeter signature Bulk/Cross-Omics (BK-86)",
-      "en": "Project Bulk/Cross-Omics signature (BK-86)"
+      "fr": "Projeter signature Bulk/Cross-Omics",
+      "en": "Project Bulk/Cross-Omics signature"
     },
     {
-      "fr": "Rapport QC Multi-Échantillons (BK-82)",
-      "en": "Multi-Sample QC Report (BK-82)"
+      "fr": "Rapport QC Multi-Échantillons",
+      "en": "Multi-Sample QC Report"
     },
     {
-      "fr": "Sync sélection liée (BK-80)",
-      "en": "Linked selection sync (BK-80)"
+      "fr": "Sync sélection liée",
+      "en": "Linked selection sync"
     },
     {
-      "fr": "Verrouiller caméra multivue (BK-84)",
-      "en": "Lock multiview camera (BK-84)"
+      "fr": "Verrouiller caméra multivue",
+      "en": "Lock multiview camera"
     },
     {
       "fr": "Alignement (VoltRon)",

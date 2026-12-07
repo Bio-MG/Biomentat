@@ -216,14 +216,14 @@ mod_sc_viz_ui <- function(id) {
       tags$summary(style = "cursor:pointer; font-weight:bold; font-size:0.82rem;",
                    i18n$t("Échelle 1M+ / Sync Multivue / Cross-Omics")),
       div(class = "mt-2",
-          checkboxInput(ns("viz_webgl2_mode"), i18n$t("Mode WebGL2 60 FPS (D2/D4)"), value = TRUE),
+          checkboxInput(ns("viz_webgl2_mode"), i18n$t("Mode WebGL2 60 FPS"), value = TRUE),
           checkboxInput(ns("viz_raster_mode"), i18n$t("Mode raster CPU (scattermore + ragg)"), value = FALSE),
-          checkboxInput(ns("lock_selection"), i18n$t("Sync sélection liée (BK-80)"), value = TRUE),
-          checkboxInput(ns("lock_camera"), i18n$t("Verrouiller caméra multivue (BK-84)"), value = FALSE),
-          checkboxInput(ns("lock_color_scale"), i18n$t("Échelle couleur partagée (BK-84)"), value = FALSE),
-          actionButton(ns("btn_panel_r_code"), i18n$t("Code R du panneau (BK-80)"),
+          checkboxInput(ns("lock_selection"), i18n$t("Sync sélection liée"), value = TRUE),
+          checkboxInput(ns("lock_camera"), i18n$t("Verrouiller caméra multivue"), value = FALSE),
+          checkboxInput(ns("lock_color_scale"), i18n$t("Échelle couleur partagée"), value = FALSE),
+          actionButton(ns("btn_panel_r_code"), i18n$t("Code R du panneau"),
                        class = "btn-sm btn-outline-secondary w-100 mt-1"),
-          actionButton(ns("btn_project_cross_omics"), i18n$t("Projeter signature Bulk/Cross-Omics (BK-86)"),
+          actionButton(ns("btn_project_cross_omics"), i18n$t("Projeter signature Bulk/Cross-Omics"),
                        class = "btn-sm btn-outline-info w-100 mt-1"))
     ),
 
@@ -1403,7 +1403,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         ))
       } else "# Panel R code unavailable"
       showModal(modalDialog(
-        title = .tr("Code R reproductible du panneau (BK-80)"),
+        title = .tr("Code R reproductible du panneau"),
         tags$pre(style = "max-height:360px;overflow:auto;background:#f8fafc;padding:12px;", code),
         easyClose = TRUE,
         footer = modalButton(.tr("Fermer"))

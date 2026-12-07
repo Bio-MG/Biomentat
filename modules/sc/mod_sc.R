@@ -1044,7 +1044,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             icon = icon("cogs"),
                             value = "1_pipeline",
                             mod_sc_pipeline_ui(ns("pipeline"))),
-            accordion_panel(i18n$t("0b. Rapport QC Multi-Échantillons (BK-82)"),
+            accordion_panel(i18n$t("0b. Rapport QC Multi-Échantillons"),
                             icon = icon("clipboard-list"),
                             value = "0b_sc_qc",
                             mod_sc_qc_ui(ns("sc_qc"), i18n)),
