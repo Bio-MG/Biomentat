@@ -840,4 +840,82 @@ ts_sc_run_with_checkpoints <- function(job_dir, stage_fns, resume = TRUE, handle
   list(status = "completed", completed_stages = completed, results = results)
 }
 
+#' Import 2D/ND embeddings from an AnnData `.h5ad` `obsm` group into Seurat
+#'
+#' Reads `obsm/*` numeric datasets (e.g. `X_umap`, `X_umap_*`, `X_pca`,
+#' `X_tsne`) via `hdf5r` without loading the full expression matrix, and
+#' attaches them as `DimReduc` objects on `seu`. Guarantees a `"umap"` reduction
+#' when any `X_umap*` embedding is present.
+#'
+#' @param seu A `Seurat` object.
+#' @param h5ad_path Path to the source `.h5ad` file.
+#' @return Updated `Seurat` object with imported reductions (unchanged if none).
+ts_import_h5ad_obsm <- function(seu, h5ad_path) {
+  if (!inherits(seu, "Seurat") || !is.character(h5ad_path) ||
+      length(h5ad_path) != 1L || !file.exists(h5ad_path)) {
+    return(seu)
+  }
+  if (!requireNamespace("hdf5r", quietly = TRUE) ||
+      !requireNamespace("SeuratObject", quietly = TRUE)) {
+    return(seu)
+  }
+
+  h <- tryCatch(hdf5r::H5File$new(h5ad_path, mode = "r"), error = function(e) NULL)
+  if (is.null(h)) return(seu)
+  on.exit(try(h$close_all(), silent = TRUE), add = TRUE)
+
+  if (!"obsm" %in% names(h)) return(seu)
+  obsm_grp <- tryCatch(h[["obsm"]], error = function(e) NULL)
+  if (is.null(obsm_grp)) return(seu)
+
+  n_cells <- ncol(seu)
+  cell_names <- colnames(seu)
+  assay_nm <- SeuratObject::DefaultAssay(seu)
+  umap_candidates <- character(0)
+
+  for (nm in names(obsm_grp)) {
+    ds <- tryCatch(obsm_grp[[nm]], error = function(e) NULL)
+    if (is.null(ds) || !inherits(ds, "H5D")) next
+    dims <- tryCatch(ds$dims, error = function(e) NULL)
+    if (length(dims) != 2L || !(n_cells %in% dims)) next
+
+    mat <- tryCatch(ds$read(), error = function(e) NULL)
+    if (is.null(mat) || !is.numeric(mat)) next
+    if (!is.matrix(mat)) mat <- as.matrix(mat)
+    if (ncol(mat) == n_cells && nrow(mat) != n_cells) {
+      mat <- t(mat)
+    }
+    if (nrow(mat) != n_cells || ncol(mat) < 2L) next
+
+    storage.mode(mat) <- "double"
+    rname <- tolower(sub("^X_", "", nm))
+    rname <- gsub("[^a-z0-9_]", "_", rname)
+    if (rname %in% SeuratObject::Reductions(seu)) next
+
+    rownames(mat) <- cell_names
+    key_prefix <- paste0(gsub("[^A-Za-z0-9]", "", rname), "_")
+    colnames(mat) <- paste0(key_prefix, seq_len(ncol(mat)))
+    seu[[rname]] <- tryCatch(
+      SeuratObject::CreateDimReducObject(embeddings = mat, key = key_prefix, assay = assay_nm),
+      error = function(e) NULL
+    )
+    if (!is.null(seu[[rname]]) && grepl("^umap", rname)) {
+      umap_candidates <- c(umap_candidates, rname)
+    }
+  }
+
+  # Alias the best UMAP candidate to "umap" so downstream modules find it directly
+  if (!"umap" %in% SeuratObject::Reductions(seu) && length(umap_candidates) > 0L) {
+    pref <- grep("rna|after|wnn", umap_candidates, value = TRUE)
+    pick <- if (length(pref) > 0L) pref[1L] else umap_candidates[1L]
+    emb <- SeuratObject::Embeddings(seu, pick)
+    colnames(emb) <- paste0("UMAP_", seq_len(ncol(emb)))
+    seu[["umap"]] <- SeuratObject::CreateDimReducObject(
+      embeddings = emb, key = "UMAP_", assay = assay_nm
+    )
+  }
+
+  seu
+}
+
 

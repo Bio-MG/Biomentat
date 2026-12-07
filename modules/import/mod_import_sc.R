@@ -1507,7 +1507,9 @@ mod_import_sc_server <- function(id, global_data) {
           tryCatch({ mat <- BPCells::open_matrix_anndata_hdf5(path)
                 tmp <- tempfile(pattern="bpcells_h5ad_")
                 BPCells::write_matrix_dir(mat=mat, dir=tmp)
-                return(BPCells::open_matrix_dir(dir=tmp)) },
+                out_mat <- BPCells::open_matrix_dir(dir=tmp)
+                attr(out_mat, "ts_h5ad_path") <- path
+                return(out_mat) },
                 error = function(e) {
                   em <- .sc_utf8(conditionMessage(e))
                   h5ad_errs <<- c(h5ad_errs, paste0("BPCells : ", em))
@@ -1603,8 +1605,14 @@ mod_import_sc_server <- function(id, global_data) {
         return(CreateSeuratObject(counts=raw[[key]], project=proj))
       }
 
-      # Sparse / dense matrix fallback
-      return(CreateSeuratObject(counts=raw, project=proj))
+      # Sparse / dense / BPCells matrix fallback
+      h5p <- attr(raw, "ts_h5ad_path", exact = TRUE)
+      if (!is.null(h5p)) attr(raw, "ts_h5ad_path") <- NULL
+      seu <- CreateSeuratObject(counts = raw, project = proj)
+      if (!is.null(h5p) && exists("ts_import_h5ad_obsm", mode = "function")) {
+        seu <- tryCatch(ts_import_h5ad_obsm(seu, h5p), error = function(e) seu)
+      }
+      return(seu)
     }
 
   })

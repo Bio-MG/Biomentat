@@ -132,3 +132,24 @@ test_that("U3 ts_sc_run_with_checkpoints supports resume and cooperative cancell
   expect_equal(calls, c(1L, 2L, 3L))
   expect_equal(ts_sc_checkpoint_status(job_dir)$status, "completed")
 })
+
+test_that("ts_import_h5ad_obsm imports obsm embeddings and aliases umap", {
+  skip_if_not_installed("hdf5r")
+  skip_if_not_installed("Seurat")
+  h5_path <- tempfile(fileext = ".h5ad")
+  on.exit(unlink(h5_path), add = TRUE)
+
+  m <- methods::as(matrix(rpois(10 * 12, 2), nrow = 10, ncol = 12,
+              dimnames = list(paste0("G", 1:10), paste0("C", 1:12))), "dgCMatrix")
+  seu <- SeuratObject::CreateSeuratObject(counts = m)
+
+  h <- hdf5r::H5File$new(h5_path, mode = "w")
+  obsm <- h$create_group("obsm")
+  obsm[["X_umap_after_harmony_RNA"]] <- matrix(rnorm(2 * 12), nrow = 2, ncol = 12)
+  h$close_all()
+
+  seu2 <- ts_import_h5ad_obsm(seu, h5_path)
+  expect_true("umap_after_harmony_rna" %in% SeuratObject::Reductions(seu2))
+  expect_true("umap" %in% SeuratObject::Reductions(seu2))
+  expect_equal(dim(SeuratObject::Embeddings(seu2, "umap")), c(12L, 2L))
+})

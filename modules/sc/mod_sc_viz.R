@@ -951,7 +951,8 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # ── Track 3 D4/D2/D1 scatter renderer router ─────────────────────────────
     active_scatter_renderer <- reactive({
       obj <- global_data$sc_obj
-      if (is.null(obj) || !isTRUE(input$viz_type %in% c("dim", "feature"))) {
+      if (is.null(obj) || !isTRUE(input$viz_type %in% c("dim", "feature")) ||
+          length(SeuratObject::Reductions(obj)) == 0L) {
         return("plotly")
       }
       if (isTRUE(input$viz_raster_mode)) {
