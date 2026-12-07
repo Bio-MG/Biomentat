@@ -470,4 +470,161 @@ run_bpcells_svds_pca <- function(obj,
   obj
 }
 
+#' Out-of-core differential markers via BPCells::marker_features() (Track 4 C4)
+#'
+#' Computes Wilcoxon (or other supported) differential markers across all cells
+#' directly on disk without subsampling or densifying the expression matrix.
+#'
+#' @param obj Seurat object with a BPCells `IterableMatrix` layer.
+#' @param group_by Metadata column defining cell groups/clusters.
+#' @param assay Assay name (default `"RNA"`).
+#' @param layer Layer name (default `"data"`).
+#' @param method Method passed to `BPCells::marker_features()` (default `"wilcoxon"`).
+#' @param min_log2fc Minimum absolute log2 fold-change filter (default `0.25`).
+#' @param max_padj Maximum BH-adjusted p-value filter (default `0.05`).
+#' @return data.frame of marker statistics sorted by `foreground` and `p_val_adj`.
+run_bpcells_markers <- function(obj, group_by = "seurat_clusters",
+                                assay = "RNA", layer = "data",
+                                method = "wilcoxon",
+                                min_log2fc = 0.25, max_padj = 0.05) {
+  if (!.bpcells_available()) {
+    stop(errorCondition("BPCells requis pour run_bpcells_markers().", class = "sc_bpcells_error"))
+  }
+  if (!group_by %in% colnames(obj@meta.data)) {
+    stop(errorCondition(sprintf("Colonne metadata absente : '%s'.", group_by), class = "sc_bpcells_error"))
+  }
+  mat <- SeuratObject::GetAssayData(obj, assay = assay, layer = layer)
+  if (!inherits(mat, "IterableMatrix")) {
+    mat <- methods::as(mat, "IterableMatrix")
+  }
+  groups <- as.factor(as.character(obj@meta.data[[group_by]]))
+  if (nlevels(groups) < 2L) {
+    stop(errorCondition("Au moins 2 groupes requis pour calculer des marqueurs.", class = "sc_bpcells_error"))
+  }
+
+  raw <- BPCells::marker_features(mat, groups = groups, method = method)
+  df <- as.data.frame(raw, stringsAsFactors = FALSE)
+  df$p_val_adj <- stats::p.adjust(df$p_val_raw, method = "BH")
+  df$log2fc <- log2((df$foreground_mean + 1e-6) / (df$background_mean + 1e-6))
+
+  keep <- is.finite(df$p_val_adj) & df$p_val_adj <= max_padj &
+          is.finite(df$log2fc) & abs(df$log2fc) >= min_log2fc
+  out <- df[keep, , drop = FALSE]
+  if (nrow(out) > 0L) {
+    ord <- order(out$foreground, out$p_val_adj, -abs(out$log2fc))
+    out <- out[ord, , drop = FALSE]
+    rownames(out) <- NULL
+  }
+  out
+}
+
+#' Streaming out-of-core pseudobulk aggregation on BPCells (Track 4 C5)
+#'
+#' Aggregates raw counts per `(sample_col, cluster_col)` group directly from a
+#' BPCells `IterableMatrix` without densifying the full cell matrix.
+#'
+#' @param obj Seurat object with `counts` layer.
+#' @param sample_col Metadata column identifying donor/sample.
+#' @param cluster_col Optional metadata column identifying cell cluster/type.
+#' @param assay Assay name (default `"RNA"`).
+#' @param layer Layer name (default `"counts"`).
+#' @return list(counts_mat, col_data, n_groups, n_cells)
+sc_bpcells_pseudobulk <- function(obj, sample_col, cluster_col = NULL,
+                                  assay = "RNA", layer = "counts") {
+  if (!sample_col %in% colnames(obj@meta.data)) {
+    stop(errorCondition(sprintf("Colonne sample_col absente : '%s'.", sample_col), class = "sc_bpcells_error"))
+  }
+  if (!is.null(cluster_col) && !cluster_col %in% colnames(obj@meta.data)) {
+    stop(errorCondition(sprintf("Colonne cluster_col absente : '%s'.", cluster_col), class = "sc_bpcells_error"))
+  }
+
+  mat <- SeuratObject::GetAssayData(obj, assay = assay, layer = layer)
+  samples <- as.character(obj@meta.data[[sample_col]])
+  if (!is.null(cluster_col)) {
+    clusters <- as.character(obj@meta.data[[cluster_col]])
+    grp_keys <- paste(samples, clusters, sep = "__")
+  } else {
+    clusters <- rep("all", ncol(mat))
+    grp_keys <- samples
+  }
+
+  uniq_keys <- unique(grp_keys)
+  pb_cols <- lapply(uniq_keys, function(k) {
+    idx <- which(grp_keys == k)
+    sub_m <- mat[, idx, drop = FALSE]
+    if (inherits(sub_m, "IterableMatrix") && .bpcells_available()) {
+      as.numeric(BPCells::rowSums(sub_m))
+    } else {
+      as.numeric(Matrix::rowSums(sub_m))
+    }
+  })
+  pb_mat <- do.call(cbind, pb_cols)
+  rownames(pb_mat) <- rownames(mat)
+  colnames(pb_mat) <- uniq_keys
+
+  first_idx <- match(uniq_keys, grp_keys)
+  col_data <- data.frame(
+    group_id = uniq_keys,
+    sample = samples[first_idx],
+    cluster = clusters[first_idx],
+    n_cells = as.integer(tabulate(match(grp_keys, uniq_keys))),
+    row.names = uniq_keys,
+    stringsAsFactors = FALSE
+  )
+
+  list(
+    counts_mat = pb_mat,
+    col_data = col_data,
+    n_groups = length(uniq_keys),
+    n_cells = ncol(mat)
+  )
+}
+
+#' Fast HNSW k-NN + igraph Leiden clustering on PCA embeddings (Track 4 C2)
+#'
+#' @param pca_mat Numeric matrix (cells x PCs) with rownames = cell IDs.
+#' @param k Number of nearest neighbors (default `20L`).
+#' @param resolution Leiden resolution parameter (default `0.8`).
+#' @param ef HNSW search parameter (default `200L`).
+#' @param n_threads Number of threads for HNSW (default auto).
+#' @return list(clusters, n_clusters, k, resolution, method)
+run_fast_hnsw_leiden <- function(pca_mat, k = 20L, resolution = 0.8,
+                                 ef = 200L, n_threads = NULL) {
+  if (!is.matrix(pca_mat) || nrow(pca_mat) < 3L) {
+    stop(errorCondition("pca_mat doit etre une matrice avec >= 3 cellules.", class = "sc_bpcells_error"))
+  }
+  if (!requireNamespace("RcppHNSW", quietly = TRUE) ||
+      !requireNamespace("igraph", quietly = TRUE)) {
+    stop(errorCondition("RcppHNSW et igraph sont requis pour run_fast_hnsw_leiden().", class = "sc_bpcells_error"))
+  }
+  k_eff <- min(as.integer(k), nrow(pca_mat) - 1L)
+  if (is.null(n_threads)) {
+    n_threads <- max(1L, parallel::detectCores(logical = FALSE) - 1L)
+  }
+  nn <- RcppHNSW::hnsw_knn(pca_mat, k = k_eff + 1L, distance = "l2",
+                           ef = as.integer(ef), n_threads = as.integer(n_threads))
+  # Exclude self-neighbor in column 1 when present
+  n_cells <- nrow(pca_mat)
+  src <- rep(seq_len(n_cells), times = k_eff)
+  dst <- as.integer(nn$idx[, seq_len(k_eff) + 1L, drop = TRUE])
+  edges <- cbind(src, dst)
+  g <- igraph::graph_from_edgelist(edges, directed = FALSE)
+  g <- igraph::simplify(g, remove.multiple = TRUE, remove.loops = TRUE)
+
+  cl <- tryCatch(
+    igraph::cluster_leiden(g, resolution = resolution, objective_function = "modularity"),
+    error = function(e) igraph::cluster_louvain(g, resolution = resolution)
+  )
+  memb <- as.factor(igraph::membership(cl))
+  if (!is.null(rownames(pca_mat))) names(memb) <- rownames(pca_mat)
+
+  list(
+    clusters = memb,
+    n_clusters = nlevels(memb),
+    k = k_eff,
+    resolution = resolution,
+    method = "hnsw_leiden"
+  )
+}
+
 

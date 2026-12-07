@@ -370,3 +370,59 @@ ts_capability_badge_info <- function(operation_id,
     badge_tone = tone
   )
 }
+
+#' Routeur matériel auto pour grands atlas SC (Track 4 U2)
+#'
+#' Recommande le backend optimal (`"in_memory"`, `"bpcells_cpu"`, `"gpu_worker"`,
+#' ou `"sketch"`) selon le nombre de cellules, la RAM disponible et les backends.
+#'
+#' @param n_cells Nombre de cellules.
+#' @param n_genes Nombre de gènes (défaut `20000L`).
+#' @param available_ram_mb RAM libre/totale en Mo (`NULL` = détection auto via `ps`).
+#' @param has_bpcells Booléen (`NULL` = `requireNamespace("BPCells")`).
+#' @param has_gpu_worker Booléen (défaut `FALSE`).
+#' @return Liste `list(backend, reason, est_dense_mb, est_sparse_mb, available_ram_mb, eta_hint)`.
+ts_recommend_sc_backend <- function(n_cells, n_genes = 20000L,
+                                    available_ram_mb = NULL,
+                                    has_bpcells = NULL,
+                                    has_gpu_worker = FALSE) {
+  n_cells <- as.numeric(n_cells)
+  n_genes <- as.numeric(n_genes)
+  if (is.null(has_bpcells)) has_bpcells <- requireNamespace("BPCells", quietly = TRUE)
+  if (is.null(available_ram_mb)) {
+    available_ram_mb <- tryCatch(
+      as.numeric(ps::ps_system_memory()[["avail"]]) / (1024^2),
+      error = function(e) 16384
+    )
+  }
+
+  est_dense <- ts_estimate_matrix_ram_mb(n_genes, n_cells, storage = "dense_double")$estimated_mb
+  est_sparse <- ts_estimate_matrix_ram_mb(n_genes, n_cells, storage = "sparse_dgc")$estimated_mb
+
+  if (n_cells <= 50000 && est_dense <= 0.25 * available_ram_mb) {
+    backend <- "in_memory"
+    reason <- sprintf("Petit/moyen jeu (%d cellules, dense %.0f Mo <= 25%% RAM).", as.integer(n_cells), est_dense)
+    eta <- "< 30s"
+  } else if (isTRUE(has_gpu_worker) && n_cells > 150000) {
+    backend <- "gpu_worker"
+    reason <- sprintf("Grand atlas (%d cellules) avec worker GPU actif.", as.integer(n_cells))
+    eta <- "~1-3 min"
+  } else if (isTRUE(has_bpcells)) {
+    backend <- "bpcells_cpu"
+    reason <- sprintf("Stockage disque BPCells + svds/HNSW CPU (%d cellules).", as.integer(n_cells))
+    eta <- if (n_cells >= 500000) "~5-15 min" else "~30s-3 min"
+  } else {
+    backend <- "sketch"
+    reason <- sprintf("BPCells indisponible : repli Sketch requis (%d cellules).", as.integer(n_cells))
+    eta <- "~15-45s (sketch)"
+  }
+
+  list(
+    backend = backend,
+    reason = reason,
+    est_dense_mb = est_dense,
+    est_sparse_mb = est_sparse,
+    available_ram_mb = round(available_ram_mb, 1),
+    eta_hint = eta
+  )
+}
