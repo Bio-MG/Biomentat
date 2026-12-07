@@ -159,6 +159,59 @@ mod_spatial_multi_ui <- function(id) {
         DT::DTOutput(ns("spatial_milo_table"))
       ),
       nav_panel(
+        i18n$t("Alignement (VoltRon)"),
+        value = "voltron_align",
+        div(class = "alert alert-light small mt-2 mb-2",
+            i18n$t("Recalage spatial affine par points de repère (VoltRon) : alignez une coupe requête sur une coupe référence à partir d'au moins 2 paires de repères.")),
+        fluidRow(
+          column(4, selectInput(ns("voltron_ref_ds"), i18n$t("Coupe référence"), choices = NULL)),
+          column(4, selectInput(ns("voltron_qry_ds"), i18n$t("Coupe requête"), choices = NULL)),
+          column(4, div(style = "margin-top:24px; display:flex; gap:6px;",
+                        actionButton(ns("btn_voltron_autolandmarks"),
+                                     i18n$t("Auto-repères"),
+                                     icon = icon("crosshairs"),
+                                     class = "btn-outline-secondary btn-sm"),
+                        actionButton(ns("btn_voltron_align"),
+                                     i18n$t("Aligner (VoltRon)"),
+                                     icon = icon("object-group"),
+                                     class = "btn-primary btn-sm")))
+        ),
+        textAreaInput(ns("voltron_landmarks_csv"),
+                      i18n$t("Paires de repères (src_x,src_y,dst_x,dst_y — une paire par ligne)"),
+                      value = "0,0,0,0\n100,0,100,0\n0,100,0,100",
+                      rows = 4, width = "100%"),
+        verbatimTextOutput(ns("voltron_status"), placeholder = TRUE),
+        card(full_screen = TRUE, height = "460px",
+             card_header(i18n$t("Superposition post-alignement (VoltRon)")),
+             card_body(class = "p-0", plotly::plotlyOutput(ns("voltron_overlay_plot"), height = "100%")))
+      ),
+      nav_panel(
+        i18n$t("Multi-couches (ProTIGY v2)"),
+        value = "protigy_stack",
+        div(class = "alert alert-light small mt-2 mb-2",
+            i18n$t("Empilement multi-couches (ProTIGY v2) : inspectez les couches ARN, métadonnées/morphologie ou protéines alignées par spot et calculez les corrélations inter-couches.")),
+        fluidRow(
+          column(3, selectInput(ns("protigy_layer_a"), i18n$t("Couche A"), choices = NULL)),
+          column(3, selectInput(ns("protigy_feat_a"), i18n$t("Variable A"), choices = NULL)),
+          column(3, selectInput(ns("protigy_layer_b"), i18n$t("Couche B"), choices = NULL)),
+          column(3, selectInput(ns("protigy_feat_b"), i18n$t("Variable B"), choices = NULL))
+        ),
+        fluidRow(
+          column(4, selectInput(ns("protigy_corr_method"), i18n$t("Méthode"),
+                                choices = c("pearson", "spearman"), selected = "pearson")),
+          column(4, div(style = "margin-top:24px;",
+                        actionButton(ns("btn_protigy_corr"),
+                                     i18n$t("Corrélation inter-couches"),
+                                     icon = icon("chart-line"),
+                                     class = "btn-primary btn-sm")))
+        ),
+        DT::DTOutput(ns("protigy_layers_table")),
+        verbatimTextOutput(ns("protigy_corr_status"), placeholder = TRUE),
+        card(full_screen = TRUE, height = "400px",
+             card_header(i18n$t("Nuage inter-couches (ProTIGY v2)")),
+             card_body(class = "p-0", plotly::plotlyOutput(ns("protigy_corr_plot"), height = "100%")))
+      ),
+      nav_panel(
         i18n$t("Resume"),
         value = "summary",
         uiOutput(ns("summary_ui")),
@@ -595,6 +648,201 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
       global_data$language
       r <- req(spatial_milo_res())
       ts_datatable(r$DA_table, page_length = 15L, filename_base = "spatial_milo_da")
+    })
+
+    # =========================================================================
+    # VoltRon — Recalage spatial affine par paires de repères
+    # =========================================================================
+    voltron_res <- reactiveVal(NULL)
+
+    observe({
+      ds_map <- global_data$spatial_datasets %||% list()
+      nms <- names(ds_map)
+      if (length(nms) > 0L) {
+        updateSelectInput(session, "voltron_ref_ds", choices = nms, selected = nms[1L])
+        updateSelectInput(session, "voltron_qry_ds", choices = nms,
+                          selected = if (length(nms) >= 2L) nms[2L] else nms[1L])
+      }
+    })
+
+    observeEvent(input$btn_voltron_autolandmarks, {
+      ds_map <- global_data$spatial_datasets %||% list()
+      ref_nm <- input$voltron_ref_ds
+      qry_nm <- input$voltron_qry_ds
+      req(nzchar(ref_nm), nzchar(qry_nm), !is.null(ds_map[[ref_nm]]), !is.null(ds_map[[qry_nm]]))
+      rc <- ds_map[[ref_nm]]$coords
+      qc <- ds_map[[qry_nm]]$coords
+      if (is.null(rc) || is.null(qc) || nrow(rc) < 3L || nrow(qc) < 3L) return()
+      rx <- range(rc$x, na.rm = TRUE); ry <- range(rc$y, na.rm = TRUE)
+      qx <- range(qc$x, na.rm = TRUE); qy <- range(qc$y, na.rm = TRUE)
+      txt <- paste(
+        sprintf("%.2f,%.2f,%.2f,%.2f", qx[1], qy[1], rx[1], ry[1]),
+        sprintf("%.2f,%.2f,%.2f,%.2f", qx[2], qy[1], rx[2], ry[1]),
+        sprintf("%.2f,%.2f,%.2f,%.2f", mean(qx), qy[2], mean(rx), ry[2]),
+        sep = "\n"
+      )
+      updateTextAreaInput(session, "voltron_landmarks_csv", value = txt)
+    })
+
+    observeEvent(input$btn_voltron_align, {
+      ds_map <- global_data$spatial_datasets %||% list()
+      ref_nm <- input$voltron_ref_ds
+      qry_nm <- input$voltron_qry_ds
+      req(nzchar(ref_nm), nzchar(qry_nm), !is.null(ds_map[[ref_nm]]), !is.null(ds_map[[qry_nm]]))
+      rc <- ds_map[[ref_nm]]$coords
+      qc <- ds_map[[qry_nm]]$coords
+      req(!is.null(rc), !is.null(qc), nrow(rc) > 0L, nrow(qc) > 0L)
+
+      lines <- trimws(unlist(strsplit(input$voltron_landmarks_csv %||% "", "\n")))
+      lines <- lines[nzchar(lines)]
+      parsed <- tryCatch({
+        mat <- do.call(rbind, lapply(lines, function(ln) as.numeric(trimws(strsplit(ln, ",")[[1L]]))))
+        if (is.null(mat) || ncol(mat) != 4L || any(!is.finite(mat))) stop("Format CSV invalide (4 colonnes requises).", call. = FALSE)
+        mat
+      }, error = function(e) e)
+
+      if (inherits(parsed, "error")) {
+        showNotification(conditionMessage(parsed), type = "error", duration = 6)
+        return()
+      }
+
+      reg <- tryCatch(
+        ts_spatial_register_slices(
+          ref_coords = rc,
+          query_coords = qc,
+          src_landmarks = parsed[, 1:2, drop = FALSE],
+          dst_landmarks = parsed[, 3:4, drop = FALSE]
+        ),
+        error = function(e) e
+      )
+      if (inherits(reg, "error")) {
+        showNotification(conditionMessage(reg), type = "error", duration = 8)
+        return()
+      }
+      voltron_res(reg)
+      showNotification(sprintf(.tr("Alignement VoltRon terminé (RMSE = %.4f)."), reg$fit$rmse),
+                       type = "message", duration = 5)
+    })
+
+    output$voltron_status <- renderText({
+      global_data$language
+      r <- voltron_res()
+      if (is.null(r)) return(.tr("En attente — sélectionnez deux coupes et cliquez sur Aligner (VoltRon)."))
+      sprintf(.tr("Méthode : %s | Repères : %d | RMSE : %.4f | Spots alignés : %d"),
+              r$fit$method, r$fit$n_landmarks, r$fit$rmse, nrow(r$registered_query))
+    })
+
+    output$voltron_overlay_plot <- plotly::renderPlotly({
+      r <- req(voltron_res())
+      df <- r$overlay_df
+      plotly::plot_ly(df, x = ~x, y = ~-y, color = ~slice,
+                      colors = c(reference = "#1f77b4", registered_query = "#ff7f0e"),
+                      type = "scattergl", mode = "markers",
+                      marker = list(size = 5, opacity = 0.65)) |>
+        plotly::layout(margin = list(l = 20, r = 20, t = 20, b = 20),
+                       yaxis = list(scaleanchor = "x", scaleratio = 1))
+    })
+
+    # =========================================================================
+    # ProTIGY v2 — Empilement multi-couches & corrélation inter-couches
+    # =========================================================================
+    protigy_stack_rv <- reactive({
+      sobj <- global_data$spatial_obj
+      req(!is.null(sobj), !is.null(sobj$sketch), !is.null(sobj$coords))
+      sk <- sobj$sketch
+      st <- ts_protigy_create_stack(sobj$coords)
+      # Layer 1: normalized RNA (top 200 variable or first 200 features for responsiveness)
+      rna_mat <- tryCatch(SeuratObject::LayerData(sk, layer = "data"), error = function(e) NULL)
+      if (is.null(rna_mat) || nrow(rna_mat) == 0L) {
+        rna_mat <- tryCatch(SeuratObject::LayerData(sk, layer = "counts"), error = function(e) NULL)
+      }
+      if (!is.null(rna_mat) && nrow(rna_mat) > 0L) {
+        keep_g <- head(rownames(rna_mat), 200L)
+        st <- ts_protigy_add_layer(st, "rna", rna_mat[keep_g, , drop = FALSE], modality = "rna")
+      }
+      # Layer 2: numeric metadata (QC / morphology / scores)
+      md <- sk@meta.data
+      num_cols <- vapply(md, is.numeric, logical(1))
+      if (any(num_cols)) {
+        st <- ts_protigy_add_layer(st, "metadata", md[, num_cols, drop = FALSE], modality = "metadata")
+      }
+      # Layer 3: extra assays (e.g. ADT / Protein) if present
+      extra_assays <- setdiff(names(sk@assays), SeuratObject::DefaultAssay(sk))
+      for (as_nm in extra_assays) {
+        amat <- tryCatch(SeuratObject::LayerData(sk, assay = as_nm, layer = "data"),
+                         error = function(e) tryCatch(SeuratObject::LayerData(sk, assay = as_nm, layer = "counts"), error = function(e2) NULL))
+        if (!is.null(amat) && nrow(amat) > 0L) {
+          st <- ts_protigy_add_layer(st, tolower(as_nm), amat, modality = tolower(as_nm))
+        }
+      }
+      st
+    })
+
+    observe({
+      st <- protigy_stack_rv()
+      lnms <- names(st$layers)
+      if (length(lnms) > 0L) {
+        updateSelectInput(session, "protigy_layer_a", choices = lnms, selected = lnms[1L])
+        updateSelectInput(session, "protigy_layer_b", choices = lnms,
+                          selected = if (length(lnms) >= 2L) lnms[2L] else lnms[1L])
+      }
+    })
+
+    observeEvent(input$protigy_layer_a, {
+      st <- protigy_stack_rv()
+      la <- input$protigy_layer_a
+      req(nzchar(la), la %in% names(st$layers))
+      feats <- rownames(st$layers[[la]])
+      updateSelectInput(session, "protigy_feat_a", choices = head(feats, 200L), selected = feats[1L])
+    })
+
+    observeEvent(input$protigy_layer_b, {
+      st <- protigy_stack_rv()
+      lb <- input$protigy_layer_b
+      req(nzchar(lb), lb %in% names(st$layers))
+      feats <- rownames(st$layers[[lb]])
+      updateSelectInput(session, "protigy_feat_b", choices = head(feats, 200L), selected = feats[1L])
+    })
+
+    output$protigy_layers_table <- DT::renderDT({
+      st <- req(protigy_stack_rv())
+      ts_datatable(ts_protigy_layer_summary(st), page_length = 8L, filename_base = "protigy_layers")
+    })
+
+    protigy_corr_res <- eventReactive(input$btn_protigy_corr, {
+      st <- req(protigy_stack_rv())
+      req(nzchar(input$protigy_layer_a), nzchar(input$protigy_feat_a),
+          nzchar(input$protigy_layer_b), nzchar(input$protigy_feat_b))
+      tryCatch(
+        ts_protigy_cross_layer_corr(
+          st,
+          layer_a = input$protigy_layer_a, feature_a = input$protigy_feat_a,
+          layer_b = input$protigy_layer_b, feature_b = input$protigy_feat_b,
+          method = input$protigy_corr_method %||% "pearson"
+        ),
+        error = function(e) e
+      )
+    })
+
+    output$protigy_corr_status <- renderText({
+      global_data$language
+      r <- protigy_corr_res()
+      if (is.null(r)) return(.tr("Sélectionnez deux couches/variables et lancez la corrélation."))
+      if (inherits(r, "error")) return(conditionMessage(r))
+      sprintf(.tr("ProTIGY v2 (%s) : r = %.4f | p = %.3e | n = %d spots"),
+              r$method, r$cor, r$p_value, r$n_shared)
+    })
+
+    output$protigy_corr_plot <- plotly::renderPlotly({
+      r <- req(protigy_corr_res())
+      req(!inherits(r, "error"))
+      plotly::plot_ly(r$values_df, x = ~x, y = ~y, type = "scattergl", mode = "markers",
+                      marker = list(size = 5, opacity = 0.65, color = "#2ca02c")) |>
+        plotly::layout(
+          xaxis = list(title = paste0(input$protigy_layer_a, ": ", input$protigy_feat_a)),
+          yaxis = list(title = paste0(input$protigy_layer_b, ": ", input$protigy_feat_b)),
+          margin = list(l = 45, r = 20, t = 20, b = 45)
+        )
     })
   })
 }

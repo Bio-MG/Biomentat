@@ -228,7 +228,7 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # v1.3 Track1+BK (2026-12-07) : re-basage 186 -> 190 (+4 :
   # panel_bus_repro.R, sc_qc_report.R, cross_omics_bridge.R, mod_sc_qc.R).
   expect_identical(
-    length(.app_explicit(.app_src)), 190L,
+    length(.app_explicit(.app_src)), 191L,
     info = paste("app.R doit porter exactement 190 source() explicites",
                  "(186 anterieurs + 4 BK-80/82/84/86)",
                  "-- le compte observe differe")

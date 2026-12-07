@@ -15720,6 +15720,90 @@
     {
       "fr": "Verrouiller caméra multivue (BK-84)",
       "en": "Lock multiview camera (BK-84)"
+    },
+    {
+      "fr": "Alignement (VoltRon)",
+      "en": "Alignment (VoltRon)"
+    },
+    {
+      "fr": "Recalage spatial affine par points de repère (VoltRon) : alignez une coupe requête sur une coupe référence à partir d'au moins 2 paires de repères.",
+      "en": "Affine spatial registration by landmarks (VoltRon): align a query slice onto a reference slice using at least 2 landmark pairs."
+    },
+    {
+      "fr": "Coupe référence",
+      "en": "Reference slice"
+    },
+    {
+      "fr": "Coupe requête",
+      "en": "Query slice"
+    },
+    {
+      "fr": "Auto-repères",
+      "en": "Auto-landmarks"
+    },
+    {
+      "fr": "Aligner (VoltRon)",
+      "en": "Align (VoltRon)"
+    },
+    {
+      "fr": "Paires de repères (src_x,src_y,dst_x,dst_y — une paire par ligne)",
+      "en": "Landmark pairs (src_x,src_y,dst_x,dst_y — one pair per line)"
+    },
+    {
+      "fr": "Superposition post-alignement (VoltRon)",
+      "en": "Post-alignment overlay (VoltRon)"
+    },
+    {
+      "fr": "Multi-couches (ProTIGY v2)",
+      "en": "Multi-layer (ProTIGY v2)"
+    },
+    {
+      "fr": "Empilement multi-couches (ProTIGY v2) : inspectez les couches ARN, métadonnées/morphologie ou protéines alignées par spot et calculez les corrélations inter-couches.",
+      "en": "Multi-layer stack (ProTIGY v2): inspect spot-aligned RNA, metadata/morphology or protein layers and compute cross-layer correlations."
+    },
+    {
+      "fr": "Couche A",
+      "en": "Layer A"
+    },
+    {
+      "fr": "Variable A",
+      "en": "Feature A"
+    },
+    {
+      "fr": "Couche B",
+      "en": "Layer B"
+    },
+    {
+      "fr": "Variable B",
+      "en": "Feature B"
+    },
+    {
+      "fr": "Corrélation inter-couches",
+      "en": "Cross-layer correlation"
+    },
+    {
+      "fr": "Nuage inter-couches (ProTIGY v2)",
+      "en": "Cross-layer scatter (ProTIGY v2)"
+    },
+    {
+      "fr": "Alignement VoltRon terminé (RMSE = %.4f).",
+      "en": "VoltRon alignment completed (RMSE = %.4f)."
+    },
+    {
+      "fr": "En attente — sélectionnez deux coupes et cliquez sur Aligner (VoltRon).",
+      "en": "Waiting — select two slices and click Align (VoltRon)."
+    },
+    {
+      "fr": "Méthode : %s | Repères : %d | RMSE : %.4f | Spots alignés : %d",
+      "en": "Method: %s | Landmarks: %d | RMSE: %.4f | Aligned spots: %d"
+    },
+    {
+      "fr": "Sélectionnez deux couches/variables et lancez la corrélation.",
+      "en": "Select two layers/features and run correlation."
+    },
+    {
+      "fr": "ProTIGY v2 (%s) : r = %.4f | p = %.3e | n = %d spots",
+      "en": "ProTIGY v2 (%s): r = %.4f | p = %.3e | n = %d spots"
     }
   ]
 }

@@ -14,6 +14,7 @@ tools/pkg_skeleton/R/capability_registry.R
 tools/pkg_skeleton/R/panel_bus_repro.R
 tools/pkg_skeleton/R/sc_qc_report.R
 tools/pkg_skeleton/R/cross_omics_bridge.R
+tools/pkg_skeleton/R/spatial_voltron_protigy.R
 tools/pkg_skeleton/R/error_log.R
 tools/pkg_skeleton/R/caching.R
 tools/pkg_skeleton/R/pathway_helpers.R

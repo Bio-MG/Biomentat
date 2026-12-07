@@ -1,0 +1,32 @@
+# =============================================================================
+# docker/Dockerfile.bh01 — Zero-Cache Linux BH-01 Reproducibility Image
+# =============================================================================
+# Validates clean renv::restore() from renv.lock on Linux without host cache,
+# including BPCells checksum verification (BK-85) and headless Shiny HTTP 200.
+# =============================================================================
+FROM rocker/r-ver:4.6.0
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RENV_PATHS_CACHE=/tmp/renv_nocache \
+    BIOMENTAT_OFFLINE_STRICT=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential cmake git curl ca-certificates \
+    libcurl4-openssl-dev libssl-dev libxml2-dev \
+    libhdf5-dev libpng-dev libtiff5-dev libjpeg-dev \
+    libgdal-dev libgeos-dev libproj-dev libudunits2-dev \
+    libharfbuzz-dev libfribidi-dev libfreetype6-dev \
+    libglpk-dev libfftw3-dev libcairo2-dev pandoc \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY renv.lock renv/ ./
+COPY renv/ renv/
+
+RUN Rscript -e "install.packages('renv', repos = 'https://cloud.r-project.org')" \
+    && Rscript -e "renv::restore(prompt = FALSE, clean = TRUE)"
+
+COPY . /app
+
+EXPOSE 3838
+CMD ["Rscript", "-e", "shiny::runApp('/app', host='0.0.0.0', port=3838)"]

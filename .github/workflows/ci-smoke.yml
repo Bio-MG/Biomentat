@@ -38,6 +38,16 @@ jobs:
       - name: Check MCP server semantic registry
         run: Rscript --no-init-file scripts/mcp_server.R --check
 
+      - name: Verify BPCells RemoteSha pin in renv.lock (BK-85)
+        run: |
+          Rscript -e "
+            lk <- jsonlite::fromJSON('renv.lock', simplifyVector = FALSE)
+            sha <- lk[['Packages']][['BPCells']][['RemoteSha']]
+            expected <- '5f2a5d21a21f6e75cf3650dee8b65f6220f50a41'
+            if (!identical(sha, expected)) stop('BPCells RemoteSha mismatch: ', sha)
+            cat('BPCells RemoteSha OK:', sha, '\n')
+          "
+
       - name: Run targeted pure-R & MCP smoke tests
         run: |
           Rscript -e "
@@ -46,7 +56,8 @@ jobs:
               'tests/testthat/test-mcp-blind-spots.R',
               'tests/testthat/test-mcp-guard-inflight.R',
               'tests/testthat/test-mcp-dryrun-approval.R',
-              'tests/testthat/test-spatial-osd-viewer.R'
+              'tests/testthat/test-spatial-osd-viewer.R',
+              'tests/testthat/test-spatial-voltron-protigy.R'
             )
             for (f in files) {
               if (file.exists(f)) {
