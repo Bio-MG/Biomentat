@@ -205,8 +205,10 @@ mod_spatial_multi_ui <- function(id) {
                                      icon = icon("chart-line"),
                                      class = "btn-primary btn-sm")))
         ),
-        DT::DTOutput(ns("protigy_layers_table"), height = "auto"),
-        verbatimTextOutput(ns("protigy_corr_status"), placeholder = TRUE),
+        div(class = "mb-2", style = "overflow-x:auto;",
+            DT::DTOutput(ns("protigy_layers_table"), height = "auto")),
+        div(class = "mt-2 mb-2",
+            verbatimTextOutput(ns("protigy_corr_status"), placeholder = TRUE)),
         card(full_screen = TRUE, height = "400px",
              card_header(i18n$t("Nuage inter-couches (ProTIGY v2)")),
              card_body(class = "p-0", plotly::plotlyOutput(ns("protigy_corr_plot"), height = "100%")))

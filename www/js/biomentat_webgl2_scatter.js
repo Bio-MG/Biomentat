@@ -232,11 +232,23 @@
       });
     }
 
-    if (typeof MutationObserver !== "undefined" && document.body) {
-      const mo = new MutationObserver(flushPending);
-      mo.observe(document.body, { childList: true, subtree: true });
+    function attachObserver() {
+      if (typeof MutationObserver !== "undefined" && document.body) {
+        const mo = new MutationObserver(flushPending);
+        mo.observe(document.body, { childList: true, subtree: true });
+      }
+      flushPending();
+    }
+
+    if (document.body) {
+      attachObserver();
+    } else {
+      document.addEventListener("DOMContentLoaded", attachObserver, { once: true });
     }
     document.addEventListener("shown.bs.tab", function () {
+      requestAnimationFrame(flushPending);
+    });
+    document.addEventListener("shiny:value", function () {
       requestAnimationFrame(flushPending);
     });
 

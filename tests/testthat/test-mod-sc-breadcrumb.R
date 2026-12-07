@@ -27,6 +27,7 @@ suppressPackageStartupMessages(library(shiny))
   e$nav_panel <- bslib::nav_panel
   e$card <- bslib::card
   e$card_header <- bslib::card_header
+  e$card_body <- bslib::card_body
 
   child_uis <- c(
     "mod_sc_annotation_output_ui", "mod_sc_annotation_ui",
@@ -50,6 +51,7 @@ suppressPackageStartupMessages(library(shiny))
   for (fn in child_uis) {
     e[[fn]] <- function(id) tags$div(id = id)
   }
+  e$mod_sc_qc_ui <- function(id, i18n = NULL) tags$div(id = id)
 
   sys.source(file.path(.sc_bc_root(), "modules/sc/mod_sc.R"), envir = e)
   e
