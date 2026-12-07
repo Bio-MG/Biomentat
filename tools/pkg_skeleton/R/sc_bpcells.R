@@ -627,4 +627,217 @@ run_fast_hnsw_leiden <- function(pca_mat, k = 20L, resolution = 0.8,
   )
 }
 
+#' Multi-Threaded / Tuned CPU UMAP (Track 4 C3)
+#'
+#' Runs `uwot::umap()` with multi-threading, `fast_sgd = TRUE`, and
+#' `approx_pow = TRUE` for scalable CPU embeddings without GPU hardware.
+#'
+#' @param pca_mat Numeric matrix (cells x PCs).
+#' @param n_neighbors Number of nearest neighbors (default `30L`).
+#' @param n_components Target embedding dimensions (default `2L`).
+#' @param min_dist UMAP `min_dist` parameter (default `0.3`).
+#' @param n_threads Number of CPU threads (default `max(1L, detectCores() - 1L)`).
+#' @param n_sgd_threads Number of SGD threads (default `n_threads`).
+#' @param fast_sgd Logical; use fast stochastic gradient descent (default `TRUE`).
+#' @param approx_pow Logical; use approximate power function (default `TRUE`).
+#' @param seed Optional RNG seed (default `42L`).
+#' @return list(embedding, n_cells, n_dims, n_neighbors, n_threads, fast_sgd, method)
+run_fast_cpu_umap <- function(pca_mat, n_neighbors = 30L, n_components = 2L,
+                              min_dist = 0.3, n_threads = NULL,
+                              n_sgd_threads = NULL, fast_sgd = TRUE,
+                              approx_pow = TRUE, seed = 42L) {
+  if (!is.matrix(pca_mat) || nrow(pca_mat) < 5L) {
+    stop(errorCondition("pca_mat doit etre une matrice avec >= 5 cellules.", class = "sc_bpcells_error"))
+  }
+  if (!requireNamespace("uwot", quietly = TRUE)) {
+    stop(errorCondition("uwot est requis pour run_fast_cpu_umap().", class = "sc_bpcells_error"))
+  }
+  if (is.null(n_threads)) {
+    n_threads <- max(1L, parallel::detectCores(logical = FALSE) - 1L)
+  }
+  n_threads <- max(1L, as.integer(n_threads))
+  n_sgd <- if (is.null(n_sgd_threads)) n_threads else max(1L, as.integer(n_sgd_threads))
+  k_eff <- max(2L, min(as.integer(n_neighbors), nrow(pca_mat) - 1L))
+  n_comp <- max(2L, as.integer(n_components))
+
+  if (!is.null(seed)) set.seed(as.integer(seed))
+  emb <- uwot::umap(
+    pca_mat,
+    n_neighbors = k_eff,
+    n_components = n_comp,
+    min_dist = as.numeric(min_dist),
+    n_threads = n_threads,
+    n_sgd_threads = n_sgd,
+    fast_sgd = isTRUE(fast_sgd),
+    approx_pow = isTRUE(approx_pow),
+    verbose = FALSE
+  )
+  emb <- as.matrix(emb)
+  if (!is.null(rownames(pca_mat))) rownames(emb) <- rownames(pca_mat)
+  colnames(emb) <- paste0("UMAP_", seq_len(ncol(emb)))
+
+  list(
+    embedding = emb,
+    n_cells = nrow(emb),
+    n_dims = ncol(emb),
+    n_neighbors = k_eff,
+    n_threads = n_threads,
+    fast_sgd = isTRUE(fast_sgd),
+    method = "uwot_fast_cpu"
+  )
+}
+
+# ── Track 4 U3: Cancelable Stage Checkpoints & Live Progress ────────────────
+
+.ts_sc_write_progress <- function(job_dir, state) {
+  dir.create(job_dir, recursive = TRUE, showWarnings = FALSE)
+  target <- file.path(job_dir, "progress.json")
+  tmp <- paste0(target, ".tmp.", Sys.getpid())
+  jsonlite::write_json(state, tmp, auto_unbox = TRUE, pretty = TRUE)
+  file.rename(tmp, target)
+  invisible(target)
+}
+
+#' Initialize stage-checkpoint directory for long 1M-cell jobs (Track 4 U3)
+#'
+#' @param job_dir Directory path storing `progress.json` and `<stage>.rds`.
+#' @param stages Character vector of expected stage names.
+#' @return Initial progress state list.
+ts_sc_checkpoint_init <- function(job_dir, stages = c("pca", "knn", "leiden", "umap")) {
+  if (!is.character(job_dir) || length(job_dir) != 1L || !nzchar(job_dir)) {
+    stop(errorCondition("job_dir invalide.", class = "sc_bpcells_error"))
+  }
+  state <- list(
+    status = "running",
+    stages = as.list(as.character(stages)),
+    completed_stages = list(),
+    current_stage = NULL,
+    message = "Initialized",
+    cancel_requested = FALSE,
+    updated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  )
+  .ts_sc_write_progress(job_dir, state)
+  state
+}
+
+#' Read live checkpoint progress state (Track 4 U3)
+#'
+#' @param job_dir Directory path initialized by `ts_sc_checkpoint_init()`.
+#' @return List with `status`, `stages`, `completed_stages`, `cancel_requested`, etc.
+ts_sc_checkpoint_status <- function(job_dir) {
+  p <- file.path(job_dir, "progress.json")
+  if (!file.exists(p)) {
+    return(list(status = "missing", completed_stages = list(), cancel_requested = FALSE))
+  }
+  jsonlite::fromJSON(p, simplifyVector = FALSE)
+}
+
+#' Save a stage checkpoint and update live progress (Track 4 U3)
+#'
+#' @param job_dir Checkpoint directory.
+#' @param stage Stage name (e.g. `"pca"`).
+#' @param data Optional R object to persist to `<stage>.rds`.
+#' @param message Optional progress message.
+#' @return Updated progress state.
+ts_sc_checkpoint_save <- function(job_dir, stage, data = NULL, message = NULL) {
+  state <- ts_sc_checkpoint_status(job_dir)
+  if (identical(state$status, "missing")) {
+    state <- ts_sc_checkpoint_init(job_dir, stages = stage)
+  }
+  if (!is.null(data)) {
+    saveRDS(data, file.path(job_dir, paste0(stage, ".rds")))
+  }
+  done <- as.character(unlist(if (is.null(state$completed_stages)) list() else state$completed_stages))
+  if (!stage %in% done) done <- c(done, stage)
+  state$completed_stages <- as.list(done)
+  state$current_stage <- stage
+  if (!is.null(message)) state$message <- as.character(message)
+  state$updated_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  .ts_sc_write_progress(job_dir, state)
+  state
+}
+
+#' Load a previously saved stage checkpoint (Track 4 U3)
+#'
+#' @param job_dir Checkpoint directory.
+#' @param stage Stage name.
+#' @return Deserialized R object or `NULL` if absent.
+ts_sc_checkpoint_load <- function(job_dir, stage) {
+  p <- file.path(job_dir, paste0(stage, ".rds"))
+  if (!file.exists(p)) return(NULL)
+  readRDS(p)
+}
+
+#' Request cooperative cancellation of a checkpointed job (Track 4 U3)
+#'
+#' @param job_dir Checkpoint directory.
+#' @return Updated progress state with `cancel_requested = TRUE`.
+ts_sc_checkpoint_cancel <- function(job_dir) {
+  state <- ts_sc_checkpoint_status(job_dir)
+  if (identical(state$status, "missing")) {
+    state <- ts_sc_checkpoint_init(job_dir, stages = character(0))
+  }
+  state$cancel_requested <- TRUE
+  state$status <- "cancelled"
+  state$message <- "Cancelled by user"
+  state$updated_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  .ts_sc_write_progress(job_dir, state)
+  state
+}
+
+#' Execute a multi-stage pipeline with checkpoint resume & cancellation (Track 4 U3)
+#'
+#' @param job_dir Checkpoint directory.
+#' @param stage_fns Named list of functions `fn(prev_results)`.
+#' @param resume Logical; if `TRUE`, reuses existing `<stage>.rds` checkpoints.
+#' @param handle Optional `ts_async_handle_new()` environment for `mirai` cancellation.
+#' @return list(status, completed_stages, results)
+ts_sc_run_with_checkpoints <- function(job_dir, stage_fns, resume = TRUE, handle = NULL) {
+  if (!is.list(stage_fns) || length(stage_fns) == 0L || is.null(names(stage_fns))) {
+    stop(errorCondition("stage_fns doit etre une liste nommee non vide.", class = "sc_bpcells_error"))
+  }
+  st_names <- names(stage_fns)
+  state <- ts_sc_checkpoint_status(job_dir)
+  if (identical(state$status, "missing")) {
+    ts_sc_checkpoint_init(job_dir, stages = st_names)
+  } else {
+    state$status <- "running"
+    state$cancel_requested <- FALSE
+    .ts_sc_write_progress(job_dir, state)
+  }
+
+  results <- list()
+  completed <- character(0)
+  for (st in st_names) {
+    cur <- ts_sc_checkpoint_status(job_dir)
+    is_hl_cancelled <- !is.null(handle) &&
+      exists("ts_async_handle_is_cancelled", mode = "function") &&
+      isTRUE(ts_async_handle_is_cancelled(handle))
+    if (isTRUE(cur$cancel_requested) || is_hl_cancelled) {
+      ts_sc_checkpoint_cancel(job_dir)
+      return(list(status = "cancelled", completed_stages = completed, results = results))
+    }
+
+    cached <- if (isTRUE(resume)) ts_sc_checkpoint_load(job_dir, st) else NULL
+    if (!is.null(cached)) {
+      results[[st]] <- cached
+      completed <- c(completed, st)
+      next
+    }
+
+    res <- stage_fns[[st]](results)
+    results[[st]] <- res
+    ts_sc_checkpoint_save(job_dir, st, data = res, message = paste("Completed", st))
+    completed <- c(completed, st)
+  }
+
+  final_state <- ts_sc_checkpoint_status(job_dir)
+  final_state$status <- "completed"
+  final_state$message <- "All stages completed"
+  final_state$updated_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  .ts_sc_write_progress(job_dir, final_state)
+
+  list(status = "completed", completed_stages = completed, results = results)
+}
+
 

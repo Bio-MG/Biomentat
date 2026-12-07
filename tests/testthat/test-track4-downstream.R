@@ -84,3 +84,51 @@ test_that("U2 ts_recommend_sc_backend routes small, large CPU, GPU, and sketch c
   r_sk <- ts_recommend_sc_backend(500000, available_ram_mb = 16000, has_bpcells = FALSE, has_gpu_worker = FALSE)
   expect_equal(r_sk$backend, "sketch")
 })
+
+test_that("C3 run_fast_cpu_umap computes multi-threaded fast_sgd UMAP embedding", {
+  skip_if_not_installed("uwot")
+  set.seed(123)
+  pca_mat <- matrix(rnorm(40 * 10), nrow = 40, ncol = 10,
+                    dimnames = list(paste0("Cell", 1:40), paste0("PC_", 1:10)))
+  res <- run_fast_cpu_umap(pca_mat, n_neighbors = 10L, n_components = 2L,
+                           n_threads = 2L, fast_sgd = TRUE, approx_pow = TRUE)
+  expect_true(is.matrix(res$embedding))
+  expect_equal(dim(res$embedding), c(40L, 2L))
+  expect_equal(colnames(res$embedding), c("UMAP_1", "UMAP_2"))
+  expect_equal(rownames(res$embedding), rownames(pca_mat))
+  expect_equal(res$method, "uwot_fast_cpu")
+})
+
+test_that("U3 ts_sc_run_with_checkpoints supports resume and cooperative cancellation", {
+  job_dir <- tempfile("u3_ckpt_")
+  on.exit(unlink(job_dir, recursive = TRUE), add = TRUE)
+
+  calls <- integer(0)
+  fns <- list(
+    pca = function(prev) {
+      calls <<- c(calls, 1L)
+      list(pcs = 1:3)
+    },
+    knn = function(prev) {
+      calls <<- c(calls, 2L)
+      ts_sc_checkpoint_cancel(job_dir)
+      list(k = 15L)
+    },
+    umap = function(prev) {
+      calls <<- c(calls, 3L)
+      list(done = TRUE)
+    }
+  )
+
+  run1 <- ts_sc_run_with_checkpoints(job_dir, fns, resume = TRUE)
+  expect_equal(run1$status, "cancelled")
+  expect_equal(run1$completed_stages, c("pca", "knn"))
+  expect_equal(calls, c(1L, 2L))
+
+  # Resume should skip pca & knn from .rds and only execute umap
+  run2 <- ts_sc_run_with_checkpoints(job_dir, fns, resume = TRUE)
+  expect_equal(run2$status, "completed")
+  expect_equal(run2$completed_stages, c("pca", "knn", "umap"))
+  expect_equal(calls, c(1L, 2L, 3L))
+  expect_equal(ts_sc_checkpoint_status(job_dir)$status, "completed")
+})
