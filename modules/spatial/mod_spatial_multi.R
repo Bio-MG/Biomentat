@@ -205,7 +205,7 @@ mod_spatial_multi_ui <- function(id) {
                                      icon = icon("chart-line"),
                                      class = "btn-primary btn-sm")))
         ),
-        DT::DTOutput(ns("protigy_layers_table")),
+        DT::DTOutput(ns("protigy_layers_table"), height = "auto"),
         verbatimTextOutput(ns("protigy_corr_status"), placeholder = TRUE),
         card(full_screen = TRUE, height = "400px",
              card_header(i18n$t("Nuage inter-couches (ProTIGY v2)")),

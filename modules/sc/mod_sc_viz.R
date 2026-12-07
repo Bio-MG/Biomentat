@@ -1024,11 +1024,14 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       } else {
         enc <- ts_encode_scatter_binary(df, x_col = "x", y_col = "y", color_col = col_name)
       }
-      session$sendCustomMessage("biomentat_webgl2_scatter", list(
+      payload_msg <- list(
         targetId = session$ns("plot_webgl2_canvas"),
         payload_b64 = enc$payload_b64,
         fallbackInputId = session$ns("webgl2_unavailable")
-      ))
+      )
+      session$onFlushed(function() {
+        session$sendCustomMessage("biomentat_webgl2_scatter", payload_msg)
+      }, once = TRUE)
     })
 
     # ── Static render (heatmap / stacked_violin / D1 scattermore raster) ─────
