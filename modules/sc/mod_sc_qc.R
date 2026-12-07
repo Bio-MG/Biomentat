@@ -110,7 +110,7 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
     output$qc_table <- DT::renderDT({
       qc <- last_qc()
       req(qc)
-      DT::datatable(rbind(qc$global, qc$per_sample), options = list(pageLength = 10, scrollX = TRUE), rownames = FALSE)
+      ts_datatable(rbind(qc$global, qc$per_sample), page_length = 10L, filename_base = "sc_qc_summary")
     })
 
     output$dl_qc_html <- downloadHandler(

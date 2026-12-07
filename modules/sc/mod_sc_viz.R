@@ -993,6 +993,28 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       }
     })
 
+    # ── Shared scatter df builder (WebGL2 & D1 scattermore) ──────────────────
+    .build_scatter_df <- function(obj, red, type, feat_sel, group_by) {
+      emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
+      df <- data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE)
+      col_name <- NULL
+      if (identical(type, "feature") && length(feat_sel %||% character(0)) >= 1L) {
+        g <- feat_sel[1L]
+        if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
+          g_vec <- tryCatch(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)],
+                            error = function(e) NULL)
+          if (!is.null(g_vec) && length(g_vec) == nrow(df)) {
+            df[[g]] <- g_vec
+            col_name <- g
+          }
+        }
+      } else if (!is.null(group_by) && group_by %in% colnames(obj@meta.data)) {
+        df[[group_by]] <- as.factor(obj@meta.data[rownames(emb), group_by])
+        col_name <- group_by
+      }
+      list(df = df, col_name = col_name)
+    }
+
     # ── Track 3 D2/S1/D3 WebGL2 binary payload push ──────────────────────────
     observe({
       req(global_data$sc_obj)
@@ -1004,23 +1026,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       reds <- SeuratObject::Reductions(obj)
       if (length(reds) == 0L) return()
       if (!red %in% reds) red <- reds[1L]
-      emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
-      df <- data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE)
-      col_name <- NULL
-      if (identical(type, "feature") && length(input$feat_sel %||% character(0)) >= 1L) {
-        g <- input$feat_sel[1L]
-        if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
-          g_vec <- tryCatch(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)],
-                            error = function(e) NULL)
-          if (!is.null(g_vec) && length(g_vec) == nrow(df)) {
-            df[[g]] <- g_vec
-            col_name <- g
-          }
-        }
-      } else if (!is.null(input$group_by) && input$group_by %in% colnames(obj@meta.data)) {
-        df[[input$group_by]] <- as.factor(obj@meta.data[rownames(emb), input$group_by])
-        col_name <- input$group_by
-      }
+      built <- .build_scatter_df(obj, red, type, input$feat_sel, input$group_by)
+      df <- built$df
+      col_name <- built$col_name
       if (nrow(df) > 1000000L && exists("ts_build_scatter_quadtree", mode = "function")) {
         qt <- ts_build_scatter_quadtree(df, x_col = "x", y_col = "y", color_col = col_name, overview_budget = 1000000L)
         lod <- ts_query_scatter_lod(qt, zoom = 1, max_points = 1000000L)
@@ -1047,24 +1055,8 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       if (use_d1_raster && exists("sc_render_scattermore_plot", mode = "function")) {
         red <- input$viz_reduction %||% "umap"
         if (!red %in% SeuratObject::Reductions(obj)) red <- SeuratObject::Reductions(obj)[1L]
-        emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
-        df <- data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE)
-        col_name <- NULL
-        if (identical(type, "feature") && length(input$feat_sel %||% character(0)) >= 1L) {
-          g <- input$feat_sel[1L]
-          if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
-            g_vec <- tryCatch(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)],
-                              error = function(e) NULL)
-            if (!is.null(g_vec) && length(g_vec) == nrow(df)) {
-              df[[g]] <- g_vec
-              col_name <- g
-            }
-          }
-        } else if (!is.null(input$group_by) && input$group_by %in% colnames(obj@meta.data)) {
-          df[[input$group_by]] <- as.factor(obj@meta.data[rownames(emb), input$group_by])
-          col_name <- input$group_by
-        }
-        p <- sc_render_scattermore_plot(df, color_col = col_name, title = sprintf("%s (%d cells)", red, nrow(df)))
+        built <- .build_scatter_df(obj, red, type, input$feat_sel, input$group_by)
+        p <- sc_render_scattermore_plot(built$df, color_col = built$col_name, title = sprintf("%s (%d cells)", red, nrow(built$df)))
         current_plot(p)
         return(p)
       }

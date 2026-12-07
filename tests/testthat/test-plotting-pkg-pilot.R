@@ -279,8 +279,12 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # W8.2b/W8.2c (2026-12-02, 875cdf1) : assistant bio & plan reproductible biomentat-workflow/v1.
                           "bio_ai_assistant.R", "workflow_plan.R",
                           # BH-03 / BK-81 (2026-12-04) : registre capacites + estimateur RAM.
-                          "capability_registry.R")),
-                   info = "le perimetre du paquet doit etre exactement 106 fichiers R/")
+                          "capability_registry.R",
+                          # v1.3 (2026-12-07) : 6 nouveaux moteurs (Track 1-3 + Wave 8).
+                          "cross_omics_bridge.R", "panel_bus_repro.R",
+                          "sc_gpu_worker.R", "sc_qc_report.R",
+                          "sc_webgl_scatter.R", "spatial_voltron_protigy.R")),
+                   info = "le perimetre du paquet doit etre exactement 112 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

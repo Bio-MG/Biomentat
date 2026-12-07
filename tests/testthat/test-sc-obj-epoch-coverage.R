@@ -117,11 +117,11 @@ test_that("M2 : the set of global_data$sc_obj writers in modules/sc/ is closed a
     }
   }
 
-  # Exact set of 7 files (9 assignment sites total) in modules/sc/:
+  # Exact set of 9 files (11 assignment sites total) in modules/sc/:
   # - Tier 1 (bump required): mod_sc_datasets.R (1), mod_sc_mapping.R (1)
   # - Tier 2 (in-lineage enrichment, no bump): mod_sc.R (2),
   #   mod_sc_annotation.R (2), mod_sc_metadata.R (1), mod_sc_pipeline.R (1),
-  #   mod_sc_trajectory.R (1)
+  #   mod_sc_qc.R (1), mod_sc_trajectory.R (1), mod_sc_viz.R (1)
   expected_counts <- c(
     "mod_sc.R"            = 2L,
     "mod_sc_annotation.R" = 2L,
@@ -129,7 +129,9 @@ test_that("M2 : the set of global_data$sc_obj writers in modules/sc/ is closed a
     "mod_sc_mapping.R"    = 1L,
     "mod_sc_metadata.R"   = 1L,
     "mod_sc_pipeline.R"   = 1L,
-    "mod_sc_trajectory.R" = 1L
+    "mod_sc_qc.R"         = 1L,
+    "mod_sc_trajectory.R" = 1L,
+    "mod_sc_viz.R"        = 1L
   )
   expect_identical(counts, expected_counts)
 })

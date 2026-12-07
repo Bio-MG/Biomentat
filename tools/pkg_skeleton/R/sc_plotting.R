@@ -473,7 +473,7 @@ sc_render_scattermore_plot <- function(coords_df,
   }
   p <- ggplot2::ggplot(coords_df, aes_map) +
     scattermore::geom_scattermore(pointsize = pointsize, pixels = as.integer(pixels)) +
-    ggplot2::theme_minimal(base_size = 12) +
+    ts_theme(TS_THEME_DEFAULT, base_size = 12) +
     ggplot2::labs(x = "Dim 1", y = "Dim 2", title = title, colour = color_col)
   if (!is.null(color_col) && color_col %in% colnames(coords_df) && is.numeric(coords_df[[color_col]])) {
     p <- p + ggplot2::scale_colour_viridis_c(option = "viridis")
