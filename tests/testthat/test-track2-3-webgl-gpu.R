@@ -1,0 +1,80 @@
+# =============================================================================
+# tests/testthat/test-track2-3-webgl-gpu.R
+# Pure-R tests for Track 3 (D2, D4, S1 WebGL2) and Track 2 (G2, G4 GPU contract)
+# =============================================================================
+
+local({
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), mustWork = FALSE)
+  source(file.path(root, "tools", "pkg_skeleton", "R", "sc_webgl_scatter.R"))
+  source(file.path(root, "tools", "pkg_skeleton", "R", "sc_gpu_worker.R"))
+})
+
+test_that("S1 ts_encode_scatter_binary and ts_decode_scatter_binary round-trip BMNT Float32", {
+  df <- data.frame(
+    x = c(-1.5, 0.25, 12.75, 4.0),
+    y = c(3.5, -8.0, 0.0, 9.25),
+    expr = c(0.0, 1.5, 3.25, 10.0)
+  )
+  enc <- ts_encode_scatter_binary(df, x_col = "x", y_col = "y", color_col = "expr")
+  expect_equal(enc$n_cells, 4L)
+  expect_equal(enc$byte_length, 16L + 12L * 4L)
+  expect_equal(rawToChar(enc$raw_bytes[1:4]), "BMNT")
+
+  dec <- ts_decode_scatter_binary(enc$payload_b64)
+  expect_equal(dec$n_cells, 4L)
+  expect_equal(dec$vmin, 0.0, tolerance = 1e-6)
+  expect_equal(dec$vmax, 10.0, tolerance = 1e-6)
+  expect_equal(dec$df$x, df$x, tolerance = 1e-6)
+  expect_equal(dec$df$y, df$y, tolerance = 1e-6)
+  expect_equal(dec$df$val, df$expr, tolerance = 1e-6)
+})
+
+test_that("D4 sc_select_scatter_renderer routes plotly, webgl2, and scattermore_ragg", {
+  expect_equal(sc_select_scatter_renderer(10000, has_webgl2 = TRUE), "plotly")
+  expect_equal(sc_select_scatter_renderer(200000, has_webgl2 = TRUE), "webgl2")
+  expect_equal(sc_select_scatter_renderer(200000, has_webgl2 = FALSE), "scattermore_ragg")
+})
+
+test_that("D2 WebGL2 JS asset exists with BMNT handler", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), mustWork = FALSE)
+  js_path <- file.path(root, "www", "js", "biomentat_webgl2_scatter.js")
+  expect_true(file.exists(js_path))
+  js_txt <- paste(readLines(js_path, warn = FALSE), collapse = "\n")
+  expect_true(grepl("biomentat_webgl2_scatter", js_txt, fixed = TRUE))
+  expect_true(grepl("parseBmntPayload", js_txt, fixed = TRUE))
+})
+
+test_that("G4 ts_detect_gpu_worker and scripts/gpu_worker_rapids.py --dry-run work safely", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), mustWork = FALSE)
+  det <- ts_detect_gpu_worker(script_path = file.path(root, "scripts", "gpu_worker_rapids.py"))
+  expect_true(is.list(det))
+  expect_true("has_nvidia_gpu" %in% names(det))
+  expect_true("ready" %in% names(det))
+
+  skip_if_not_installed("Seurat")
+  m <- methods::as(matrix(rpois(30 * 20, 2), nrow = 30, ncol = 20,
+              dimnames = list(paste0("G", 1:30), paste0("C", 1:20))), "dgCMatrix")
+  obj <- SeuratObject::CreateSeuratObject(counts = m)
+  out_dir <- tempfile("gpu_test_")
+  on.exit(unlink(out_dir, recursive = TRUE), add = TRUE)
+
+  prep <- ts_prepare_gpu_hvg_payload(obj, out_dir = out_dir, n_hvgs = 10L)
+  expect_true(file.exists(prep$manifest_path))
+  expect_equal(prep$hvg_count, 10L)
+  expect_equal(prep$n_cells, 20L)
+
+  py <- Sys.which("python")
+  skip_if(!nzchar(py), "python not on PATH")
+  out_json <- file.path(out_dir, "result.json")
+  rc <- system2(py, args = c(
+    shQuote(file.path(root, "scripts", "gpu_worker_rapids.py")),
+    "--manifest", shQuote(prep$manifest_path),
+    "--out", shQuote(out_json),
+    "--dry-run"
+  ))
+  expect_equal(rc, 0L)
+  expect_true(file.exists(out_json))
+  res <- ts_import_gpu_worker_result(out_json)
+  expect_equal(res$status, "dry_run_ok")
+  expect_equal(res$n_cells, 20L)
+})

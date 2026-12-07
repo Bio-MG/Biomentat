@@ -116,6 +116,8 @@ source("tools/pkg_skeleton/R/panel_bus_repro.R")     # <-- BK-80 / BK-84 : Code 
 source("tools/pkg_skeleton/R/sc_qc_report.R")        # <-- BK-82 : rapport QC multi-echantillons (SCTK-QC)
 source("tools/pkg_skeleton/R/cross_omics_bridge.R")  # <-- BK-86 : pont signature Cross-Omics Bulk -> SC/Spatial
 source("tools/pkg_skeleton/R/spatial_voltron_protigy.R") # <-- VoltRon + ProTIGY v2 : alignement spatial & multi-couches
+source("tools/pkg_skeleton/R/sc_webgl_scatter.R")        # <-- Track 3 (D2,D4,S1) : encodeur binaire BMNT + routeur WebGL2
+source("tools/pkg_skeleton/R/sc_gpu_worker.R")           # <-- Track 2 (G2,G4) : contrat R <-> GPU worker (RTX 5070 Ti)
 source("tools/pkg_skeleton/R/error_log.R")
 source("tools/pkg_skeleton/R/caching.R")      # <-- CHRYSALIS 2D : memoisation a portee contrainte
 source("tools/pkg_skeleton/R/pathway_helpers.R")
