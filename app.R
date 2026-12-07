@@ -112,6 +112,9 @@ source("tools/pkg_skeleton/R/provenance.R")   # <-- CHRYSALIS 2C : manifeste de 
 source("tools/pkg_skeleton/R/jobs.R")         # <-- CHRYSALIS 2D : wrapper fin sync/async
 source("tools/pkg_skeleton/R/memory.R")       # <-- QW-1 : RSS résident du processus (indicateur RAM)
 source("tools/pkg_skeleton/R/capability_registry.R") # <-- BH-03 / BK-81 : registre capacites + estimateur RAM
+source("tools/pkg_skeleton/R/panel_bus_repro.R")     # <-- BK-80 / BK-84 : Code R panneau + bus selection + sync multivue
+source("tools/pkg_skeleton/R/sc_qc_report.R")        # <-- BK-82 : rapport QC multi-echantillons (SCTK-QC)
+source("tools/pkg_skeleton/R/cross_omics_bridge.R")  # <-- BK-86 : pont signature Cross-Omics Bulk -> SC/Spatial
 source("tools/pkg_skeleton/R/error_log.R")
 source("tools/pkg_skeleton/R/caching.R")      # <-- CHRYSALIS 2D : memoisation a portee contrainte
 source("tools/pkg_skeleton/R/pathway_helpers.R")
@@ -329,6 +332,7 @@ source("modules/import/mod_geo.R")
 
 # ── Bloc 10 : modules/sc ─────────────────────────────────────────────────────
 source("modules/sc/mod_sc_pipeline.R")
+source("modules/sc/mod_sc_qc.R")  # BK-82 : rapport QC multi-échantillons standardisé
 source("modules/sc/mod_sc_metadata.R")  # 0.5 Métadonnées — design condition/réplicat (feature 6×10X, audit 2026-09-27)
 source("modules/sc/mod_sc_annotation_export.R")  # M3 : route d'export drive (métadonnées cellules SC)
 source("modules/sc/mod_sc_annotation.R")

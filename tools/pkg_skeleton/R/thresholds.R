@@ -103,3 +103,80 @@ TS_PATHWAY_NETWORK_LAYOUT_SEED   <- 42L   # graine figée — disposition Frucht
 TS_BIOSTAT_ALPHA_DEFAULT        <- 0.05   # seuil Shapiro / Levene (décision O27 #3)
 TS_BIOSTAT_SHAPIRO_MAX_N        <- 5000L  # shapiro.test() refuse n > 5000 (stats)
 TS_BIOSTAT_LEVENE_MIN_PER_GROUP <- 2L     # plancher par niveau pour leveneTest() (car)
+
+# --- Track 1 (1M+ Scale) — Dynamic Auto-BPCells & Scattermore Raster (S4/D1) -
+TS_BPCELLS_RAM_FRACTION         <- 0.25   # trigger BPCells if sparse/dense RAM > 25% free RAM
+TS_BPCELLS_MIN_CELLS_RAM_CHECK  <- 50000L # RAM-aware auto-BPCells floor (cells)
+TS_SCATTERMORE_RASTER_THRESHOLD <- 50000L # D1: CPU rasterization via scattermore + ragg
+
+#' Resolve whether BPCells disk-backed storage should activate automatically (S4).
+#'
+#' Combines the cell-count ceiling (`TS_BPCELLS_AUTO_THRESHOLD`) with a
+#' RAM-aware check (`ts_estimate_matrix_ram_mb` vs available system memory) so
+#' 50k-149k datasets do not OOM on 16-32 GB machines.
+#'
+#' @param n_cells Integer cell count.
+#' @param n_genes Integer gene count (default 30000L).
+#' @param threshold Cell-count threshold (default `TS_BPCELLS_AUTO_THRESHOLD`).
+#' @param available_ram_mb Optional numeric available RAM in MB; auto-detected
+#'   via `ps::ps_system_memory()` when NULL.
+#' @param ram_fraction Max fraction of available RAM allowed before forcing
+#'   disk-backed mode (default `TS_BPCELLS_RAM_FRACTION`).
+#' @return Named list `(use_bpcells, reason, est_sparse_mb, est_dense_mb, threshold, available_ram_mb)`.
+ts_resolve_bpcells_auto <- function(n_cells,
+                                    n_genes = 30000L,
+                                    threshold = TS_BPCELLS_AUTO_THRESHOLD,
+                                    available_ram_mb = NULL,
+                                    ram_fraction = TS_BPCELLS_RAM_FRACTION) {
+  n_cells   <- suppressWarnings(as.integer(n_cells))[1L]
+  n_genes   <- suppressWarnings(as.integer(n_genes))[1L]
+  threshold <- suppressWarnings(as.integer(threshold))[1L]
+  if (is.na(n_cells) || n_cells < 0L) n_cells <- 0L
+  if (is.na(n_genes) || n_genes < 1L) n_genes <- 30000L
+  if (is.na(threshold) || threshold < 1L) threshold <- TS_BPCELLS_AUTO_THRESHOLD
+
+  if (is.null(available_ram_mb) && requireNamespace("ps", quietly = TRUE)) {
+    available_ram_mb <- tryCatch({
+      mem <- ps::ps_system_memory()
+      as.numeric(mem[["avail"]]) / (1024^2)
+    }, error = function(e) NULL)
+  }
+
+  est_sparse_mb <- if (exists("ts_estimate_matrix_ram_mb", mode = "function")) {
+    ts_estimate_matrix_ram_mb(n_genes, n_cells, storage = "sparse_dgc")$estimated_mb
+  } else {
+    (as.numeric(n_genes) * as.numeric(n_cells) * 0.10 * 12) / (1024^2)
+  }
+  est_dense_mb <- (as.numeric(n_genes) * as.numeric(n_cells) * 8) / (1024^2)
+
+  if (n_cells > threshold) {
+    return(list(
+      use_bpcells = TRUE,
+      reason = sprintf("cell_count (%d > %d)", n_cells, threshold),
+      est_sparse_mb = est_sparse_mb,
+      est_dense_mb = est_dense_mb,
+      threshold = threshold,
+      available_ram_mb = available_ram_mb
+    ))
+  }
+
+  ram_trigger <- !is.null(available_ram_mb) &&
+    is.finite(available_ram_mb) &&
+    available_ram_mb > 0 &&
+    n_cells >= TS_BPCELLS_MIN_CELLS_RAM_CHECK &&
+    est_sparse_mb > (available_ram_mb * ram_fraction)
+
+  list(
+    use_bpcells = isTRUE(ram_trigger),
+    reason = if (isTRUE(ram_trigger)) {
+      sprintf("ram_budget (est %.0f MB > %.0f%% of %.0f MB avail)",
+              est_sparse_mb, ram_fraction * 100, available_ram_mb)
+    } else {
+      "in_memory_within_budget"
+    },
+    est_sparse_mb = est_sparse_mb,
+    est_dense_mb = est_dense_mb,
+    threshold = threshold,
+    available_ram_mb = available_ram_mb
+  )
+}

@@ -15624,6 +15624,102 @@
     {
       "fr": "Calcul CellChat en daemon (auto-pipeline)…",
       "en": "Running CellChat in daemon (auto-pipeline)…"
+    },
+    {
+      "fr": "0b. Rapport QC Multi-Échantillons (BK-82)",
+      "en": "0b. Multi-Sample QC Report (BK-82)"
+    },
+    {
+      "fr": "Aucune signature Cross-Omics publiée depuis Bulk Multi.",
+      "en": "No Cross-Omics signature published from Bulk Multi."
+    },
+    {
+      "fr": "Calculer QC",
+      "en": "Compute QC"
+    },
+    {
+      "fr": "Code R du panneau (BK-80)",
+      "en": "Panel R Code (BK-80)"
+    },
+    {
+      "fr": "Code R reproductible du panneau (BK-80)",
+      "en": "Reproducible Panel R Code (BK-80)"
+    },
+    {
+      "fr": "Colonne doublets (opt.)",
+      "en": "Doublets column (opt.)"
+    },
+    {
+      "fr": "Colonne échantillon / donneur",
+      "en": "Sample / donor column"
+    },
+    {
+      "fr": "Colonne RNA ambiant (opt.)",
+      "en": "Ambient RNA column (opt.)"
+    },
+    {
+      "fr": "Échelle 1M+ / Sync Multivue / Cross-Omics",
+      "en": "1M+ Scale / Multiview Sync / Cross-Omics"
+    },
+    {
+      "fr": "Échelle couleur partagée (BK-84)",
+      "en": "Shared color scale (BK-84)"
+    },
+    {
+      "fr": "Erreur filtrage QC:",
+      "en": "QC filtering error:"
+    },
+    {
+      "fr": "Erreur QC:",
+      "en": "QC error:"
+    },
+    {
+      "fr": "Exporter HTML QC",
+      "en": "Export HTML QC"
+    },
+    {
+      "fr": "Filtrage donneur appliqué",
+      "en": "Donor filtering applied"
+    },
+    {
+      "fr": "Filtrer par donneur",
+      "en": "Filter by donor"
+    },
+    {
+      "fr": "groupe(s) projetés Cross-Omics (BK-86)",
+      "en": "projected Cross-Omics group(s) (BK-86)"
+    },
+    {
+      "fr": "Max % mito",
+      "en": "Max % mito"
+    },
+    {
+      "fr": "Max gènes",
+      "en": "Max genes"
+    },
+    {
+      "fr": "Min gènes",
+      "en": "Min genes"
+    },
+    {
+      "fr": "Mode raster CPU (scattermore + ragg)",
+      "en": "CPU raster mode (scattermore + ragg)"
+    },
+    {
+      "fr": "Projeter signature Bulk/Cross-Omics (BK-86)",
+      "en": "Project Bulk/Cross-Omics signature (BK-86)"
+    },
+    {
+      "fr": "Rapport QC Multi-Échantillons (BK-82)",
+      "en": "Multi-Sample QC Report (BK-82)"
+    },
+    {
+      "fr": "Sync sélection liée (BK-80)",
+      "en": "Linked selection sync (BK-80)"
+    },
+    {
+      "fr": "Verrouiller caméra multivue (BK-84)",
+      "en": "Lock multiview camera (BK-84)"
     }
   ]
 }

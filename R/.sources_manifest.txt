@@ -11,6 +11,9 @@ tools/pkg_skeleton/R/provenance.R
 tools/pkg_skeleton/R/jobs.R
 tools/pkg_skeleton/R/memory.R
 tools/pkg_skeleton/R/capability_registry.R
+tools/pkg_skeleton/R/panel_bus_repro.R
+tools/pkg_skeleton/R/sc_qc_report.R
+tools/pkg_skeleton/R/cross_omics_bridge.R
 tools/pkg_skeleton/R/error_log.R
 tools/pkg_skeleton/R/caching.R
 tools/pkg_skeleton/R/pathway_helpers.R
@@ -107,6 +110,7 @@ modules/import/mod_import_bulk.R
 modules/import/mod_import_spatial.R
 modules/import/mod_geo.R
 modules/sc/mod_sc_pipeline.R
+modules/sc/mod_sc_qc.R
 modules/sc/mod_sc_metadata.R
 modules/sc/mod_sc_annotation_export.R
 modules/sc/mod_sc_annotation.R

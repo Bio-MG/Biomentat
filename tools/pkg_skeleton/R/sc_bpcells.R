@@ -52,16 +52,25 @@ sc_backend_status <- function(obj) {
 #' @param dir Target directory. NULL (default, recommended) uses a fresh
 #'   tempfile() path -- callers should register it for cleanup via
 #'   `session$onSessionEnded(function() unlink(dir, recursive=TRUE))`, since
-#'   each conversion leaves one folder behind in tempdir() for the session's
-#'   lifetime.
-#' @return list(object, dir, n_cells, n_genes, already_disk). `dir` is NULL
-#'   when already_disk is TRUE (nothing new was written, nothing to clean up).
-convert_seurat_to_bpcells <- function(obj, dir = NULL) {
+#' @param dir Target directory for the BPCells cell-major matrix. NULL creates a
+#'   fresh tempfile("bpcells_pipeline_").
+#' @param create_gene_major Logical (default FALSE): when TRUE, also persists a
+#'   companion gene-major (row-major) BPCells directory (`<dir>_genemajor`) and
+#'   records its path in `object@misc$bpcells_gene_major_dir` (Track 1 S2).
+#' @return list(object, dir, gene_major_dir, n_cells, n_genes, already_disk).
+convert_seurat_to_bpcells <- function(obj, dir = NULL, create_gene_major = FALSE) {
   if (!.bpcells_available())
     stop(errorCondition("Package 'BPCells' non installé. Installez-le via remotes::install_github('bnprks/BPCells/r').", class = "sc_bpcells_error"))
 
   if (sc_backend_status(obj) == "disk") {
-    return(list(object = obj, dir = NULL, n_cells = ncol(obj), n_genes = nrow(obj), already_disk = TRUE))
+    gm_dir <- obj@misc$bpcells_gene_major_dir %||% NULL
+    if (isTRUE(create_gene_major) && (is.null(gm_dir) || !dir.exists(gm_dir))) {
+      gm_res <- ensure_bpcells_gene_major(obj)
+      obj <- gm_res$object
+      gm_dir <- gm_res$dir
+    }
+    return(list(object = obj, dir = NULL, gene_major_dir = gm_dir,
+                n_cells = ncol(obj), n_genes = nrow(obj), already_disk = TRUE))
   }
 
   if (is.null(dir)) dir <- tempfile(pattern = "bpcells_pipeline_")
@@ -75,16 +84,18 @@ convert_seurat_to_bpcells <- function(obj, dir = NULL) {
   BPCells::write_matrix_dir(mat = counts, dir = dir, overwrite = TRUE)
   disk_mat <- BPCells::open_matrix_dir(dir = dir)
 
-  # Preserve the COMPLETE cell metadata: design columns (batch, condition,
-  # patient id, ...) are declared AFTER conversion (Stage-13 design panel),
-  # so keeping only `orig.ident` would silently destroy the user's declared
-  # design. CreateSeuratObject() recomputes nCount_RNA/nFeature_RNA from the
-  # new counts; normalization/PCA/UMAP/cluster slots are still dropped
-  # (conversion MUST run before normalisation).
   new_obj <- CreateSeuratObject(counts = disk_mat, meta.data = obj@meta.data,
                                 project = Project(obj))
+  new_obj@misc$bpcells_cell_major_dir <- dir
+  gm_dir <- NULL
+  if (isTRUE(create_gene_major)) {
+    gm_res <- ensure_bpcells_gene_major(new_obj, dir = paste0(dir, "_genemajor"))
+    new_obj <- gm_res$object
+    gm_dir <- gm_res$dir
+  }
 
-  list(object = new_obj, dir = dir, n_cells = ncol(new_obj), n_genes = nrow(new_obj), already_disk = FALSE)
+  list(object = new_obj, dir = dir, gene_major_dir = gm_dir,
+       n_cells = ncol(new_obj), n_genes = nrow(new_obj), already_disk = FALSE)
 }
 
 #' ScaleData() restricted to a RAM-safe gene set (Step-3.7A default).
@@ -316,6 +327,147 @@ sc_normalize_h5ad_sparse_layout <- function(encoding_type = NULL,
     legacy_fallback = legacy_fallback,
     note = paste0(prefix, ": ", orientation_note, ".")
   )
+}
+
+#' Ensure a companion gene-major (row-major) BPCells store exists (Track 1 S2).
+#'
+#' Persists a transposed `BPCells` directory alongside cell-major counts and
+#' attaches its path to `obj@misc$bpcells_gene_major_dir` for O(1)-gene FeaturePlot
+#' and marker lookups without scanning all cells.
+#'
+#' @param obj Seurat object with a disk-backed BPCells `counts` layer.
+#' @param dir Optional directory path; defaults to `tempfile("bpcells_genemajor_")`.
+#' @return Named list `(object, dir, created)`.
+ensure_bpcells_gene_major <- function(obj, dir = NULL) {
+  existing <- tryCatch(obj@misc$bpcells_gene_major_dir, error = function(e) NULL)
+  if (!is.null(existing) && nzchar(existing) && dir.exists(existing)) {
+    return(list(object = obj, dir = existing, created = FALSE))
+  }
+  if (!.bpcells_available() || sc_backend_status(obj) != "disk") {
+    return(list(object = obj, dir = NULL, created = FALSE))
+  }
+  mat <- tryCatch(GetAssayData(obj, assay = "RNA", layer = "counts"), error = function(e) NULL)
+  if (is.null(mat) || !inherits(mat, "IterableMatrix")) {
+    return(list(object = obj, dir = NULL, created = FALSE))
+  }
+  if (is.null(dir)) dir <- tempfile(pattern = "bpcells_genemajor_")
+  res <- tryCatch({
+    rm_mat <- BPCells::transpose_storage_order(mat)
+    BPCells::write_matrix_dir(mat = rm_mat, dir = dir, overwrite = TRUE)
+    obj@misc$bpcells_gene_major_dir <- dir
+    list(object = obj, dir = dir, created = TRUE)
+  }, error = function(e) list(object = obj, dir = NULL, created = FALSE))
+  res
+}
+
+#' Fetch a single gene expression vector using the gene-major BPCells store if available (S2).
+#'
+#' @param obj Seurat object.
+#' @param gene Single gene symbol present in `rownames(obj)`.
+#' @param layer Layer name for fallback (`"data"` or `"counts"`).
+#' @return Numeric vector of length `ncol(obj)` named by cell barcodes.
+bpcells_fetch_gene_vector <- function(obj, gene, layer = "data") {
+  if (!is.character(gene) || length(gene) != 1L || !nzchar(gene)) {
+    stop(errorCondition("gene doit être une chaîne non vide de longueur 1.", class = "sc_bpcells_error"))
+  }
+  if (!gene %in% rownames(obj)) {
+    stop(errorCondition(sprintf("Gène introuvable dans l'objet : '%s'.", gene), class = "sc_bpcells_error"))
+  }
+  gm_dir <- tryCatch(obj@misc$bpcells_gene_major_dir, error = function(e) NULL)
+  if (identical(layer, "counts") && !is.null(gm_dir) && dir.exists(gm_dir) && .bpcells_available()) {
+    vec <- tryCatch({
+      gm <- BPCells::open_matrix_dir(gm_dir)
+      as.numeric(as.matrix(gm[gene, , drop = FALSE])[1L, ])
+    }, error = function(e) NULL)
+    if (!is.null(vec) && length(vec) == ncol(obj)) {
+      names(vec) <- colnames(obj)
+      return(vec)
+    }
+  }
+  mat <- SeuratObject::GetAssayData(obj, assay = SeuratObject::DefaultAssay(obj), layer = layer)
+  vec <- as.numeric(as.matrix(mat[gene, , drop = FALSE])[1L, ])
+  names(vec) <- colnames(obj)
+  vec
+}
+
+#' Run on-disk PCA via native BPCells::svds() without dense scale.data (Track 1 C1).
+#'
+#' Computes row-wise mean and standard deviation on the HVG submatrix in C++
+#' (`BPCells::matrix_stats`), builds a lazy centered/scaled `IterableMatrix`,
+#' and runs `BPCells::svds()` directly on disk.
+#'
+#' @param obj Seurat object with a BPCells `IterableMatrix` layer.
+#' @param features Character vector of features (defaults to `VariableFeatures(obj)`).
+#' @param npcs Integer number of principal components (default 50L).
+#' @param assay Assay name (defaults to `DefaultAssay(obj)`).
+#' @param layer Layer name (default `"data"`).
+#' @param reduction_name Reduction name to store (default `"pca"`).
+#' @param reduction_key Reduction key prefix (default `"PC_"`).
+#' @return Seurat object with `reduction_name` populated.
+run_bpcells_svds_pca <- function(obj,
+                                 features = NULL,
+                                 npcs = 50L,
+                                 assay = NULL,
+                                 layer = "data",
+                                 reduction_name = "pca",
+                                 reduction_key = "PC_") {
+  if (!.bpcells_available()) {
+    stop(errorCondition("Package 'BPCells' requis pour run_bpcells_svds_pca().", class = "sc_bpcells_error"))
+  }
+  if (is.null(assay)) assay <- SeuratObject::DefaultAssay(obj)
+  if (is.null(features) || length(features) == 0L) {
+    features <- tryCatch(SeuratObject::VariableFeatures(obj, assay = assay), error = function(e) character(0))
+  }
+  features <- intersect(as.character(features), rownames(obj[[assay]]))
+  if (length(features) < 2L) {
+    stop(errorCondition("Au moins 2 VariableFeatures valides sont requises pour run_bpcells_svds_pca().", class = "sc_bpcells_error"))
+  }
+  mat <- SeuratObject::GetAssayData(obj, assay = assay, layer = layer)
+  if (!inherits(mat, "IterableMatrix")) {
+    return(Seurat::RunPCA(obj, assay = assay, features = features, npcs = npcs,
+                          reduction.name = reduction_name, reduction.key = reduction_key, verbose = FALSE))
+  }
+
+  sub_mat <- mat[features, , drop = FALSE]
+  k <- min(as.integer(npcs), nrow(sub_mat) - 1L, ncol(sub_mat) - 1L)
+  if (k < 1L) {
+    stop(errorCondition("Dimensions insuffisantes pour calculer la SVD.", class = "sc_bpcells_error"))
+  }
+
+  stats <- BPCells::matrix_stats(sub_mat, row_stats = "variance")
+  row_means <- as.numeric(stats$row_stats["mean", ])
+  row_sds <- sqrt(pmax(0, as.numeric(stats$row_stats["variance", ])))
+  keep <- is.finite(row_sds) & row_sds > 0
+  if (sum(keep) < 2L) {
+    stop(errorCondition("Aucun gène avec variance non nulle pour run_bpcells_svds_pca().", class = "sc_bpcells_error"))
+  }
+  if (!all(keep)) {
+    sub_mat <- sub_mat[keep, , drop = FALSE]
+    features <- features[keep]
+    row_means <- row_means[keep]
+    row_sds <- row_sds[keep]
+  }
+  k <- min(k, nrow(sub_mat) - 1L, ncol(sub_mat) - 1L)
+  scaled_mat <- (sub_mat - row_means) / row_sds
+
+  svd_res <- BPCells::svds(scaled_mat, k = k)
+  cell_emb <- sweep(svd_res$v, 2L, svd_res$d, "*")
+  rownames(cell_emb) <- colnames(sub_mat)
+  colnames(cell_emb) <- paste0(reduction_key, seq_len(k))
+
+  loadings <- svd_res$u
+  rownames(loadings) <- features
+  colnames(loadings) <- paste0(reduction_key, seq_len(k))
+
+  stdev <- as.numeric(svd_res$d) / sqrt(max(1, ncol(sub_mat) - 1))
+  obj[[reduction_name]] <- SeuratObject::CreateDimReducObject(
+    embeddings = cell_emb,
+    loadings = loadings,
+    stdev = stdev,
+    key = reduction_key,
+    assay = assay
+  )
+  obj
 }
 
 

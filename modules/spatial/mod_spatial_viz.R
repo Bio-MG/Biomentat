@@ -115,7 +115,14 @@ mod_spatial_viz_controls_ui <- function(id) {
                   numericInput(ns("fixed_scale_min"), "Min", value = 0, width = "100px"),
                   numericInput(ns("fixed_scale_max"), "Max", value = 100, width = "100px"))
             ),
-            checkboxInput(ns("clip_quantiles"), i18n$t("Borner les couleurs (q1-q99)"), value = FALSE)
+            checkboxInput(ns("clip_quantiles"), i18n$t("Borner les couleurs (q1-q99)"), value = FALSE),
+            checkboxInput(ns("lock_selection"), i18n$t("Sync sélection liée (BK-80)"), value = TRUE),
+            checkboxInput(ns("lock_camera"), i18n$t("Verrouiller caméra multivue (BK-84)"), value = FALSE),
+            checkboxInput(ns("lock_color_scale"), i18n$t("Échelle couleur partagée (BK-84)"), value = FALSE),
+            actionButton(ns("btn_panel_r_code"), i18n$t("Code R du panneau (BK-80)"),
+                         class = "btn-sm btn-outline-secondary w-100 mt-1"),
+            actionButton(ns("btn_project_cross_omics"), i18n$t("Projeter signature Bulk/Cross-Omics (BK-86)"),
+                         class = "btn-sm btn-outline-info w-100 mt-1")
         )
       ),
       hr(),
@@ -1761,6 +1768,46 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     }, ignoreInit = FALSE)
     
     linked_selection <- reactiveVal(character(0))
+
+    # BK-80: Bridge local linked_selection with global_data$selection_bus
+    observeEvent(linked_selection(), {
+      if (!isTRUE(input$lock_selection %||% TRUE)) return()
+      if (!exists("ts_selection_bus_publish", mode = "function")) return()
+      bus <- isolate(global_data$selection_bus) %||% ts_selection_bus_init()
+      global_data$selection_bus <- ts_selection_bus_publish(bus, ids = linked_selection(), source = "spatial_viz", mode = "replace")
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$btn_panel_r_code, {
+      code <- if (exists("ts_generate_panel_r_code", mode = "function")) {
+        ts_generate_panel_r_code("spatial_viz", params = list(
+          feature = input$feature_gene %||% "nCount_Spatial",
+          pt_size = input$spot_size %||% 1.6
+        ))
+      } else "# Panel R code unavailable"
+      showModal(modalDialog(
+        title = .tr("Code R reproductible du panneau (BK-80)"),
+        tags$pre(style = "max-height:360px;overflow:auto;background:#f8fafc;padding:12px;", code),
+        easyClose = TRUE,
+        footer = modalButton(.tr("Fermer"))
+      ))
+    })
+
+    observeEvent(input$btn_project_cross_omics, {
+      req(global_data$spatial_obj)
+      sig <- global_data$cross_omics_signature %||% NULL
+      if (is.null(sig) || length(sig$genes) == 0L) {
+        showNotification(.tr("Aucune signature Cross-Omics publiée depuis Bulk Multi."), type = "warning")
+        return()
+      }
+      res <- tryCatch(
+        ts_project_signature_to_seurat(global_data$spatial_obj, genes = sig$genes, score_name = "CrossOmics_Sig"),
+        error = function(e) { showNotification(e$message, type = "error"); NULL }
+      )
+      if (!is.null(res)) {
+        global_data$spatial_obj <- res$object
+        showNotification(sprintf("CrossOmics_Sig (%d gènes, %s)", res$n_matched, res$method), type = "message")
+      }
+    })
     
     selected_event_ids <- function(source_id) {
       ev <- tryCatch(

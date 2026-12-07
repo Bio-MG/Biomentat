@@ -1,0 +1,27 @@
+{
+  "benchmark": "U1_Track1_1M_Scale",
+  "date": "2026-12-07T02:27:45+0100",
+  "n_tiles": 4,
+  "n_genes": 35635,
+  "n_cells": 116260,
+  "s4_auto_bpcells": {
+    "use_bpcells": true,
+    "reason": "ram_budget (est 4742 MB > 25% of 13852 MB avail)",
+    "est_sparse_mb": 4741.65,
+    "est_dense_mb": 31608.0101,
+    "threshold": 150000,
+    "available_ram_mb": 13852.2109
+  },
+  "timings_s": {
+    "write_open": 3.33,
+    "gene_major_build": 4.35,
+    "gene_major_lookup": 0.13,
+    "norm_hvg": 2.45,
+    "bpcells_svds_pca30": 50.22,
+    "scattermore_ragg_png": 1.16,
+    "total": 79.48
+  },
+  "d1_png_kb": 175.28,
+  "peak_rss_mb": 1440.41,
+  "verdict": "PASS"
+}

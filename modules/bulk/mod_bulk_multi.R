@@ -230,6 +230,16 @@ mod_bulk_multi_server <- function(id, global_data) {
         return()
       }
       global_data$bulk_multi_comparison <- res
+      if (exists("ts_extract_bulk_signature", mode = "function")) {
+        sig <- tryCatch(
+          ts_extract_bulk_signature(list(genes = res$shared_genes %||% res$union_genes %||% character(0)),
+                                    source_label = paste0("BulkMulti_", res$contrast %||% "DE")),
+          error = function(e) NULL
+        )
+        if (!is.null(sig) && length(sig$genes) > 0L) {
+          global_data$cross_omics_signature <- sig
+        }
+      }
       last_result(res)
       showNotification(
         sprintf(.tr("✓ Comparaison calculée (contraste « %s », %d datasets)."),

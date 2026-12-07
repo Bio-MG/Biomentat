@@ -210,6 +210,20 @@ mod_sc_viz_ui <- function(id) {
     ),
 
     sliderInput(ns("pt_size"), i18n$t("Taille points"), 0.1, 3, 0.5, 0.1),
+    tags$details(
+      class = "mb-2 border rounded p-2",
+      tags$summary(style = "cursor:pointer; font-weight:bold; font-size:0.82rem;",
+                   i18n$t("Échelle 1M+ / Sync Multivue / Cross-Omics")),
+      div(class = "mt-2",
+          checkboxInput(ns("viz_raster_mode"), i18n$t("Mode raster CPU (scattermore + ragg)"), value = FALSE),
+          checkboxInput(ns("lock_selection"), i18n$t("Sync sélection liée (BK-80)"), value = TRUE),
+          checkboxInput(ns("lock_camera"), i18n$t("Verrouiller caméra multivue (BK-84)"), value = FALSE),
+          checkboxInput(ns("lock_color_scale"), i18n$t("Échelle couleur partagée (BK-84)"), value = FALSE),
+          actionButton(ns("btn_panel_r_code"), i18n$t("Code R du panneau (BK-80)"),
+                       class = "btn-sm btn-outline-secondary w-100 mt-1"),
+          actionButton(ns("btn_project_cross_omics"), i18n$t("Projeter signature Bulk/Cross-Omics (BK-86)"),
+                       class = "btn-sm btn-outline-info w-100 mt-1"))
+    ),
 
     hr(),
 
@@ -938,7 +952,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # verrouillé (scroll imbriqué). Le pane Graphiques est toujours en
     # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
-      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")))
+      use_d1_raster <- (isTRUE(input$viz_raster_mode) ||
+                          (exists("sc_use_scattermore_raster", mode = "function") &&
+                             !is.null(global_data$sc_obj) &&
+                             sc_use_scattermore_raster(ncol(global_data$sc_obj)))) &&
+        isTRUE(input$viz_type %in% c("dim", "feature"))
+      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) || use_d1_raster)
         plotOutput(ns("plot_static"), height="100%")
       else if (identical(input$viz_type, "reduction_3d"))
         plotlyOutput(ns("plot_3d"), height="100%")
@@ -946,11 +965,35 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         plotlyOutput(ns("plot_interactive"), height="100%")
     })
 
-    # ── Static render (heatmap / stacked_violin) ─────────────────────────────
+    # ── Static render (heatmap / stacked_violin / D1 scattermore raster) ─────
     output$plot_static <- renderPlot({
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
       type <- input$viz_type
+      use_d1_raster <- (isTRUE(input$viz_raster_mode) ||
+                          (exists("sc_use_scattermore_raster", mode = "function") &&
+                             sc_use_scattermore_raster(ncol(obj)))) &&
+        isTRUE(type %in% c("dim", "feature"))
+      if (use_d1_raster && exists("sc_render_scattermore_plot", mode = "function")) {
+        red <- input$red_dim %||% "umap"
+        if (!red %in% SeuratObject::Reductions(obj)) red <- SeuratObject::Reductions(obj)[1L]
+        emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
+        df <- data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE)
+        col_name <- NULL
+        if (identical(type, "feature") && length(input$feat_sel %||% character(0)) >= 1L) {
+          g <- input$feat_sel[1L]
+          if (g %in% rownames(obj) && exists("bpcells_fetch_gene_vector", mode = "function")) {
+            df[[g]] <- bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)]
+            col_name <- g
+          }
+        } else if (!is.null(input$group_by) && input$group_by %in% colnames(obj@meta.data)) {
+          df[[input$group_by]] <- as.factor(obj@meta.data[rownames(emb), input$group_by])
+          col_name <- input$group_by
+        }
+        p <- sc_render_scattermore_plot(df, color_col = col_name, title = sprintf("%s (%d cells)", red, nrow(df)))
+        current_plot(p)
+        return(p)
+      }
       if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) return(NULL)
       if (identical(type, "heatmap_hier") && exists("ts_capability_badge_info", mode = "function")) {
         n_g <- max(1L, length(input$feat_sel %||% character(0)))
@@ -1280,6 +1323,54 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # M3 / Feature 18: publish sc_embeddings export route
     ts_drive_publish_export(global_data, "sc_embeddings", function() {
       sc_viz_export_embeddings_csv(shared_rv, global_data)
+    })
+
+    # ── BK-80: Panel R Code modal ────────────────────────────────────────────
+    observeEvent(input$btn_panel_r_code, {
+      ptype <- if (identical(input$viz_type, "feature")) "sc_feature" else if (identical(input$viz_type, "violin")) "sc_violin" else "sc_dim"
+      code <- if (exists("ts_generate_panel_r_code", mode = "function")) {
+        ts_generate_panel_r_code(ptype, params = list(
+          reduction = input$red_dim %||% "umap",
+          group_by  = input$group_by %||% "seurat_clusters",
+          feature   = (input$feat_sel %||% "CD3D")[1L],
+          pt_size   = input$pt_size %||% 0.5
+        ))
+      } else "# Panel R code unavailable"
+      showModal(modalDialog(
+        title = .tr("Code R reproductible du panneau (BK-80)"),
+        tags$pre(style = "max-height:360px;overflow:auto;background:#f8fafc;padding:12px;", code),
+        easyClose = TRUE,
+        footer = modalButton(.tr("Fermer"))
+      ))
+    })
+
+    # ── BK-80 / BK-84: Linked selection bus & multiview camera sync ──────────
+    observeEvent(input$lock_camera, {
+      if (is.null(global_data$multiview_sync) && exists("ts_multiview_sync_init", mode = "function")) {
+        global_data$multiview_sync <- ts_multiview_sync_init()
+      }
+      if (!is.null(global_data$multiview_sync)) {
+        global_data$multiview_sync$lock_camera <- isTRUE(input$lock_camera)
+        global_data$multiview_sync$lock_color_scale <- isTRUE(input$lock_color_scale)
+      }
+    }, ignoreInit = TRUE)
+
+    # ── BK-86: Project Bulk/Cross-Omics signature onto SC object ─────────────
+    observeEvent(input$btn_project_cross_omics, {
+      req(global_data$sc_obj)
+      sig <- global_data$cross_omics_signature %||% NULL
+      if (is.null(sig) || length(sig$genes) == 0L) {
+        showNotification(.tr("Aucune signature Cross-Omics publiée depuis Bulk Multi."), type = "warning")
+        return()
+      }
+      res <- tryCatch(
+        ts_project_signature_to_seurat(global_data$sc_obj, genes = sig$genes, score_name = "CrossOmics_Sig"),
+        error = function(e) { showNotification(e$message, type = "error"); NULL }
+      )
+      if (!is.null(res)) {
+        global_data$sc_obj <- res$object
+        showNotification(sprintf("CrossOmics_Sig (%d gènes, %s)", res$n_matched, res$method), type = "message")
+      }
     })
 
   }) # /moduleServer

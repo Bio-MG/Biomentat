@@ -447,7 +447,12 @@ run_sc_auto_pipeline_core <- function(obj, params = list(), log_file = NULL) {
     log_fn("✓ Normalisation OK")
 
     t_pca <- Sys.time()
-    obj <- Seurat::RunPCA(obj, verbose = FALSE, npcs = pca_dim)
+    obj <- if (sc_backend_status(obj) == "disk" && exists("run_bpcells_svds_pca", mode = "function")) {
+      tryCatch(run_bpcells_svds_pca(obj, npcs = pca_dim),
+               error = function(e) Seurat::RunPCA(obj, verbose = FALSE, npcs = pca_dim))
+    } else {
+      Seurat::RunPCA(obj, verbose = FALSE, npcs = pca_dim)
+    }
     step_times$pca_s <- as.numeric(difftime(Sys.time(), t_pca, units = "secs"))
     log_fn(sprintf("✓ PCA (%d dims)", pca_dim))
 
@@ -1013,7 +1018,11 @@ run_sc_manual_pipeline_core <- function(obj, params = list(), log_file = NULL,
     should_convert <- switch(bpcells_mode,
       "always" = TRUE,
       "never"  = FALSE,
-      ncol(obj) > bpcells_threshold
+      if (exists("ts_resolve_bpcells_auto", mode = "function")) {
+        ts_resolve_bpcells_auto(ncol(obj), nrow(obj), threshold = bpcells_threshold)$use_bpcells
+      } else {
+        ncol(obj) > bpcells_threshold
+      }
     )
     if (should_convert && sc_backend_status(obj) == "memory") {
       if (!.bpcells_available()) {
@@ -1049,7 +1058,9 @@ run_sc_manual_pipeline_core <- function(obj, params = list(), log_file = NULL,
       DefaultAssay(obj) <- "RNA"
       obj <- NormalizeData(obj)
       obj <- FindVariableFeatures(obj, selection.method = "vst", nfeatures = 2000)
-      obj <- smart_scale_data(obj)
+      if (!(sc_backend_status(obj) == "disk" && exists("run_bpcells_svds_pca", mode = "function"))) {
+        obj <- smart_scale_data(obj)
+      }
     }
     timings$norm_s <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
     .man_tl("norm", "done")
@@ -1057,7 +1068,17 @@ run_sc_manual_pipeline_core <- function(obj, params = list(), log_file = NULL,
     # ── Step 3 : PCA (+ libération scale.data) ─────────────────────────────
     step <- "pca"; .man_tl("pca", "running")
     t0 <- Sys.time()
-    obj <- RunPCA(obj, verbose = FALSE, npcs = pca_dim)
+    obj <- if (sc_backend_status(obj) == "disk" &&
+               !identical(norm_method, "sct") &&
+               exists("run_bpcells_svds_pca", mode = "function")) {
+      tryCatch(run_bpcells_svds_pca(obj, npcs = pca_dim),
+               error = function(e) {
+                 obj_s <- smart_scale_data(obj)
+                 RunPCA(obj_s, verbose = FALSE, npcs = pca_dim)
+               })
+    } else {
+      RunPCA(obj, verbose = FALSE, npcs = pca_dim)
+    }
     obj <- tryCatch({
       da <- DefaultAssay(obj)
       if (isTRUE("scale.data" %in% SeuratObject::Layers(obj[[da]]))) obj[[da]]$scale.data <- NULL

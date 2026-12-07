@@ -1044,6 +1044,10 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             icon = icon("cogs"),
                             value = "1_pipeline",
                             mod_sc_pipeline_ui(ns("pipeline"))),
+            accordion_panel(i18n$t("0b. Rapport QC Multi-Échantillons (BK-82)"),
+                            icon = icon("clipboard-list"),
+                            value = "0b_sc_qc",
+                            mod_sc_qc_ui(ns("sc_qc"), i18n)),
             # Audit 2026-09-27 (feature 6×10X) : déclaration du design
             # (condition / réplicat) — sans cette colonne, tout le volet
             # A-vs-B (pseudobulk, Milo/scCODA, plots par condition) est
@@ -2028,6 +2032,7 @@ mod_sc_server <- function(id, global_data) {
     # ── Child servers ─────────────────────────────────────────────────────────
     mod_sc_mapping_server(   "mapping",   global_data)
     mod_sc_pipeline_server(  "pipeline",  global_data, shared_rv)
+    mod_sc_qc_server(        "sc_qc",     global_data, shared_rv)
     mod_sc_metadata_server(  "metadata", global_data)  # design condition/réplicat (feature 6×10X)
     mod_sc_datasets_server(  "sc_datasets", global_data)  # MD-4 : conteneur sc_datasets (lecture seule de sc_obj)
     mod_sc_annotation_server("annotation",global_data, shared_rv)

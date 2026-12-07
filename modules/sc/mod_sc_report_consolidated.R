@@ -197,11 +197,16 @@ mod_sc_report_consolidated_server <- function(id, global_data, shared_rv = NULL)
                           v$state),
                 " ", tags$strong(v$section))
       })
+      xomics_li <- if (exists("ts_summarize_cross_omics_bridge", mode = "function")) {
+        xdf <- ts_summarize_cross_omics_bridge(global_data$sc_obj, global_data$spatial_obj)
+        if (nrow(xdf) > 0L) li(nrow(xdf), .tr("groupe(s) projetés Cross-Omics (BK-86)")) else NULL
+      } else NULL
       tags$div(
         tags$ul(class = "list-unstyled mb-0", head),
         tags$ul(class = "list-unstyled mb-0",
                 style = "column-count:2;column-gap:1.5rem;", sec_li),
-        li(nrow(cv$ri$provenance_df), .tr("entrée(s) produite(s) par les analyses"))
+        li(nrow(cv$ri$provenance_df), .tr("entrée(s) produite(s) par les analyses")),
+        xomics_li
       )
     })
 

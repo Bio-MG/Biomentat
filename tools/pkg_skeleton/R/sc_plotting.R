@@ -429,3 +429,55 @@ sc_subsample_umap_indices <- function(n_cells, max_points = 25000L, groups = NUL
   sort(as.integer(selected))
 }
 
+#' Decide whether server-side scattermore + ragg rasterization should be used (D1).
+#'
+#' @param n_cells Integer cell count.
+#' @param threshold Cell-count threshold (default `TS_SCATTERMORE_RASTER_THRESHOLD` or 50000L).
+#' @return Logical scalar.
+sc_use_scattermore_raster <- function(n_cells,
+                                      threshold = if (exists("TS_SCATTERMORE_RASTER_THRESHOLD")) TS_SCATTERMORE_RASTER_THRESHOLD else 50000L) {
+  n_cells <- suppressWarnings(as.integer(n_cells))[1L]
+  if (is.na(n_cells) || n_cells < 0L) return(FALSE)
+  isTRUE(n_cells > threshold) && requireNamespace("scattermore", quietly = TRUE)
+}
+
+#' Render a high-density embedding plot via CPU scattermore rasterization (Track 1 D1).
+#'
+#' Produces a ggplot2 object backed by `scattermore::geom_scattermore()` so
+#' 100k-1M+ points render in ~50-150 ms with `ragg` on any CPU without sending
+#' megabytes of SVG/JSON to the browser.
+#'
+#' @param coords_df Data frame with numeric columns `x` and `y` (plus optional `color`).
+#' @param color_col Optional column name in `coords_df` for point coloring.
+#' @param title Optional plot title.
+#' @param pointsize Numeric point size passed to `geom_scattermore` (default 1.5).
+#' @param pixels Integer vector of length 2 `c(width, height)` (default `c(1024L, 1024L)`).
+#' @return A `ggplot2` object.
+sc_render_scattermore_plot <- function(coords_df,
+                                       color_col = NULL,
+                                       title = NULL,
+                                       pointsize = 1.5,
+                                       pixels = c(1024L, 1024L)) {
+  if (!is.data.frame(coords_df) || !all(c("x", "y") %in% colnames(coords_df))) {
+    stop(errorCondition("coords_df doit être un data.frame contenant les colonnes 'x' et 'y'.",
+                        class = "sc_plotting_error"))
+  }
+  if (!requireNamespace("scattermore", quietly = TRUE)) {
+    stop(errorCondition("Package 'scattermore' requis pour sc_render_scattermore_plot().",
+                        class = "sc_plotting_error"))
+  }
+  aes_map <- if (!is.null(color_col) && color_col %in% colnames(coords_df)) {
+    ggplot2::aes(x = .data$x, y = .data$y, colour = .data[[color_col]])
+  } else {
+    ggplot2::aes(x = .data$x, y = .data$y)
+  }
+  p <- ggplot2::ggplot(coords_df, aes_map) +
+    scattermore::geom_scattermore(pointsize = pointsize, pixels = as.integer(pixels)) +
+    ggplot2::theme_minimal(base_size = 12) +
+    ggplot2::labs(x = "Dim 1", y = "Dim 2", title = title, colour = color_col)
+  if (!is.null(color_col) && color_col %in% colnames(coords_df) && is.numeric(coords_df[[color_col]])) {
+    p <- p + ggplot2::scale_colour_viridis_c(option = "viridis")
+  }
+  p
+}
+

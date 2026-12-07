@@ -225,10 +225,12 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # fiche docs/proposals/PROPOSAL_PACKS_ECOSYSTEM_2026-11-09.md §3 jalon
   # PK-1 ; freeze test test-packs-manifest.R, RED mesuré avant
   # implémentation : fail=0 pass=0 err=1 « Fichier projet introuvable »).
+  # v1.3 Track1+BK (2026-12-07) : re-basage 186 -> 190 (+4 :
+  # panel_bus_repro.R, sc_qc_report.R, cross_omics_bridge.R, mod_sc_qc.R).
   expect_identical(
-    length(.app_explicit(.app_src)), 186L,
-    info = paste("app.R doit porter exactement 186 source() explicites",
-                 "(185 anterieurs + 1 capability_registry BH-03/BK-81)",
+    length(.app_explicit(.app_src)), 190L,
+    info = paste("app.R doit porter exactement 190 source() explicites",
+                 "(186 anterieurs + 4 BK-80/82/84/86)",
                  "-- le compte observe differe")
   )
   # et plus AUCUNE boucle list.files() de sourcing : M2 a deplie la derniere,
