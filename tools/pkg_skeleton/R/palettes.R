@@ -92,8 +92,8 @@ ts_palette_choices <- function(tr = function(x) x, include_manual = TRUE) {
     "Darjeeling1"
   )
   if (isTRUE(include_manual)) {
-    ids  <- c(ids, "manual")
-    lbls <- c(lbls, tr("Manuel"))
+    ids  <- c("manual", ids)
+    lbls <- c(tr("Manuel"), lbls)
   }
   stats::setNames(ids, lbls)
 }
@@ -483,8 +483,17 @@ spatial_color_ramp_hex <- function(shared_rv) {
 }
 
 spatial_hotspot_colors <- function(shared_rv) {
-  role_colors_generic("Hotspot (chaud)", "Coldspot (froid)", "NS",
-                      palette = state_get(shared_rv, "color_palette") %||% "default")
+  cols <- role_colors_generic("Hotspot (chaud)", "Coldspot (froid)", "NS",
+                              palette = state_get(shared_rv, "color_palette") %||% "default")
+  ov <- state_get(shared_rv, "manual_hotspot")
+  if (!is.null(ov) && length(ov) > 0L) {
+    ov_vec <- unlist(ov)
+    for (nm in intersect(names(ov_vec), names(cols))) {
+      v <- as.character(ov_vec[[nm]])
+      if (nzchar(v) && grepl("^#[0-9A-Fa-f]{6}$", v)) cols[[nm]] <- v
+    }
+  }
+  cols
 }
 
 spatial_ripley_colors <- function(shared_rv) {

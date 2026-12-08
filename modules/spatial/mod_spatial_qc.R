@@ -1068,19 +1068,48 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
       c_hot  <- unname(hs_cols["Hotspot (chaud)"] %||% "#D73027")
       c_cold <- unname(hs_cols["Coldspot (froid)"] %||% "#4575B4")
       c_ns   <- unname(hs_cols["NS"] %||% "#CCCCCC")
-      .dot <- function(col) {
-        tags$span(style = sprintf(
-          "display:inline-block;width:10px;height:10px;border-radius:50%%;background:%s;margin-right:4px;vertical-align:middle;",
-          col
-        ))
+      mns <- session$ns
+      .picker <- function(input_id, col, label_txt, suffix = "") {
+        tags$span(
+          class = "d-inline-flex align-items-center gap-1",
+          tags$input(
+            type = "color",
+            value = col,
+            title = label_txt,
+            style = "width:18px;height:18px;border:1px solid rgba(0,0,0,0.2);border-radius:4px;padding:0;cursor:pointer;background:transparent;",
+            onchange = sprintf("if(window.Shiny){Shiny.setInputValue('%s', this.value, {priority:'event'});}", mns(input_id))
+          ),
+          tags$strong(label_txt),
+          if (nzchar(suffix)) suffix else NULL
+        )
       }
       div(
         class = "alert alert-light small mb-2 d-flex flex-wrap align-items-center gap-3",
-        tags$span(.dot(c_hot), tags$strong(.tr("Hotspot (chaud)")), " (p < 0.05)"),
-        tags$span(.dot(c_cold), tags$strong(.tr("Coldspot (froid)")), " (p < 0.05)"),
-        tags$span(.dot(c_ns), .tr("Non significatif"))
+        .picker("hotspot_color_hot",  c_hot,  .tr("Hotspot (chaud)"),  " (p < 0.05)"),
+        .picker("hotspot_color_cold", c_cold, .tr("Coldspot (froid)"), " (p < 0.05)"),
+        .picker("hotspot_color_ns",   c_ns,   .tr("Non significatif")),
+        actionButton(
+          mns("hotspot_color_reset"), "↺",
+          title = .tr("Réinitialiser les couleurs de la palette"),
+          class = "btn btn-outline-secondary btn-xs py-0 px-1 ms-auto",
+          style = "font-size:0.72rem;"
+        )
       )
     })
+
+    .set_hotspot_color <- function(role_key, hex_val) {
+      if (is.null(hex_val) || !grepl("^#[0-9A-Fa-f]{6}$", hex_val)) return(invisible())
+      cur <- shared_rv$manual_hotspot
+      if (is.null(cur) || !is.character(cur)) cur <- character(0)
+      cur[role_key] <- hex_val
+      shared_rv$manual_hotspot <- cur
+    }
+    observeEvent(input$hotspot_color_hot,  { .set_hotspot_color("Hotspot (chaud)",  input$hotspot_color_hot) },  ignoreInit = TRUE)
+    observeEvent(input$hotspot_color_cold, { .set_hotspot_color("Coldspot (froid)", input$hotspot_color_cold) }, ignoreInit = TRUE)
+    observeEvent(input$hotspot_color_ns,   { .set_hotspot_color("NS",               input$hotspot_color_ns) },   ignoreInit = TRUE)
+    observeEvent(input$hotspot_color_reset, {
+      shared_rv$manual_hotspot <- NULL
+    }, ignoreInit = TRUE)
 
     output$hotspot_map <- renderPlot({
       global_data$language  # re-render on language switch

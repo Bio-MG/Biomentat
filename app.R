@@ -1010,6 +1010,9 @@ ui_static <- page_navbar(
           ),
           div(
             class = "d-flex gap-1 mt-2",
+            actionButton("pip_edit_manual_btn", "✏️ Manuel",
+                         title = i18n$t("Éditer cette palette en mode manuel"),
+                         class = "btn btn-outline-primary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
             actionButton("pip_reverse_btn", "⇄ Inverser", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
             actionButton("pip_shuffle_btn", "🔀 Mélanger", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
             tags$button(
@@ -1045,7 +1048,22 @@ ui_static <- page_navbar(
                 div(class = "text-muted", style = "font-size:0.7rem;",
                     i18n$t("Cliquez sur la roue pour ajouter une couleur"))
               ),
-              uiOutput("pip_manual_hex_ui")
+              uiOutput("pip_manual_hex_ui"),
+              div(
+                class = "mt-2 pt-2 border-top",
+                span(class = "small fw-semibold d-block mb-1", i18n$t("Gradient continu (Bas → Haut)")),
+                uiOutput("pip_manual_grad_ui")
+              ),
+              div(
+                class = "d-flex gap-1 mt-2 pt-2 border-top align-items-center",
+                div(class = "flex-fill",
+                    textInput("pip_save_pal_name", NULL,
+                              placeholder = i18n$t("Nom de la palette..."), width = "100%")),
+                actionButton("pip_save_pal_btn", "💾",
+                             title = i18n$t("Sauvegarder cette palette"),
+                             class = "btn btn-outline-primary btn-sm",
+                             style = "height:31px;margin-bottom:15px;")
+              )
             )
           ),
           actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2")
@@ -2823,6 +2841,37 @@ server <- function(input, output, session) {
   
   # === PALETTE GLOBALE PARTAGÉE (PiP flottant + configurateur hex) ===
   pip_manual_colors_rv <- reactiveVal(c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00"))
+  pip_manual_grad_rv <- reactiveVal(list(low = "#2166AC", high = "#B2182B"))
+
+  .pip_collect_manual_hex <- function() {
+    base <- pip_manual_colors_rv()
+    vapply(seq_along(base), function(i) {
+      v <- input[[paste0("pip_hex_", i)]]
+      if (!is.null(v) && grepl("^#[0-9A-Fa-f]{6}$", v)) v else base[i]
+    }, character(1))
+  }
+
+  .pip_apply_manual_state <- function(cols, grad = NULL) {
+    pip_manual_colors_rv(cols)
+    global_data$global_manual_colors <- cols
+    if (!is.null(grad)) pip_manual_grad_rv(grad)
+    cur_grad <- grad %||% pip_manual_grad_rv()
+    updateSelectInput(session, "global_palette_select", selected = "manual")
+    global_data$global_palette <- "manual"
+    if (!is.null(global_data$sc_shared)) {
+      state_set(global_data$sc_shared, "sc_palette", "manual")
+      state_set(global_data$sc_shared, "sc_manual_colors", cols)
+    }
+    if (!is.null(global_data$bulk_shared_rv)) {
+      global_data$bulk_shared_rv$bulk_palette <- "manual"
+      global_data$bulk_shared_rv$pca_manual_colors <- cols
+    }
+    if (!is.null(global_data$spatial_shared_rv)) {
+      global_data$spatial_shared_rv$color_palette <- "manual"
+      global_data$spatial_shared_rv$manual_discrete <- cols
+      global_data$spatial_shared_rv$manual_gradient <- cur_grad
+    }
+  }
 
   observeEvent(input$pip_add_color, {
     cols <- pip_manual_colors_rv()
@@ -2921,65 +2970,109 @@ server <- function(input, output, session) {
                           selected = isolate(input$global_palette_select) %||% "default"), silent = TRUE)
   })
 
+  output$pip_manual_grad_ui <- renderUI({
+    gr <- pip_manual_grad_rv()
+    lo <- isolate(input$pip_grad_low)  %||% gr$low  %||% "#2166AC"
+    hi <- isolate(input$pip_grad_high) %||% gr$high %||% "#B2182B"
+    div(
+      class = "d-flex align-items-center justify-content-between gap-2",
+      div(class = "d-flex align-items-center gap-1",
+          tags$input(
+            type = "color", value = lo,
+            style = "width:26px;height:22px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
+            onchange = "Shiny.setInputValue('pip_grad_low', this.value, {priority:'event'});"
+          ),
+          span(class = "small text-muted", style = "font-size:0.72rem;", "Min")
+      ),
+      span(class = "small text-muted", "→"),
+      div(class = "d-flex align-items-center gap-1",
+          tags$input(
+            type = "color", value = hi,
+            style = "width:26px;height:22px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
+            onchange = "Shiny.setInputValue('pip_grad_high', this.value, {priority:'event'});"
+          ),
+          span(class = "small text-muted", style = "font-size:0.72rem;", "Max")
+      )
+    )
+  })
+
+  observeEvent(input$pip_edit_manual_btn, {
+    pal <- input$global_palette_select %||% "default"
+    cols <- if (identical(pal, "manual")) {
+      .pip_collect_manual_hex()
+    } else {
+      unname(as.character(sc_discrete_colors(as.character(1:8), palette = pal, manual_colors = pip_manual_colors_rv())))
+    }
+    ramp_cols <- if (exists(".ts_extra_palettes") && pal %in% names(.ts_extra_palettes)) {
+      .ts_extra_palettes[[pal]]
+    } else cols
+    grad <- list(low = ramp_cols[1L], high = ramp_cols[length(ramp_cols)])
+    .pip_apply_manual_state(cols, grad = grad)
+  })
+
   observeEvent(input$pip_reverse_btn, {
     pal <- input$global_palette_select %||% "default"
-    cols <- if (identical(pal, "manual")) pip_manual_colors_rv() else {
+    cols <- if (identical(pal, "manual")) .pip_collect_manual_hex() else {
       sc_discrete_colors(as.character(1:8), palette = pal, manual_colors = pip_manual_colors_rv())
     }
     rev_cols <- rev(unname(as.character(cols)))
-    pip_manual_colors_rv(rev_cols)
-    global_data$global_manual_colors <- rev_cols
-    updateSelectInput(session, "global_palette_select", selected = "manual")
-    global_data$global_palette <- "manual"
-    if (!is.null(global_data$sc_shared)) {
-      state_set(global_data$sc_shared, "sc_palette", "manual")
-      state_set(global_data$sc_shared, "sc_manual_colors", rev_cols)
-    }
-    if (!is.null(global_data$bulk_shared_rv)) {
-      global_data$bulk_shared_rv$bulk_palette <- "manual"
-      global_data$bulk_shared_rv$pca_manual_colors <- rev_cols
-    }
-    if (!is.null(global_data$spatial_shared_rv)) {
-      global_data$spatial_shared_rv$color_palette <- "manual"
-      global_data$spatial_shared_rv$manual_discrete <- rev_cols
-    }
+    .pip_apply_manual_state(rev_cols, grad = list(low = rev_cols[1L], high = rev_cols[length(rev_cols)]))
   })
 
   observeEvent(input$pip_shuffle_btn, {
     pal <- input$global_palette_select %||% "default"
-    cols <- if (identical(pal, "manual")) pip_manual_colors_rv() else {
+    cols <- if (identical(pal, "manual")) .pip_collect_manual_hex() else {
       sc_discrete_colors(as.character(1:8), palette = pal, manual_colors = pip_manual_colors_rv())
     }
     shuf_cols <- sample(unname(as.character(cols)))
-    pip_manual_colors_rv(shuf_cols)
-    global_data$global_manual_colors <- shuf_cols
-    updateSelectInput(session, "global_palette_select", selected = "manual")
-    global_data$global_palette <- "manual"
-    if (!is.null(global_data$sc_shared)) {
-      state_set(global_data$sc_shared, "sc_palette", "manual")
-      state_set(global_data$sc_shared, "sc_manual_colors", shuf_cols)
+    .pip_apply_manual_state(shuf_cols)
+  })
+
+  observeEvent(input$pip_save_pal_btn, {
+    cols <- .pip_collect_manual_hex()
+    nm <- trimws(input$pip_save_pal_name %||% "")
+    if (!nzchar(nm)) nm <- paste0("Custom_", format(Sys.time(), "%H%M%S"))
+    m_path <- tryCatch(
+      ts_save_palette_pack(
+        pack_id = paste0("usr_", nm),
+        name = nm,
+        palettes = stats::setNames(list(cols), nm),
+        attribution = "User Custom Palette",
+        license = "CC0-1.0",
+        source = "pip_studio"
+      ),
+      error = function(e) e
+    )
+    if (inherits(m_path, "error")) {
+      showNotification(conditionMessage(m_path), type = "error", duration = 4)
+      return(invisible())
     }
-    if (!is.null(global_data$bulk_shared_rv)) {
-      global_data$bulk_shared_rv$bulk_palette <- "manual"
-      global_data$bulk_shared_rv$pca_manual_colors <- shuf_cols
-    }
-    if (!is.null(global_data$spatial_shared_rv)) {
-      global_data$spatial_shared_rv$color_palette <- "manual"
-      global_data$spatial_shared_rv$manual_discrete <- shuf_cols
-    }
+    rescanned <- ts_rescan_packs()
+    if (!is.null(rescanned)) global_data$packs <- rescanned
+    pack_slug <- basename(dirname(m_path))
+    choice_id <- paste0(pack_slug, "::", nm)
+    ch <- .pip_all_palette_choices(global_data$packs %||% list())
+    try(updateSelectInput(session, "global_palette_select", choices = ch, selected = choice_id), silent = TRUE)
+    try(updateSelectInput(session, "sc-viz-sc_palette", choices = ch, selected = choice_id), silent = TRUE)
+    try(updateSelectInput(session, "bulk-filter-palette_choice", choices = ch, selected = choice_id), silent = TRUE)
+    try(updateSelectInput(session, "spatial-viz-color_palette", choices = ch, selected = choice_id), silent = TRUE)
+    updateTextInput(session, "pip_save_pal_name", value = "")
+    showNotification(sprintf(.tr("💾 Palette sauvegardée : %s"), nm), type = "message", duration = 3)
   })
 
   observeEvent(input$apply_global_palette, {
     pal <- input$global_palette_select %||% "default"
     manual_vec <- NULL
+    manual_grad <- NULL
     if (identical(pal, "manual")) {
-      base <- pip_manual_colors_rv()
-      manual_vec <- vapply(seq_along(base), function(i) {
-        v <- input[[paste0("pip_hex_", i)]]
-        if (!is.null(v) && grepl("^#[0-9A-Fa-f]{6}$", v)) v else base[i]
-      }, character(1))
+      manual_vec <- .pip_collect_manual_hex()
       pip_manual_colors_rv(manual_vec)
       global_data$global_manual_colors <- manual_vec
+      cur_gr <- pip_manual_grad_rv()
+      g_lo <- input$pip_grad_low  %||% cur_gr$low  %||% "#2166AC"
+      g_hi <- input$pip_grad_high %||% cur_gr$high %||% "#B2182B"
+      manual_grad <- list(low = g_lo, high = g_hi)
+      pip_manual_grad_rv(manual_grad)
     }
     global_data$global_palette <- pal
     if (!is.null(global_data$sc_shared)) {
@@ -2995,6 +3088,7 @@ server <- function(input, output, session) {
     if (!is.null(global_data$spatial_shared_rv)) {
       global_data$spatial_shared_rv$color_palette <- pal
       if (!is.null(manual_vec)) global_data$spatial_shared_rv$manual_discrete <- manual_vec
+      if (!is.null(manual_grad)) global_data$spatial_shared_rv$manual_gradient <- manual_grad
     }
     try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)

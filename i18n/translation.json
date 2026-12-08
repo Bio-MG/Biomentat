@@ -16016,6 +16016,30 @@
     {
       "fr": "Non significatif",
       "en": "Not significant"
+    },
+    {
+      "fr": "Éditer cette palette en mode manuel",
+      "en": "Edit this palette in manual mode"
+    },
+    {
+      "fr": "Gradient continu (Bas → Haut)",
+      "en": "Continuous gradient (Low → High)"
+    },
+    {
+      "fr": "Nom de la palette...",
+      "en": "Palette name..."
+    },
+    {
+      "fr": "Réinitialiser les couleurs de la palette",
+      "en": "Reset to palette colors"
+    },
+    {
+      "fr": "Sauvegarder cette palette",
+      "en": "Save this palette"
+    },
+    {
+      "fr": "💾 Palette sauvegardée : %s",
+      "en": "💾 Saved palette: %s"
     }
   ]
 }

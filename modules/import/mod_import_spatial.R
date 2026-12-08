@@ -1232,16 +1232,52 @@ mod_import_spatial_server <- function(id, global_data) {
           BPCells::write_matrix_dir(cnt_mat, dir = bp_target, overwrite = TRUE)
           demo_bp_dir <- bp_target
         }
+        demo_hist <- demo$histology %||% NULL
+        if (is.null(demo_hist) && !is.null(demo$coords) && nrow(demo$coords) > 0L) {
+          img_sz <- 240L
+          max_c <- max(c(demo$coords$x, demo$coords$y, 100), na.rm = TRUE) * 1.12
+          sf <- img_sz / max_c
+          gx <- outer(rep(1, img_sz), seq_len(img_sz))
+          gy <- outer(seq_len(img_sz), rep(1, img_sz))
+          cx <- mean(demo$coords$x, na.rm = TRUE) * sf
+          cy <- mean(demo$coords$y, na.rm = TRUE) * sf
+          rx <- max(20, (diff(range(demo$coords$x, na.rm = TRUE)) * sf) * 0.62)
+          ry <- max(20, (diff(range(demo$coords$y, na.rm = TRUE)) * sf) * 0.62)
+          d2 <- ((gx - cx) / rx)^2 + ((gy - cy) / ry)^2
+          tissue <- d2 <= 1.0
+          # Soft H&E brain-cortex staining: slide cream outside, eosin pink + hematoxylin violet inside
+          r_ch <- matrix(0.96, img_sz, img_sz)
+          g_ch <- matrix(0.95, img_sz, img_sz)
+          b_ch <- matrix(0.96, img_sz, img_sz)
+          wave <- 0.05 * sin(d2 * 10)
+          r_ch[tissue] <- pmin(1, pmax(0, 0.88 - 0.12 * d2[tissue] + wave[tissue]))
+          g_ch[tissue] <- pmin(1, pmax(0, 0.66 - 0.14 * d2[tissue] + wave[tissue] * 0.6))
+          b_ch[tissue] <- pmin(1, pmax(0, 0.80 - 0.08 * d2[tissue] - wave[tissue] * 0.5))
+          set.seed(123L)
+          nuc_idx <- which(tissue)[sample.int(sum(tissue), min(sum(tissue), 900L))]
+          r_ch[nuc_idx] <- 0.36; g_ch[nuc_idx] <- 0.24; b_ch[nuc_idx] <- 0.56
+          rgb_arr <- array(c(r_ch, g_ch, b_ch), dim = c(img_sz, img_sz, 3L))
+          demo_hist <- list(
+            images = list(
+              lowres = list(
+                raster = grDevices::as.raster(rgb_arr),
+                scale_factor = sf,
+                dim = c(img_sz, img_sz, 3L),
+                source = "demo_synthetic_hne"
+              )
+            )
+          )
+        }
         list(
           sketch          = sk,
           bpcells_dir     = demo_bp_dir,
           raw_bpcells_dir = demo_bp_dir,
           n_raw_total     = ncol(sk),
           coords          = demo$coords,
-          histology       = demo$histology %||% NULL,
+          histology       = demo_hist,
           technology      = "visium",
           n_total         = ncol(sk),
-          images          = if (!is.null(demo$histology)) "anterior1" else character(0),
+          images          = if (!is.null(demo_hist)) "anterior1" else character(0),
           project         = "Spatial_Demo",
           created_at      = Sys.time()
         )
