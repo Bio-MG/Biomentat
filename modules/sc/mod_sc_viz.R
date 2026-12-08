@@ -235,7 +235,14 @@ mod_sc_viz_ui <- function(id) {
          tooltip(bsicons::bs_icon("info-circle"),
                  i18n$t("Appliqué aux groupes/clusters colorés. Okabe-Ito = sûre pour daltoniens."))),
     selectInput(ns("sc_palette"), NULL,
-                choices = ts_palette_choices(.tr_plain, include_manual = TRUE)
+                choices = if (exists("ts_palette_choices", mode = "function")) {
+                  ts_palette_choices(.tr_plain, include_manual = TRUE)
+                } else {
+                  stats::setNames(
+                    c("default", "okabeito", "viridis", "set2", "manual"),
+                    c("Défaut (ggplot)", "Okabe-Ito (daltonien)", "Viridis", "Set2 (ColorBrewer)", "Manuel (choisir chaque couleur)")
+                  )
+                }
     ),
     uiOutput(ns("sc_manual_palette_ui")),
     uiOutput(ns("sc_manual_gradient_ui")),
@@ -1074,7 +1081,13 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         red <- input$viz_reduction %||% "umap"
         if (!red %in% SeuratObject::Reductions(obj)) red <- SeuratObject::Reductions(obj)[1L]
         built <- .build_scatter_df(obj, red, type, input$feat_sel, input$group_by)
-        p <- sc_render_scattermore_plot(built$df, color_col = built$col_name, title = sprintf("%s (%d cells)", red, nrow(built$df)))
+        p <- sc_render_scattermore_plot(
+          built$df, color_col = built$col_name,
+          title = sprintf("%s (%d cells)", red, nrow(built$df)),
+          palette = state_get(shared_rv, "sc_palette") %||% "default",
+          manual_colors = sc_manual_colors_vec(),
+          manual_gradient = sc_gradient_vec()
+        )
         current_plot(p)
         return(p)
       }

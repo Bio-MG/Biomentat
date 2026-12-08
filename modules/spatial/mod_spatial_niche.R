@@ -554,12 +554,13 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
                            res$target_level, format(res$n_target, big.mark = ","),
                            format(res$n_total, big.mark = ","),
                            if (isTRUE(res$subsampled)) .tr("-- SOUS-ECHANTILLONNE") else "")
+      rip_cols <- spatial_ripley_colors(shared_rv)
       ggplot2::ggplot(df, ggplot2::aes(x = r)) +
         ggplot2::geom_ribbon(ggplot2::aes(ymin = k_perm_lo, ymax = k_perm_hi), fill = "grey80", alpha = 0.6) +
         ggplot2::geom_line(ggplot2::aes(y = k_perm_mean), color = "grey40", linetype = "dashed") +
-        ggplot2::geom_line(ggplot2::aes(y = k_observed), color = "#D55E00", linewidth = 1) +
+        ggplot2::geom_line(ggplot2::aes(y = k_observed), color = unname(rip_cols[1] %||% "#D55E00"), linewidth = 1) +
         ggplot2::geom_point(ggplot2::aes(y = k_observed, color = signif), size = 2.8) +
-        ggplot2::scale_color_manual(values = spatial_ripley_colors(shared_rv)) +
+        ggplot2::scale_color_manual(values = rip_cols) +
         ts_theme("minimal", 12) +
         ggplot2::labs(x = .tr("Rayon r"), y = "K(r)", color = .tr("Significativite"), title = title_txt,
                       subtitle = .tr("Bande grise = enveloppe 95% (etiquetage aleatoire)"))

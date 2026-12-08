@@ -417,14 +417,25 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     # a7a94ba n'a isolé que le .tr de mod_bulk_filter) — un appel .tr au
     # montage, hors consommateur réactif, aborterait et tuerait le montage
     # des modules suivants (même classe que le bug mesuré live 2026-11-10).
+    .sp_pal_choices <- function(tr_fn) {
+      pks <- shiny::isolate(global_data$packs %||% list())
+      base_ch <- if (exists("ts_palette_choices", mode = "function")) {
+        ts_palette_choices(tr = tr_fn)
+      } else {
+        stats::setNames(
+          c("default", "okabeito", "viridis", "set2", "manual"),
+          c(tr_fn("Défaut"), tr_fn("Okabe-Ito (daltonien)"),
+            "Viridis", "Set2", tr_fn("Manuel")))
+      }
+      pk_ch <- if (exists("packs_palette_choices", mode = "function")) {
+        pk <- packs_palette_choices(pks)
+        if (length(pk) > 0L) stats::setNames(names(pk), unname(pk)) else character(0)
+      } else character(0)
+      c(base_ch, pk_ch)
+    }
     shiny::isolate({
       updateSelectInput(session, "color_palette",
-        choices = c(
-          stats::setNames(
-            c("default", "okabeito", "viridis", "set2", "manual"),
-            c(.tr("Défaut"), .tr("Okabe-Ito (daltonien)"),
-              "Viridis", "Set2", .tr("Manuel"))),
-          packs_palette_choices(global_data$packs %||% list())))
+        choices = .sp_pal_choices(.tr))
     })
 
     # --------------------------------------------------------------------------
@@ -515,12 +526,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         label = .tr("Opacite des points (hors mode Gene)"))
       updateSelectInput(session, "color_palette",
         label = .tr("Jeu de couleurs"),
-        choices = c(
-          stats::setNames(
-            c("default", "okabeito", "viridis", "set2", "manual"),
-            c(.tr("Défaut"), .tr("Okabe-Ito (daltonien)"),
-              "Viridis", "Set2", .tr("Manuel"))),
-          packs_palette_choices(shiny::isolate(global_data$packs %||% list()))))
+        choices = .sp_pal_choices(.tr))
       updateCheckboxInput(session, "fixed_scale",
         label = .tr("Échelle de couleur fixe (point fixe min/max)"))
       updateCheckboxInput(session, "clip_quantiles",
@@ -1544,11 +1550,14 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           c(input$fixed_scale_min, input$fixed_scale_max)
         } else NULL
 
-        if (identical(input$color_palette %||% "default", "manual")) {
+        if (identical(shared_rv$color_palette %||% input$color_palette %||% "default", "manual")) {
           p + ggplot2::scale_color_gradient(
             low = input$grad_low %||% "#2166AC", high = input$grad_high %||% "#B2182B",
             limits = limits, na.value = "#CCCCCC"
           )
+        } else if (exists("spatial_continuous_scale", mode = "function")) {
+          p + spatial_continuous_scale(shared_rv, ggplot2::scale_color_viridis_c,
+                                       limits = limits, na.value = "#CCCCCC")
         } else {
           p + ggplot2::scale_color_viridis_c(na.value = "#CCCCCC", limits = limits)
         }

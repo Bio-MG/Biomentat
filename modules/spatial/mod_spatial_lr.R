@@ -229,9 +229,12 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
         df_plot <- sp[, c("spot_id", "mean_lr_score")]
         long_df <- reshape2::melt(df_plot, id.vars = "spot_id", variable.name = NULL, value.name = "score")
         # For mapping: use score directly or map by z if we had per-spot z
+        pal_fill <- if (exists("sc_discrete_colors", mode = "function")) {
+          unname(sc_discrete_colors("1", palette = shared_rv$color_palette %||% "default",
+                                    manual_colors = shared_rv$manual_discrete)[1])
+        } else "#2166AC"
         ggplot2::ggplot(long_df, ggplot2::aes(x = score)) +
-          ggplot2::geom_histogram(bins = 30, fill = shared_rv$color_palette %||% "default", color = "white") +
-          spatial_continuous_scale(shared_rv, fill) +
+          ggplot2::geom_histogram(bins = 30, fill = pal_fill, color = "white") +
           ts_theme("minimal", 12) +
           ggplot2::labs(title = .tr("Repartition des scores LR moyens par spot"), x = .tr("Moyenne score LR"), y = .tr("Count")) +
           ggplot2::labs(subtitle = sprintf(.tr("k=%d, %d permutations: shared_rv$lr_result$spot_scores"),
@@ -254,13 +257,23 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
         return(ggplot2::ggplot() + ggplot2::labs(title = .tr("Aucune donnée")) + ts_theme("minimal"))
       }
 
-      ggplot2::ggplot(as.data.frame(signif_counts), ggplot2::aes(x = reorder(name, count), y = count, fill = name)) +
+      df_cnt <- as.data.frame(signif_counts, stringsAsFactors = FALSE)
+      colnames(df_cnt) <- c("name", "count")
+      hs_cols <- if (exists("spatial_hotspot_colors", mode = "function")) {
+        spatial_hotspot_colors(shared_rv)
+      } else c("NS" = "#999999", "Hotspot" = "#B2182B", "Coldspot" = "#2166AC")
+      pal_vals <- c(
+        "NS" = unname(hs_cols["NS"] %||% "#999999"),
+        "Hotspot" = unname(hs_cols["Hotspot (chaud)"] %||% hs_cols["Hotspot"] %||% "#B2182B"),
+        "Coldspot" = unname(hs_cols["Coldspot (froid)"] %||% hs_cols["Coldspot"] %||% "#2166AC")
+      )
+      ggplot2::ggplot(df_cnt, ggplot2::aes(x = reorder(name, count), y = count, fill = name)) +
         ggplot2::geom_bar(stat = "identity", width = 0.7) +
-        ggplot2::scale_fill_identity(
+        ggplot2::scale_fill_manual(
+          values = pal_vals,
           labels = c("NS" = .tr("NS"), "Hotspot" = .tr("Hotspot (chaud)"), "Coldspot" = .tr("Coldspot (froid)")),
-          names = c("#999999", setNames(shared_rv$manual_gradient[["high"]], ifelse("Hotspot" %in% names(signif_counts), 1L, NA)),
-                            setNames(shared_rv$manual_gradient[["low"]], ifelse("Coldspot" %in% names(signif_counts), 1L, NA)))) +
-        spatial_continuous_scale(shared_rv, fill) +
+          na.value = "#999999"
+        ) +
         ts_theme("minimal", 12) +
         ggplot2::coord_flip() +
         ggplot2::labs(title = .tr("Repartition Hotspot/Coldspot/NS des paires LR"), x = .tr("Signification"), y = .tr("Nombre"))

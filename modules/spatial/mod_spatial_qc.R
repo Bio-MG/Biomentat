@@ -662,38 +662,52 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
 
     output$qc_hist_plot <- renderPlot({
       global_data$language  # re-render on language switch
+      global_data$plot_params
       req(shared_rv$qc_metrics)
       df <- shared_rv$qc_metrics
+      pal <- shared_rv$color_palette %||% global_data$global_palette %||% "default"
+      cols5 <- if (exists("sc_discrete_colors", mode = "function")) {
+        sc_discrete_colors(as.character(1:5), palette = pal, manual_colors = shared_rv$manual_discrete)
+      } else {
+        c("#2C3E50", "#18BC9C", "#E74C3C", "#8E44AD", "#F39C12")
+      }
       p1 <- ggplot2::ggplot(df, ggplot2::aes(x = nCount)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#2C3E50") +
+        ggplot2::geom_histogram(bins = 50, fill = unname(cols5[1])) +
         ggplot2::geom_vline(xintercept = input$min_count, color = "red", linetype = "dashed") +
         ggplot2::labs(title = "nCount") + ts_theme("minimal")
       p2 <- ggplot2::ggplot(df, ggplot2::aes(x = nFeature)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#18BC9C") +
+        ggplot2::geom_histogram(bins = 50, fill = unname(cols5[2])) +
         ggplot2::geom_vline(xintercept = input$min_features, color = "red", linetype = "dashed") +
         ggplot2::labs(title = "nFeature") + ts_theme("minimal")
       p3 <- ggplot2::ggplot(df, ggplot2::aes(x = pct_mt)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#E74C3C") +
+        ggplot2::geom_histogram(bins = 50, fill = unname(cols5[3])) +
         ggplot2::geom_vline(xintercept = input$max_pct_mt, color = "red", linetype = "dashed") +
         ggplot2::labs(title = .tr("% Mitochondrial")) + ts_theme("minimal")
       p4 <- ggplot2::ggplot(df, ggplot2::aes(x = pct_ribo)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#8E44AD") +
+        ggplot2::geom_histogram(bins = 50, fill = unname(cols5[4])) +
         ggplot2::labs(title = .tr("% Ribosomal")) + ts_theme("minimal")
       p5 <- ggplot2::ggplot(df, ggplot2::aes(x = log_nCount)) +
-        ggplot2::geom_histogram(bins = 50, fill = "#F39C12") +
+        ggplot2::geom_histogram(bins = 50, fill = unname(cols5[5])) +
         ggplot2::labs(title = "log10(nCount + 1)") + ts_theme("minimal")
       patchwork::wrap_plots(p1, p2, p3, p4, p5, ncol = 5)
     })
 
     output$qc_scatter_plot <- renderPlot({
       global_data$language  # re-render on language switch
+      global_data$plot_params
       req(shared_rv$qc_metrics)
       df <- shared_rv$qc_metrics
+      pal <- shared_rv$color_palette %||% global_data$global_palette %||% "default"
+      cont_scale <- if (exists("sc_continuous_scale", mode = "function")) {
+        sc_continuous_scale(palette = pal, gradient = shared_rv$manual_gradient, na.value = "grey70")
+      } else {
+        ggplot2::scale_color_viridis_c(option = "inferno", direction = -1, na.value = "grey70")
+      }
       ggplot2::ggplot(df, ggplot2::aes(x = nCount, y = nFeature, color = pct_mt)) +
         ggplot2::geom_point(alpha = 0.6, size = 1.3) +
         ggplot2::geom_vline(xintercept = input$min_count, color = "red", linetype = "dashed") +
         ggplot2::geom_hline(yintercept = input$min_features, color = "red", linetype = "dashed") +
-        ggplot2::scale_color_viridis_c(option = "inferno", direction = -1, na.value = "grey70") +
+        cont_scale +
         ggplot2::labs(x = "nCount", y = "nFeature", color = .tr("% MT")) +
         ts_theme("minimal", 12)
     })

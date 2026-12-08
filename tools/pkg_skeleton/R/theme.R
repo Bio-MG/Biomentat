@@ -30,6 +30,15 @@
 #'   NULL / NA / length != 1 also falls back to 11.
 #' @return A ggplot2 theme object (never NULL, never an error).
 ts_theme <- function(theme_choice = "minimal", base_size = 11) {
+  gp <- getOption("TS_GLOBAL_PLOT_PARAMS", NULL)
+  if (is.list(gp) && isTRUE(gp$active)) {
+    if (!is.null(gp$theme) && length(gp$theme) == 1L && nzchar(as.character(gp$theme))) {
+      theme_choice <- as.character(gp$theme)
+    }
+    if (!is.null(gp$base_size) && is.numeric(gp$base_size) && !is.na(gp$base_size)) {
+      base_size <- as.numeric(gp$base_size)
+    }
+  }
   # Defensive normalisation: NULL / NA / length-0 must never reach `switch()`.
   if (is.null(theme_choice) || length(theme_choice) != 1L || is.na(theme_choice)) {
     theme_choice <- "minimal"
@@ -39,12 +48,18 @@ ts_theme <- function(theme_choice = "minimal", base_size = 11) {
   }
   base_size <- as.numeric(base_size)
 
-  switch(as.character(theme_choice),
+  th <- switch(as.character(theme_choice),
     classic = ggplot2::theme_classic(base_size = base_size),
     bw      = ggplot2::theme_bw(base_size = base_size),
+    light   = ggplot2::theme_light(base_size = base_size),
     void    = ggplot2::theme_void(base_size = base_size),
     minimal = ggplot2::theme_minimal(base_size = base_size),
     # Unknown choice -> minimal (graceful degradation, never a hard stop).
     ggplot2::theme_minimal(base_size = base_size)
   )
+  if (is.list(gp) && isTRUE(gp$active) && !is.null(gp$legend_pos) &&
+      length(gp$legend_pos) == 1L && gp$legend_pos %in% c("right", "bottom", "top", "left", "none")) {
+    th <- th + ggplot2::theme(legend.position = gp$legend_pos)
+  }
+  th
 }

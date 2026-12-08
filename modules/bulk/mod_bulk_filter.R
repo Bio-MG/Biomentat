@@ -293,21 +293,26 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
     # s'ajoutent aux 5 presets legacy — valeur « <pack_id>::<palette> »,
     # résolue côté resolvers via TS_PACKS_REGISTRY. Le bloc une-fois ci-
     # dessous couvre l'init (l'observer n'a pas d'init pass — ignoreInit).
-    updateSelectInput(session, "palette_choice",
-      choices = c(
+    .bulk_pal_choices <- function() {
+      pks <- shiny::isolate(global_data$packs %||% list())
+      base_ch <- if (exists("ts_palette_choices", mode = "function")) {
+        ts_palette_choices(tr = .tr)
+      } else {
         stats::setNames(c("default","okabeito","viridis","set2","manual"),
           c(.tr("D\u00e9faut (ggplot)"), .tr("Okabe-Ito (daltonien)"), "Viridis",
-            .tr("Set2 (ColorBrewer)"), .tr("Manuel (choisir chaque couleur)"))),
-        packs_palette_choices(shiny::isolate(global_data$packs %||% list()))))
+            .tr("Set2 (ColorBrewer)"), .tr("Manuel (choisir chaque couleur)")))
+      }
+      pk_ch <- if (exists("packs_palette_choices", mode = "function")) {
+        pk <- packs_palette_choices(pks)
+        if (length(pk) > 0L) stats::setNames(names(pk), unname(pk)) else character(0)
+      } else character(0)
+      c(base_ch, pk_ch)
+    }
+    updateSelectInput(session, "palette_choice", choices = .bulk_pal_choices())
     observeEvent(global_data$language, {
       updateNumericInput(session, "min_samples",         label = .tr("Nb \u00e9chantillons min. au-dessus du seuil"))
       updateNumericInput(session, "min_count_per_sample",label = .tr("Seuil par \u00e9chantillon"))
-      updateSelectInput(session, "palette_choice",
-        choices = c(
-          stats::setNames(c("default","okabeito","viridis","set2","manual"),
-            c(.tr("D\u00e9faut (ggplot)"), .tr("Okabe-Ito (daltonien)"), "Viridis",
-              .tr("Set2 (ColorBrewer)"), .tr("Manuel (choisir chaque couleur)"))),
-          packs_palette_choices(shiny::isolate(global_data$packs %||% list()))))
+      updateSelectInput(session, "palette_choice", choices = .bulk_pal_choices())
       updateSelectizeInput(session, "pca_color_by",  label = .tr("Colorer par"))
       updateSelectizeInput(session, "pca_shape_by",  label = .tr("Forme par (optionnel)"))
       updateCheckboxInput(session, "pca_interactive", label = .tr("Interactif (Plotly \u2014 survol pour identifier l'\u00e9chantillon)"))
@@ -563,8 +568,9 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
 
     pca_plot <- reactive({
       global_data$language                     # i18n trigger
+      global_data$plot_params                  # global theme trigger
       req(shared_rv$vst_mat)
-      pal <- input$palette_choice %||% "default"
+      pal <- shared_rv$bulk_palette %||% input$palette_choice %||% "default"
       plot_bulk_pca(shared_rv$vst_mat, global_data$bulk_obj$metadata,
                     color_by = if (nzchar(input$pca_color_by %||% "")) input$pca_color_by else NULL,
                     shape_by = if (nzchar(input$pca_shape_by %||% "")) input$pca_shape_by else NULL,

@@ -565,9 +565,11 @@ mod_bulk_pattern_server <- function(id, global_data, shared_rv) {
 
     output$pattern_plot <- renderPlot({
       global_data$language
+      global_data$plot_params
       req(shared_rv$pattern_result)
       plot_pattern_profiles(shared_rv$pattern_result, tr = .tr,
-                            palette = "default", manual_colors = NULL)
+                            palette = shared_rv$bulk_palette %||% global_data$global_palette %||% "default",
+                            manual_colors = NULL)
     })
 
     output$pattern_table <- renderDT({

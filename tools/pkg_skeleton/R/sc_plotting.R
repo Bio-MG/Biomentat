@@ -457,7 +457,10 @@ sc_render_scattermore_plot <- function(coords_df,
                                        color_col = NULL,
                                        title = NULL,
                                        pointsize = 1.5,
-                                       pixels = c(1024L, 1024L)) {
+                                       pixels = c(1024L, 1024L),
+                                       palette = "default",
+                                       manual_colors = NULL,
+                                       manual_gradient = NULL) {
   if (!is.data.frame(coords_df) || !all(c("x", "y") %in% colnames(coords_df))) {
     stop(errorCondition("coords_df doit être un data.frame contenant les colonnes 'x' et 'y'.",
                         class = "sc_plotting_error"))
@@ -475,8 +478,16 @@ sc_render_scattermore_plot <- function(coords_df,
     scattermore::geom_scattermore(pointsize = pointsize, pixels = as.integer(pixels)) +
     ts_theme(TS_THEME_DEFAULT, base_size = 12) +
     ggplot2::labs(x = "Dim 1", y = "Dim 2", title = title, colour = color_col)
-  if (!is.null(color_col) && color_col %in% colnames(coords_df) && is.numeric(coords_df[[color_col]])) {
-    p <- p + ggplot2::scale_colour_viridis_c(option = "viridis")
+  if (!is.null(color_col) && color_col %in% colnames(coords_df)) {
+    if (is.numeric(coords_df[[color_col]])) {
+      sc <- if (exists("sc_continuous_scale", mode = "function")) {
+        sc_continuous_scale(palette = palette, gradient = manual_gradient, na.value = "grey80")
+      } else ggplot2::scale_colour_viridis_c(option = "viridis")
+      p <- suppressWarnings(p + sc)
+    } else if (exists("sc_discrete_scale", mode = "function")) {
+      sc <- sc_discrete_scale(palette = palette, manual_colors = manual_colors)
+      if (!is.null(sc)) p <- suppressWarnings(p + sc)
+    }
   }
   p
 }

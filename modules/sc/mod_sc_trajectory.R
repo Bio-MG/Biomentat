@@ -830,9 +830,13 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
             )
           }
         } else {
-          Seurat::DimPlot(obj, reduction = disp_red,
-                          group.by = colorby, pt.size = 0.7) +
-            ggplot2::theme_classic()
+          pal <- state_get(shared_rv, "sc_palette") %||% "default"
+          p_cat <- Seurat::DimPlot(obj, reduction = disp_red,
+                                   group.by = colorby, pt.size = 0.7) +
+            ts_theme("classic")
+          pal_sc <- sc_discrete_scale(pal, state_get(shared_rv, "sc_manual_colors"))
+          if (!is.null(pal_sc)) p_cat <- suppressWarnings(p_cat + pal_sc)
+          p_cat
         }
       },
       error = function(e) ggplot() + annotate("text", x = 0.5, y = 0.5,
@@ -1020,9 +1024,13 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
               )
             }
           } else {
-            Seurat::DimPlot(obj, reduction = disp_red,
-                            group.by = input$traj_color, pt.size = 0.7) +
-              ggplot2::theme_classic()
+            pal <- state_get(shared_rv, "sc_palette") %||% "default"
+            p_cat <- Seurat::DimPlot(obj, reduction = disp_red,
+                                     group.by = input$traj_color, pt.size = 0.7) +
+              ts_theme("classic")
+            pal_sc <- sc_discrete_scale(pal, state_get(shared_rv, "sc_manual_colors"))
+            if (!is.null(pal_sc)) p_cat <- suppressWarnings(p_cat + pal_sc)
+            p_cat
           }
         }, error = function(e) NULL)
         req(p)

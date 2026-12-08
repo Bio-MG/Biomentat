@@ -439,9 +439,9 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       validate(need(length(mq_cols) > 0 && !is.null(umap_name),
                     .tr("Aucun transfert MapQuery — lancez 'Transférer les étiquettes (MapQuery)'.")))
       col_use <- tail(mq_cols, 1)
-      pal_scale <- sc_discrete_scale(shared_rv$sc_palette %||% "default", shared_rv$sc_manual_colors)
+      pal_scale <- sc_discrete_scale(shared_rv$sc_palette %||% global_data$global_palette %||% "default", shared_rv$sc_manual_colors)
       p_mq <- DimPlot(obj, reduction = umap_name, group.by = col_use, label = TRUE, repel = TRUE, pt.size = 0.5) +
-        labs(title = paste("MapQuery:", col_use)) + theme_minimal() +
+        labs(title = paste("MapQuery:", col_use)) + ts_theme("minimal") +
         theme(plot.title = element_text(face = "bold", size = 13))
       if (!is.null(pal_scale)) p_mq <- suppressWarnings(p_mq + pal_scale)
       p_mq
@@ -455,9 +455,12 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       validate(need(length(score_cols) > 0,
                     .tr("Aucun score MapQuery — lancez 'Transférer les étiquettes (MapQuery)'.")))
       col_use <- tail(score_cols, 1)
-      VlnPlot(obj, features = col_use, pt.size = 0) +
-        theme_minimal() + labs(title = paste("MapQuery —", col_use)) +
+      pal_scale <- sc_discrete_scale(shared_rv$sc_palette %||% global_data$global_palette %||% "default", shared_rv$sc_manual_colors)
+      p_sc <- VlnPlot(obj, features = col_use, pt.size = 0) +
+        ts_theme("minimal") + labs(title = paste("MapQuery —", col_use)) +
         theme(plot.title = element_text(face = "bold", size = 13))
+      if (!is.null(pal_scale)) p_sc <- suppressWarnings(p_sc + pal_scale)
+      p_sc
     })
 
     output$mq_status <- renderText({ mq_status_rv() })
@@ -471,9 +474,9 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       col_use <- tail(singler_cols, 1)
       validate(need("umap" %in% names(obj@reductions), .tr("UMAP non calculé.")))
       show_lbl <- isTRUE(input$annot_show_labels)
-      pal_scale <- sc_discrete_scale(shared_rv$sc_palette %||% "default", shared_rv$sc_manual_colors)
+      pal_scale <- sc_discrete_scale(shared_rv$sc_palette %||% global_data$global_palette %||% "default", shared_rv$sc_manual_colors)
       p_annot <- DimPlot(obj, reduction="umap", group.by=col_use, label=show_lbl, repel=show_lbl, pt.size=0.5) +
-        labs(title=paste("SingleR:", col_use)) + theme_minimal() +
+        labs(title=paste("SingleR:", col_use)) + ts_theme("minimal") +
         theme(plot.title=element_text(face="bold",size=13))
       if (!is.null(pal_scale)) p_annot <- suppressWarnings(p_annot + pal_scale)
       p_annot

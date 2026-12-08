@@ -910,9 +910,21 @@ ui_static <- page_navbar(
   ),
   footer = tagList(
     div(
+      id = "ts-utility-dock",
+      style = "position:fixed; bottom:14px; right:18px; display:flex; flex-direction:row-reverse; align-items:center; gap:8px; z-index:1054;",
+      tags$button(
+        type = "button",
+        id = "ts_dock_pill_palette",
+        class = "btn btn-sm btn-primary shadow-sm rounded-pill d-none align-items-center gap-2 px-3 py-1",
+        onclick = "if(window.__tsDock){window.__tsDock.restore('global_palette_pip','ts_dock_pill_palette');}",
+        span(class = "small fw-semibold", i18n$t("🎨 Palette")),
+        span(id = "ts_dock_dots_palette", class = "d-inline-flex align-items-center gap-1")
+      )
+    ),
+    div(
       id = "global_palette_pip",
       class = "card shadow-lg border-primary",
-      style = "display:none; position:fixed; bottom:18px; right:18px; width:345px; max-height:80vh; overflow-y:auto; z-index:1055;",
+      style = "display:none; position:fixed; bottom:18px; right:18px; width:355px; max-height:82vh; overflow-y:auto; z-index:1055;",
       div(
         id = "global_palette_pip_header",
         class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
@@ -920,6 +932,24 @@ ui_static <- page_navbar(
         span(class = "small fw-bold", i18n$t("🎨 Palette de couleurs partagée")),
         div(
           class = "d-flex align-items-center gap-1",
+          tags$button(
+            type = "button",
+            id = "pip_shade_btn",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none",
+            style = "font-size:0.85rem;line-height:1;",
+            title = "Replier / Déplier (Window-shade)",
+            onclick = "if(window.__tsDock){window.__tsDock.toggleShade('global_palette_pip');}",
+            "▾"
+          ),
+          tags$button(
+            type = "button",
+            id = "pip_minimize_btn",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
+            style = "font-size:0.95rem;line-height:1;",
+            title = "Réduire dans le dock",
+            onclick = "if(window.__tsDock){window.__tsDock.minimize('global_palette_pip','ts_dock_pill_palette');}",
+            "—"
+          ),
           tags$button(
             type = "button",
             id = "pip_popout_btn",
@@ -933,7 +963,7 @@ ui_static <- page_navbar(
             type = "button",
             class = "btn-close btn-close-white btn-sm",
             `aria-label` = "Close",
-            onclick = "document.getElementById('global_palette_pip').style.display='none';"
+            onclick = "document.getElementById('global_palette_pip').style.display='none'; var dp=document.getElementById('ts_dock_pill_palette'); if(dp){dp.classList.add('d-none');dp.classList.remove('d-inline-flex');}"
           )
         )
       ),
@@ -955,6 +985,33 @@ ui_static <- page_navbar(
                       choices = ts_palette_choices(.tr_plain, include_manual = TRUE),
                       selected = "default", width = "100%"),
           uiOutput("global_palette_swatches"),
+          div(
+            id = "pip_cvd_bar",
+            class = "mt-2",
+            div(
+              class = "btn-group btn-group-sm w-100",
+              role = "group",
+              tags$button(type = "button", class = "btn btn-outline-secondary active py-0 px-1 pip-cvd-btn", `data-cvd` = "normal", style = "font-size:0.7rem;", "Normal"),
+              tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "deutan", style = "font-size:0.7rem;", "Deutan"),
+              tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "protan", style = "font-size:0.7rem;", "Protan"),
+              tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "tritan", style = "font-size:0.7rem;", "Tritan"),
+              tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "gray",   style = "font-size:0.7rem;", "Gray")
+            ),
+            div(id = "pip_cvd_warn", class = "text-warning mt-1", style = "font-size:0.72rem;display:none;")
+          ),
+          div(
+            class = "d-flex gap-1 mt-2",
+            actionButton("pip_reverse_btn", "⇄ Inverser", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
+            actionButton("pip_shuffle_btn", "🔀 Mélanger", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
+            tags$button(
+              type = "button",
+              id = "pip_copy_r_btn",
+              class = "btn btn-outline-secondary btn-sm flex-fill py-0",
+              style = "font-size:0.75rem;",
+              onclick = "if(window.__tsCopyPaletteR){window.__tsCopyPaletteR(this);}",
+              "📋 Copier R"
+            )
+          ),
           conditionalPanel(
             condition = "input.global_palette_select == 'manual'",
             div(
@@ -991,10 +1048,11 @@ ui_static <- page_navbar(
           radioButtons(
             "pip_import_mode", NULL,
             choices = stats::setNames(
-              c("hex", "catalogue", "file"),
+              c("hex", "catalogue", "file", "image"),
               c(.tr_plain("Hex / R / Coolors / GitHub URL"),
                 .tr_plain("Catalogue (RColorBrewer / HCL / paletteer)"),
-                .tr_plain("Fichier (.json / .txt / .csv)"))
+                .tr_plain("Fichier (.json / .txt / .csv)"),
+                .tr_plain("Image / Capture (Ctrl+V)"))
             ),
             selected = "hex"
           ),
@@ -1013,6 +1071,24 @@ ui_static <- page_navbar(
             condition = "input.pip_import_mode == 'file'",
             fileInput("pip_import_file", NULL, accept = c(".json", ".txt", ".csv", ".R"), width = "100%")
           ),
+          conditionalPanel(
+            condition = "input.pip_import_mode == 'image'",
+            div(
+              id = "pip_img_dropzone",
+              tabindex = "0",
+              class = "border border-dashed rounded p-2 text-center bg-body-tertiary mb-2",
+              style = "cursor:pointer; font-size:0.78rem;",
+              i18n$t("Collez une capture (Ctrl+V) ou choisissez une image"),
+              tags$input(id = "pip_img_file", type = "file", accept = "image/*", class = "form-control form-control-sm mt-1")
+            ),
+            div(
+              class = "d-flex align-items-center gap-2 mb-2 small",
+              span("K :"),
+              tags$input(id = "pip_img_k", type = "range", min = "4", max = "12", value = "7", class = "form-range flex-fill"),
+              span(id = "pip_img_k_val", "7")
+            ),
+            div(id = "pip_img_preview_swatches", class = "d-flex flex-wrap gap-1 mb-2")
+          ),
           textInput("pip_import_name", NULL, width = "100%",
                     placeholder = .tr_plain("Nom de la palette (optionnel)")),
           actionButton("pip_import_palette_btn", i18n$t("Importer & Appliquer"),
@@ -1022,6 +1098,15 @@ ui_static <- page_navbar(
           id = "pip_tab_plots",
           class = "pip-tab-pane",
           style = "display:none;",
+          div(
+            class = "d-flex gap-1 mb-2",
+            tags$button(type = "button", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.72rem;",
+                        onclick = "if(window.__tsPlotPreset){window.__tsPlotPreset('bw',9,'right');}", "Nature 9pt"),
+            tags$button(type = "button", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.72rem;",
+                        onclick = "if(window.__tsPlotPreset){window.__tsPlotPreset('classic',11,'right');}", "Cell 11pt"),
+            tags$button(type = "button", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.72rem;",
+                        onclick = "if(window.__tsPlotPreset){window.__tsPlotPreset('minimal',16,'bottom');}", "Slide 16pt")
+          ),
           selectInput("global_plot_theme", i18n$t("Thème ggplot"),
                       choices = c("minimal", "classic", "bw", "light", "void"),
                       selected = "minimal", width = "100%"),
@@ -1067,12 +1152,226 @@ ui_static <- page_navbar(
                   pip.style.position = 'fixed';
                   pip.style.bottom = '18px';
                   pip.style.right = '18px';
-                  pip.style.width = '345px';
-                  pip.style.maxHeight = '80vh';
+                  pip.style.width = '355px';
+                  pip.style.maxHeight = '82vh';
                   if (parentNode) parentNode.appendChild(pip);
                 });
               } catch(e) { console.warn('PiP popout failed:', e); }
             };
+            window.__tsDock = {
+              minimize: function(panelId, pillId) {
+                var p = document.getElementById(panelId), dp = document.getElementById(pillId);
+                if (p) p.style.display = 'none';
+                if (dp) { dp.classList.remove('d-none'); dp.classList.add('d-inline-flex'); }
+                try { localStorage.setItem('ts_dock_' + panelId, 'docked'); } catch(e){}
+                if (window.__tsSyncDockDots) window.__tsSyncDockDots();
+              },
+              restore: function(panelId, pillId) {
+                var p = document.getElementById(panelId), dp = document.getElementById(pillId);
+                if (p) {
+                  p.style.display = 'block';
+                  var bd = p.querySelector('.card-body');
+                  if (bd) bd.style.display = 'block';
+                }
+                if (dp) { dp.classList.add('d-none'); dp.classList.remove('d-inline-flex'); }
+                try { localStorage.setItem('ts_dock_' + panelId, 'open'); } catch(e){}
+              },
+              toggleShade: function(panelId) {
+                var p = document.getElementById(panelId);
+                if (!p) return;
+                var bd = p.querySelector('.card-body');
+                var btn = p.querySelector('#pip_shade_btn');
+                if (!bd) return;
+                var hidden = (bd.style.display === 'none');
+                bd.style.display = hidden ? 'block' : 'none';
+                if (btn) btn.textContent = hidden ? '▾' : '▸';
+              }
+            };
+            var hdrEl = document.getElementById('global_palette_pip_header');
+            if (hdrEl) {
+              hdrEl.addEventListener('dblclick', function(e){
+                if (!e.target.closest('button') && window.__tsDock) window.__tsDock.toggleShade('global_palette_pip');
+              });
+            }
+            window.__tsSyncDockDots = function() {
+              var dots = document.getElementById('ts_dock_dots_palette');
+              var sw = document.getElementById('global_palette_swatches');
+              if (!dots || !sw) return;
+              var spans = sw.querySelectorAll('span');
+              dots.innerHTML = '';
+              for (var i = 0; i < Math.min(5, spans.length); i++) {
+                var c = spans[i].getAttribute('data-orig-bg') || spans[i].style.backgroundColor;
+                var d = document.createElement('span');
+                d.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;border:1px solid rgba(255,255,255,0.65);background:' + c + ';';
+                dots.appendChild(d);
+              }
+            };
+            var _cvdMats = {
+              normal: [1,0,0, 0,1,0, 0,0,1],
+              deutan: [0.625,0.375,0, 0.70,0.30,0, 0,0.30,0.70],
+              protan: [0.567,0.433,0, 0.558,0.442,0, 0,0.242,0.758],
+              tritan: [0.95,0.05,0, 0,0.433,0.567, 0,0.475,0.525],
+              gray:   [0.299,0.587,0.114, 0.299,0.587,0.114, 0.299,0.587,0.114]
+            };
+            function _parseRgb(s) {
+              if (!s) return [128,128,128];
+              if (s.charAt(0) === '#') {
+                return [parseInt(s.slice(1,3),16), parseInt(s.slice(3,5),16), parseInt(s.slice(5,7),16)];
+              }
+              var m = s.match(/\\d+/g);
+              return m ? [parseInt(m[0],10), parseInt(m[1],10), parseInt(m[2],10)] : [128,128,128];
+            }
+            window.__tsApplyCvd = function(mode) {
+              var sw = document.getElementById('global_palette_swatches');
+              var warn = document.getElementById('pip_cvd_warn');
+              if (!sw) return;
+              var m = _cvdMats[mode] || _cvdMats.normal;
+              var spans = sw.querySelectorAll('span');
+              var rgbs = [];
+              spans.forEach(function(sp){
+                var orig = sp.getAttribute('data-orig-bg');
+                if (!orig) { orig = sp.style.backgroundColor || sp.getAttribute('title') || '#888888'; sp.setAttribute('data-orig-bg', orig); }
+                var c = _parseRgb(orig);
+                var r = Math.min(255, Math.max(0, Math.round(m[0]*c[0] + m[1]*c[1] + m[2]*c[2])));
+                var g = Math.min(255, Math.max(0, Math.round(m[3]*c[0] + m[4]*c[1] + m[5]*c[2])));
+                var b = Math.min(255, Math.max(0, Math.round(m[6]*c[0] + m[7]*c[1] + m[8]*c[2])));
+                sp.style.backgroundColor = 'rgb(' + r + ',' + g + ',' + b + ')';
+                rgbs.push([r,g,b]);
+              });
+              if (warn) {
+                var minD = 999;
+                for (var i = 0; i < rgbs.length; i++) {
+                  for (var j = i + 1; j < rgbs.length; j++) {
+                    var dr = rgbs[i][0]-rgbs[j][0], dg = rgbs[i][1]-rgbs[j][1], db = rgbs[i][2]-rgbs[j][2];
+                    var dist = Math.sqrt(dr*dr + dg*dg + db*db);
+                    if (dist < minD) minD = dist;
+                  }
+                }
+                if (mode !== 'normal' && rgbs.length >= 2 && minD < 32) {
+                  warn.textContent = '⚠ Contraste faible sous ' + mode + ' (Δ=' + Math.round(minD) + ')';
+                  warn.style.display = 'block';
+                } else {
+                  warn.style.display = 'none';
+                }
+              }
+            };
+            pip.querySelectorAll('.pip-cvd-btn').forEach(function(btn){
+              btn.addEventListener('click', function(){
+                pip.querySelectorAll('.pip-cvd-btn').forEach(function(b){ b.classList.remove('active'); });
+                btn.classList.add('active');
+                window.__tsApplyCvd(btn.getAttribute('data-cvd'));
+              });
+            });
+            window.__tsCopyPaletteR = function(btn) {
+              var sw = document.getElementById('global_palette_swatches');
+              if (!sw) return;
+              var cols = Array.from(sw.querySelectorAll('span')).map(function(s){
+                return '\"' + (s.getAttribute('title') || '#888888') + '\"';
+              });
+              var txt = 'c(' + cols.join(', ') + ')';
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(txt).catch(function(){});
+              }
+              var old = btn.textContent;
+              btn.textContent = '✓ Copié !';
+              setTimeout(function(){ btn.textContent = old; }, 1400);
+            };
+            window.__tsPlotPreset = function(th, sz, leg) {
+              if (window.Shiny && Shiny.setInputValue) {
+                Shiny.setInputValue('global_plot_theme', th);
+                Shiny.setInputValue('global_plot_base_size', sz);
+                Shiny.setInputValue('global_plot_legend_pos', leg);
+              }
+              var thEl = document.getElementById('global_plot_theme'); if (thEl) thEl.value = th;
+              var lgEl = document.getElementById('global_plot_legend_pos'); if (lgEl) lgEl.value = leg;
+              setTimeout(function(){
+                var applyBtn = document.getElementById('apply_global_plot_params');
+                if (applyBtn) applyBtn.click();
+              }, 80);
+            };
+            function _extractKMeans(imgEl, k) {
+              var cvs = document.createElement('canvas');
+              var w = 72, h = Math.max(1, Math.round(72 * (imgEl.height / Math.max(1, imgEl.width))));
+              cvs.width = w; cvs.height = h;
+              var ctx = cvs.getContext('2d');
+              ctx.drawImage(imgEl, 0, 0, w, h);
+              var data = ctx.getImageData(0, 0, w, h).data;
+              var pts = [];
+              for (var i = 0; i < data.length; i += 4) {
+                if (data[i+3] < 128) continue;
+                var r = data[i], g = data[i+1], b = data[i+2];
+                if ((r > 242 && g > 242 && b > 242) || (r < 14 && g < 14 && b < 14)) continue;
+                pts.push([r, g, b]);
+              }
+              if (!pts.length) return [];
+              var cents = [], step = Math.max(1, Math.floor(pts.length / k));
+              for (var c = 0; c < k; c++) cents.push(pts[(c * step) % pts.length].slice());
+              for (var it = 0; it < 8; it++) {
+                var sums = cents.map(function(){ return [0,0,0,0]; });
+                for (var p = 0; p < pts.length; p++) {
+                  var best = 0, bd = 1e9;
+                  for (var c = 0; c < cents.length; c++) {
+                    var dr = pts[p][0]-cents[c][0], dg = pts[p][1]-cents[c][1], db = pts[p][2]-cents[c][2];
+                    var d = dr*dr + dg*dg + db*db;
+                    if (d < bd) { bd = d; best = c; }
+                  }
+                  sums[best][0] += pts[p][0]; sums[best][1] += pts[p][1]; sums[best][2] += pts[p][2]; sums[best][3]++;
+                }
+                for (var c = 0; c < cents.length; c++) {
+                  if (sums[c][3] > 0) cents[c] = [sums[c][0]/sums[c][3], sums[c][1]/sums[c][3], sums[c][2]/sums[c][3]];
+                }
+              }
+              return cents.map(function(c){
+                return '#' + c.map(function(v){ return ('0' + Math.round(v).toString(16)).slice(-2); }).join('');
+              });
+            }
+            var _lastImg = null;
+            function _runImgExtract() {
+              if (!_lastImg) return;
+              var kEl = document.getElementById('pip_img_k');
+              var k = kEl ? parseInt(kEl.value, 10) : 7;
+              var hexes = _extractKMeans(_lastImg, k);
+              var pv = document.getElementById('pip_img_preview_swatches');
+              if (pv) {
+                pv.innerHTML = hexes.map(function(h){
+                  return '<span title=\"'+h+'\" style=\"display:inline-block;width:20px;height:20px;border-radius:4px;border:1px solid rgba(0,0,0,0.2);background:'+h+';\"></span>';
+                }).join('');
+              }
+              if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('pip_extracted_hex', hexes.join(','));
+            }
+            var imgFile = document.getElementById('pip_img_file');
+            var imgK = document.getElementById('pip_img_k');
+            var dropz = document.getElementById('pip_img_dropzone');
+            if (imgK) imgK.addEventListener('input', function(){
+              var kv = document.getElementById('pip_img_k_val'); if (kv) kv.textContent = imgK.value;
+              _runImgExtract();
+            });
+            function _loadImgFile(f) {
+              if (!f) return;
+              var rd = new FileReader();
+              rd.onload = function(ev){
+                var im = new Image();
+                im.onload = function(){ _lastImg = im; _runImgExtract(); };
+                im.src = ev.target.result;
+              };
+              rd.readAsDataURL(f);
+            }
+            if (imgFile) imgFile.addEventListener('change', function(e){ _loadImgFile(e.target.files[0]); });
+            if (dropz) dropz.addEventListener('paste', function(e){
+              var items = (e.clipboardData || {}).items || [];
+              for (var i = 0; i < items.length; i++) {
+                if (items[i].type && items[i].type.indexOf('image') === 0) {
+                  _loadImgFile(items[i].getAsFile()); break;
+                }
+              }
+            });
+            var swObs = new MutationObserver(function(){
+              var activeCvd = pip.querySelector('.pip-cvd-btn.active');
+              if (activeCvd) window.__tsApplyCvd(activeCvd.getAttribute('data-cvd'));
+              if (window.__tsSyncDockDots) window.__tsSyncDockDots();
+            });
+            var swEl = document.getElementById('global_palette_swatches');
+            if (swEl) swObs.observe(swEl, { childList: true, subtree: true });
           })();
         "))
       ),
@@ -2498,6 +2797,54 @@ server <- function(input, output, session) {
                           selected = isolate(input$global_palette_select) %||% "default"), silent = TRUE)
   })
 
+  observeEvent(input$pip_reverse_btn, {
+    pal <- input$global_palette_select %||% "default"
+    cols <- if (identical(pal, "manual")) pip_manual_colors_rv() else {
+      sc_discrete_colors(as.character(1:8), palette = pal, manual_colors = pip_manual_colors_rv())
+    }
+    rev_cols <- rev(unname(as.character(cols)))
+    pip_manual_colors_rv(rev_cols)
+    global_data$global_manual_colors <- rev_cols
+    updateSelectInput(session, "global_palette_select", selected = "manual")
+    global_data$global_palette <- "manual"
+    if (!is.null(global_data$sc_shared)) {
+      state_set(global_data$sc_shared, "sc_palette", "manual")
+      state_set(global_data$sc_shared, "sc_manual_colors", rev_cols)
+    }
+    if (!is.null(global_data$bulk_shared_rv)) {
+      global_data$bulk_shared_rv$bulk_palette <- "manual"
+      global_data$bulk_shared_rv$pca_manual_colors <- rev_cols
+    }
+    if (!is.null(global_data$spatial_shared_rv)) {
+      global_data$spatial_shared_rv$color_palette <- "manual"
+      global_data$spatial_shared_rv$manual_discrete <- rev_cols
+    }
+  })
+
+  observeEvent(input$pip_shuffle_btn, {
+    pal <- input$global_palette_select %||% "default"
+    cols <- if (identical(pal, "manual")) pip_manual_colors_rv() else {
+      sc_discrete_colors(as.character(1:8), palette = pal, manual_colors = pip_manual_colors_rv())
+    }
+    shuf_cols <- sample(unname(as.character(cols)))
+    pip_manual_colors_rv(shuf_cols)
+    global_data$global_manual_colors <- shuf_cols
+    updateSelectInput(session, "global_palette_select", selected = "manual")
+    global_data$global_palette <- "manual"
+    if (!is.null(global_data$sc_shared)) {
+      state_set(global_data$sc_shared, "sc_palette", "manual")
+      state_set(global_data$sc_shared, "sc_manual_colors", shuf_cols)
+    }
+    if (!is.null(global_data$bulk_shared_rv)) {
+      global_data$bulk_shared_rv$bulk_palette <- "manual"
+      global_data$bulk_shared_rv$pca_manual_colors <- shuf_cols
+    }
+    if (!is.null(global_data$spatial_shared_rv)) {
+      global_data$spatial_shared_rv$color_palette <- "manual"
+      global_data$spatial_shared_rv$manual_discrete <- shuf_cols
+    }
+  })
+
   observeEvent(input$apply_global_palette, {
     pal <- input$global_palette_select %||% "default"
     manual_vec <- NULL
@@ -2519,9 +2866,11 @@ server <- function(input, output, session) {
     }
     if (!is.null(global_data$bulk_shared_rv)) {
       global_data$bulk_shared_rv$bulk_palette <- pal
+      if (!is.null(manual_vec)) global_data$bulk_shared_rv$pca_manual_colors <- manual_vec
     }
     if (!is.null(global_data$spatial_shared_rv)) {
       global_data$spatial_shared_rv$color_palette <- pal
+      if (!is.null(manual_vec)) global_data$spatial_shared_rv$manual_discrete <- manual_vec
     }
     try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
@@ -2531,6 +2880,7 @@ server <- function(input, output, session) {
 
   observeEvent(input$apply_global_plot_params, {
     p_params <- list(
+      active = TRUE,
       theme = input$global_plot_theme %||% "minimal",
       base_size = as.numeric(input$global_plot_base_size %||% 12),
       legend_pos = input$global_plot_legend_pos %||% "right"
@@ -2557,6 +2907,13 @@ server <- function(input, output, session) {
         pal_nm <- if (nzchar(custom_nm)) custom_nm else names(pals)[1L]
         list(id = paste0("ext_", pal_nm), name = pal_nm, palettes = pals,
              attribution = "External Hex / Coolors", license = "CC0-1.0", source = "user_input")
+      } else if (identical(mode, "image")) {
+        pals <- ts_parse_hex_palette(input$pip_extracted_hex %||% "")
+        if (nzchar(custom_nm) && length(pals) == 1L) names(pals) <- custom_nm
+        pal_nm <- if (nzchar(custom_nm)) custom_nm else "ImagePalette"
+        names(pals) <- pal_nm
+        list(id = paste0("img_", pal_nm), name = pal_nm, palettes = pals,
+             attribution = "Extracted from Figure / Image", license = "CC0-1.0", source = "image_kmeans")
       } else {
         f <- input$pip_import_file
         if (is.null(f) || !file.exists(f$datapath)) {

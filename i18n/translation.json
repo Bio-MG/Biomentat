@@ -15864,6 +15864,22 @@
     {
       "fr": "Paramètres graphiques appliqués.",
       "en": "Plot parameters applied."
+    },
+    {
+      "fr": "Chargez d'abord un jeu de données Bulk avant de lancer le pipeline.",
+      "en": "Load a Bulk dataset first before launching the pipeline."
+    },
+    {
+      "fr": "Chargez d'abord un jeu de données Single-Cell avant de lancer le pipeline.",
+      "en": "Load a Single-Cell dataset first before launching the pipeline."
+    },
+    {
+      "fr": "Collez une capture (Ctrl+V) ou choisissez une image",
+      "en": "Paste a screenshot (Ctrl+V) or choose an image"
+    },
+    {
+      "fr": "Sélectionnez une colonne condition avant de lancer le pipeline.",
+      "en": "Select a condition column before launching the pipeline."
     }
   ]
 }

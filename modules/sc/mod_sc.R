@@ -1070,7 +1070,24 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             icon = icon("database"),
                             value = "0_sc_datasets",
                             mod_sc_datasets_ui(ns("sc_datasets")))
-          )),
+          ),
+          tags$script(HTML(sprintf("
+            (function(){
+              var acc = document.getElementById('%s');
+              if (!acc) return;
+              acc.querySelectorAll(':scope > .accordion-item').forEach(function(item){
+                var val = item.getAttribute('data-value');
+                var btn = item.querySelector(':scope > .accordion-header > .accordion-button');
+                var col = item.querySelector(':scope > .accordion-collapse');
+                var isOpen = (val === '1_pipeline');
+                if (btn) {
+                  btn.classList.toggle('collapsed', !isOpen);
+                  btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                }
+                if (col) col.classList.toggle('show', isOpen);
+              });
+            })();
+          ", ns("acc_prep"))))),
         # ── 2. Analyse ────────────────────────────────────────────────────
         accordion_panel(i18n$t("Analyse"), icon = icon("chart-area"), value = "grp_analyse",
           accordion(id = ns("acc_analyse"), multiple = FALSE,
@@ -1417,13 +1434,13 @@ mod_sc_server <- function(id, global_data) {
     }
     lapply(c("da_milo", "da_sccoda", "da_cross"), function(pfx) {
       observeEvent(input[[paste0(pfx, "_goto_design")]], {
-        try(accordion_panel_open(ns("acc_workflow"), values = "grp_prep"), silent = TRUE)
-        try(accordion_panel_open(ns("acc_prep"), values = "0_metadata"), silent = TRUE)
+        try(accordion_panel_open("acc_workflow", values = "grp_prep", session = session), silent = TRUE)
+        try(accordion_panel_open("acc_prep", values = "0_metadata", session = session), silent = TRUE)
       }, ignoreInit = TRUE)
     })
     observeEvent(input$pseudobulk_goto_design, {
-      try(accordion_panel_open(ns("acc_workflow"), values = "grp_prep"), silent = TRUE)
-      try(accordion_panel_open(ns("acc_prep"), values = "0_metadata"), silent = TRUE)
+      try(accordion_panel_open("acc_workflow", values = "grp_prep", session = session), silent = TRUE)
+      try(accordion_panel_open("acc_prep", values = "0_metadata", session = session), silent = TRUE)
     }, ignoreInit = TRUE)
     output$pseudobulk_tab_title <- renderUI({
       global_data$language  # i18n
@@ -1553,14 +1570,14 @@ mod_sc_server <- function(id, global_data) {
     session$onFlushed(function() {
       try(bslib::accordion_panel_close(
         id = "acc_prep",
-        values = c("0_mapping", "0_metadata", "0_sc_datasets"),
+        values = c("0_mapping", "0b_sc_qc", "0_metadata", "0_sc_datasets"),
         session = session
       ), silent = TRUE)
     }, once = TRUE)
     observeEvent(global_data$sc_obj, {
       try(bslib::accordion_panel_close(
         id = "acc_prep",
-        values = c("0_mapping", "0_metadata", "0_sc_datasets"),
+        values = c("0_mapping", "0b_sc_qc", "0_metadata", "0_sc_datasets"),
         session = session
       ), silent = TRUE)
     }, once = TRUE)
@@ -1795,11 +1812,17 @@ mod_sc_server <- function(id, global_data) {
       NULL
     }
     .ms_dim_plot <- function(obj, group_by, red, title) {
-      tryCatch(
-        Seurat::DimPlot(obj, reduction = red, group.by = group_by,
-                        raster = ncol(obj) > 50000) +
-          ggplot2::ggtitle(title),
-        error = function(e) { ts_log_swallow("mod_sc.multisample_dimplot", e); NULL })
+      tryCatch({
+        pal <- shared_rv$sc_palette %||% global_data$global_palette %||% "default"
+        pal_sc <- if (exists("sc_discrete_scale", mode = "function")) {
+          sc_discrete_scale(pal, shared_rv$sc_manual_colors)
+        } else NULL
+        p <- Seurat::DimPlot(obj, reduction = red, group.by = group_by,
+                             raster = ncol(obj) > 50000) +
+          ggplot2::ggtitle(title) + ts_theme()
+        if (!is.null(pal_sc)) p <- suppressWarnings(p + pal_sc)
+        p
+      }, error = function(e) { ts_log_swallow("mod_sc.multisample_dimplot", e); NULL })
     }
     output$multisample_overview_ui <- renderUI({
       global_data$language
@@ -1831,8 +1854,13 @@ mod_sc_server <- function(id, global_data) {
       global_data$language
       obj <- global_data$sc_obj
       req(obj, obj$orig.ident)
+      tab <- table(obj$orig.ident)
+      pal <- shared_rv$sc_palette %||% global_data$global_palette %||% "default"
+      cols <- if (exists("sc_discrete_colors", mode = "function")) {
+        unname(sc_discrete_colors(names(tab), palette = pal, manual_colors = shared_rv$sc_manual_colors))
+      } else "#2C3E50"
       op <- par(mar = c(9, 4, 2, 1)); on.exit(par(op), add = TRUE)
-      barplot(table(obj$orig.ident), las = 2, col = "#2C3E50",
+      barplot(tab, las = 2, col = cols,
               main = .tr("Cellules par échantillon"), ylab = "n")
     })
     output$ms_plot_cells_condition <- renderPlot({
@@ -1840,8 +1868,13 @@ mod_sc_server <- function(id, global_data) {
       obj <- global_data$sc_obj
       req(obj)
       req("condition" %in% colnames(obj@meta.data))
+      tab <- table(factor(obj@meta.data$condition))
+      pal <- shared_rv$sc_palette %||% global_data$global_palette %||% "default"
+      cols <- if (exists("sc_discrete_colors", mode = "function")) {
+        unname(sc_discrete_colors(names(tab), palette = pal, manual_colors = shared_rv$sc_manual_colors))
+      } else "#18BC9C"
       op <- par(mar = c(9, 4, 2, 1)); on.exit(par(op), add = TRUE)
-      barplot(table(factor(obj@meta.data$condition)), las = 2, col = "#18BC9C",
+      barplot(tab, las = 2, col = cols,
               main = .tr("Cellules par condition"), ylab = "n")
     })
     output$ms_plot_dim_sample <- renderPlot({
@@ -2510,7 +2543,13 @@ mod_sc_server <- function(id, global_data) {
 
     observeEvent(input$sc_ap_confirm, {
       removeModal()
-      req(global_data$sc_obj)
+      if (is.null(shiny::isolate(global_data$sc_obj))) {
+        showNotification(
+          .tr("Chargez d'abord un jeu de données Single-Cell avant de lancer le pipeline."),
+          type = "warning", duration = 6
+        )
+        return()
+      }
       # DSTV-1b (§8.4) : « running » publié au lancement — has_data et les
       # scalaires surface doivent être visibles PENDANT le run (trou T3).
       # Le module publie, la couche drive décide (gap « idle » seulement,
@@ -2521,7 +2560,8 @@ mod_sc_server <- function(id, global_data) {
         has_data = !is.null(.obj_pub), object_class = class(.obj_pub)[1],
         n_elements = .sc_feed_ncol(.obj_pub), n_clusters = .sc_feed_nclusters(.obj_pub),
         deconv_done = FALSE)
-      pool_ok <- requireNamespace("mirai", quietly = TRUE) &&
+      pool_ok <- !is.null(sc_pipeline_task) &&
+        requireNamespace("mirai", quietly = TRUE) &&
         isTRUE(tryCatch(ensure_app_daemons(), error = function(e) FALSE)) &&
         isTRUE(tryCatch(mirai::daemons_set(), error = function(e) FALSE))
 

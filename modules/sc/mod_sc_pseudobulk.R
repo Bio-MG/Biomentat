@@ -581,14 +581,18 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
     })
 
     output$pb_volcano <- renderPlot({
+      global_data$plot_params
       req(pb$de_result)
+      pal <- shared_rv$sc_palette %||% global_data$global_palette %||% "default"
       plot_volcano_bulk(pb$de_result, lfc_thresh = input$lfc_thresh %||% 1,
-                        padj_thresh = input$padj_thresh %||% 0.05)
+                        padj_thresh = input$padj_thresh %||% 0.05, palette = pal)
     })
     output$pb_ma <- renderPlot({
+      global_data$plot_params
       req(pb$de_result)
+      pal <- shared_rv$sc_palette %||% global_data$global_palette %||% "default"
       plot_ma_bulk(pb$de_result, lfc_thresh = input$lfc_thresh %||% 1,
-                   padj_thresh = input$padj_thresh %||% 0.05)
+                   padj_thresh = input$padj_thresh %||% 0.05, palette = pal)
     })
     output$pb_de_table <- renderDT({
       req(pb$de_result)

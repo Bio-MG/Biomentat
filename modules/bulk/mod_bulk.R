@@ -808,7 +808,14 @@ mod_bulk_server <- function(id, global_data) {
     # Auto-pipeline execution — logic unchanged; all user-facing strings via .tr()/.t_fmt().
     observeEvent(input$ap_confirm, {
       removeModal()
-      req(global_data$bulk_obj, input$ap_condition)
+      if (is.null(global_data$bulk_obj)) {
+        showNotification(.tr("Chargez d'abord un jeu de données Bulk avant de lancer le pipeline."), type = "warning", duration = 6)
+        return()
+      }
+      if (is.null(input$ap_condition) || !nzchar(as.character(input$ap_condition))) {
+        showNotification(.tr("Sélectionnez une colonne condition avant de lancer le pipeline."), type = "warning", duration = 6)
+        return()
+      }
       counts   <- shared_rv$counts_mapped %||% global_data$bulk_obj$counts
       meta     <- global_data$bulk_obj$metadata
       cond_col <- input$ap_condition

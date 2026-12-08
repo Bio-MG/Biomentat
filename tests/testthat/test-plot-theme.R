@@ -157,3 +157,12 @@ test_that("plot_updown_barchart / plot_scree_bulk keep their historical base_siz
   p2 <- plot_scree_bulk(m)
   expect_equal(p2$theme$text$size, 12)
 })
+
+test_that("ts_theme respects TS_GLOBAL_PLOT_PARAMS when active = TRUE", {
+  old <- getOption("TS_GLOBAL_PLOT_PARAMS", NULL)
+  on.exit(options(TS_GLOBAL_PLOT_PARAMS = old), add = TRUE)
+  options(TS_GLOBAL_PLOT_PARAMS = list(active = TRUE, theme = "bw", base_size = 16, legend_pos = "bottom"))
+  th <- ts_theme("minimal", 11)
+  expect_equal(th$text$size, 16)
+  expect_identical(th$legend.position, "bottom")
+})
