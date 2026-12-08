@@ -9,6 +9,122 @@
 # spatial plotly pour comparer". The checkbox is kept so people with very
 # large sketches can hide it again to save render time.
 
+# ── BK-66: Spatial Split Curtain Slider (KaroSpace A/B wipe) helpers ──────────
+
+#' List available spatial layers for the A/B Split Curtain.
+#' @param spatial_obj Spatial object list (`sketch`, `coords`, ...).
+#' @param shared_rv ReactiveValues from `mod_spatial`.
+#' @return Named character vector of layer keys (`label -> key`).
+spatial_curtain_available_layers <- function(spatial_obj, shared_rv = NULL) {
+  keys <- character(0)
+  labs <- character(0)
+
+  if (!is.null(shared_rv) && !is.null(shared_rv$cluster_labels)) {
+    keys <- c(keys, "cluster")
+    labs <- c(labs, "Clusters")
+  }
+  if (!is.null(shared_rv) && !is.null(shared_rv$niche_labels)) {
+    keys <- c(keys, "niche")
+    labs <- c(labs, "Niches")
+  }
+  if (!is.null(shared_rv) && !is.null(shared_rv$qc_metrics) && is.data.frame(shared_rv$qc_metrics)) {
+    qc_cols <- setdiff(colnames(shared_rv$qc_metrics), "id")
+    qc_cols <- qc_cols[vapply(shared_rv$qc_metrics[qc_cols], is.numeric, logical(1))]
+    if (length(qc_cols) > 0L) {
+      keys <- c(keys, paste0("qc:", qc_cols))
+      labs <- c(labs, paste0("QC: ", qc_cols))
+    }
+  }
+  if (!is.null(shared_rv) && !is.null(shared_rv$deconv_props) && is.data.frame(shared_rv$deconv_props)) {
+    cts <- setdiff(colnames(shared_rv$deconv_props), "id")
+    if (length(cts) > 0L) {
+      keys <- c(keys, paste0("deconv:", cts))
+      labs <- c(labs, paste0("Deconv: ", cts))
+    }
+  }
+  if (!is.null(spatial_obj) && !is.null(spatial_obj$sketch)) {
+    genes <- utils::head(rownames(spatial_obj$sketch), 200L)
+    if (length(genes) > 0L) {
+      keys <- c(keys, paste0("gene:", genes))
+      labs <- c(labs, paste0("Gene: ", genes))
+    }
+  }
+  if (length(keys) == 0L) {
+    return(c("QC: nCount" = "qc:nCount"))
+  }
+  stats::setNames(keys, labs)
+}
+
+#' Resolve values for a single curtain layer key aligned to `spot_ids`.
+#' @param layer_key Layer identifier (`cluster`, `niche`, `qc:...`, `deconv:...`, `gene:...`).
+#' @param spot_ids Character vector of spot IDs.
+#' @param spatial_obj Spatial object list.
+#' @param shared_rv ReactiveValues from `mod_spatial`.
+#' @return List `(values, is_discrete, label)`.
+spatial_curtain_resolve_layer <- function(layer_key, spot_ids, spatial_obj, shared_rv = NULL) {
+  key <- as.character(layer_key %||% "")[1L]
+  n <- length(spot_ids)
+  empty_res <- list(values = rep(NA_real_, n), is_discrete = FALSE, label = key)
+  if (n == 0L || !nzchar(key)) return(empty_res)
+
+  if (identical(key, "cluster") && !is.null(shared_rv$cluster_labels)) {
+    v <- as.character(shared_rv$cluster_labels[spot_ids])
+    return(list(values = v, is_discrete = TRUE, label = "Clusters"))
+  }
+  if (identical(key, "niche") && !is.null(shared_rv$niche_labels)) {
+    v <- as.character(shared_rv$niche_labels[spot_ids])
+    return(list(values = v, is_discrete = TRUE, label = "Niches"))
+  }
+  if (startsWith(key, "qc:") && !is.null(shared_rv$qc_metrics)) {
+    col <- sub("^qc:", "", key)
+    if (col %in% colnames(shared_rv$qc_metrics)) {
+      m <- match(spot_ids, shared_rv$qc_metrics$id)
+      v <- suppressWarnings(as.numeric(shared_rv$qc_metrics[[col]][m]))
+      return(list(values = v, is_discrete = FALSE, label = paste0("QC: ", col)))
+    }
+  }
+  if (startsWith(key, "deconv:") && !is.null(shared_rv$deconv_props)) {
+    col <- sub("^deconv:", "", key)
+    if (col %in% colnames(shared_rv$deconv_props)) {
+      m <- match(spot_ids, shared_rv$deconv_props$id)
+      v <- suppressWarnings(as.numeric(shared_rv$deconv_props[[col]][m]))
+      return(list(values = v, is_discrete = FALSE, label = paste0("Deconv: ", col)))
+    }
+  }
+  if (startsWith(key, "gene:") && !is.null(spatial_obj$sketch)) {
+    g <- sub("^gene:", "", key)
+    sk <- spatial_obj$sketch
+    if (g %in% rownames(sk)) {
+      lyr <- if ("data" %in% SeuratObject::Layers(sk)) "data" else SeuratObject::Layers(sk)[1L]
+      v <- suppressWarnings(as.numeric(SeuratObject::LayerData(sk, layer = lyr)[g, spot_ids]))
+      return(list(values = v, is_discrete = FALSE, label = paste0("Gene: ", g)))
+    }
+  }
+  empty_res
+}
+
+#' Partition spatial spots across an A/B curtain line (BK-66).
+#' @param coords_df Data frame with numeric `x`, `y` columns.
+#' @param split_pct Numeric percentage `[0, 100]` along `axis`.
+#' @param axis `"x"` (left/right) or `"y"` (bottom/top).
+#' @return List `(side, cutoff, axis, range_x, range_y)`.
+spatial_curtain_partition <- function(coords_df, split_pct = 50, axis = c("x", "y")) {
+  axis <- match.arg(axis)
+  pct <- max(0, min(100, suppressWarnings(as.numeric(split_pct)[1L]) %||% 50))
+  if (!is.finite(pct)) pct <- 50
+  if (is.null(coords_df) || nrow(coords_df) == 0L) {
+    return(list(side = character(0), cutoff = 0, axis = axis,
+                range_x = c(0, 1), range_y = c(0, 1)))
+  }
+  rx <- range(coords_df$x, na.rm = TRUE)
+  ry <- range(coords_df$y, na.rm = TRUE)
+  rng <- if (identical(axis, "x")) rx else ry
+  cutoff <- rng[1L] + (pct / 100) * (rng[2L] - rng[1L])
+  pos <- coords_df[[axis]]
+  side <- ifelse(!is.na(pos) & pos <= cutoff, "A", "B")
+  list(side = side, cutoff = cutoff, axis = axis, range_x = rx, range_y = ry)
+}
+
 mod_spatial_viz_controls_ui <- function(id) {
   ns <- NS(id)
   tagList(
@@ -396,6 +512,35 @@ mod_spatial_viz_ui <- function(id) {
                 )
               )
             )
+          )
+        )
+      ),
+
+      nav_panel(
+        i18n$t("Rideau A/B (Split)"),
+        div(
+          class = "d-flex flex-wrap gap-3 align-items-end mb-3",
+          selectInput(ns("curtain_layer_a"), i18n$t("Couche A (gauche / haut)"),
+                      choices = c("QC: nCount" = "qc:nCount"), width = "220px"),
+          selectInput(ns("curtain_layer_b"), i18n$t("Couche B (droite / bas)"),
+                      choices = c("QC: nCount" = "qc:nCount"), width = "220px"),
+          selectInput(ns("curtain_axis"), i18n$t("Axe du rideau"),
+                      choices = stats::setNames(
+                        c("x", "y"),
+                        c(.tr_plain("Horizontal (Gauche | Droite)"),
+                          .tr_plain("Vertical (Bas | Haut)"))
+                      ),
+                      selected = "x", width = "220px"),
+          sliderInput(ns("curtain_split_pct"), i18n$t("Position du rideau (%)"),
+                      min = 0, max = 100, value = 50, step = 1, width = "240px")
+        ),
+        card(
+          full_screen = TRUE,
+          fill = FALSE,
+          card_header(i18n$t("Comparaison spatiale par rideau A/B")),
+          card_body(
+            fillable = FALSE,
+            plotly::plotlyOutput(ns("curtain_plot"), height = "70vh")
           )
         )
       )
@@ -2176,6 +2321,108 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       
       p <- plotly::event_register(p, "plotly_selected")
       p
+    })
+
+    # ── BK-66: Spatial Split Curtain Slider (KaroSpace A/B wipe) ──────────────
+    observe({
+      choices <- spatial_curtain_available_layers(global_data$spatial_obj, shared_rv)
+      req(length(choices) > 0L)
+      cur_a <- isolate(input$curtain_layer_a)
+      cur_b <- isolate(input$curtain_layer_b)
+      sel_a <- if (!is.null(cur_a) && cur_a %in% choices) cur_a else choices[1L]
+      sel_b <- if (!is.null(cur_b) && cur_b %in% choices) cur_b else if (length(choices) >= 2L) choices[2L] else choices[1L]
+      updateSelectInput(session, "curtain_layer_a", choices = choices, selected = sel_a)
+      updateSelectInput(session, "curtain_layer_b", choices = choices, selected = sel_b)
+    })
+
+    output$curtain_plot <- plotly::renderPlotly({
+      req(global_data$spatial_obj$sketch, global_data$spatial_obj$coords)
+      sk_ids <- colnames(global_data$spatial_obj$sketch)
+      coords <- global_data$spatial_obj$coords
+      df <- coords[match(sk_ids, coords$id), c("id", "x", "y"), drop = FALSE]
+      df <- df[stats::complete.cases(df[, c("x", "y")]), , drop = FALSE]
+      req(nrow(df) > 0L)
+
+      la <- spatial_curtain_resolve_layer(input$curtain_layer_a, df$id, global_data$spatial_obj, shared_rv)
+      lb <- spatial_curtain_resolve_layer(input$curtain_layer_b, df$id, global_data$spatial_obj, shared_rv)
+      part <- spatial_curtain_partition(df, split_pct = input$curtain_split_pct %||% 50,
+                                        axis = input$curtain_axis %||% "x")
+
+      .curtain_side_colors <- function(layer_res, mask) {
+        vals <- layer_res$values[mask]
+        if (length(vals) == 0L) return(character(0))
+        if (isTRUE(layer_res$is_discrete)) {
+          cols <- spatial_discrete_colors(as.character(vals), shared_rv, kind = "cluster")
+          if (is.null(cols)) {
+            lv <- sort(unique(as.character(vals[!is.na(vals)])))
+            pal <- grDevices::hcl.colors(max(1L, length(lv)), palette = "Dark 3")
+            cols <- pal[match(as.character(vals), lv)]
+            cols[is.na(cols)] <- "#CCCCCC"
+          }
+          return(as.character(cols))
+        }
+        v_num <- suppressWarnings(as.numeric(vals))
+        ramp_cols <- spatial_color_ramp_hex(shared_rv)
+        pal_fn <- grDevices::colorRampPalette(ramp_cols)
+        palette_vec <- pal_fn(256L)
+        rng <- range(v_num, na.rm = TRUE)
+        if (!all(is.finite(rng)) || rng[1L] == rng[2L]) {
+          idx <- rep(128L, length(v_num))
+        } else {
+          scaled <- (v_num - rng[1L]) / (rng[2L] - rng[1L])
+          idx <- pmax(1L, pmin(256L, as.integer(round(scaled * 255)) + 1L))
+        }
+        out <- palette_vec[idx]
+        out[is.na(out)] <- "#CCCCCC"
+        out
+      }
+
+      idx_a <- which(part$side == "A")
+      idx_b <- which(part$side == "B")
+      pt_sz <- input$pt_radius %||% 6
+      pt_op <- input$pt_opacity %||% 0.85
+
+      p <- plotly::plot_ly(source = ns("curtain_src"))
+      if (length(idx_a) > 0L) {
+        cols_a <- .curtain_side_colors(la, idx_a)
+        p <- p |> plotly::add_trace(
+          x = df$x[idx_a], y = df$y[idx_a],
+          type = "scattergl", mode = "markers",
+          name = paste0("A: ", la$label),
+          marker = list(color = cols_a, size = pt_sz, opacity = pt_op),
+          text = paste0("ID: ", df$id[idx_a], "<br>A (", la$label, "): ", la$values[idx_a]),
+          hoverinfo = "text"
+        )
+      }
+      if (length(idx_b) > 0L) {
+        cols_b <- .curtain_side_colors(lb, idx_b)
+        p <- p |> plotly::add_trace(
+          x = df$x[idx_b], y = df$y[idx_b],
+          type = "scattergl", mode = "markers",
+          name = paste0("B: ", lb$label),
+          marker = list(color = cols_b, size = pt_sz, opacity = pt_op),
+          text = paste0("ID: ", df$id[idx_b], "<br>B (", lb$label, "): ", lb$values[idx_b]),
+          hoverinfo = "text"
+        )
+      }
+
+      curtain_shape <- if (identical(part$axis, "x")) {
+        list(type = "line", x0 = part$cutoff, x1 = part$cutoff,
+             y0 = part$range_y[1L], y1 = part$range_y[2L],
+             line = list(color = "#111827", width = 2, dash = "dash"))
+      } else {
+        list(type = "line", x0 = part$range_x[1L], x1 = part$range_x[2L],
+             y0 = part$cutoff, y1 = part$cutoff,
+             line = list(color = "#111827", width = 2, dash = "dash"))
+      }
+
+      p |> plotly::layout(
+        shapes = list(curtain_shape),
+        xaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, scaleanchor = "y"),
+        yaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, autorange = "reversed"),
+        margin = list(l = 10, r = 10, t = 25, b = 10),
+        legend = list(orientation = "h", y = 1.04)
+      )
     })
     
     # --------------------------------------------------------------------------

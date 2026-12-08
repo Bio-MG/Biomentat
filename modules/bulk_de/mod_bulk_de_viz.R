@@ -570,6 +570,19 @@
       global_data$gene_scratchpad, top_genes,
       source = "bulk_de", label = shared_rv$active_contrast %||% "DE"
     )
+    if (exists("ts_extract_bulk_signature", mode = "function")) {
+      sig <- tryCatch(
+        ts_extract_bulk_signature(
+          df,
+          top_n = min(50L, length(top_genes)),
+          source_label = paste0("BulkDE_", shared_rv$active_contrast %||% "DE")
+        ),
+        error = function(e) NULL
+      )
+      if (!is.null(sig) && length(sig$genes) > 0L) {
+        global_data$cross_omics_signature <- sig
+      }
+    }
     showNotification(
       sprintf("🧬 %d gène(s) DE envoyés vers le Panier (total : %d).",
               length(top_genes), length(global_data$gene_scratchpad$genes)),

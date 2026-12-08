@@ -15976,6 +15976,38 @@
     {
       "fr": "Coller gènes (ex: TP53, CD4, PTPRC ou c(...))",
       "en": "Paste genes (e.g. TP53, CD4, PTPRC or c(...))"
+    },
+    {
+      "fr": "Rideau A/B (Split)",
+      "en": "A/B Curtain (Split)"
+    },
+    {
+      "fr": "Couche A (gauche / haut)",
+      "en": "Layer A (left / top)"
+    },
+    {
+      "fr": "Couche B (droite / bas)",
+      "en": "Layer B (right / bottom)"
+    },
+    {
+      "fr": "Axe du rideau",
+      "en": "Curtain axis"
+    },
+    {
+      "fr": "Horizontal (Gauche | Droite)",
+      "en": "Horizontal (Left | Right)"
+    },
+    {
+      "fr": "Vertical (Bas | Haut)",
+      "en": "Vertical (Bottom | Top)"
+    },
+    {
+      "fr": "Position du rideau (%)",
+      "en": "Curtain position (%)"
+    },
+    {
+      "fr": "Comparaison spatiale par rideau A/B",
+      "en": "A/B Curtain Spatial Comparison"
     }
   ]
 }

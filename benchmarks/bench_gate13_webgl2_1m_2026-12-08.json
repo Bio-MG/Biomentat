@@ -1,0 +1,14 @@
+{
+  "gate": "Gate #13",
+  "timestamp": "2026-12-08T15:53:21+0100",
+  "n_points": 1000000,
+  "payload_bytes": 12000016,
+  "r_encode_base64_ms": 250,
+  "js_parse_upload_first_draw_ms": 69.6,
+  "rendered_cells": 1000000,
+  "webgl2_renderer": "ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "pan_zoom_60frames_ms": 6480.6,
+  "pan_zoom_fps": 9.26,
+  "plotomics_version": "0.1.0",
+  "status": "PARTIAL"
+}
