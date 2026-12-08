@@ -196,6 +196,9 @@ test_that("External palette importer parses Coolors/hex/JSON, resolves RColorBre
   p_hex <- ts_parse_hex_palette("#e64b35, 4DBBD5 00a087")
   expect_identical(p_hex$Imported, c("#E64B35", "#4DBBD5", "#00A087"))
 
+  p_rvec <- ts_parse_hex_palette('## [1] "#cd3122" "#f4c623" "#bee183" "#6c905e" "#2f533c" "#b8c9dc" "#2f7ab9"')
+  expect_identical(p_rvec$Imported, c("#CD3122", "#F4C623", "#BEE183", "#6C905E", "#2F533C", "#B8C9DC", "#2F7AB9"))
+
   p_json <- ts_parse_hex_palette('{"CustomA": ["#112233", "#445566"]}')
   expect_identical(p_json$CustomA, c("#112233", "#445566"))
 
@@ -225,4 +228,7 @@ test_that("External palette importer parses Coolors/hex/JSON, resolves RColorBre
   app_src <- paste(readLines(file.path(ts_project_root(), "app.R"), warn = FALSE), collapse = "\n")
   expect_match(app_src, "pip_import_palette_btn", fixed = TRUE)
   expect_match(app_src, "ts_catalogue_palette_choices", fixed = TRUE)
+  expect_match(app_src, "spatial_shared_rv", fixed = TRUE)
+  expect_match(app_src, "__tsPopoutPalette", fixed = TRUE)
+  expect_match(app_src, "apply_global_plot_params", fixed = TRUE)
 })

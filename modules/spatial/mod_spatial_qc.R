@@ -884,7 +884,9 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
         .tr("mark variogram")
       } else .tr("indice de Moran")
       p + ggplot2::facet_wrap(~gene, ncol = n_facet_col) +
-        ggplot2::scale_color_viridis_c(option = "plasma") +
+        sc_continuous_scale(palette = shared_rv$color_palette %||% "default",
+                            aesthetic = "color",
+                            gradient = shared_rv$manual_gradient) +
         ggplot2::coord_fixed() + ts_theme("void", 15) +
         ggplot2::theme(strip.text = ggplot2::element_text(face = "bold", size = 15),
                        legend.text = ggplot2::element_text(size = 12),
@@ -1047,23 +1049,10 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
                  hot = n_hot, cold = n_cold, total = nrow(shared_rv$hotspot_result)))
     })
 
-    .hotspot_palette <- c("Hotspot (chaud)" = "#D55E00", "Coldspot (froid)" = "#0072B2", "NS" = "#CCCCCC")
-
     output$hotspot_map <- renderPlot({
       global_data$language  # re-render on language switch
-      # S1. This used to read `hotspot_result()`, the `eventReactive(input$btn_hotspots)`
-      # declared above, and that was the defect: the drive action dispatches
-      # `spqc_drive_counter()` and the Spatial pipeline writes
-      # `shared_rv$hotspot_result` directly, so NEITHER ever set the button and the
-      # map could not re-evaluate after either. A human click happened to satisfy
-      # the eventReactive, which is why the human path was never the failing one
-      # and why the panel looked broken only where it was actually driven.
-      # It now reads the STORE, like its three siblings at :880, :913 and :942.
-      # The value is identical: the eventReactive's own last act is
-      # `spatial_hotspot_store(res, ...)` at :809, so both sources are the same
-      # table. The `req()` is the siblings' guard, and it is what makes a cleared
-      # store clear the plot instead of leaving a stale frame on screen.
       req(shared_rv$hotspot_result)
+      hs_cols <- spatial_hotspot_colors(shared_rv)
       df <- shared_rv$hotspot_result
       coords <- global_data$spatial_obj$coords
       m <- match(df$id, coords$id)
@@ -1075,7 +1064,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
       } else {
         p <- p + ggplot2::geom_point(size = 0.7, alpha = 0.85)
       }
-      p + ggplot2::scale_color_manual(values = .hotspot_palette,
+      p + ggplot2::scale_color_manual(values = hs_cols,
                                       labels = c("Hotspot (chaud)" = .tr("Hotspot (chaud)"),
                                                  "Coldspot (froid)" = .tr("Coldspot (froid)"),
                                                  "NS" = .tr("NS"))) +
@@ -1088,6 +1077,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
       req(shared_rv$hotspot_result)
       
       df <- shared_rv$hotspot_result
+      hs_cols <- spatial_hotspot_colors(shared_rv)
       
       ggplot2::ggplot(
         df,
@@ -1099,7 +1089,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
           color = "grey30",
           linetype = "dashed"
         ) +
-        ggplot2::scale_fill_manual(values = .hotspot_palette,
+        ggplot2::scale_fill_manual(values = hs_cols,
                                    labels = c("Hotspot (chaud)" = .tr("Hotspot (chaud)"),
                                               "Coldspot (froid)" = .tr("Coldspot (froid)"),
                                               "NS" = .tr("NS"))) +

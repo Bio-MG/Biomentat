@@ -918,86 +918,163 @@ ui_static <- page_navbar(
         class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
         style = "cursor:move; user-select:none;",
         span(class = "small fw-bold", i18n$t("🎨 Palette de couleurs partagée")),
-        tags$button(
-          type = "button",
-          class = "btn-close btn-close-white btn-sm",
-          `aria-label` = "Close",
-          onclick = "document.getElementById('global_palette_pip').style.display='none';"
+        div(
+          class = "d-flex align-items-center gap-1",
+          tags$button(
+            type = "button",
+            id = "pip_popout_btn",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none",
+            style = "font-size:0.95rem;line-height:1;",
+            title = "Chrome Document Picture-in-Picture",
+            onclick = "if(window.__tsPopoutPalette){window.__tsPopoutPalette();}",
+            "🗗"
+          ),
+          tags$button(
+            type = "button",
+            class = "btn-close btn-close-white btn-sm",
+            `aria-label` = "Close",
+            onclick = "document.getElementById('global_palette_pip').style.display='none';"
+          )
         )
       ),
       div(
         class = "card-body p-3",
-        p(class = "small text-muted mb-2",
-          i18n$t("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
-        selectInput("global_palette_select", i18n$t("Palette active"),
-                    choices = ts_palette_choices(.tr_plain, include_manual = TRUE),
-                    selected = "default", width = "100%"),
-        uiOutput("global_palette_swatches"),
-        conditionalPanel(
-          condition = "input.global_palette_select == 'manual'",
-          div(
-            class = "border rounded p-2 mt-2 bg-body-tertiary",
-            div(
-              class = "d-flex justify-content-between align-items-center mb-1",
-              span(class = "small fw-bold", i18n$t("Couleurs personnalisées (hex)")),
-              div(
-                class = "btn-group btn-group-sm",
-                actionButton("pip_add_color", "+", class = "btn btn-outline-secondary btn-xs"),
-                actionButton("pip_rem_color", "-", class = "btn btn-outline-secondary btn-xs")
-              )
-            ),
-            div(
-              class = "text-center mb-2",
-              tags$canvas(
-                id = "pip_chroma_wheel",
-                width = "140",
-                height = "140",
-                style = "border-radius:50%;cursor:crosshair;border:1px solid rgba(0,0,0,0.15);"
-              ),
-              div(class = "text-muted", style = "font-size:0.7rem;",
-                  i18n$t("Cliquez sur la roue pour ajouter une couleur"))
-            ),
-            uiOutput("pip_manual_hex_ui")
-          )
+        div(
+          class = "nav nav-pills nav-fill gap-1 mb-2 small",
+          role = "tablist",
+          tags$button(type = "button", class = "nav-link active py-1 px-2 pip-tab-btn", `data-target` = "pip_tab_palettes", i18n$t("🎨 Palettes")),
+          tags$button(type = "button", class = "nav-link py-1 px-2 pip-tab-btn", `data-target` = "pip_tab_import", i18n$t("📥 Importer")),
+          tags$button(type = "button", class = "nav-link py-1 px-2 pip-tab-btn", `data-target` = "pip_tab_plots", i18n$t("⚙️ Plots"))
         ),
-        actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2"),
-        tags$details(
-          class = "mt-2 pt-2 border-top",
-          tags$summary(class = "small fw-bold text-primary", style = "cursor:pointer;",
-                       i18n$t("📥 Importer (Externe / Catalogue)")),
-          div(
-            class = "mt-2",
-            radioButtons(
-              "pip_import_mode", NULL,
-              choices = stats::setNames(
-                c("catalogue", "hex", "file"),
-                c(.tr_plain("Catalogue (RColorBrewer / HCL / paletteer)"),
-                  .tr_plain("Hex / Coolors URL / JSON"),
-                  .tr_plain("Fichier (.json / .txt / .csv)"))
+        div(
+          id = "pip_tab_palettes",
+          class = "pip-tab-pane",
+          p(class = "small text-muted mb-2",
+            i18n$t("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
+          selectInput("global_palette_select", i18n$t("Palette active"),
+                      choices = ts_palette_choices(.tr_plain, include_manual = TRUE),
+                      selected = "default", width = "100%"),
+          uiOutput("global_palette_swatches"),
+          conditionalPanel(
+            condition = "input.global_palette_select == 'manual'",
+            div(
+              class = "border rounded p-2 mt-2 bg-body-tertiary",
+              div(
+                class = "d-flex justify-content-between align-items-center mb-1",
+                span(class = "small fw-bold", i18n$t("Couleurs personnalisées (hex)")),
+                div(
+                  class = "btn-group btn-group-sm",
+                  actionButton("pip_add_color", "+", class = "btn btn-outline-secondary btn-xs"),
+                  actionButton("pip_rem_color", "-", class = "btn btn-outline-secondary btn-xs")
+                )
               ),
-              selected = "catalogue"
+              div(
+                class = "text-center mb-2",
+                tags$canvas(
+                  id = "pip_chroma_wheel",
+                  width = "140",
+                  height = "140",
+                  style = "border-radius:50%;cursor:crosshair;border:1px solid rgba(0,0,0,0.15);"
+                ),
+                div(class = "text-muted", style = "font-size:0.7rem;",
+                    i18n$t("Cliquez sur la roue pour ajouter une couleur"))
+              ),
+              uiOutput("pip_manual_hex_ui")
+            )
+          ),
+          actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2")
+        ),
+        div(
+          id = "pip_tab_import",
+          class = "pip-tab-pane",
+          style = "display:none;",
+          radioButtons(
+            "pip_import_mode", NULL,
+            choices = stats::setNames(
+              c("hex", "catalogue", "file"),
+              c(.tr_plain("Hex / R / Coolors / GitHub URL"),
+                .tr_plain("Catalogue (RColorBrewer / HCL / paletteer)"),
+                .tr_plain("Fichier (.json / .txt / .csv)"))
             ),
-            conditionalPanel(
-              condition = "input.pip_import_mode == 'catalogue'",
-              selectInput("pip_catalogue_choice", NULL,
-                          choices = ts_catalogue_palette_choices(.tr_plain),
-                          width = "100%")
-            ),
-            conditionalPanel(
-              condition = "input.pip_import_mode == 'hex'",
-              textAreaInput("pip_hex_input", NULL, rows = 2, width = "100%",
-                            placeholder = "#E64B35, #4DBBD5, #00A087 or https://coolors.co/...")
-            ),
-            conditionalPanel(
-              condition = "input.pip_import_mode == 'file'",
-              fileInput("pip_import_file", NULL, accept = c(".json", ".txt", ".csv"), width = "100%")
-            ),
-            textInput("pip_import_name", NULL, width = "100%",
-                      placeholder = .tr_plain("Nom de la palette (optionnel)")),
-            actionButton("pip_import_palette_btn", i18n$t("Importer & Appliquer"),
-                         class = "btn-outline-primary btn-sm w-100")
-          )
-        )
+            selected = "hex"
+          ),
+          conditionalPanel(
+            condition = "input.pip_import_mode == 'hex'",
+            textAreaInput("pip_hex_input", NULL, rows = 3, width = "100%",
+                          placeholder = '## [1] "#cd3122" "#f4c623" ... or https://coolors.co/... or https://github.com/...')
+          ),
+          conditionalPanel(
+            condition = "input.pip_import_mode == 'catalogue'",
+            selectInput("pip_catalogue_choice", NULL,
+                        choices = ts_catalogue_palette_choices(.tr_plain),
+                        width = "100%")
+          ),
+          conditionalPanel(
+            condition = "input.pip_import_mode == 'file'",
+            fileInput("pip_import_file", NULL, accept = c(".json", ".txt", ".csv", ".R"), width = "100%")
+          ),
+          textInput("pip_import_name", NULL, width = "100%",
+                    placeholder = .tr_plain("Nom de la palette (optionnel)")),
+          actionButton("pip_import_palette_btn", i18n$t("Importer & Appliquer"),
+                       class = "btn-primary btn-sm w-100")
+        ),
+        div(
+          id = "pip_tab_plots",
+          class = "pip-tab-pane",
+          style = "display:none;",
+          selectInput("global_plot_theme", i18n$t("Thème ggplot"),
+                      choices = c("minimal", "classic", "bw", "light", "void"),
+                      selected = "minimal", width = "100%"),
+          sliderInput("global_plot_base_size", i18n$t("Taille police"),
+                      min = 9, max = 18, value = 12, step = 1, width = "100%"),
+          selectInput("global_plot_legend_pos", i18n$t("Position légende"),
+                      choices = c("right", "bottom", "top", "none"),
+                      selected = "right", width = "100%"),
+          actionButton("apply_global_plot_params", i18n$t("Appliquer aux graphiques"),
+                       class = "btn-primary btn-sm w-100 mt-1")
+        ),
+        tags$script(HTML("
+          (function(){
+            var pip = document.getElementById('global_palette_pip');
+            if (!pip) return;
+            pip.querySelectorAll('.pip-tab-btn').forEach(function(btn){
+              btn.addEventListener('click', function(){
+                pip.querySelectorAll('.pip-tab-btn').forEach(function(b){ b.classList.remove('active'); });
+                pip.querySelectorAll('.pip-tab-pane').forEach(function(p){ p.style.display = 'none'; });
+                btn.classList.add('active');
+                var tgt = document.getElementById(btn.getAttribute('data-target'));
+                if (tgt) tgt.style.display = 'block';
+              });
+            });
+            window.__tsPopoutPalette = async function() {
+              if (!('documentPictureInPicture' in window)) {
+                alert('Document Picture-in-Picture requires Chrome/Edge 116+.');
+                return;
+              }
+              try {
+                var pipWin = await window.documentPictureInPicture.requestWindow({ width: 380, height: 560 });
+                document.querySelectorAll('link[rel=\"stylesheet\"], style').forEach(function(node){
+                  pipWin.document.head.appendChild(node.cloneNode(true));
+                });
+                var parentNode = pip.parentNode;
+                pip.style.position = 'static';
+                pip.style.width = '100%';
+                pip.style.maxHeight = 'none';
+                pip.style.display = 'block';
+                pipWin.document.body.style.margin = '0';
+                pipWin.document.body.appendChild(pip);
+                pipWin.addEventListener('pagehide', function(){
+                  pip.style.position = 'fixed';
+                  pip.style.bottom = '18px';
+                  pip.style.right = '18px';
+                  pip.style.width = '345px';
+                  pip.style.maxHeight = '80vh';
+                  if (parentNode) parentNode.appendChild(pip);
+                });
+              } catch(e) { console.warn('PiP popout failed:', e); }
+            };
+          })();
+        "))
       ),
       tags$script(HTML("
         (function(){
@@ -2443,10 +2520,24 @@ server <- function(input, output, session) {
     if (!is.null(global_data$bulk_shared_rv)) {
       global_data$bulk_shared_rv$bulk_palette <- pal
     }
+    if (!is.null(global_data$spatial_shared_rv)) {
+      global_data$spatial_shared_rv$color_palette <- pal
+    }
     try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "spatial-viz-color_palette", selected = pal), silent = TRUE)
     showNotification(sprintf(.tr("🎨 Palette appliquée : %s"), pal), type = "message", duration = 3)
+  })
+
+  observeEvent(input$apply_global_plot_params, {
+    p_params <- list(
+      theme = input$global_plot_theme %||% "minimal",
+      base_size = as.numeric(input$global_plot_base_size %||% 12),
+      legend_pos = input$global_plot_legend_pos %||% "right"
+    )
+    global_data$plot_params <- p_params
+    options(TS_GLOBAL_PLOT_PARAMS = p_params)
+    showNotification(.tr("Paramètres graphiques appliqués."), type = "message", duration = 3)
   })
 
   observeEvent(input$pip_import_palette_btn, {
@@ -2511,6 +2602,7 @@ server <- function(input, output, session) {
     global_data$global_palette <- choice_id
     if (!is.null(global_data$sc_shared)) state_set(global_data$sc_shared, "sc_palette", choice_id)
     if (!is.null(global_data$bulk_shared_rv)) global_data$bulk_shared_rv$bulk_palette <- choice_id
+    if (!is.null(global_data$spatial_shared_rv)) global_data$spatial_shared_rv$color_palette <- choice_id
     try(updateSelectInput(session, "global_palette_select", choices = ch, selected = choice_id), silent = TRUE)
     try(updateSelectInput(session, "sc-viz-sc_palette", choices = ch, selected = choice_id), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", choices = ch, selected = choice_id), silent = TRUE)

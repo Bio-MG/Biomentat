@@ -676,7 +676,7 @@ run_markers <- function(input, global_data, shared_rv, session) {
 # feature par feature ; patchwork (déjà requis par Seurat, global.R:73)
 # réassemble en une ligne de 3. Une feature absente du meta.data est ignorée
 # au lieu de faire échouer le rendu.
-.sc_qc_violin_plot <- function(obj, applied) {
+.sc_qc_violin_plot <- function(obj, applied, palette = "default", manual_colors = NULL) {
   feats <- intersect(c("nFeature_RNA", "nCount_RNA", "percent.mt"),
                      colnames(obj@meta.data))
   if (!length(feats)) {
@@ -687,8 +687,13 @@ run_markers <- function(input, global_data, shared_rv, session) {
       ggplot2::theme_void())
   }
   lines <- .sc_qc_threshold_lines(applied)
+  cols_vec <- NULL
+  if (!identical(palette %||% "default", "default") && exists("sc_discrete_colors", mode = "function")) {
+    id_lvls <- levels(factor(SeuratObject::Idents(obj)))
+    cols_vec <- sc_discrete_colors(id_lvls, palette = palette, manual_colors = manual_colors)
+  }
   plots <- lapply(feats, function(f) {
-    p <- Seurat::VlnPlot(obj, features = f, pt.size = 0)
+    p <- Seurat::VlnPlot(obj, features = f, pt.size = 0, cols = cols_vec)
     if (!is.null(lines)) {
       lf <- lines[lines$feature == f, , drop = FALSE]
       if (nrow(lf)) {
@@ -1755,7 +1760,9 @@ mod_sc_server <- function(id, global_data) {
 
     output$plot_qc <- renderPlot({
       req(global_data$sc_obj)
-      .sc_qc_violin_plot(global_data$sc_obj, qc_applied_rv())
+      pal <- state_get(shared_rv, "sc_palette") %||% global_data$global_palette %||% "default"
+      man <- state_get(shared_rv, "sc_manual_colors")
+      .sc_qc_violin_plot(global_data$sc_obj, qc_applied_rv(), palette = pal, manual_colors = man)
     })
 
     output$qc_threshold_recall <- renderUI({

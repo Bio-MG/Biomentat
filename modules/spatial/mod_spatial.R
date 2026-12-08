@@ -359,6 +359,7 @@ mod_spatial_server <- function(id, global_data) {
       manual_gradient = list(low = "#2166AC", mid = "white", high = "#B2182B"),
       manual_discrete = list()   # list(cluster=c(...), niche=c(...), celltype=c(...), dataset=c(...))
     )
+    global_data$spatial_shared_rv <- shared_rv
 
     # ── v10 (backlog court-terme #2): per-dataset result cache, backed by
     # global_data$spatial_results_cache (see v10 changelog above).

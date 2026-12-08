@@ -15832,6 +15832,38 @@
     {
       "fr": "🎨 Palette importée et appliquée : %s",
       "en": "🎨 Palette imported and applied: %s"
+    },
+    {
+      "fr": "🎨 Palettes",
+      "en": "🎨 Palettes"
+    },
+    {
+      "fr": "📥 Importer",
+      "en": "📥 Import"
+    },
+    {
+      "fr": "⚙️ Plots",
+      "en": "⚙️ Plots"
+    },
+    {
+      "fr": "Thème ggplot",
+      "en": "ggplot Theme"
+    },
+    {
+      "fr": "Taille police",
+      "en": "Font size"
+    },
+    {
+      "fr": "Position légende",
+      "en": "Legend position"
+    },
+    {
+      "fr": "Appliquer aux graphiques",
+      "en": "Apply to plots"
+    },
+    {
+      "fr": "Paramètres graphiques appliqués.",
+      "en": "Plot parameters applied."
     }
   ]
 }

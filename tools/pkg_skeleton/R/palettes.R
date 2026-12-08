@@ -650,19 +650,62 @@ ts_clip_quantile_limits <- function(x, probs = c(0.01, 0.99)) {
 # External Palette & Catalogue Importer (PK-4 / §7.3-7.4)
 # ---------------------------------------------------------------------------
 
-#' Parse hex color strings from raw text, Coolors URLs, or JSON
+#' Fetch palette hex codes from a GitHub or raw HTTP(S) URL
 #'
-#' @param text Character scalar containing hex codes, a `coolors.co/...` URL,
-#'   or a JSON array/object of hex codes.
+#' @param url HTTP(S) URL (auto-converts `github.com/.../blob/...` to `raw.githubusercontent.com`).
+#' @return Named list of validated `#RRGGBB` character vectors.
+ts_fetch_url_palette <- function(url) {
+  if (!is.character(url) || length(url) != 1L || !grepl("^https?://", url, ignore.case = TRUE)) {
+    stop(errorCondition("URL HTTP(S) valide requise.", class = "pathway_error"))
+  }
+  raw_url <- trimws(url)
+  if (grepl("^https?://github\\.com/[^/]+/[^/]+/blob/", raw_url, ignore.case = TRUE)) {
+    raw_url <- sub("^https?://github\\.com/([^/]+/[^/]+)/blob/", "https://raw.githubusercontent.com/\\1/", raw_url, ignore.case = TRUE)
+  }
+  old_to <- getOption("timeout")
+  options(timeout = 8)
+  on.exit(options(timeout = old_to), add = TRUE)
+  lines <- tryCatch({
+    con <- base::url(raw_url, open = "r")
+    on.exit(try(close(con), silent = TRUE), add = TRUE)
+    readLines(con, warn = FALSE, encoding = "UTF-8")
+  }, error = function(e) {
+    stop(errorCondition(sprintf("Impossible de lire l'URL (%s) : %s", raw_url, conditionMessage(e)), class = "pathway_error"))
+  })
+  body <- paste(lines, collapse = "\n")
+  if (!nzchar(trimws(body))) {
+    stop(errorCondition("Contenu vide reçu depuis l'URL.", class = "pathway_error"))
+  }
+  ts_parse_hex_palette(body)
+}
+
+#' Parse hex color strings from raw text, R console output, Coolors/GitHub URLs, or JSON
+#'
+#' @param text Character scalar containing hex codes, R vectors (`## [1] "#cd3122" ...`),
+#'   a `coolors.co/...` or GitHub URL, or a JSON array/object of hex codes.
 #' @return Named list of validated `#RRGGBB` character vectors.
 ts_parse_hex_palette <- function(text) {
   if (!is.character(text) || length(text) != 1L || !nzchar(trimws(text))) {
     stop(errorCondition("Entrée palette vide.", class = "pathway_error"))
   }
   txt <- trimws(text)
+  if (grepl("coolors\\.co/", txt, ignore.case = TRUE)) {
+    slug <- sub("^.*coolors\\.co/(?:palette/)?", "", txt, ignore.case = TRUE)
+    slug <- sub("[?#].*$", "", slug)
+    parts <- unlist(strsplit(slug, "-", fixed = TRUE))
+    parts <- toupper(trimws(parts))
+    parts <- parts[grepl("^[0-9A-F]{6}$", parts)]
+    if (length(parts) >= 2L) return(list(Imported = paste0("#", parts)))
+  }
+  if (grepl("^https?://", txt, ignore.case = TRUE)) {
+    return(ts_fetch_url_palette(txt))
+  }
   if (grepl("^\\s*[\\{\\[]", txt)) {
     parsed <- tryCatch(jsonlite::fromJSON(txt, simplifyVector = TRUE), error = function(e) NULL)
     if (is.list(parsed) && !is.null(names(parsed))) {
+      if (!is.null(parsed$palettes) && is.list(parsed$palettes)) {
+        parsed <- parsed$palettes
+      }
       out <- list()
       for (nm in names(parsed)) {
         hx <- toupper(as.character(unlist(parsed[[nm]])))
@@ -678,19 +721,19 @@ ts_parse_hex_palette <- function(text) {
       if (length(hx) >= 2L) return(list(Imported = substr(hx, 1L, 7L)))
     }
   }
-  if (grepl("coolors\\.co/", txt, ignore.case = TRUE)) {
-    slug <- sub("^.*coolors\\.co/(?:palette/)?", "", txt, ignore.case = TRUE)
-    slug <- sub("[?#].*$", "", slug)
-    parts <- unlist(strsplit(slug, "-", fixed = TRUE))
-    parts <- toupper(trimws(parts))
-    parts <- parts[grepl("^[0-9A-F]{6}$", parts)]
-    if (length(parts) >= 2L) return(list(Imported = paste0("#", parts)))
-  }
-  tokens <- unlist(strsplit(txt, "[,;[:space:]]+"))
+  # Strip R console prefixes (## [1]), c(...), and quotes
+  cleaned <- gsub("##\\s*\\[[0-9]+\\]|\\[[0-9]+\\]|\\bc\\s*\\(|\\)", " ", txt)
+  cleaned <- gsub("[\"']", " ", cleaned)
+  tokens <- unlist(strsplit(cleaned, "[,;[:space:]]+"))
   tokens <- toupper(trimws(tokens))
   tokens <- tokens[nzchar(tokens)]
   tokens <- ifelse(grepl("^[0-9A-F]{6}$", tokens), paste0("#", tokens), tokens)
   hex <- tokens[grepl("^#[0-9A-F]{6}([0-9A-F]{2})?$", tokens)]
+  if (length(hex) < 2L) {
+    # Fallback regex scan across arbitrary R/text/HTML/GitHub file bodies
+    m <- regmatches(txt, gregexpr("#[0-9A-Fa-f]{6}", txt))[[1L]]
+    hex <- unique(toupper(m))
+  }
   if (length(hex) < 2L) {
     stop(errorCondition("Au moins 2 codes hex valides (#RRGGBB) sont requis.", class = "pathway_error"))
   }
