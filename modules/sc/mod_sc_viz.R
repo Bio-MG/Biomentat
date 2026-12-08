@@ -1080,6 +1080,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
 
     # ── Static render (heatmap / stacked_violin / D1 scattermore raster) ─────
     output$plot_static <- renderPlot({
+      global_data$plot_params  # refresh on Apply global plot params
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
       type <- input$viz_type

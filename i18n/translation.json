@@ -16012,6 +16012,10 @@
     {
       "fr": "Fond histologique H&E",
       "en": "H&E histology background"
+    },
+    {
+      "fr": "Non significatif",
+      "en": "Not significant"
     }
   ]
 }

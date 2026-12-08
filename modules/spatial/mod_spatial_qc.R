@@ -464,8 +464,7 @@ mod_spatial_qc_ui <- function(id) {
                 )),
 
       nav_panel(i18n$t("Hotspots locaux (Getis-Ord Gi*)"), value = "hotspots",
-                div(class = "alert alert-light small mb-2",
-                    i18n$t("Rouge = hotspot (voisinage significativement élevé, p < 0.05) ; bleu = coldspot ; gris = non significatif.")),
+                uiOutput(ns("hotspot_legend_ui")),
                 # SLICE 3 (2026-09-29) — RESPONSIVE, scoped to THIS grid only.
                 # WHY a stylesheet rule and not a bslib argument: `col_widths` sets spans
                 # inside the 12-track template and cannot express "stack below N", and
@@ -1063,8 +1062,29 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
                  hot = n_hot, cold = n_cold, total = nrow(shared_rv$hotspot_result)))
     })
 
+    output$hotspot_legend_ui <- renderUI({
+      global_data$language
+      hs_cols <- spatial_hotspot_colors(shared_rv)
+      c_hot  <- unname(hs_cols["Hotspot (chaud)"] %||% "#D73027")
+      c_cold <- unname(hs_cols["Coldspot (froid)"] %||% "#4575B4")
+      c_ns   <- unname(hs_cols["NS"] %||% "#CCCCCC")
+      .dot <- function(col) {
+        tags$span(style = sprintf(
+          "display:inline-block;width:10px;height:10px;border-radius:50%%;background:%s;margin-right:4px;vertical-align:middle;",
+          col
+        ))
+      }
+      div(
+        class = "alert alert-light small mb-2 d-flex flex-wrap align-items-center gap-3",
+        tags$span(.dot(c_hot), tags$strong(.tr("Hotspot (chaud)")), " (p < 0.05)"),
+        tags$span(.dot(c_cold), tags$strong(.tr("Coldspot (froid)")), " (p < 0.05)"),
+        tags$span(.dot(c_ns), .tr("Non significatif"))
+      )
+    })
+
     output$hotspot_map <- renderPlot({
       global_data$language  # re-render on language switch
+      global_data$plot_params  # refresh on Apply global plot params
       req(shared_rv$hotspot_result)
       hs_cols <- spatial_hotspot_colors(shared_rv)
       df <- shared_rv$hotspot_result
@@ -1088,6 +1108,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
 
     output$hotspot_hist <- renderPlot({
       global_data$language  # re-render on language switch
+      global_data$plot_params  # refresh on Apply global plot params
       req(shared_rv$hotspot_result)
       
       df <- shared_rv$hotspot_result

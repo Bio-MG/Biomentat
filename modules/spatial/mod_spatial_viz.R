@@ -551,7 +551,7 @@ mod_spatial_viz_ui <- function(id) {
               ),
               div(
                 id = ns("curtain_plot_b_wrap"),
-                style = "position:absolute; inset:0; z-index:2; pointer-events:none; clip-path:inset(0 0 0 50%);",
+                style = "position:absolute; inset:0; z-index:2; clip-path:inset(0 0 0 50%);",
                 plotly::plotlyOutput(ns("curtain_plot_b"), height = "100%")
               ),
               div(
@@ -589,8 +589,43 @@ mod_spatial_viz_ui <- function(id) {
                 var handleId = '%s';
                 var sliderId = '%s';
                 var axisId = '%s';
+                var plotAId = '%s';
+                var plotBId = '%s';
                 var pct = 50;
                 var dragging = false;
+                var syncingZoom = false;
+
+                function bindZoomSync(srcId, dstId) {
+                  var src = document.getElementById(srcId);
+                  if (!src || typeof src.on !== 'function' || src.dataset.bk66ZoomBound) return;
+                  src.dataset.bk66ZoomBound = '1';
+                  src.on('plotly_relayout', function(ev) {
+                    if (syncingZoom || !ev || !window.Plotly) return;
+                    var dst = document.getElementById(dstId);
+                    if (!dst || !dst.layout) return;
+                    var upd = {};
+                    var keys = ['xaxis.range[0]', 'xaxis.range[1]', 'yaxis.range[0]', 'yaxis.range[1]',
+                                'xaxis.autorange', 'yaxis.autorange', 'xaxis.range', 'yaxis.range'];
+                    var has = false;
+                    for (var i = 0; i < keys.length; i++) {
+                      var k = keys[i];
+                      if (Object.prototype.hasOwnProperty.call(ev, k)) {
+                        upd[k] = ev[k];
+                        has = true;
+                      }
+                    }
+                    if (!has) return;
+                    syncingZoom = true;
+                    Promise.resolve(Plotly.relayout(dst, upd)).finally(function() {
+                      syncingZoom = false;
+                    });
+                  });
+                }
+
+                function ensureZoomSync() {
+                  bindZoomSync(plotAId, plotBId);
+                  bindZoomSync(plotBId, plotAId);
+                }
 
                 function getAxis() {
                   var el = document.getElementById(axisId);
@@ -675,6 +710,7 @@ mod_spatial_viz_ui <- function(id) {
                     });
                   }
                   applyWipe(pct);
+                  ensureZoomSync();
                 }
 
                 if (document.readyState === 'loading') {
@@ -682,13 +718,19 @@ mod_spatial_viz_ui <- function(id) {
                 } else {
                   initCurtain();
                 }
+                document.addEventListener('shiny:value', function(e) {
+                  if (e && (e.target.id === plotAId || e.target.id === plotBId)) {
+                    setTimeout(ensureZoomSync, 40);
+                  }
+                });
                 document.addEventListener('shown.bs.tab', function() {
                   setTimeout(function() {
                     initCurtain();
                     applyWipe(pct);
+                    ensureZoomSync();
                     if (window.Plotly) {
-                      var pa = document.getElementById('%s');
-                      var pb = document.getElementById('%s');
+                      var pa = document.getElementById(plotAId);
+                      var pb = document.getElementById(plotBId);
                       if (pa && pa.data) Plotly.Plots.resize(pa);
                       if (pb && pb.data) Plotly.Plots.resize(pb);
                     }
@@ -1916,6 +1958,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     # --------------------------------------------------------------------------
     
     static_export_plot <- reactive({
+      global_data$plot_params  # refresh on Apply global plot params
       req(isTRUE(input$show_static_export_preview))
       
       df <- plot_df()

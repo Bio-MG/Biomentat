@@ -39,7 +39,22 @@
   plasma         = c("#0D0887", "#5302A3", "#8B0AA5", "#B83289",
                      "#DB5C68", "#F48849", "#FEBD2A", "#F0F921"),
   cividis        = c("#00204D", "#253E6C", "#575C6D", "#7D7C78",
-                     "#A69D75", "#D2C060", "#FFEA46")
+                     "#A69D75", "#D2C060", "#FFEA46"),
+  magma          = c("#000004", "#2C115F", "#721F81", "#B73779",
+                     "#F1605D", "#FEAF77", "#FCFDBF"),
+  inferno        = c("#000004", "#320A5E", "#781C6D", "#BB3754",
+                     "#ED6925", "#FCB519", "#FCFFA4"),
+  turbo          = c("#30123B", "#4662D7", "#36AAF9", "#1AE4B6",
+                     "#72FE5E", "#C8EF34", "#FABA39", "#F66B19",
+                     "#CA2A04", "#7A0403"),
+  rdbu           = c("#2166AC", "#67A9CF", "#D1E5F0", "#F7F7F7",
+                     "#FDDBC7", "#EF8A62", "#B2182B"),
+  spectral       = c("#5E4FA2", "#3288BD", "#66C2A5", "#ABDDA4",
+                     "#E6F598", "#FEE08B", "#FDAE61", "#F46D43", "#D53E4F"),
+  ylorrd         = c("#FFFFB2", "#FED976", "#FEB24C", "#FD8D3C",
+                     "#FC4E2A", "#E31A1C", "#B10026"),
+  blues          = c("#F7FBFF", "#DEEBF7", "#C6DBEF", "#9ECAE1",
+                     "#6BAED6", "#4292C6", "#2171B5", "#084594")
 )
 
 .ts_expand_pal <- function(cols, n) {
@@ -48,15 +63,23 @@
 }
 
 ts_palette_choices <- function(tr = function(x) x, include_manual = TRUE) {
-  ids <- c("default", "okabeito", "viridis", "plasma", "cividis", "set2",
-           "npg", "nejm", "lancet", "aaas", "jama", "jco",
+  ids <- c("default", "okabeito", "viridis", "plasma", "magma", "inferno",
+           "cividis", "turbo", "rdbu", "spectral", "ylorrd", "blues",
+           "set2", "npg", "nejm", "lancet", "aaas", "jama", "jco",
            "salmon_coral", "wes_zissou", "wes_darjeeling")
   lbls <- c(
     tr("Défaut (Seurat/ggplot)"),
     tr("Okabe-Ito (daltonien)"),
     "Viridis",
     tr("Plasma (daltonien)"),
+    "Magma",
+    "Inferno",
     tr("Cividis (daltonien)"),
+    "Turbo",
+    "RdBu (Divergent)",
+    "Spectral",
+    "YlOrRd (Chaleur)",
+    "Blues (Séquentiel)",
     "Set2 (ColorBrewer)",
     "Nature (NPG)",
     "NEJM",
@@ -196,9 +219,16 @@ sc_continuous_scale <- function(palette = "default", aesthetic = "color", gradie
     return(fn_g(low = gradient$low %||% "#2166AC", high = gradient$high %||% "#B2182B",
                limits = limits, na.value = na.value))
 
+  if ((palette %||% "default") %in% c("rdbu", "spectral", "ylorrd", "blues", "turbo")) {
+    cols <- .ts_extra_palettes[[palette]]
+    fn_gn <- if (aesthetic == "color") ggplot2::scale_color_gradientn else ggplot2::scale_fill_gradientn
+    return(fn_gn(colours = cols, limits = limits, na.value = na.value))
+  }
+
   opt <- switch(palette %||% "default",
-    okabeito = "plasma", viridis = "plasma", plasma = "plasma",
-    cividis = "cividis", set2 = "viridis", "viridis")
+    okabeito = "plasma", viridis = "viridis", plasma = "plasma",
+    magma = "magma", inferno = "inferno", cividis = "cividis",
+    turbo = "turbo", set2 = "viridis", "viridis")
   fn_v(option = opt, limits = limits, na.value = na.value)
 }
 
