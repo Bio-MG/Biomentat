@@ -2401,14 +2401,24 @@ server <- function(input, output, session) {
     )
   })
 
+  .pip_all_palette_choices <- function(pks = global_data$packs %||% list()) {
+    base_ch <- ts_palette_choices(.tr_plain, include_manual = TRUE)
+    if (exists("packs_palette_choices", mode = "function")) {
+      pk <- packs_palette_choices(pks)
+      if (length(pk) > 0L) {
+        pk_select <- stats::setNames(names(pk), unname(pk))
+        return(c(base_ch, pk_select))
+      }
+    }
+    base_ch
+  }
+
   observe({
     pks <- global_data$packs %||% list()
-    if (exists("packs_palette_choices", mode = "function")) {
-      ch <- c(ts_palette_choices(.tr_plain, include_manual = TRUE), packs_palette_choices(pks))
-      try(updateSelectInput(session, "global_palette_select",
-                            choices = ch,
-                            selected = isolate(input$global_palette_select) %||% "default"), silent = TRUE)
-    }
+    ch <- .pip_all_palette_choices(pks)
+    try(updateSelectInput(session, "global_palette_select",
+                          choices = ch,
+                          selected = isolate(input$global_palette_select) %||% "default"), silent = TRUE)
   })
 
   observeEvent(input$apply_global_palette, {
@@ -2497,8 +2507,7 @@ server <- function(input, output, session) {
     }
     pack_slug <- basename(dirname(m_path))
     choice_id <- paste0(pack_slug, "::", names(res_obj$palettes)[1L])
-    ch <- c(ts_palette_choices(.tr_plain, include_manual = TRUE),
-            packs_palette_choices(global_data$packs %||% list()))
+    ch <- .pip_all_palette_choices(global_data$packs %||% list())
     global_data$global_palette <- choice_id
     if (!is.null(global_data$sc_shared)) state_set(global_data$sc_shared, "sc_palette", choice_id)
     if (!is.null(global_data$bulk_shared_rv)) global_data$bulk_shared_rv$bulk_palette <- choice_id
