@@ -16048,6 +16048,22 @@
     {
       "fr": "Couleurs sémantiques (+ / - / NS)",
       "en": "Semantic colors (+ / - / NS)"
+    },
+    {
+      "fr": "✏️ Manuel",
+      "en": "✏️ Manual"
+    },
+    {
+      "fr": "⇄ Inverser",
+      "en": "⇄ Reverse"
+    },
+    {
+      "fr": "🔀 Mélanger",
+      "en": "🔀 Shuffle"
+    },
+    {
+      "fr": "📋 Copier R",
+      "en": "📋 Copy R"
     }
   ]
 }

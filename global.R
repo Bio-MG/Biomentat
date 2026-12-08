@@ -310,7 +310,7 @@ has_arrow        <- FALSE
 #     translator `global_data$i18n` (created in app.R via
 #     .new_session_i18n()) so concurrent users never share language state.
 I18N_AVAILABLE        <- requireNamespace("shiny.i18n", quietly = TRUE)
-I18N_DEFAULT_LANG     <- "fr"
+I18N_DEFAULT_LANG     <- "en"
 I18N_TRANSLATION_FILE <- file.path("i18n", "translation.json")
 
 if (I18N_AVAILABLE) {
@@ -530,7 +530,7 @@ updateSelectizeInput <- function(session, inputId, label = NULL,
 
 #' Plain-scalar translation for UI BUILD TIME, non-HTML contexts ONLY:
 #' setNames()/choices vectors, plot labels, anything requiring length-1 text.
-#' Returns the DEFAULT language (fr) at build time; live switching for these
+#' Returns the DEFAULT language (en) at build time; live switching for these
 #' elements is done SERVER-SIDE via update*Input() on language change —
 #' they are deliberately invisible to the client-side JS shim.
 .tr_plain <- function(key) {

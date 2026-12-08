@@ -663,7 +663,7 @@ ui_static <- page_navbar(
       # UTF-8 propre, insensible au mode de parse.
       .lang_fr <- paste0("Fran", intToUtf8(0xE7), "ais")  # « Français »
       selectInput("selected_lang", label = i18n$t("Langue"),
-                  choices = setNames(c("fr", "en"), c(.lang_fr, "English")),
+                  choices = setNames(c("en", "fr"), c("English", .lang_fr)),
                   selected = I18N_DEFAULT_LANG, width = "100%")
     } else NULL,
 
@@ -1010,18 +1010,18 @@ ui_static <- page_navbar(
           ),
           div(
             class = "d-flex gap-1 mt-2",
-            actionButton("pip_edit_manual_btn", "✏️ Manuel",
+            actionButton("pip_edit_manual_btn", i18n$t("✏️ Manuel"),
                          title = i18n$t("Éditer cette palette en mode manuel"),
                          class = "btn btn-outline-primary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
-            actionButton("pip_reverse_btn", "⇄ Inverser", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
-            actionButton("pip_shuffle_btn", "🔀 Mélanger", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
+            actionButton("pip_reverse_btn", i18n$t("⇄ Inverser"), class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
+            actionButton("pip_shuffle_btn", i18n$t("🔀 Mélanger"), class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
             tags$button(
               type = "button",
               id = "pip_copy_r_btn",
               class = "btn btn-outline-secondary btn-sm flex-fill py-0",
               style = "font-size:0.75rem;",
               onclick = "if(window.__tsCopyPaletteR){window.__tsCopyPaletteR(this);}",
-              "📋 Copier R"
+              i18n$t("📋 Copier R")
             )
           ),
           conditionalPanel(
@@ -1063,7 +1063,7 @@ ui_static <- page_navbar(
                 class = "d-flex gap-1 mt-2 pt-2 border-top align-items-center",
                 div(class = "flex-fill",
                     textInput("pip_save_pal_name", NULL,
-                              placeholder = i18n$t("Nom de la palette..."), width = "100%")),
+                              placeholder = .tr_plain("Nom de la palette..."), width = "100%")),
                 actionButton("pip_save_pal_btn", "💾",
                              title = i18n$t("Sauvegarder cette palette"),
                              class = "btn btn-outline-primary btn-sm",
@@ -1468,6 +1468,27 @@ ui_static <- page_navbar(
                 return s.length < 2 ? '0' + s : s;
               }).join('');
               if (window.Shiny) Shiny.setInputValue('pip_wheel_hex', hex, {priority: 'event'});
+            });
+          }
+          if (window.Shiny && !window.__tsPipSyncReg) {
+            window.__tsPipSyncReg = true;
+            Shiny.addCustomMessageHandler('ts_pip_sync_inputs', function(msg) {
+              if (!msg || !window.Shiny) return;
+              if (Array.isArray(msg.hex)) {
+                msg.hex.forEach(function(hx, idx) {
+                  Shiny.setInputValue('pip_hex_' + (idx + 1), hx, {priority: 'event'});
+                });
+              }
+              if (msg.grad) {
+                if (msg.grad.low)  Shiny.setInputValue('pip_grad_low',  msg.grad.low,  {priority: 'event'});
+                if (msg.grad.mid)  Shiny.setInputValue('pip_grad_mid',  msg.grad.mid,  {priority: 'event'});
+                if (msg.grad.high) Shiny.setInputValue('pip_grad_high', msg.grad.high, {priority: 'event'});
+              }
+              if (msg.roles) {
+                if (msg.roles.up)   Shiny.setInputValue('pip_role_up',   msg.roles.up,   {priority: 'event'});
+                if (msg.roles.down) Shiny.setInputValue('pip_role_down', msg.roles.down, {priority: 'event'});
+                if (msg.roles.ns)   Shiny.setInputValue('pip_role_ns',   msg.roles.ns,   {priority: 'event'});
+              }
             });
           }
         })();
@@ -2175,6 +2196,7 @@ server <- function(input, output, session) {
     updateActionButton(session, "apply_ram_settings", label = .tr_s("Appliquer"))
     # downloadButton has no update*; label flips via JS shim (i18n$t at UI build)
     updateActionButton(session, "help_btn", label = .tr_s("📖 Guide / Aide"))
+    updateTextInput(session, "pip_save_pal_name", placeholder = .tr_s("Nom de la palette..."))
   }, ignoreInit = TRUE)
   
   
@@ -2919,6 +2941,11 @@ server <- function(input, output, session) {
     cur_grad  <- grad  %||% pip_manual_grad_rv()
     cur_roles <- roles %||% pip_manual_roles_rv()
     updateSelectInput(session, "global_palette_select", selected = "manual")
+    try(session$sendCustomMessage("ts_pip_sync_inputs", list(
+      hex   = unname(as.list(cols)),
+      grad  = cur_grad,
+      roles = as.list(cur_roles)
+    )), silent = TRUE)
     .pip_sync_targets("manual", manual_vec = cols, manual_grad = cur_grad, manual_roles = cur_roles)
   }
 
@@ -2956,14 +2983,24 @@ server <- function(input, output, session) {
       class = "d-flex flex-column gap-1",
       lapply(seq_along(cols), function(i) {
         cid <- paste0("pip_hex_", i)
-        cur <- isolate(input[[cid]]) %||% cols[i]
+        cur <- cols[i]
+        js_sync <- sprintf(
+          "var t=document.getElementById('%s'); if(t){t.value=this.value;} Shiny.setInputValue('%s', this.value, {priority:'event'});",
+          cid, cid
+        )
+        js_txt <- sprintf(
+          "var c=document.getElementById('%s_picker'); if(c && /^#[0-9A-Fa-f]{6}$/.test(this.value)){c.value=this.value;} Shiny.setInputValue('%s', this.value, {priority:'event'});",
+          cid, cid
+        )
         div(
           class = "d-flex align-items-center gap-2",
           tags$input(
+            id = paste0(cid, "_picker"),
             type = "color",
             value = cur,
             style = "width:28px;height:24px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            onchange = sprintf("var t=document.getElementById('%s'); if(t){t.value=this.value; Shiny.setInputValue('%s', this.value);}", cid, cid)
+            oninput = js_sync,
+            onchange = js_sync
           ),
           tags$input(
             id = cid,
@@ -2971,7 +3008,7 @@ server <- function(input, output, session) {
             class = "form-control form-control-sm",
             value = cur,
             style = "font-family:monospace;font-size:0.78rem;height:24px;",
-            onchange = sprintf("Shiny.setInputValue('%s', this.value);", cid)
+            onchange = js_txt
           )
         )
       })
@@ -3020,18 +3057,40 @@ server <- function(input, output, session) {
   })
 
   output$pip_manual_grad_ui <- renderUI({
-    gr <- pip_manual_grad_rv()
-    lo  <- isolate(input$pip_grad_low)  %||% gr$low  %||% "#2166AC"
-    mid <- isolate(input$pip_grad_mid)  %||% gr$mid  %||% "#FFFFFF"
-    hi  <- isolate(input$pip_grad_high) %||% gr$high %||% "#B2182B"
+    gr  <- pip_manual_grad_rv()
+    lo  <- gr$low  %||% "#2166AC"
+    mid <- gr$mid  %||% "#FFFFFF"
+    hi  <- gr$high %||% "#B2182B"
     .gp <- function(id, val, lbl) {
-      div(class = "d-flex align-items-center gap-1",
+      js_pick <- sprintf(
+        "var t=document.getElementById('%s_txt'); if(t){t.value=this.value;} Shiny.setInputValue('%s', this.value, {priority:'event'});",
+        id, id
+      )
+      js_txt <- sprintf(
+        "var c=document.getElementById('%s_picker'); if(c && /^#[0-9A-Fa-f]{6}$/.test(this.value)){c.value=this.value;} Shiny.setInputValue('%s', this.value, {priority:'event'});",
+        id, id
+      )
+      div(
+        class = "d-flex flex-column align-items-center gap-1",
+        div(
+          class = "d-flex align-items-center gap-1",
           tags$input(
+            id = paste0(id, "_picker"),
             type = "color", value = val,
             style = "width:24px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            onchange = sprintf("Shiny.setInputValue('%s', this.value, {priority:'event'});", id)
+            oninput = js_pick,
+            onchange = js_pick
           ),
           span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
+        ),
+        tags$input(
+          id = paste0(id, "_txt"),
+          type = "text",
+          class = "form-control form-control-sm",
+          value = val,
+          style = "width:66px;font-family:monospace;font-size:0.68rem;height:20px;padding:1px 3px;",
+          onchange = js_txt
+        )
       )
     }
     div(
@@ -3046,15 +3105,18 @@ server <- function(input, output, session) {
 
   output$pip_manual_roles_ui <- renderUI({
     rl <- pip_manual_roles_rv()
-    v_up <- isolate(input$pip_role_up)   %||% rl[["up"]]   %||% "#D73027"
-    v_dn <- isolate(input$pip_role_down) %||% rl[["down"]] %||% "#4575B4"
-    v_ns <- isolate(input$pip_role_ns)   %||% rl[["ns"]]   %||% "#BDC3C7"
+    v_up <- rl[["up"]]   %||% "#D73027"
+    v_dn <- rl[["down"]] %||% "#4575B4"
+    v_ns <- rl[["ns"]]   %||% "#BDC3C7"
     .rp <- function(id, val, lbl) {
+      js_pick <- sprintf("Shiny.setInputValue('%s', this.value, {priority:'event'});", id)
       div(class = "d-flex align-items-center gap-1",
           tags$input(
+            id = paste0(id, "_picker"),
             type = "color", value = val,
             style = "width:22px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            onchange = sprintf("Shiny.setInputValue('%s', this.value, {priority:'event'});", id)
+            oninput = js_pick,
+            onchange = js_pick
           ),
           span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
       )

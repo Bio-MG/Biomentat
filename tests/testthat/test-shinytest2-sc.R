@@ -9,17 +9,15 @@
 test_that("Single-Cell domain: app boots, tab navigates, no Shiny error", {
   app <- new_app_driver("sc_smoke")
   on.exit(app$stop(), add = TRUE)
-  # NB : les libellés de nav sont FR par défaut (I18N_DEFAULT_LANG="fr",
-  # app.R "Analyse Single-Cell") — les fragments anglophones d'origine ne
-  # matchaient AUCUN onglet (tests nés rouges, cf. run_check 2026-09-01).
-  click_nav_by_text(app, "Analyse Single-Cell")
+  # Default EN label (I18N_DEFAULT_LANG="en", app.R "Single-Cell Analysis").
+  click_nav_by_text(app, "Single-Cell Analysis")
   assert_no_shiny_error(app)
 })
 
 test_that("Single-Cell domain: expected namespaced inputs exist", {
   app <- new_app_driver("sc_ids")
   on.exit(app$stop(), add = TRUE)
-  click_nav_by_text(app, "Analyse Single-Cell")
+  click_nav_by_text(app, "Single-Cell Analysis")
 
   # NB : get_values() complet (outputs inclus) fait planter l'endpoint de
   # test Shiny (500 "lexical error ... shiny.silent.error") sur cet onglet
