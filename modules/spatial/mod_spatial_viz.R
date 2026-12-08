@@ -1967,14 +1967,16 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           c(input$fixed_scale_min, input$fixed_scale_max)
         } else NULL
 
-        if (identical(shared_rv$color_palette %||% input$color_palette %||% "default", "manual")) {
-          p + ggplot2::scale_color_gradient(
-            low = input$grad_low %||% "#2166AC", high = input$grad_high %||% "#B2182B",
-            limits = limits, na.value = "#CCCCCC"
-          )
-        } else if (exists("spatial_continuous_scale", mode = "function")) {
+        if (exists("spatial_continuous_scale", mode = "function")) {
           p + spatial_continuous_scale(shared_rv, aesthetic = "color",
                                        limits = limits, na.value = "#CCCCCC")
+        } else if (identical(shared_rv$color_palette %||% input$color_palette %||% "default", "manual")) {
+          mg <- shared_rv$manual_gradient %||% list()
+          p + ggplot2::scale_color_gradient(
+            low = mg$low %||% input$grad_low %||% "#2166AC",
+            high = mg$high %||% input$grad_high %||% "#B2182B",
+            limits = limits, na.value = "#CCCCCC"
+          )
         } else {
           p + ggplot2::scale_color_viridis_c(na.value = "#CCCCCC", limits = limits)
         }
