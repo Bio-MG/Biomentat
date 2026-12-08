@@ -283,8 +283,10 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # v1.3 (2026-12-07) : 6 nouveaux moteurs (Track 1-3 + Wave 8).
                           "cross_omics_bridge.R", "panel_bus_repro.R",
                           "sc_gpu_worker.R", "sc_qc_report.R",
-                          "sc_webgl_scatter.R", "spatial_voltron_protigy.R")),
-                   info = "le perimetre du paquet doit etre exactement 112 fichiers R/")
+                          "sc_webgl_scatter.R", "spatial_voltron_protigy.R",
+                          # BH-28 (2026-12-08) : Global Gene Scratchpad.
+                          "gene_scratchpad.R")),
+                   info = "le perimetre du paquet doit etre exactement 113 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────
