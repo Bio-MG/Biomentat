@@ -960,7 +960,44 @@ ui_static <- page_navbar(
             uiOutput("pip_manual_hex_ui")
           )
         ),
-        actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2")
+        actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2"),
+        tags$details(
+          class = "mt-2 pt-2 border-top",
+          tags$summary(class = "small fw-bold text-primary", style = "cursor:pointer;",
+                       i18n$t("📥 Importer (Externe / Catalogue)")),
+          div(
+            class = "mt-2",
+            radioButtons(
+              "pip_import_mode", NULL,
+              choices = stats::setNames(
+                c("catalogue", "hex", "file"),
+                c(.tr_plain("Catalogue (RColorBrewer / HCL / paletteer)"),
+                  .tr_plain("Hex / Coolors URL / JSON"),
+                  .tr_plain("Fichier (.json / .txt / .csv)"))
+              ),
+              selected = "catalogue"
+            ),
+            conditionalPanel(
+              condition = "input.pip_import_mode == 'catalogue'",
+              selectInput("pip_catalogue_choice", NULL,
+                          choices = ts_catalogue_palette_choices(.tr_plain),
+                          width = "100%")
+            ),
+            conditionalPanel(
+              condition = "input.pip_import_mode == 'hex'",
+              textAreaInput("pip_hex_input", NULL, rows = 2, width = "100%",
+                            placeholder = "#E64B35, #4DBBD5, #00A087 or https://coolors.co/...")
+            ),
+            conditionalPanel(
+              condition = "input.pip_import_mode == 'file'",
+              fileInput("pip_import_file", NULL, accept = c(".json", ".txt", ".csv"), width = "100%")
+            ),
+            textInput("pip_import_name", NULL, width = "100%",
+                      placeholder = .tr_plain("Nom de la palette (optionnel)")),
+            actionButton("pip_import_palette_btn", i18n$t("Importer & Appliquer"),
+                         class = "btn-outline-primary btn-sm w-100")
+          )
+        )
       ),
       tags$script(HTML("
         (function(){
@@ -2400,6 +2437,76 @@ server <- function(input, output, session) {
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "spatial-viz-color_palette", selected = pal), silent = TRUE)
     showNotification(sprintf(.tr("🎨 Palette appliquée : %s"), pal), type = "message", duration = 3)
+  })
+
+  observeEvent(input$pip_import_palette_btn, {
+    mode <- input$pip_import_mode %||% "catalogue"
+    custom_nm <- trimws(input$pip_import_name %||% "")
+    res_obj <- tryCatch({
+      if (identical(mode, "catalogue")) {
+        spec <- input$pip_catalogue_choice %||% ""
+        cat_res <- ts_resolve_catalogue_palette(spec, n = 8L)
+        pal_nm <- if (nzchar(custom_nm)) custom_nm else cat_res$name
+        pals <- stats::setNames(list(cat_res$hex), pal_nm)
+        list(id = paste0("cat_", cat_res$name), name = pal_nm, palettes = pals,
+             attribution = cat_res$attribution, license = cat_res$license, source = cat_res$source)
+      } else if (identical(mode, "hex")) {
+        pals <- ts_parse_hex_palette(input$pip_hex_input %||% "")
+        if (nzchar(custom_nm) && length(pals) == 1L) names(pals) <- custom_nm
+        pal_nm <- if (nzchar(custom_nm)) custom_nm else names(pals)[1L]
+        list(id = paste0("ext_", pal_nm), name = pal_nm, palettes = pals,
+             attribution = "External Hex / Coolors", license = "CC0-1.0", source = "user_input")
+      } else {
+        f <- input$pip_import_file
+        if (is.null(f) || !file.exists(f$datapath)) {
+          stop(errorCondition("Aucun fichier sélectionné.", class = "pathway_error"))
+        }
+        txt <- paste(readLines(f$datapath, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+        pals <- ts_parse_hex_palette(txt)
+        if (nzchar(custom_nm) && length(pals) == 1L) names(pals) <- custom_nm
+        pal_nm <- if (nzchar(custom_nm)) custom_nm else tools::file_path_sans_ext(f$name)
+        list(id = paste0("file_", pal_nm), name = pal_nm, palettes = pals,
+             attribution = paste("Imported file:", f$name), license = "CC0-1.0", source = f$name)
+      }
+    }, error = function(e) e)
+
+    if (inherits(res_obj, "error")) {
+      showNotification(conditionMessage(res_obj), type = "error", duration = 5)
+      return(invisible())
+    }
+
+    m_path <- tryCatch(
+      ts_save_palette_pack(
+        pack_id = res_obj$id,
+        name = res_obj$name,
+        palettes = res_obj$palettes,
+        attribution = res_obj$attribution,
+        license = res_obj$license,
+        source = res_obj$source
+      ),
+      error = function(e) e
+    )
+    if (inherits(m_path, "error")) {
+      showNotification(conditionMessage(m_path), type = "error", duration = 5)
+      return(invisible())
+    }
+
+    rescanned <- ts_rescan_packs()
+    if (!is.null(rescanned)) {
+      global_data$packs <- rescanned
+    }
+    pack_slug <- basename(dirname(m_path))
+    choice_id <- paste0(pack_slug, "::", names(res_obj$palettes)[1L])
+    ch <- c(ts_palette_choices(.tr_plain, include_manual = TRUE),
+            packs_palette_choices(global_data$packs %||% list()))
+    global_data$global_palette <- choice_id
+    if (!is.null(global_data$sc_shared)) state_set(global_data$sc_shared, "sc_palette", choice_id)
+    if (!is.null(global_data$bulk_shared_rv)) global_data$bulk_shared_rv$bulk_palette <- choice_id
+    try(updateSelectInput(session, "global_palette_select", choices = ch, selected = choice_id), silent = TRUE)
+    try(updateSelectInput(session, "sc-viz-sc_palette", choices = ch, selected = choice_id), silent = TRUE)
+    try(updateSelectInput(session, "bulk-filter-palette_choice", choices = ch, selected = choice_id), silent = TRUE)
+    try(updateSelectInput(session, "spatial-viz-color_palette", choices = ch, selected = choice_id), silent = TRUE)
+    showNotification(sprintf(.tr("🎨 Palette importée et appliquée : %s"), choice_id), type = "message", duration = 4)
   })
 
   # === AIDE DIDACTIQUE ===

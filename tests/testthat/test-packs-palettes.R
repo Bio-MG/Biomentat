@@ -188,3 +188,41 @@ test_that("Curated scientific palettes (nejm, lancet, aaas, jama, jco, plasma, c
     expect_length(ramp, 256L)
   }
 })
+
+test_that("External palette importer parses Coolors/hex/JSON, resolves RColorBrewer/HCL, and saves valid PK-1 pack", {
+  p_cool <- ts_parse_hex_palette("https://coolors.co/264653-2a9d8f-e9c46a-f4a261-e76f51")
+  expect_identical(p_cool$Imported, c("#264653", "#2A9D8F", "#E9C46A", "#F4A261", "#E76F51"))
+
+  p_hex <- ts_parse_hex_palette("#e64b35, 4DBBD5 00a087")
+  expect_identical(p_hex$Imported, c("#E64B35", "#4DBBD5", "#00A087"))
+
+  p_json <- ts_parse_hex_palette('{"CustomA": ["#112233", "#445566"]}')
+  expect_identical(p_json$CustomA, c("#112233", "#445566"))
+
+  cat_choices <- ts_catalogue_palette_choices()
+  expect_true("brewer::Paired" %in% unname(cat_choices))
+  br <- ts_resolve_catalogue_palette("brewer::Paired")
+  expect_true(length(br$hex) >= 8L)
+  expect_match(br$attribution, "RColorBrewer")
+
+  tmp_packs <- tempfile("packs_ext_")
+  dir.create(tmp_packs, recursive = TRUE)
+  on.exit(unlink(tmp_packs, recursive = TRUE), add = TRUE)
+  m_path <- ts_save_palette_pack(
+    pack_id = "coolors_test",
+    name = "Coolors Test",
+    palettes = list(TealCoral = p_cool$Imported),
+    attribution = "Coolors",
+    license = "CC0-1.0",
+    dir = tmp_packs
+  )
+  expect_true(file.exists(m_path))
+  parsed_manifest <- jsonlite::fromJSON(m_path, simplifyVector = TRUE)
+  expect_identical(parsed_manifest$type, "palette")
+  expect_identical(parsed_manifest$id, "coolors_test")
+  expect_identical(parsed_manifest$palettes$TealCoral, p_cool$Imported)
+
+  app_src <- paste(readLines(file.path(ts_project_root(), "app.R"), warn = FALSE), collapse = "\n")
+  expect_match(app_src, "pip_import_palette_btn", fixed = TRUE)
+  expect_match(app_src, "ts_catalogue_palette_choices", fixed = TRUE)
+})

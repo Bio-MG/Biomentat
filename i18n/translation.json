@@ -15820,6 +15820,18 @@
     {
       "fr": "Aucun worker GPU CUDA prêt (repli CPU automatique).",
       "en": "No CUDA GPU worker ready (automatic CPU fallback)."
+    },
+    {
+      "fr": "📥 Importer (Externe / Catalogue)",
+      "en": "📥 Import (External / Catalogue)"
+    },
+    {
+      "fr": "Importer & Appliquer",
+      "en": "Import & Apply"
+    },
+    {
+      "fr": "🎨 Palette importée et appliquée : %s",
+      "en": "🎨 Palette imported and applied: %s"
     }
   ]
 }

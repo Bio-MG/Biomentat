@@ -645,3 +645,185 @@ ts_clip_quantile_limits <- function(x, probs = c(0.01, 0.99)) {
   if (length(q) != 2L || !all(is.finite(q)) || q[1L] >= q[2L]) return(NULL)
   q
 }
+
+# ---------------------------------------------------------------------------
+# External Palette & Catalogue Importer (PK-4 / §7.3-7.4)
+# ---------------------------------------------------------------------------
+
+#' Parse hex color strings from raw text, Coolors URLs, or JSON
+#'
+#' @param text Character scalar containing hex codes, a `coolors.co/...` URL,
+#'   or a JSON array/object of hex codes.
+#' @return Named list of validated `#RRGGBB` character vectors.
+ts_parse_hex_palette <- function(text) {
+  if (!is.character(text) || length(text) != 1L || !nzchar(trimws(text))) {
+    stop(errorCondition("Entrée palette vide.", class = "pathway_error"))
+  }
+  txt <- trimws(text)
+  if (grepl("^\\s*[\\{\\[]", txt)) {
+    parsed <- tryCatch(jsonlite::fromJSON(txt, simplifyVector = TRUE), error = function(e) NULL)
+    if (is.list(parsed) && !is.null(names(parsed))) {
+      out <- list()
+      for (nm in names(parsed)) {
+        hx <- toupper(as.character(unlist(parsed[[nm]])))
+        hx <- ifelse(grepl("^[0-9A-F]{6}$", hx), paste0("#", hx), hx)
+        hx <- hx[grepl("^#[0-9A-F]{6}([0-9A-F]{2})?$", hx)]
+        if (length(hx) >= 2L) out[[nm]] <- substr(hx, 1L, 7L)
+      }
+      if (length(out) > 0L) return(out)
+    } else if (is.character(parsed) || is.atomic(parsed)) {
+      hx <- toupper(as.character(parsed))
+      hx <- ifelse(grepl("^[0-9A-F]{6}$", hx), paste0("#", hx), hx)
+      hx <- hx[grepl("^#[0-9A-F]{6}([0-9A-F]{2})?$", hx)]
+      if (length(hx) >= 2L) return(list(Imported = substr(hx, 1L, 7L)))
+    }
+  }
+  if (grepl("coolors\\.co/", txt, ignore.case = TRUE)) {
+    slug <- sub("^.*coolors\\.co/(?:palette/)?", "", txt, ignore.case = TRUE)
+    slug <- sub("[?#].*$", "", slug)
+    parts <- unlist(strsplit(slug, "-", fixed = TRUE))
+    parts <- toupper(trimws(parts))
+    parts <- parts[grepl("^[0-9A-F]{6}$", parts)]
+    if (length(parts) >= 2L) return(list(Imported = paste0("#", parts)))
+  }
+  tokens <- unlist(strsplit(txt, "[,;[:space:]]+"))
+  tokens <- toupper(trimws(tokens))
+  tokens <- tokens[nzchar(tokens)]
+  tokens <- ifelse(grepl("^[0-9A-F]{6}$", tokens), paste0("#", tokens), tokens)
+  hex <- tokens[grepl("^#[0-9A-F]{6}([0-9A-F]{2})?$", tokens)]
+  if (length(hex) < 2L) {
+    stop(errorCondition("Au moins 2 codes hex valides (#RRGGBB) sont requis.", class = "pathway_error"))
+  }
+  list(Imported = substr(hex, 1L, 7L))
+}
+
+#' List available external catalogue palettes (RColorBrewer, HCL, optional paletteer)
+#'
+#' @param tr Optional translation function.
+#' @return Named character vector `c("Label" = "source::name")`.
+ts_catalogue_palette_choices <- function(tr = function(x) x) {
+  vals <- character(0)
+  lbls <- character(0)
+  if (requireNamespace("RColorBrewer", quietly = TRUE)) {
+    br <- rownames(RColorBrewer::brewer.pal.info)
+    vals <- c(vals, paste0("brewer::", br))
+    lbls <- c(lbls, paste0("RColorBrewer — ", br))
+  }
+  hcl_curated <- c("Temps", "Zissou 1", "Roma", "Tropic", "Batlow", "Berlin", "SunsetDark", "Dark 3", "Pastel 1")
+  hcl_avail <- intersect(hcl_curated, grDevices::hcl.pals())
+  if (length(hcl_avail) > 0L) {
+    vals <- c(vals, paste0("hcl::", hcl_avail))
+    lbls <- c(lbls, paste0("HCL — ", hcl_avail))
+  }
+  if (requireNamespace("paletteer", quietly = TRUE)) {
+    df_p <- tryCatch(paletteer::palettes_d_names, error = function(e) NULL)
+    if (is.data.frame(df_p) && nrow(df_p) > 0L) {
+      top_p <- utils::head(df_p, 120L)
+      vals <- c(vals, paste0("paletteer::", top_p$package, "::", top_p$palette))
+      lbls <- c(lbls, paste0("paletteer — ", top_p$package, "::", top_p$palette, " (", top_p$length, ")"))
+    }
+  }
+  stats::setNames(vals, lbls)
+}
+
+#' Resolve hex vector and provenance from a catalogue palette specifier
+#'
+#' @param spec Specifier such as `"brewer::Paired"`, `"hcl::Temps"`, or
+#'   `"paletteer::ggsci::nrc_npg"`.
+#' @param n Number of colors to extract (default `8L`).
+#' @return list(name, hex, attribution, license, source)
+ts_resolve_catalogue_palette <- function(spec, n = 8L) {
+  if (!is.character(spec) || length(spec) != 1L || !nzchar(spec)) {
+    stop(errorCondition("Identifiant de palette catalogue invalide.", class = "pathway_error"))
+  }
+  parts <- strsplit(spec, "::", fixed = TRUE)[[1L]]
+  kind <- parts[1L]
+  if (identical(kind, "brewer") && length(parts) >= 2L &&
+      requireNamespace("RColorBrewer", quietly = TRUE)) {
+    pal_name <- parts[2L]
+    info <- RColorBrewer::brewer.pal.info
+    if (!pal_name %in% rownames(info)) {
+      stop(errorCondition(sprintf("Palette RColorBrewer inconnue : %s", pal_name), class = "pathway_error"))
+    }
+    max_n <- as.integer(info[pal_name, "maxcolors"])
+    hex <- RColorBrewer::brewer.pal(max_n, pal_name)
+    return(list(name = pal_name, hex = hex,
+                attribution = "RColorBrewer (Cynthia Brewer)",
+                license = "Apache-2.0", source = spec))
+  }
+  if (identical(kind, "hcl") && length(parts) >= 2L) {
+    pal_name <- parts[2L]
+    if (!pal_name %in% grDevices::hcl.pals()) {
+      stop(errorCondition(sprintf("Palette HCL inconnue : %s", pal_name), class = "pathway_error"))
+    }
+    hex <- substr(grDevices::hcl.colors(as.integer(n), palette = pal_name), 1L, 7L)
+    return(list(name = pal_name, hex = hex,
+                attribution = "grDevices::hcl.colors (colorspace)",
+                license = "GPL-2 | GPL-3", source = spec))
+  }
+  if (identical(kind, "paletteer") && length(parts) >= 3L) {
+    if (!requireNamespace("paletteer", quietly = TRUE)) {
+      stop(errorCondition("Le package optionnel 'paletteer' n'est pas installé dans cette session R.", class = "pathway_error"))
+    }
+    pkg_pal <- paste0(parts[2L], "::", parts[3L])
+    hex <- substr(as.character(paletteer::paletteer_d(pkg_pal)), 1L, 7L)
+    return(list(name = parts[3L], hex = hex,
+                attribution = sprintf("paletteer (%s)", parts[2L]),
+                license = "Package upstream license", source = spec))
+  }
+  stop(errorCondition(sprintf("Source catalogue non reconnue : %s", spec), class = "pathway_error"))
+}
+
+#' Save a validated palette pack manifest under datasets/packs/<pack_id>/
+#'
+#' @param pack_id Pack directory & manifest ID (sanitized to `[a-z0-9_-]`).
+#' @param name Display name of the pack.
+#' @param palettes Named list of `#RRGGBB` character vectors.
+#' @param attribution Attribution string (required by PK-1).
+#' @param license License string (required by PK-1).
+#' @param source Optional source URL or package specifier.
+#' @param dir Optional packs root directory (defaults to `packs_dir()`).
+#' @return Path to the written `manifest.json`.
+ts_save_palette_pack <- function(pack_id, name, palettes,
+                                 attribution = "External / User Palette",
+                                 license = "CC0-1.0",
+                                 source = NULL, dir = NULL) {
+  slug <- tolower(gsub("[^a-zA-Z0-9_-]+", "_", trimws(pack_id %||% "custom_palette")))
+  slug <- sub("^_+|_+$", "", slug)
+  if (!nzchar(slug)) slug <- paste0("palette_", format(Sys.time(), "%Y%m%d_%H%M%S"))
+  if (!is.list(palettes) || length(palettes) == 0L) {
+    stop(errorCondition("Aucune palette valide à enregistrer.", class = "pathway_error"))
+  }
+  root <- if (!is.null(dir)) dir else if (exists("packs_dir", mode = "function")) packs_dir() else file.path("datasets", "packs")
+  pack_dir <- file.path(root, slug)
+  dir.create(pack_dir, recursive = TRUE, showWarnings = FALSE)
+  manifest <- list(
+    type = "palette",
+    id = slug,
+    name = if (nzchar(trimws(name %||% ""))) trimws(name) else slug,
+    version = "1.0.0",
+    attribution = attribution %||% "External / User Palette",
+    license = license %||% "CC0-1.0",
+    downloaded = format(Sys.Date(), "%Y-%m-%d"),
+    palettes = palettes
+  )
+  if (!is.null(source) && nzchar(trimws(source))) manifest$source <- trimws(source)
+  m_path <- file.path(pack_dir, "manifest.json")
+  jsonlite::write_json(manifest, m_path, auto_unbox = TRUE, pretty = TRUE)
+  normalizePath(m_path, winslash = "/", mustWork = FALSE)
+}
+
+#' Rescan packs directory and refresh TS_PACKS_REGISTRY option
+#'
+#' @param dir Optional packs directory (defaults to `packs_dir()`).
+#' @return List of scanned pack objects, or `NULL` if scanner unavailable.
+ts_rescan_packs <- function(dir = NULL) {
+  if (!exists("pack_scan_directory", mode = "function")) return(NULL)
+  root <- if (!is.null(dir)) dir else if (exists("packs_dir", mode = "function")) packs_dir() else file.path("datasets", "packs")
+  scan_res <- tryCatch(pack_scan_directory(root), error = function(e) NULL)
+  if (!is.null(scan_res) && is.list(scan_res$packs)) {
+    options(TS_PACKS_REGISTRY = scan_res$packs)
+    return(scan_res$packs)
+  }
+  NULL
+}
