@@ -1224,11 +1224,19 @@ mod_import_spatial_server <- function(id, global_data) {
       spatial_pkg <- tryCatch({
         sk <- Seurat::CreateSeuratObject(counts = demo$counts, project = "Spatial_Demo", meta.data = demo$metadata)
         sk <- Seurat::NormalizeData(sk, verbose = FALSE)
+        demo_bp_dir <- NULL
+        if (requireNamespace("BPCells", quietly = TRUE)) {
+          bp_target <- file.path(tempdir(), "biomentat_spatial_demo_bpcells")
+          if (dir.exists(bp_target)) unlink(bp_target, recursive = TRUE, force = TRUE)
+          cnt_mat <- methods::as(demo$counts, "dgCMatrix")
+          BPCells::write_matrix_dir(cnt_mat, dir = bp_target, overwrite = TRUE)
+          demo_bp_dir <- bp_target
+        }
         list(
           sketch          = sk,
-          bpcells_dir     = NULL,
-          raw_bpcells_dir = NULL,
-          n_raw_total     = NULL,
+          bpcells_dir     = demo_bp_dir,
+          raw_bpcells_dir = demo_bp_dir,
+          n_raw_total     = ncol(sk),
           coords          = demo$coords,
           histology       = demo$histology %||% NULL,
           technology      = "visium",
@@ -1241,6 +1249,55 @@ mod_import_spatial_server <- function(id, global_data) {
       if (inherits(spatial_pkg, "condition")) {
         showNotification(sprintf(.tr("Erreur: %s"), conditionMessage(spatial_pkg)), type = "error", duration = 8)
         return(invisible(NULL))
+      }
+      # Prepare a matched scRNA-seq reference if none is loaded so RCTD & Label Transfer work out-of-the-box on demo
+      if (is.null(global_data$spatial_reference) && exists("prepare_reference_artifact", mode = "function")) {
+        tryCatch({
+          cnt_m <- as.matrix(demo$counts)
+          n_g <- nrow(cnt_m)
+          ct_names <- c("L2_3_IT", "L5_6_IT", "Oligo", "Astro")
+          n_per_ct <- 45L
+          n_cells_ref <- length(ct_names) * n_per_ct
+          set.seed(42L)
+          ref_mat <- matrix(0, nrow = n_g, ncol = n_cells_ref,
+                            dimnames = list(rownames(cnt_m), paste0("demo_ref_", seq_len(n_cells_ref))))
+          spot_means <- rowMeans(cnt_m)
+          for (k in seq_along(ct_names)) {
+            cols_k <- ((k - 1L) * n_per_ct + 1L):(k * n_per_ct)
+            # Sample real spots and boost distinct gene blocks per cell type for clean anchors
+            sampled_spots <- sample(ncol(cnt_m), n_per_ct, replace = TRUE)
+            sub_m <- cnt_m[, sampled_spots, drop = FALSE]
+            blk_start <- ((k - 1L) * floor(n_g / 8L) + 1L)
+            blk_end   <- min(n_g, blk_start + floor(n_g / 8L) - 1L)
+            sub_m[blk_start:blk_end, ] <- sub_m[blk_start:blk_end, , drop = FALSE] * 3L + 2L
+            ref_mat[, cols_k] <- sub_m
+          }
+          ref_sp <- methods::as(ref_mat, "dgCMatrix")
+          ref_meta <- data.frame(
+            cell_type = rep(ct_names, each = n_per_ct),
+            row.names = colnames(ref_sp),
+            stringsAsFactors = FALSE
+          )
+          ref_seu <- Seurat::CreateSeuratObject(counts = ref_sp, meta.data = ref_meta)
+          ref_res <- prepare_reference_artifact(
+            ref_obj            = ref_seu,
+            celltype_col       = "cell_type",
+            merge_rare_types   = FALSE,
+            min_cells_per_type = 25L
+          )
+          if (!is.null(ref_res) && !is.null(ref_res$path)) {
+            global_data$spatial_reference <- list(
+              path           = ref_res$path,
+              n_cells        = ref_res$n_cells,
+              n_genes        = ref_res$n_genes,
+              backend        = ref_res$backend,
+              celltype_col   = "cell_type",
+              source_label   = "Spatial_Demo_Brain_Ref",
+              n_dropped_rare = ref_res$n_dropped_rare,
+              created_at     = Sys.time()
+            )
+          }
+        }, error = function(e) NULL)
       }
       sample_name <- "Spatial_Demo"
       was_already_active <- identical(sample_name, global_data$active_spatial_dataset)
