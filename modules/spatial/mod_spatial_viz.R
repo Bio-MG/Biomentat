@@ -625,6 +625,20 @@ mod_spatial_viz_ui <- function(id) {
                 function ensureZoomSync() {
                   bindZoomSync(plotAId, plotBId);
                   bindZoomSync(plotBId, plotAId);
+                  var pa = document.getElementById(plotAId);
+                  var pb = document.getElementById(plotBId);
+                  return Boolean(pa && pa.dataset.bk66ZoomBound && pb && pb.dataset.bk66ZoomBound);
+                }
+
+                function scheduleZoomSync() {
+                  if (ensureZoomSync()) return;
+                  var tries = 0;
+                  var timer = setInterval(function() {
+                    tries++;
+                    if (ensureZoomSync() || tries >= 40) {
+                      clearInterval(timer);
+                    }
+                  }, 150);
                 }
 
                 function getAxis() {
@@ -710,7 +724,7 @@ mod_spatial_viz_ui <- function(id) {
                     });
                   }
                   applyWipe(pct);
-                  ensureZoomSync();
+                  scheduleZoomSync();
                 }
 
                 if (document.readyState === 'loading') {
@@ -719,15 +733,15 @@ mod_spatial_viz_ui <- function(id) {
                   initCurtain();
                 }
                 document.addEventListener('shiny:value', function(e) {
-                  if (e && (e.target.id === plotAId || e.target.id === plotBId)) {
-                    setTimeout(ensureZoomSync, 40);
+                  if (e && e.target && (e.target.id === plotAId || e.target.id === plotBId)) {
+                    scheduleZoomSync();
                   }
                 });
                 document.addEventListener('shown.bs.tab', function() {
                   setTimeout(function() {
                     initCurtain();
                     applyWipe(pct);
-                    ensureZoomSync();
+                    scheduleZoomSync();
                     if (window.Plotly) {
                       var pa = document.getElementById(plotAId);
                       var pb = document.getElementById(plotBId);
@@ -907,13 +921,15 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
 
     osd_cfg_rv <- reactiveVal(NULL)
     osd_err_rv <- reactiveVal(NULL)
+    osd_state  <- new.env(parent = emptyenv())
+    osd_state$val <- NULL
 
     osd_tile_url <- session$registerDataObj(
       name = "osd_tile",
-      data = list(cfg_rv = osd_cfg_rv),
+      data = list(state = osd_state),
       filterFunc = function(data, req) {
         q <- shiny::parseQueryString(req$QUERY_STRING %||% "")
-        val <- data$cfg_rv()
+        val <- data$state$val
         if (is.null(val)) {
           return(shiny::httpResponse(
             status = 404L,
@@ -935,6 +951,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(input$btn_build_osd_config, {
       raw_dir <- trimws(as.character(input$ome_ngff_dir %||% "")[1L])
       if (!nzchar(raw_dir)) {
+        osd_state$val <- NULL
         osd_cfg_rv(NULL)
         osd_err_rv(.tr("Veuillez indiquer un dossier OME-NGFF (.zarr)."))
         return()
@@ -946,11 +963,24 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       }
       tryCatch({
         meta <- read_ome_ngff_metadata(resolved_dir)
+        base_w <- 4096L; base_h <- 4096L
+        zarr_lvl0 <- file.path(meta$path, meta$levels$path[1L], ".zarray")
+        if (file.exists(zarr_lvl0)) {
+          za <- tryCatch(jsonlite::fromJSON(zarr_lvl0, simplifyVector = TRUE), error = function(e) NULL)
+          if (!is.null(za$shape) && length(za$shape) >= 2L) {
+            base_h <- as.integer(za$shape[length(za$shape) - 1L])
+            base_w <- as.integer(za$shape[length(za$shape)])
+          }
+        }
         cfg <- build_openseadragon_tile_config(
           meta,
-          tile_size = as.integer(input$ome_ngff_tile_size %||% 256L)
+          tile_size = as.integer(input$ome_ngff_tile_size %||% 256L),
+          base_width = base_w,
+          base_height = base_h
         )
-        osd_cfg_rv(list(meta = meta, config = cfg))
+        val <- list(meta = meta, config = cfg)
+        osd_state$val <- val
+        osd_cfg_rv(val)
         osd_err_rv(NULL)
         session$sendCustomMessage("biomentat_osd_init", list(
           containerId = session$ns("osd_viewer"),
