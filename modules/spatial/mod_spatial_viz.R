@@ -2362,19 +2362,19 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           return(as.character(cols))
         }
         v_num <- suppressWarnings(as.numeric(vals))
-        ramp_cols <- spatial_color_ramp_hex(shared_rv)
-        pal_fn <- grDevices::colorRampPalette(ramp_cols)
-        palette_vec <- pal_fn(256L)
         rng <- range(v_num, na.rm = TRUE)
-        if (!all(is.finite(rng)) || rng[1L] == rng[2L]) {
-          idx <- rep(128L, length(v_num))
-        } else {
-          scaled <- (v_num - rng[1L]) / (rng[2L] - rng[1L])
-          idx <- pmax(1L, pmin(256L, as.integer(round(scaled * 255)) + 1L))
+        if (!all(is.finite(rng))) {
+          return(rep("#CCCCCC", length(v_num)))
         }
-        out <- palette_vec[idx]
-        out[is.na(out)] <- "#CCCCCC"
-        out
+        if (rng[1L] == rng[2L]) {
+          rng <- rng + c(-0.5, 0.5)
+        }
+        pal_fn <- leaflet::colorNumeric(
+          palette = spatial_color_ramp_hex(shared_rv),
+          domain = rng,
+          na.color = "#CCCCCC"
+        )
+        pal_fn(v_num)
       }
 
       idx_a <- which(part$side == "A")
