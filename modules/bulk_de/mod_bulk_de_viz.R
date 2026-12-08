@@ -167,12 +167,19 @@
 
   volcano_role_colors <- reactive({
     pal <- shared_rv$bulk_palette %||% "default"
+    ov <- shared_rv$manual_role_colors
     manual_vec <- if (identical(pal, "manual")) {
-      c(Up = input$role_color_up %||% "#E74C3C",
-        Down = input$role_color_down %||% "#2980B9",
-        NS = input$role_color_ns %||% "#BDC3C7")
+      c(Up = input$role_color_up %||% (ov[["Up"]] %||% "#E74C3C"),
+        Down = input$role_color_down %||% (ov[["Down"]] %||% "#2980B9"),
+        NS = input$role_color_ns %||% (ov[["NS"]] %||% "#BDC3C7"))
     } else NULL
-    bulk_role_colors(pal, manual_vec)
+    cols <- bulk_role_colors(pal, manual_vec)
+    if (!is.null(ov) && length(ov) > 0L) {
+      for (k in intersect(names(ov), names(cols))) {
+        if (nzchar(ov[[k]]) && grepl("^#[0-9A-Fa-f]{6}$", ov[[k]])) cols[[k]] <- ov[[k]]
+      }
+    }
+    cols
   })
 
   # Step-3.0: mirror resolved role colors → used by report Rmd and R script

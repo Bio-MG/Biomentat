@@ -436,7 +436,8 @@ spatial_discrete_colors <- function(levels, shared_rv, kind = "cluster") {
   levels <- sort(unique(stats::na.omit(as.character(levels))))
   if (length(levels) == 0) return(NULL)
   pal <- state_get(shared_rv, "color_palette") %||% "default"
-  manual <- (state_get(shared_rv, "manual_discrete") %||% list())[[kind]]
+  md <- state_get(shared_rv, "manual_discrete")
+  manual <- if (is.list(md)) md[[kind]] else md
   cols <- sc_discrete_colors(levels, palette = pal, manual_colors = manual)
   if (is.null(cols)) cols <- grDevices::hcl.colors(length(levels), palette = "Dark 3")
   stats::setNames(cols, levels)
@@ -482,10 +483,7 @@ spatial_color_ramp_hex <- function(shared_rv) {
   )
 }
 
-spatial_hotspot_colors <- function(shared_rv) {
-  cols <- role_colors_generic("Hotspot (chaud)", "Coldspot (froid)", "NS",
-                              palette = state_get(shared_rv, "color_palette") %||% "default")
-  ov <- state_get(shared_rv, "manual_hotspot")
+.apply_role_overrides <- function(cols, ov) {
   if (!is.null(ov) && length(ov) > 0L) {
     ov_vec <- unlist(ov)
     for (nm in intersect(names(ov_vec), names(cols))) {
@@ -496,9 +494,16 @@ spatial_hotspot_colors <- function(shared_rv) {
   cols
 }
 
+spatial_hotspot_colors <- function(shared_rv) {
+  cols <- role_colors_generic("Hotspot (chaud)", "Coldspot (froid)", "NS",
+                              palette = state_get(shared_rv, "color_palette") %||% "default")
+  .apply_role_overrides(cols, state_get(shared_rv, "manual_hotspot"))
+}
+
 spatial_ripley_colors <- function(shared_rv) {
-  role_colors_generic("Agregation", "Dispersion", "NS",
-                      palette = state_get(shared_rv, "color_palette") %||% "default")
+  cols <- role_colors_generic("Agregation", "Dispersion", "NS",
+                              palette = state_get(shared_rv, "color_palette") %||% "default")
+  .apply_role_overrides(cols, state_get(shared_rv, "manual_ripley"))
 }
 
 dynamic_manual_color_picker_ui <- function(ns, kind, levels, current_colors = NULL, defaults = NULL) {

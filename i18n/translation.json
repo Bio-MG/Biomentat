@@ -16040,6 +16040,14 @@
     {
       "fr": "💾 Palette sauvegardée : %s",
       "en": "💾 Saved palette: %s"
+    },
+    {
+      "fr": "Gradient continu (Bas → Milieu → Haut)",
+      "en": "Continuous gradient (Low → Mid → High)"
+    },
+    {
+      "fr": "Couleurs sémantiques (+ / - / NS)",
+      "en": "Semantic colors (+ / - / NS)"
     }
   ]
 }

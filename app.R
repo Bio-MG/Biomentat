@@ -1051,8 +1051,13 @@ ui_static <- page_navbar(
               uiOutput("pip_manual_hex_ui"),
               div(
                 class = "mt-2 pt-2 border-top",
-                span(class = "small fw-semibold d-block mb-1", i18n$t("Gradient continu (Bas → Haut)")),
+                span(class = "small fw-semibold d-block mb-1", i18n$t("Gradient continu (Bas → Milieu → Haut)")),
                 uiOutput("pip_manual_grad_ui")
+              ),
+              div(
+                class = "mt-2 pt-2 border-top",
+                span(class = "small fw-semibold d-block mb-1", i18n$t("Couleurs sémantiques (+ / - / NS)")),
+                uiOutput("pip_manual_roles_ui")
               ),
               div(
                 class = "d-flex gap-1 mt-2 pt-2 border-top align-items-center",
@@ -2841,7 +2846,8 @@ server <- function(input, output, session) {
   
   # === PALETTE GLOBALE PARTAGÉE (PiP flottant + configurateur hex) ===
   pip_manual_colors_rv <- reactiveVal(c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00"))
-  pip_manual_grad_rv <- reactiveVal(list(low = "#2166AC", high = "#B2182B"))
+  pip_manual_grad_rv <- reactiveVal(list(low = "#2166AC", mid = "#FFFFFF", high = "#B2182B"))
+  pip_manual_roles_rv <- reactiveVal(c(up = "#D73027", down = "#4575B4", ns = "#BDC3C7"))
 
   .pip_collect_manual_hex <- function() {
     base <- pip_manual_colors_rv()
@@ -2851,26 +2857,69 @@ server <- function(input, output, session) {
     }, character(1))
   }
 
-  .pip_apply_manual_state <- function(cols, grad = NULL) {
-    pip_manual_colors_rv(cols)
-    global_data$global_manual_colors <- cols
-    if (!is.null(grad)) pip_manual_grad_rv(grad)
-    cur_grad <- grad %||% pip_manual_grad_rv()
-    updateSelectInput(session, "global_palette_select", selected = "manual")
-    global_data$global_palette <- "manual"
+  .pip_collect_manual_grad <- function() {
+    cur <- pip_manual_grad_rv()
+    list(
+      low  = input$pip_grad_low  %||% cur$low  %||% "#2166AC",
+      mid  = input$pip_grad_mid  %||% cur$mid  %||% "#FFFFFF",
+      high = input$pip_grad_high %||% cur$high %||% "#B2182B"
+    )
+  }
+
+  .pip_collect_manual_roles <- function() {
+    cur <- pip_manual_roles_rv()
+    c(
+      up   = input$pip_role_up   %||% cur[["up"]]   %||% "#D73027",
+      down = input$pip_role_down %||% cur[["down"]] %||% "#4575B4",
+      ns   = input$pip_role_ns   %||% cur[["ns"]]   %||% "#BDC3C7"
+    )
+  }
+
+  .pip_sync_targets <- function(pal, manual_vec = NULL, manual_grad = NULL, manual_roles = NULL) {
+    global_data$global_palette <- pal
     if (!is.null(global_data$sc_shared)) {
-      state_set(global_data$sc_shared, "sc_palette", "manual")
-      state_set(global_data$sc_shared, "sc_manual_colors", cols)
+      state_set(global_data$sc_shared, "sc_palette", pal)
+      if (!is.null(manual_vec))   state_set(global_data$sc_shared, "sc_manual_colors", manual_vec)
+      if (!is.null(manual_grad))  state_set(global_data$sc_shared, "sc_manual_gradient", manual_grad)
+      if (!is.null(manual_roles)) state_set(global_data$sc_shared, "sc_manual_volcano_colors", manual_roles)
     }
     if (!is.null(global_data$bulk_shared_rv)) {
-      global_data$bulk_shared_rv$bulk_palette <- "manual"
-      global_data$bulk_shared_rv$pca_manual_colors <- cols
+      global_data$bulk_shared_rv$bulk_palette <- pal
+      if (!is.null(manual_vec)) global_data$bulk_shared_rv$pca_manual_colors <- manual_vec
+      if (!is.null(manual_roles)) {
+        global_data$bulk_shared_rv$manual_role_colors <- c(
+          Up = manual_roles[["up"]], Down = manual_roles[["down"]], NS = manual_roles[["ns"]]
+        )
+      }
     }
     if (!is.null(global_data$spatial_shared_rv)) {
-      global_data$spatial_shared_rv$color_palette <- "manual"
-      global_data$spatial_shared_rv$manual_discrete <- cols
-      global_data$spatial_shared_rv$manual_gradient <- cur_grad
+      global_data$spatial_shared_rv$color_palette <- pal
+      if (!is.null(manual_vec))  global_data$spatial_shared_rv$manual_discrete <- manual_vec
+      if (!is.null(manual_grad)) global_data$spatial_shared_rv$manual_gradient <- manual_grad
+      if (!is.null(manual_roles)) {
+        global_data$spatial_shared_rv$manual_hotspot <- c(
+          "Hotspot (chaud)" = manual_roles[["up"]],
+          "Coldspot (froid)" = manual_roles[["down"]],
+          "NS" = manual_roles[["ns"]]
+        )
+        global_data$spatial_shared_rv$manual_ripley <- c(
+          "Agregation" = manual_roles[["up"]],
+          "Dispersion" = manual_roles[["down"]],
+          "NS" = manual_roles[["ns"]]
+        )
+      }
     }
+  }
+
+  .pip_apply_manual_state <- function(cols, grad = NULL, roles = NULL) {
+    pip_manual_colors_rv(cols)
+    global_data$global_manual_colors <- cols
+    if (!is.null(grad))  pip_manual_grad_rv(grad)
+    if (!is.null(roles)) pip_manual_roles_rv(roles)
+    cur_grad  <- grad  %||% pip_manual_grad_rv()
+    cur_roles <- roles %||% pip_manual_roles_rv()
+    updateSelectInput(session, "global_palette_select", selected = "manual")
+    .pip_sync_targets("manual", manual_vec = cols, manual_grad = cur_grad, manual_roles = cur_roles)
   }
 
   observeEvent(input$pip_add_color, {
@@ -2972,27 +3021,49 @@ server <- function(input, output, session) {
 
   output$pip_manual_grad_ui <- renderUI({
     gr <- pip_manual_grad_rv()
-    lo <- isolate(input$pip_grad_low)  %||% gr$low  %||% "#2166AC"
-    hi <- isolate(input$pip_grad_high) %||% gr$high %||% "#B2182B"
-    div(
-      class = "d-flex align-items-center justify-content-between gap-2",
+    lo  <- isolate(input$pip_grad_low)  %||% gr$low  %||% "#2166AC"
+    mid <- isolate(input$pip_grad_mid)  %||% gr$mid  %||% "#FFFFFF"
+    hi  <- isolate(input$pip_grad_high) %||% gr$high %||% "#B2182B"
+    .gp <- function(id, val, lbl) {
       div(class = "d-flex align-items-center gap-1",
           tags$input(
-            type = "color", value = lo,
-            style = "width:26px;height:22px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            onchange = "Shiny.setInputValue('pip_grad_low', this.value, {priority:'event'});"
+            type = "color", value = val,
+            style = "width:24px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
+            onchange = sprintf("Shiny.setInputValue('%s', this.value, {priority:'event'});", id)
           ),
-          span(class = "small text-muted", style = "font-size:0.72rem;", "Min")
-      ),
-      span(class = "small text-muted", "→"),
-      div(class = "d-flex align-items-center gap-1",
-          tags$input(
-            type = "color", value = hi,
-            style = "width:26px;height:22px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            onchange = "Shiny.setInputValue('pip_grad_high', this.value, {priority:'event'});"
-          ),
-          span(class = "small text-muted", style = "font-size:0.72rem;", "Max")
+          span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
       )
+    }
+    div(
+      class = "d-flex align-items-center justify-content-between gap-1",
+      .gp("pip_grad_low",  lo,  "Min"),
+      span(class = "small text-muted", "→"),
+      .gp("pip_grad_mid",  mid, "Mid"),
+      span(class = "small text-muted", "→"),
+      .gp("pip_grad_high", hi,  "Max")
+    )
+  })
+
+  output$pip_manual_roles_ui <- renderUI({
+    rl <- pip_manual_roles_rv()
+    v_up <- isolate(input$pip_role_up)   %||% rl[["up"]]   %||% "#D73027"
+    v_dn <- isolate(input$pip_role_down) %||% rl[["down"]] %||% "#4575B4"
+    v_ns <- isolate(input$pip_role_ns)   %||% rl[["ns"]]   %||% "#BDC3C7"
+    .rp <- function(id, val, lbl) {
+      div(class = "d-flex align-items-center gap-1",
+          tags$input(
+            type = "color", value = val,
+            style = "width:22px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
+            onchange = sprintf("Shiny.setInputValue('%s', this.value, {priority:'event'});", id)
+          ),
+          span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
+      )
+    }
+    div(
+      class = "d-flex align-items-center justify-content-between gap-1",
+      .rp("pip_role_up",   v_up, "Up/+"),
+      .rp("pip_role_down", v_dn, "Down/-"),
+      .rp("pip_role_ns",   v_ns, "NS")
     )
   })
 
@@ -3006,8 +3077,11 @@ server <- function(input, output, session) {
     ramp_cols <- if (exists(".ts_extra_palettes") && pal %in% names(.ts_extra_palettes)) {
       .ts_extra_palettes[[pal]]
     } else cols
-    grad <- list(low = ramp_cols[1L], high = ramp_cols[length(ramp_cols)])
-    .pip_apply_manual_state(cols, grad = grad)
+    mid_idx <- max(1L, ceiling(length(ramp_cols) / 2L))
+    grad <- list(low = ramp_cols[1L], mid = ramp_cols[mid_idx], high = ramp_cols[length(ramp_cols)])
+    role_base <- bulk_role_colors(pal)
+    roles <- c(up = unname(role_base[["Up"]]), down = unname(role_base[["Down"]]), ns = unname(role_base[["NS"]]))
+    .pip_apply_manual_state(cols, grad = grad, roles = roles)
   })
 
   observeEvent(input$pip_reverse_btn, {
@@ -3016,7 +3090,8 @@ server <- function(input, output, session) {
       sc_discrete_colors(as.character(1:8), palette = pal, manual_colors = pip_manual_colors_rv())
     }
     rev_cols <- rev(unname(as.character(cols)))
-    .pip_apply_manual_state(rev_cols, grad = list(low = rev_cols[1L], high = rev_cols[length(rev_cols)]))
+    mid_idx <- max(1L, ceiling(length(rev_cols) / 2L))
+    .pip_apply_manual_state(rev_cols, grad = list(low = rev_cols[1L], mid = rev_cols[mid_idx], high = rev_cols[length(rev_cols)]))
   })
 
   observeEvent(input$pip_shuffle_btn, {
@@ -3064,32 +3139,17 @@ server <- function(input, output, session) {
     pal <- input$global_palette_select %||% "default"
     manual_vec <- NULL
     manual_grad <- NULL
+    manual_roles <- NULL
     if (identical(pal, "manual")) {
       manual_vec <- .pip_collect_manual_hex()
       pip_manual_colors_rv(manual_vec)
       global_data$global_manual_colors <- manual_vec
-      cur_gr <- pip_manual_grad_rv()
-      g_lo <- input$pip_grad_low  %||% cur_gr$low  %||% "#2166AC"
-      g_hi <- input$pip_grad_high %||% cur_gr$high %||% "#B2182B"
-      manual_grad <- list(low = g_lo, high = g_hi)
+      manual_grad <- .pip_collect_manual_grad()
       pip_manual_grad_rv(manual_grad)
+      manual_roles <- .pip_collect_manual_roles()
+      pip_manual_roles_rv(manual_roles)
     }
-    global_data$global_palette <- pal
-    if (!is.null(global_data$sc_shared)) {
-      state_set(global_data$sc_shared, "sc_palette", pal)
-      if (!is.null(manual_vec)) {
-        state_set(global_data$sc_shared, "sc_manual_colors", manual_vec)
-      }
-    }
-    if (!is.null(global_data$bulk_shared_rv)) {
-      global_data$bulk_shared_rv$bulk_palette <- pal
-      if (!is.null(manual_vec)) global_data$bulk_shared_rv$pca_manual_colors <- manual_vec
-    }
-    if (!is.null(global_data$spatial_shared_rv)) {
-      global_data$spatial_shared_rv$color_palette <- pal
-      if (!is.null(manual_vec)) global_data$spatial_shared_rv$manual_discrete <- manual_vec
-      if (!is.null(manual_grad)) global_data$spatial_shared_rv$manual_gradient <- manual_grad
-    }
+    .pip_sync_targets(pal, manual_vec = manual_vec, manual_grad = manual_grad, manual_roles = manual_roles)
     try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "spatial-viz-color_palette", selected = pal), silent = TRUE)
