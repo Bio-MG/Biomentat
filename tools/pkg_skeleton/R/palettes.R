@@ -412,9 +412,9 @@ spatial_discrete_colors <- function(levels, shared_rv, kind = "cluster") {
   stats::setNames(cols, levels)
 }
 
-spatial_continuous_scale <- function(shared_rv, aesthetic = "color", limits = NULL) {
+spatial_continuous_scale <- function(shared_rv, aesthetic = "color", limits = NULL, na.value = "grey50") {
   sc_continuous_scale(palette = state_get(shared_rv, "color_palette") %||% "default", aesthetic = aesthetic,
-                      gradient = state_get(shared_rv, "manual_gradient"), limits = limits)
+                      gradient = state_get(shared_rv, "manual_gradient"), limits = limits, na.value = na.value)
 }
 
 spatial_diverging_scale <- function(shared_rv, aesthetic = "fill", na.value = "grey50", limits = NULL) {

@@ -521,18 +521,20 @@ mod_spatial_viz_ui <- function(id) {
         div(
           class = "d-flex flex-wrap gap-3 align-items-end mb-3",
           selectInput(ns("curtain_layer_a"), i18n$t("Couche A (gauche / haut)"),
-                      choices = c("QC: nCount" = "qc:nCount"), width = "220px"),
+                      choices = c("QC: nCount" = "qc:nCount"), width = "210px"),
           selectInput(ns("curtain_layer_b"), i18n$t("Couche B (droite / bas)"),
-                      choices = c("QC: nCount" = "qc:nCount"), width = "220px"),
+                      choices = c("QC: nCount" = "qc:nCount"), width = "210px"),
           selectInput(ns("curtain_axis"), i18n$t("Axe du rideau"),
                       choices = stats::setNames(
                         c("x", "y"),
                         c(.tr_plain("Horizontal (Gauche | Droite)"),
                           .tr_plain("Vertical (Bas | Haut)"))
                       ),
-                      selected = "x", width = "220px"),
+                      selected = "x", width = "210px"),
           sliderInput(ns("curtain_split_pct"), i18n$t("Position du rideau (%)"),
-                      min = 0, max = 100, value = 50, step = 1, width = "240px")
+                      min = 0, max = 100, value = 50, step = 1, width = "220px"),
+          checkboxInput(ns("curtain_show_histology"), i18n$t("Fond histologique H&E"),
+                        value = TRUE)
         ),
         card(
           full_screen = TRUE,
@@ -540,7 +542,162 @@ mod_spatial_viz_ui <- function(id) {
           card_header(i18n$t("Comparaison spatiale par rideau A/B")),
           card_body(
             fillable = FALSE,
-            plotly::plotlyOutput(ns("curtain_plot"), height = "70vh")
+            div(
+              id = ns("curtain_stage"),
+              style = "position:relative; width:100%; height:70vh; min-height:460px; overflow:hidden; user-select:none;",
+              div(
+                style = "position:absolute; inset:0; z-index:1;",
+                plotly::plotlyOutput(ns("curtain_plot_a"), height = "100%")
+              ),
+              div(
+                id = ns("curtain_plot_b_wrap"),
+                style = "position:absolute; inset:0; z-index:2; pointer-events:none; clip-path:inset(0 0 0 50%);",
+                plotly::plotlyOutput(ns("curtain_plot_b"), height = "100%")
+              ),
+              div(
+                id = ns("curtain_handle"),
+                title = "Drag to wipe A/B",
+                style = paste0(
+                  "position:absolute; top:0; bottom:0; left:50%; width:4px; margin-left:-2px;",
+                  "background:#0f172a; z-index:4; cursor:ew-resize; box-shadow:0 0 0 1px rgba(255,255,255,0.75);"
+                ),
+                div(
+                  style = paste0(
+                    "position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);",
+                    "width:26px; height:26px; border-radius:50%; background:#0f172a; color:#fff;",
+                    "border:2px solid #fff; display:flex; align-items:center; justify-content:center;",
+                    "font-size:12px; font-weight:700; box-shadow:0 2px 6px rgba(0,0,0,0.35);"
+                  ),
+                  "\u2194"
+                )
+              ),
+              tags$span(
+                id = ns("curtain_badge_a"),
+                style = "position:absolute; top:10px; left:12px; z-index:5; background:rgba(15,23,42,0.8); color:#fff; padding:3px 9px; border-radius:999px; font-size:0.75rem; font-weight:600; pointer-events:none;",
+                "A"
+              ),
+              tags$span(
+                id = ns("curtain_badge_b"),
+                style = "position:absolute; top:10px; right:12px; z-index:5; background:rgba(15,23,42,0.8); color:#fff; padding:3px 9px; border-radius:999px; font-size:0.75rem; font-weight:600; pointer-events:none;",
+                "B"
+              )
+            ),
+            tags$script(HTML(sprintf("
+              (function() {
+                var stageId = '%s';
+                var wrapId = '%s';
+                var handleId = '%s';
+                var sliderId = '%s';
+                var axisId = '%s';
+                var pct = 50;
+                var dragging = false;
+
+                function getAxis() {
+                  var el = document.getElementById(axisId);
+                  return (el && el.value === 'y') ? 'y' : 'x';
+                }
+
+                function applyWipe(p) {
+                  pct = Math.max(0, Math.min(100, Number(p)));
+                  var wrap = document.getElementById(wrapId);
+                  var handle = document.getElementById(handleId);
+                  if (!wrap || !handle) return;
+                  var ax = getAxis();
+                  if (ax === 'x') {
+                    wrap.style.clipPath = 'inset(0 0 0 ' + pct + '%%)';
+                    handle.style.left = pct + '%%';
+                    handle.style.top = '0';
+                    handle.style.bottom = '0';
+                    handle.style.right = 'auto';
+                    handle.style.width = '4px';
+                    handle.style.height = 'auto';
+                    handle.style.marginLeft = '-2px';
+                    handle.style.marginTop = '0';
+                    handle.style.cursor = 'ew-resize';
+                  } else {
+                    wrap.style.clipPath = 'inset(' + pct + '%% 0 0 0)';
+                    handle.style.top = pct + '%%';
+                    handle.style.left = '0';
+                    handle.style.right = '0';
+                    handle.style.bottom = 'auto';
+                    handle.style.height = '4px';
+                    handle.style.width = 'auto';
+                    handle.style.marginTop = '-2px';
+                    handle.style.marginLeft = '0';
+                    handle.style.cursor = 'ns-resize';
+                  }
+                }
+
+                function syncSlider(p) {
+                  if (window.jQuery && jQuery('#' + sliderId).data('ionRangeSlider')) {
+                    jQuery('#' + sliderId).data('ionRangeSlider').update({ from: Math.round(p) });
+                  }
+                  if (window.Shiny) {
+                    Shiny.setInputValue(sliderId, Math.round(p));
+                  }
+                }
+
+                function initCurtain() {
+                  var stage = document.getElementById(stageId);
+                  var handle = document.getElementById(handleId);
+                  if (!stage || !handle || handle.dataset.bk66Bound) return;
+                  handle.dataset.bk66Bound = '1';
+
+                  handle.addEventListener('pointerdown', function(e) {
+                    dragging = true;
+                    e.preventDefault();
+                    if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
+                  });
+
+                  window.addEventListener('pointermove', function(e) {
+                    if (!dragging) return;
+                    var rect = stage.getBoundingClientRect();
+                    if (!rect.width || !rect.height) return;
+                    var ax = getAxis();
+                    var p = ax === 'x'
+                      ? ((e.clientX - rect.left) / rect.width) * 100
+                      : ((e.clientY - rect.top) / rect.height) * 100;
+                    requestAnimationFrame(function() { applyWipe(p); });
+                  });
+
+                  window.addEventListener('pointerup', function() {
+                    if (!dragging) return;
+                    dragging = false;
+                    syncSlider(pct);
+                  });
+
+                  if (window.jQuery) {
+                    jQuery(document).on('change', '#' + sliderId, function() {
+                      if (!dragging) applyWipe(this.value);
+                    });
+                    jQuery(document).on('change', '#' + axisId, function() {
+                      applyWipe(pct);
+                    });
+                  }
+                  applyWipe(pct);
+                }
+
+                if (document.readyState === 'loading') {
+                  document.addEventListener('DOMContentLoaded', initCurtain);
+                } else {
+                  initCurtain();
+                }
+                document.addEventListener('shown.bs.tab', function() {
+                  setTimeout(function() {
+                    initCurtain();
+                    applyWipe(pct);
+                    if (window.Plotly) {
+                      var pa = document.getElementById('%s');
+                      var pb = document.getElementById('%s');
+                      if (pa && pa.data) Plotly.Plots.resize(pa);
+                      if (pb && pb.data) Plotly.Plots.resize(pb);
+                    }
+                  }, 60);
+                });
+              })();
+            ", ns("curtain_stage"), ns("curtain_plot_b_wrap"), ns("curtain_handle"),
+               ns("curtain_split_pct"), ns("curtain_axis"),
+               ns("curtain_plot_a"), ns("curtain_plot_b"))))
           )
         )
       )
@@ -1742,7 +1899,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
             limits = limits, na.value = "#CCCCCC"
           )
         } else if (exists("spatial_continuous_scale", mode = "function")) {
-          p + spatial_continuous_scale(shared_rv, ggplot2::scale_color_viridis_c,
+          p + spatial_continuous_scale(shared_rv, aesthetic = "color",
                                        limits = limits, na.value = "#CCCCCC")
         } else {
           p + ggplot2::scale_color_viridis_c(na.value = "#CCCCCC", limits = limits)
@@ -2323,7 +2480,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       p
     })
 
-    # ── BK-66: Spatial Split Curtain Slider (KaroSpace A/B wipe) ──────────────
+    # ── BK-66: Spatial Split Curtain Slider (60 FPS CSS wipe + H&E) ──────────
     observe({
       choices <- spatial_curtain_available_layers(global_data$spatial_obj, shared_rv)
       req(length(choices) > 0L)
@@ -2335,7 +2492,32 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "curtain_layer_b", choices = choices, selected = sel_b)
     })
 
-    output$curtain_plot <- plotly::renderPlotly({
+    .curtain_layer_colors <- function(layer_res) {
+      vals <- layer_res$values
+      if (length(vals) == 0L) return(character(0))
+      if (isTRUE(layer_res$is_discrete)) {
+        cols <- spatial_discrete_colors(as.character(vals), shared_rv, kind = "cluster")
+        if (is.null(cols)) {
+          lv <- sort(unique(as.character(vals[!is.na(vals)])))
+          pal <- grDevices::hcl.colors(max(1L, length(lv)), palette = "Dark 3")
+          cols <- pal[match(as.character(vals), lv)]
+          cols[is.na(cols)] <- "#CCCCCC"
+        }
+        return(as.character(cols))
+      }
+      v_num <- suppressWarnings(as.numeric(vals))
+      rng <- range(v_num, na.rm = TRUE)
+      if (!all(is.finite(rng))) return(rep("#CCCCCC", length(v_num)))
+      if (rng[1L] == rng[2L]) rng <- rng + c(-0.5, 0.5)
+      pal_fn <- leaflet::colorNumeric(
+        palette = spatial_color_ramp_hex(shared_rv),
+        domain = rng,
+        na.color = "#CCCCCC"
+      )
+      pal_fn(v_num)
+    }
+
+    .render_curtain_layer <- function(layer_key, side_tag, source_id) {
       req(global_data$spatial_obj$sketch, global_data$spatial_obj$coords)
       sk_ids <- colnames(global_data$spatial_obj$sketch)
       coords <- global_data$spatial_obj$coords
@@ -2343,86 +2525,55 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       df <- df[stats::complete.cases(df[, c("x", "y")]), , drop = FALSE]
       req(nrow(df) > 0L)
 
-      la <- spatial_curtain_resolve_layer(input$curtain_layer_a, df$id, global_data$spatial_obj, shared_rv)
-      lb <- spatial_curtain_resolve_layer(input$curtain_layer_b, df$id, global_data$spatial_obj, shared_rv)
-      part <- spatial_curtain_partition(df, split_pct = input$curtain_split_pct %||% 50,
-                                        axis = input$curtain_axis %||% "x")
+      layer_res <- spatial_curtain_resolve_layer(layer_key, df$id, global_data$spatial_obj, shared_rv)
+      df$value <- layer_res$values
+      df$colour <- .curtain_layer_colors(layer_res)
+      df <- swap_for_plotly(df)
+      df$y_display <- -df$y
 
-      .curtain_side_colors <- function(layer_res, mask) {
-        vals <- layer_res$values[mask]
-        if (length(vals) == 0L) return(character(0))
-        if (isTRUE(layer_res$is_discrete)) {
-          cols <- spatial_discrete_colors(as.character(vals), shared_rv, kind = "cluster")
-          if (is.null(cols)) {
-            lv <- sort(unique(as.character(vals[!is.na(vals)])))
-            pal <- grDevices::hcl.colors(max(1L, length(lv)), palette = "Dark 3")
-            cols <- pal[match(as.character(vals), lv)]
-            cols[is.na(cols)] <- "#CCCCCC"
-          }
-          return(as.character(cols))
-        }
-        v_num <- suppressWarnings(as.numeric(vals))
-        rng <- range(v_num, na.rm = TRUE)
-        if (!all(is.finite(rng))) {
-          return(rep("#CCCCCC", length(v_num)))
-        }
-        if (rng[1L] == rng[2L]) {
-          rng <- rng + c(-0.5, 0.5)
-        }
-        pal_fn <- leaflet::colorNumeric(
-          palette = spatial_color_ramp_hex(shared_rv),
-          domain = rng,
-          na.color = "#CCCCCC"
+      hist_ov <- histology_overlay_plotly()
+      show_hist <- !is.null(hist_ov) && !is.null(hist_ov$data_uri) && isTRUE(input$curtain_show_histology)
+      img_single <- if (show_hist) {
+        make_plotly_histology_image(hist_ov = hist_ov, opacity = input$histology_opacity %||% 0.7)
+      } else NULL
+      plot_images <- if (!is.null(img_single)) list(img_single) else NULL
+      spatial_ranges <- compute_spatial_ranges(df_all = df, hist_ov = hist_ov, show_hist = show_hist)
+      trace_type <- if (isTRUE(show_hist)) "scatter" else "scattergl"
+
+      plotly::plot_ly(
+        data = df,
+        x = ~x,
+        y = ~y_display,
+        type = trace_type,
+        mode = "markers",
+        name = paste0(side_tag, ": ", layer_res$label),
+        marker = list(
+          color = ~colour,
+          size = input$pt_radius %||% 6,
+          opacity = input$pt_opacity %||% 0.85
+        ),
+        text = ~paste0("ID: ", id, "<br>", side_tag, " (", layer_res$label, "): ", value),
+        hoverinfo = "text",
+        source = source_id
+      ) |>
+        plotly::layout(
+          images = plot_images,
+          showlegend = FALSE,
+          plot_bgcolor = "rgba(0,0,0,0)",
+          paper_bgcolor = "rgba(0,0,0,0)",
+          margin = list(l = 10, r = 10, t = 10, b = 10),
+          xaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, range = spatial_ranges$x),
+          yaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, range = spatial_ranges$y,
+                       scaleanchor = "x", scaleratio = 1)
         )
-        pal_fn(v_num)
-      }
+    }
 
-      idx_a <- which(part$side == "A")
-      idx_b <- which(part$side == "B")
-      pt_sz <- input$pt_radius %||% 6
-      pt_op <- input$pt_opacity %||% 0.85
+    output$curtain_plot_a <- plotly::renderPlotly({
+      .render_curtain_layer(input$curtain_layer_a, "A", ns("curtain_a_src"))
+    })
 
-      p <- plotly::plot_ly(source = ns("curtain_src"))
-      if (length(idx_a) > 0L) {
-        cols_a <- .curtain_side_colors(la, idx_a)
-        p <- p |> plotly::add_trace(
-          x = df$x[idx_a], y = df$y[idx_a],
-          type = "scattergl", mode = "markers",
-          name = paste0("A: ", la$label),
-          marker = list(color = cols_a, size = pt_sz, opacity = pt_op),
-          text = paste0("ID: ", df$id[idx_a], "<br>A (", la$label, "): ", la$values[idx_a]),
-          hoverinfo = "text"
-        )
-      }
-      if (length(idx_b) > 0L) {
-        cols_b <- .curtain_side_colors(lb, idx_b)
-        p <- p |> plotly::add_trace(
-          x = df$x[idx_b], y = df$y[idx_b],
-          type = "scattergl", mode = "markers",
-          name = paste0("B: ", lb$label),
-          marker = list(color = cols_b, size = pt_sz, opacity = pt_op),
-          text = paste0("ID: ", df$id[idx_b], "<br>B (", lb$label, "): ", lb$values[idx_b]),
-          hoverinfo = "text"
-        )
-      }
-
-      curtain_shape <- if (identical(part$axis, "x")) {
-        list(type = "line", x0 = part$cutoff, x1 = part$cutoff,
-             y0 = part$range_y[1L], y1 = part$range_y[2L],
-             line = list(color = "#111827", width = 2, dash = "dash"))
-      } else {
-        list(type = "line", x0 = part$range_x[1L], x1 = part$range_x[2L],
-             y0 = part$cutoff, y1 = part$cutoff,
-             line = list(color = "#111827", width = 2, dash = "dash"))
-      }
-
-      p |> plotly::layout(
-        shapes = list(curtain_shape),
-        xaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, scaleanchor = "y"),
-        yaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, autorange = "reversed"),
-        margin = list(l = 10, r = 10, t = 25, b = 10),
-        legend = list(orientation = "h", y = 1.04)
-      )
+    output$curtain_plot_b <- plotly::renderPlotly({
+      .render_curtain_layer(input$curtain_layer_b, "B", ns("curtain_b_src"))
     })
     
     # --------------------------------------------------------------------------
