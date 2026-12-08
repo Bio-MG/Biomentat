@@ -111,4 +111,9 @@ test_that("D2/D4 WebGL2 UI wiring exists in mod_sc_viz.R", {
   expect_true(grepl("viz_webgl2_mode", viz_txt, fixed = TRUE))
   expect_true(grepl("plot_webgl2_canvas", viz_txt, fixed = TRUE))
   expect_true(grepl("sc_select_scatter_renderer", viz_txt, fixed = TRUE))
+  expect_true(grepl("paletteColors", viz_txt, fixed = TRUE))
+
+  js_txt <- paste(readLines(file.path(root, "www", "js", "biomentat_webgl2_scatter.js"), warn = FALSE), collapse = "\n")
+  expect_true(grepl("u_paletteTex", js_txt, fixed = TRUE))
+  expect_true(grepl("paletteColors", js_txt, fixed = TRUE))
 })

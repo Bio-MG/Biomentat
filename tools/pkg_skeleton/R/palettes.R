@@ -25,7 +25,21 @@
                      "#5BBCD6", "#ECCBAE", "#046C9A", "#D69C4E"),
   npg            = c("#E64B35", "#4DBBD5", "#00A087", "#3C5488",
                      "#F39B7F", "#8491B4", "#91D1C2", "#DC0000",
-                     "#7E6148", "#B09C85")
+                     "#7E6148", "#B09C85"),
+  nejm           = c("#BC3C29", "#0072B5", "#E18727", "#20854E",
+                     "#7876B1", "#6F99AD", "#FFDC91", "#EE4C97"),
+  lancet         = c("#00468B", "#ED0000", "#42B540", "#0099B4",
+                     "#925E9F", "#FDAF91", "#AD002A", "#ADB6B6"),
+  aaas           = c("#3B4992", "#EE0000", "#008B45", "#631879",
+                     "#008280", "#BB0021", "#5F559B", "#A20056"),
+  jama           = c("#374E55", "#DF8F44", "#00A1D5", "#B24745",
+                     "#79AF97", "#6A6599", "#80796B"),
+  jco            = c("#0073C2", "#EFC000", "#868686", "#CD534C",
+                     "#7AA6DC", "#003C67", "#8F7700", "#3B3B3B"),
+  plasma         = c("#0D0887", "#5302A3", "#8B0AA5", "#B83289",
+                     "#DB5C68", "#F48849", "#FEBD2A", "#F0F921"),
+  cividis        = c("#00204D", "#253E6C", "#575C6D", "#7D7C78",
+                     "#A69D75", "#D2C060", "#FFEA46")
 )
 
 .ts_expand_pal <- function(cols, n) {
@@ -34,17 +48,25 @@
 }
 
 ts_palette_choices <- function(tr = function(x) x, include_manual = TRUE) {
-  ids <- c("default", "okabeito", "viridis", "set2",
-           "salmon_coral", "wes_zissou", "wes_darjeeling", "npg")
+  ids <- c("default", "okabeito", "viridis", "plasma", "cividis", "set2",
+           "npg", "nejm", "lancet", "aaas", "jama", "jco",
+           "salmon_coral", "wes_zissou", "wes_darjeeling")
   lbls <- c(
     tr("Défaut (Seurat/ggplot)"),
     tr("Okabe-Ito (daltonien)"),
     "Viridis",
+    tr("Plasma (daltonien)"),
+    tr("Cividis (daltonien)"),
     "Set2 (ColorBrewer)",
+    "Nature (NPG)",
+    "NEJM",
+    "Lancet",
+    "Science (AAAS)",
+    "JAMA",
+    "JCO",
     "Salmon & Teal",
     "Zissou1",
-    "Darjeeling1",
-    "Nature (NPG)"
+    "Darjeeling1"
   )
   if (isTRUE(include_manual)) {
     ids  <- c(ids, "manual")
@@ -175,7 +197,8 @@ sc_continuous_scale <- function(palette = "default", aesthetic = "color", gradie
                limits = limits, na.value = na.value))
 
   opt <- switch(palette %||% "default",
-    okabeito = "plasma", viridis = "plasma", set2 = "viridis", "viridis")
+    okabeito = "plasma", viridis = "plasma", plasma = "plasma",
+    cividis = "cividis", set2 = "viridis", "viridis")
   fn_v(option = opt, limits = limits, na.value = na.value)
 }
 
@@ -266,6 +289,9 @@ bulk_color_scale <- function(palette = "default", manual_colors = NULL) {
   }
   if (identical(palette, "manual") && !is.null(manual_colors) && length(manual_colors) > 0)
     return(ggplot2::scale_color_manual(values = manual_colors))
+  if ((palette %||% "default") %in% names(.ts_extra_palettes)) {
+    return(ggplot2::scale_color_manual(values = .ts_extra_palettes[[palette]]))
+  }
   switch(palette %||% "default",
     okabeito = ggplot2::scale_color_manual(values = .default_manual_colors(8)),
     viridis  = ggplot2::scale_color_viridis_d(),
@@ -287,6 +313,10 @@ bulk_annotation_colors <- function(levels, palette = "default", manual_colors = 
       if (is.null(v) || is.na(v) || !nzchar(v)) defaults[i] else v
     }, character(1))
     return(setNames(vals, levels))
+  }
+  if (palette %in% names(.ts_extra_palettes)) {
+    cols <- .ts_expand_pal(.ts_extra_palettes[[palette]], n)
+    return(setNames(cols, levels))
   }
   cols <- switch(palette,
     okabeito = .default_manual_colors(n),
@@ -409,6 +439,9 @@ spatial_color_ramp_hex <- function(shared_rv) {
     hex <- .packs_palette_lookup(pal)
     if (!is.null(hex)) return(grDevices::colorRampPalette(hex)(256))
     pal <- "default"
+  }
+  if ((pal %||% "default") %in% names(.ts_extra_palettes)) {
+    return(grDevices::colorRampPalette(.ts_extra_palettes[[pal]])(256))
   }
   switch(pal,
     manual   = grDevices::colorRampPalette(c(grad$low %||% "#2166AC", grad$high %||% "#B2182B"))(256),

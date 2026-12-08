@@ -745,7 +745,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       if (!identical(input$sc_palette, "manual")) return(NULL)
       lvls <- tryCatch(sc_group_levels(), error = function(e) character(0))
       if (!length(lvls)) return(NULL)
-      defaults <- .default_manual_colors(length(lvls))
+      g_man <- global_data$global_manual_colors
+      defaults <- if (!is.null(g_man) && length(g_man) > 0L) {
+        rep_len(unname(g_man), length(lvls))
+      } else {
+        .default_manual_colors(length(lvls))
+      }
       vals <- vapply(seq_along(lvls), function(i) {
         v <- input[[paste0("sc_color_", i)]]
         if (is.null(v) || !nzchar(v)) defaults[i] else v
@@ -1036,9 +1041,22 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       } else {
         enc <- ts_encode_scatter_binary(df, x_col = "x", y_col = "y", color_col = col_name)
       }
+      pal_name <- input$sc_palette %||% state_get(shared_rv, "sc_palette") %||% "default"
+      man_cols <- if (identical(pal_name, "manual")) sc_manual_colors_vec() else NULL
+      is_disc <- !is.numeric(df[[col_name]])
+      pal_hex <- if (is_disc) {
+        lvls <- levels(factor(df[[col_name]]))
+        unname(sc_discrete_colors(lvls, palette = pal_name, manual_colors = man_cols))
+      } else if (identical(pal_name, "default") || identical(pal_name, "viridis")) {
+        c("#440154", "#3B528B", "#21908C", "#5DC863", "#FDE725")
+      } else {
+        unname(sc_discrete_colors(seq_len(8L), palette = pal_name, manual_colors = man_cols))
+      }
       payload_msg <- list(
         targetId = session$ns("plot_webgl2_canvas"),
         payload_b64 = enc$payload_b64,
+        paletteColors = as.list(pal_hex),
+        isDiscrete = is_disc,
         fallbackInputId = session$ns("webgl2_unavailable")
       )
       session$onFlushed(function() {

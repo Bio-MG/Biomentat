@@ -72,6 +72,10 @@
     const fsSrc = `#version 300 es
       precision mediump float;
       in float v_norm;
+      uniform sampler2D u_paletteTex;
+      uniform float u_hasPalette;
+      uniform float u_isDiscrete;
+      uniform float u_paletteSize;
       out vec4 outColor;
       vec3 viridis(float t) {
         vec3 c0 = vec3(0.267, 0.005, 0.329);
@@ -82,7 +86,18 @@
       void main() {
         vec2 d = gl_PointCoord - vec2(0.5);
         if (dot(d, d) > 0.25) discard;
-        outColor = vec4(viridis(v_norm), 0.85);
+        vec3 col;
+        if (u_hasPalette > 0.5 && u_paletteSize > 0.5) {
+          float u = v_norm;
+          if (u_isDiscrete > 0.5) {
+            float idx = floor(v_norm * max(u_paletteSize - 1.0, 0.0) + 0.5);
+            u = (idx + 0.5) / u_paletteSize;
+          }
+          col = texture(u_paletteTex, vec2(clamp(u, 0.0, 1.0), 0.5)).rgb;
+        } else {
+          col = viridis(v_norm);
+        }
+        outColor = vec4(col, 0.85);
       }`;
 
     const prog = gl.createProgram();
@@ -95,8 +110,16 @@
 
     const posBuf = gl.createBuffer();
     const valBuf = gl.createBuffer();
+    const palTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, palTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([68, 1, 84, 255]));
     const state = {
-      gl, prog, posBuf, valBuf,
+      gl, prog, posBuf, valBuf, palTex,
+      hasPalette: 0, isDiscrete: 0, paletteSize: 1,
       n: 0, vmin: 0, vmax: 1,
       centerX: 0, centerY: 0, baseScale: 1, zoom: 1,
       initCenterX: 0, initCenterY: 0
@@ -115,6 +138,12 @@
       if (state.n === 0) return;
 
       gl.useProgram(prog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, state.palTex);
+      gl.uniform1i(gl.getUniformLocation(prog, "u_paletteTex"), 0);
+      gl.uniform1f(gl.getUniformLocation(prog, "u_hasPalette"), state.hasPalette);
+      gl.uniform1f(gl.getUniformLocation(prog, "u_isDiscrete"), state.isDiscrete);
+      gl.uniform1f(gl.getUniformLocation(prog, "u_paletteSize"), state.paletteSize);
       gl.uniform2f(gl.getUniformLocation(prog, "u_center"), state.centerX, state.centerY);
       gl.uniform1f(gl.getUniformLocation(prog, "u_scale"), state.baseScale * state.zoom);
       gl.uniform1f(gl.getUniformLocation(prog, "u_pointSize"), Math.max(1.5, Math.min(6.0, 2.0 * Math.sqrt(state.zoom))));
@@ -207,6 +236,28 @@
       const valLoc = gl.getAttribLocation(prog, "a_val");
       gl.enableVertexAttribArray(valLoc);
       gl.vertexAttribPointer(valLoc, 1, gl.FLOAT, false, 0, 0);
+
+      if (Array.isArray(msg.paletteColors) && msg.paletteColors.length > 0) {
+        const k = msg.paletteColors.length;
+        const rgba = new Uint8Array(k * 4);
+        for (let i = 0; i < k; i++) {
+          const hex = String(msg.paletteColors[i] || "#888888").replace("#", "");
+          const r = parseInt(hex.slice(0, 2), 16) || 0;
+          const g = parseInt(hex.slice(2, 4), 16) || 0;
+          const b = parseInt(hex.slice(4, 6), 16) || 0;
+          rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = 255;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, inst.palTex);
+        const filt = msg.isDiscrete ? gl.NEAREST : gl.LINEAR;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, k, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        inst.hasPalette = 1;
+        inst.isDiscrete = msg.isDiscrete ? 1 : 0;
+        inst.paletteSize = k;
+      } else {
+        inst.hasPalette = 0;
+      }
 
       inst.n = parsed.n;
       inst.vmin = parsed.vmin;

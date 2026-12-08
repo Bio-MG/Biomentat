@@ -168,4 +168,23 @@ test_that("boot + les trois sélecteurs référencés portent les palettes de pa
     expect_match(src, "packs_palette_choices(", fixed = TRUE,
                  info = paste(m, "— choix de packs absents du sélecteur"))
   }
+  expect_match(app_src, "spatial-viz-color_palette", fixed = TRUE,
+               info = "app.R PiP global palette must also sync spatial-viz-color_palette")
+})
+
+test_that("Curated scientific palettes (nejm, lancet, aaas, jama, jco, plasma, cividis) resolve across SC, Bulk, and Spatial", {
+  ch <- ts_palette_choices()
+  new_pals <- c("nejm", "lancet", "aaas", "jama", "jco", "plasma", "cividis")
+  expect_true(all(new_pals %in% unname(ch)))
+  for (p in new_pals) {
+    cols <- sc_discrete_colors(c("A", "B", "C"), palette = p)
+    expect_length(cols, 3L)
+    expect_true(all(grepl("^#[0-9A-Fa-f]{6}", cols)))
+    expect_s3_class(sc_discrete_scale(p), "ScaleDiscrete")
+    expect_s3_class(bulk_color_scale(p), "ScaleDiscrete")
+    ann <- bulk_annotation_colors(c("Ctrl", "Treat"), palette = p)
+    expect_identical(names(ann), c("Ctrl", "Treat"))
+    ramp <- spatial_color_ramp_hex(list(color_palette = p))
+    expect_length(ramp, 256L)
+  }
 })

@@ -2364,6 +2364,16 @@ server <- function(input, output, session) {
     )
   })
 
+  observe({
+    pks <- global_data$packs %||% list()
+    if (exists("packs_palette_choices", mode = "function")) {
+      ch <- c(ts_palette_choices(.tr_plain, include_manual = TRUE), packs_palette_choices(pks))
+      try(updateSelectInput(session, "global_palette_select",
+                            choices = ch,
+                            selected = isolate(input$global_palette_select) %||% "default"), silent = TRUE)
+    }
+  })
+
   observeEvent(input$apply_global_palette, {
     pal <- input$global_palette_select %||% "default"
     manual_vec <- NULL
@@ -2383,8 +2393,12 @@ server <- function(input, output, session) {
         state_set(global_data$sc_shared, "sc_manual_colors", manual_vec)
       }
     }
+    if (!is.null(global_data$bulk_shared_rv)) {
+      global_data$bulk_shared_rv$bulk_palette <- pal
+    }
     try(updateSelectInput(session, "sc-viz-sc_palette", selected = pal), silent = TRUE)
     try(updateSelectInput(session, "bulk-filter-palette_choice", selected = pal), silent = TRUE)
+    try(updateSelectInput(session, "spatial-viz-color_palette", selected = pal), silent = TRUE)
     showNotification(sprintf(.tr("🎨 Palette appliquée : %s"), pal), type = "message", duration = 3)
   })
 
