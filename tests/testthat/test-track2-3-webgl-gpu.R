@@ -116,4 +116,8 @@ test_that("D2/D4 WebGL2 UI wiring exists in mod_sc_viz.R", {
   js_txt <- paste(readLines(file.path(root, "www", "js", "biomentat_webgl2_scatter.js"), warn = FALSE), collapse = "\n")
   expect_true(grepl("u_paletteTex", js_txt, fixed = TRUE))
   expect_true(grepl("paletteColors", js_txt, fixed = TRUE))
+
+  pipe_txt <- paste(readLines(file.path(root, "modules", "sc", "mod_sc_pipeline.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl("use_gpu_cuda", pipe_txt, fixed = TRUE))
+  expect_true(grepl("ts_run_gpu_worker_seurat", pipe_txt, fixed = TRUE))
 })

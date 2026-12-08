@@ -15808,6 +15808,18 @@
     {
       "fr": "ProTIGY v2 (%s) : r = %.4f | p = %.3e | n = %d spots",
       "en": "ProTIGY v2 (%s): r = %.4f | p = %.3e | n = %d spots"
+    },
+    {
+      "fr": "Accélération GPU (CUDA / PyTorch)",
+      "en": "GPU Acceleration (CUDA / PyTorch)"
+    },
+    {
+      "fr": "Accélérer PCA / clustering / UMAP sur GPU CUDA",
+      "en": "Accelerate PCA / clustering / UMAP on CUDA GPU"
+    },
+    {
+      "fr": "Aucun worker GPU CUDA prêt (repli CPU automatique).",
+      "en": "No CUDA GPU worker ready (automatic CPU fallback)."
     }
   ]
 }

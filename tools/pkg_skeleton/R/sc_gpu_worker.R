@@ -12,8 +12,22 @@
 #'
 #' @param python_bin Path to Python binary (default `Sys.which("python")`).
 #' @return list(has_nvidia_gpu, gpu_name, vram_mb, has_rapids, has_torch_cuda, ready)
-ts_detect_gpu_worker <- function(python_bin = Sys.which("python"),
+ts_resolve_gpu_python <- function(python_bin = NULL) {
+  if (!is.null(python_bin) && nzchar(python_bin) && file.exists(python_bin)) return(python_bin)
+  candidates <- c(
+    file.path("python_env_sccoda", "Scripts", "python.exe"),
+    file.path("python_env_sccoda", "bin", "python"),
+    file.path("..", "..", "python_env_sccoda", "Scripts", "python.exe")
+  )
+  for (cand in candidates) {
+    if (file.exists(cand)) return(normalizePath(cand, winslash = "/", mustWork = FALSE))
+  }
+  Sys.which("python")
+}
+
+ts_detect_gpu_worker <- function(python_bin = NULL,
                                  script_path = "scripts/gpu_worker_rapids.py") {
+  python_bin <- ts_resolve_gpu_python(python_bin)
   smi <- tryCatch(
     suppressWarnings(system2("nvidia-smi",
             args = c("--query-gpu=name,memory.total", "--format=csv,noheader,nounits"),
@@ -116,6 +130,12 @@ ts_import_gpu_worker_result <- function(result_json_path, obj = NULL) {
   }
   res <- jsonlite::fromJSON(result_json_path, simplifyVector = TRUE)
   if (!is.null(obj) && inherits(obj, "Seurat")) {
+    if (!is.null(res$pca)) {
+      pc <- as.matrix(res$pca)
+      rownames(pc) <- colnames(obj)
+      colnames(pc) <- paste0("PC_", seq_len(ncol(pc)))
+      obj[["pca"]] <- SeuratObject::CreateDimReducObject(embeddings = pc, key = "PC_", assay = "RNA")
+    }
     if (!is.null(res$umap)) {
       um <- as.matrix(res$umap)
       rownames(um) <- colnames(obj)
@@ -124,8 +144,61 @@ ts_import_gpu_worker_result <- function(result_json_path, obj = NULL) {
     }
     if (!is.null(res$clusters)) {
       obj$gpu_cluster <- as.factor(res$clusters)
+      obj$seurat_clusters <- obj$gpu_cluster
+      SeuratObject::Idents(obj) <- obj$gpu_cluster
     }
     return(obj)
   }
   res
+}
+
+#' Run live PyTorch CUDA GPU worker on a Seurat object (Track 2 G3)
+#'
+#' @param obj Seurat object with counts/data and optional VariableFeatures.
+#' @param n_hvgs Maximum HVGs to upload as float32 (default `2000L`).
+#' @param n_pcs Number of PCs (default `30L`).
+#' @param python_bin Optional Python executable path.
+#' @param script_path Path to `gpu_worker_rapids.py`.
+#' @return list(obj, timings_s, peak_vram_mb, backend)
+ts_run_gpu_worker_seurat <- function(obj, n_hvgs = 2000L, n_pcs = 30L,
+                                     python_bin = NULL,
+                                     script_path = "scripts/gpu_worker_rapids.py") {
+  py <- ts_resolve_gpu_python(python_bin)
+  if (!nzchar(py) || !file.exists(script_path)) {
+    stop(errorCondition("Worker GPU Python introuvable.", class = "sc_gpu_error"))
+  }
+  out_dir <- tempfile("gpu_live_")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(out_dir, recursive = TRUE), add = TRUE)
+
+  prep <- ts_prepare_gpu_hvg_payload(obj, out_dir = out_dir, n_hvgs = n_hvgs)
+  m_list <- jsonlite::fromJSON(prep$manifest_path, simplifyVector = FALSE)
+  hvgs <- unlist(m_list$hvgs)
+  mat <- tryCatch(
+    SeuratObject::LayerData(obj, assay = "RNA", layer = "counts")[hvgs, , drop = FALSE],
+    error = function(e) SeuratObject::GetAssayData(obj, assay = "RNA", slot = "counts")[hvgs, , drop = FALSE]
+  )
+  bin_path <- file.path(out_dir, "hvg_matrix.bin")
+  con <- file(bin_path, "wb")
+  writeBin(as.numeric(as.matrix(mat)), con, size = 4L, endian = "little")
+  close(con)
+  m_list$hvg_bin_path <- normalizePath(bin_path, winslash = "/", mustWork = FALSE)
+  jsonlite::write_json(m_list, prep$manifest_path, auto_unbox = TRUE, pretty = TRUE)
+
+  out_json <- file.path(out_dir, "gpu_out.json")
+  rc <- system2(py, args = c(shQuote(script_path), "--manifest", shQuote(prep$manifest_path),
+                             "--out", shQuote(out_json), "--n-pcs", as.character(as.integer(n_pcs))),
+                stdout = TRUE, stderr = TRUE)
+  status_code <- attr(rc, "status") %||% 0L
+  if (!identical(as.integer(status_code), 0L) || !file.exists(out_json)) {
+    stop(errorCondition(paste("Echec worker GPU:", paste(rc, collapse = "\n")), class = "sc_gpu_error"))
+  }
+  res <- ts_import_gpu_worker_result(out_json)
+  obj <- ts_import_gpu_worker_result(out_json, obj = obj)
+  list(
+    obj = obj,
+    timings_s = res$timings_s %||% list(),
+    peak_vram_mb = res$peak_vram_mb %||% NA_real_,
+    backend = res$backend %||% "torch_cuda"
+  )
 }

@@ -325,7 +325,13 @@ mod_sc_pipeline_ui <- function(id) {
     div(class="small text-muted",
         i18n$t("0 = pas de sous-échantillonnage (toutes les cellules). Réduit uniquement"),
         i18n$t(" les calculs de FindAllMarkers/Corrélation — l'objet complet reste intact"),
-        i18n$t(" pour la visualisation et l'export."))
+        i18n$t(" pour la visualisation et l'export.")),
+    hr(),
+    h6(i18n$t("Accélération GPU (CUDA / PyTorch)"), style="font-weight:bold;"),
+    checkboxInput(ns("use_gpu_cuda"),
+                  i18n$t("Accélérer PCA / clustering / UMAP sur GPU CUDA"),
+                  value = FALSE),
+    uiOutput(ns("gpu_status_badge"))
   )
 }
 
@@ -538,6 +544,19 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
       NULL
     }
 
+    output$gpu_status_badge <- renderUI({
+      info <- if (exists("ts_detect_gpu_worker", mode = "function")) {
+        tryCatch(ts_detect_gpu_worker(), error = function(e) list(ready = FALSE))
+      } else list(ready = FALSE)
+      if (isTRUE(info$ready)) {
+        div(class = "small text-success mb-2",
+            sprintf("GPU : %s (%.0f MB VRAM)", info$gpu_name %||% "CUDA", info$vram_mb %||% 0))
+      } else {
+        div(class = "small text-muted mb-2",
+            i18n$t("Aucun worker GPU CUDA prêt (repli CPU automatique)."))
+      }
+    })
+
     # Applique le résultat du cœur dans la session (async ET repli synchrone) :
     .apply_manual_result <- function(res) {
       if (!isTRUE(res$ok)) {
@@ -557,6 +576,25 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
       # module (imports, auto-pipeline mod_sc.R:1772, spatial en avaient) :
       # un reload page après 30+ min de pipeline perdait tout. Verbatim du
       # point de pose mod_sc.R:1772, APRÈS l'écriture de sc_obj.
+      if (isTRUE(shiny::isolate(input$use_gpu_cuda)) &&
+          exists("ts_run_gpu_worker_seurat", mode = "function")) {
+        gpu_res <- tryCatch(
+          ts_run_gpu_worker_seurat(res$obj, n_pcs = shiny::isolate(input$pca_dim) %||% 30L),
+          error = function(e) e
+        )
+        if (!inherits(gpu_res, "error") && inherits(gpu_res$obj, "Seurat")) {
+          res$obj <- gpu_res$obj
+          showNotification(
+            sprintf("GPU CUDA (%s) : %.2fs (%.0f MB VRAM)",
+                    gpu_res$backend %||% "torch_cuda",
+                    gpu_res$timings_s$total %||% 0,
+                    gpu_res$peak_vram_mb %||% 0),
+            type = "message", duration = 5
+          )
+        } else if (inherits(gpu_res, "error")) {
+          showNotification(paste("GPU fallback CPU:", conditionMessage(gpu_res)), type = "warning", duration = 6)
+        }
+      }
       global_data$sc_obj <- res$obj
       if (!is.null(res$qc_snapshot)) state_set(shared_rv, "qc_snapshot", res$qc_snapshot)
       if (!is.null(res$qc_dist_before)) {
