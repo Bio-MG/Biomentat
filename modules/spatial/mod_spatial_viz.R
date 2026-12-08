@@ -597,7 +597,8 @@ mod_spatial_viz_ui <- function(id) {
 
                 function bindZoomSync(srcId, dstId) {
                   var src = document.getElementById(srcId);
-                  if (!src || typeof src.on !== 'function' || src.dataset.bk66ZoomBound) return;
+                  if (!src || typeof src.on !== 'function') return;
+                  if (src.dataset.bk66ZoomBound === '1' && src._ev && src._ev.plotly_relayout) return;
                   src.dataset.bk66ZoomBound = '1';
                   src.on('plotly_relayout', function(ev) {
                     if (syncingZoom || !ev || !window.Plotly) return;
@@ -734,6 +735,7 @@ mod_spatial_viz_ui <- function(id) {
                 }
                 document.addEventListener('shiny:value', function(e) {
                   if (e && e.target && (e.target.id === plotAId || e.target.id === plotBId)) {
+                    delete e.target.dataset.bk66ZoomBound;
                     scheduleZoomSync();
                   }
                 });
