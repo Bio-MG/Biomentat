@@ -15880,6 +15880,102 @@
     {
       "fr": "Sélectionnez une colonne condition avant de lancer le pipeline.",
       "en": "Select a condition column before launching the pipeline."
+    },
+    {
+      "fr": "— %d gène(s) du Panier —",
+      "en": "— %d gene(s) from Scratchpad —"
+    },
+    {
+      "fr": "➕ Ajouter",
+      "en": "➕ Add"
+    },
+    {
+      "fr": "➕ Ajouter ce gène au Panier",
+      "en": "➕ Add this gene to Scratchpad"
+    },
+    {
+      "fr": "➕ Panier",
+      "en": "➕ Scratchpad"
+    },
+    {
+      "fr": "%d gène(s) en mémoire%s",
+      "en": "%d gene(s) in scratchpad%s"
+    },
+    {
+      "fr": "Aucun gène du Panier trouvé dans cet objet Single-Cell.",
+      "en": "No Scratchpad gene found in this Single-Cell object."
+    },
+    {
+      "fr": "Aucun symbole de gène valide détecté.",
+      "en": "No valid gene symbol detected."
+    },
+    {
+      "fr": "Panier transversal partagé entre Bulk DE, Single-Cell et Spatial.",
+      "en": "Cross-omics gene scratchpad shared across Bulk DE, Single-Cell, and Spatial."
+    },
+    {
+      "fr": "Panier vide — ajoutez des gènes depuis Bulk DE, SC, Spatial ou ci-dessous.",
+      "en": "Empty scratchpad — add genes from Bulk DE, SC, Spatial, or below."
+    },
+    {
+      "fr": "Sélectionnez d'abord au moins un gène.",
+      "en": "Select at least one gene first."
+    },
+    {
+      "fr": "Sélectionnez d'abord un gène spatial.",
+      "en": "Select a spatial gene first."
+    },
+    {
+      "fr": "📥 Panier",
+      "en": "📥 Scratchpad"
+    },
+    {
+      "fr": "🗑️ Vider",
+      "en": "🗑️ Clear"
+    },
+    {
+      "fr": "🧬 '%s' ajouté au Panier transversal.",
+      "en": "🧬 '%s' added to Gene Scratchpad."
+    },
+    {
+      "fr": "🧬 %d gène(s) ajouté(s) au panier (total : %d).",
+      "en": "🧬 %d gene(s) added to scratchpad (total: %d)."
+    },
+    {
+      "fr": "🧬 %d gène(s) chargé(s) depuis le Panier.",
+      "en": "🧬 %d gene(s) loaded from Scratchpad."
+    },
+    {
+      "fr": "🧬 %d gène(s) envoyé(s) vers le Panier.",
+      "en": "🧬 %d gene(s) sent to Scratchpad."
+    },
+    {
+      "fr": "🧬 Depuis le Panier transversal",
+      "en": "🧬 From Gene Scratchpad"
+    },
+    {
+      "fr": "🧬 Le Panier de gènes est vide.",
+      "en": "🧬 Gene Scratchpad is empty."
+    },
+    {
+      "fr": "🧬 Panier",
+      "en": "🧬 Scratchpad"
+    },
+    {
+      "fr": "🧬 Panier de gènes vidé.",
+      "en": "🧬 Gene Scratchpad cleared."
+    },
+    {
+      "fr": "🧬 Panier Gènes (BH-28)",
+      "en": "🧬 Gene Scratchpad (BH-28)"
+    },
+    {
+      "fr": "🧬 Top DE -> Panier",
+      "en": "🧬 Top DE -> Scratchpad"
+    },
+    {
+      "fr": "Coller gènes (ex: TP53, CD4, PTPRC ou c(...))",
+      "en": "Paste genes (e.g. TP53, CD4, PTPRC or c(...))"
     }
   ]
 }

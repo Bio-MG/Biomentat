@@ -125,7 +125,14 @@ mod_sc_viz_ui <- function(id) {
                        choices = NULL, multiple = TRUE,
                        options = list(maxOptions=5000, placeholder="Ex: CD4, PTPRC", maxItems=10)),
         div(class="small text-muted mb-2", textOutput(ns("gene_selection_status"))),
-        actionButton(ns("clear_viz_genes"), i18n$t("Vider"), class="btn-outline-danger btn-sm w-100")
+        div(
+          class = "d-flex gap-1",
+          actionButton(ns("clear_viz_genes"), i18n$t("Vider"), class="btn-outline-danger btn-sm flex-fill"),
+          actionButton(ns("load_from_scratchpad"), i18n$t("📥 Panier"), class="btn-outline-info btn-sm flex-fill",
+                       title = "Charger les gènes du Panier transversal (BH-28)"),
+          actionButton(ns("send_to_scratchpad"), i18n$t("➕ Panier"), class="btn-outline-primary btn-sm flex-fill",
+                       title = "Ajouter la sélection au Panier transversal (BH-28)")
+        )
       )
     ),
 
@@ -1415,6 +1422,40 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       gene_choices <- c(var_features, setdiff(rownames(obj), var_features))
       updateSelectizeInput(session, "feat_sel", choices=gene_choices,
                            selected=character(0), server=TRUE)
+    })
+
+    # ── BH-28 : Global Gene Scratchpad hooks ──────────────────────────────────
+    observeEvent(input$load_from_scratchpad, {
+      req(global_data$sc_obj)
+      pad <- global_data$gene_scratchpad
+      if (is.null(pad) || length(pad$genes) == 0L) {
+        showNotification(.tr("🧬 Le Panier de gènes est vide."), type = "warning", duration = 3)
+        return()
+      }
+      obj <- global_data$sc_obj
+      var_features <- tryCatch(VariableFeatures(obj), error = function(e) character(0))
+      gene_choices <- c(var_features, setdiff(rownames(obj), var_features))
+      matched <- ts_scratchpad_intersect(pad, rownames(obj), case_insensitive = TRUE, limit = 10L)
+      if (length(matched) == 0L) {
+        showNotification(.tr("Aucun gène du Panier trouvé dans cet objet Single-Cell."), type = "warning", duration = 4)
+        return()
+      }
+      updateSelectizeInput(session, "feat_sel", choices = gene_choices, selected = matched, server = TRUE)
+      showNotification(sprintf(.tr("🧬 %d gène(s) chargé(s) depuis le Panier."), length(matched)),
+                       type = "message", duration = 3)
+    })
+
+    observeEvent(input$send_to_scratchpad, {
+      sel <- input$feat_sel %||% character(0)
+      if (length(sel) == 0L) {
+        showNotification(.tr("Sélectionnez d'abord au moins un gène."), type = "warning", duration = 3)
+        return()
+      }
+      global_data$gene_scratchpad <- ts_scratchpad_add(
+        global_data$gene_scratchpad, sel, source = "sc_viz", label = input$viz_type %||% "sc"
+      )
+      showNotification(sprintf(.tr("🧬 %d gène(s) envoyé(s) vers le Panier."), length(sel)),
+                       type = "message", duration = 3)
     })
 
     # M3 / Feature 18: publish sc_embeddings export route

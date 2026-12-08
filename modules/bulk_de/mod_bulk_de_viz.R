@@ -536,4 +536,44 @@
       write_table_excel_or_csv(active_de_results(), file)
     }
   )
+
+  # ── BH-28 : Send top DE genes to Global Gene Scratchpad ───────────────────
+  observeEvent(input$send_de_to_scratchpad, {
+    df <- active_de_results()
+    if (is.null(df) || nrow(df) == 0L) {
+      showNotification("Aucun résultat DE actif à envoyer.", type = "warning", duration = 3)
+      return()
+    }
+    gene_col <- intersect(c("gene", "Gene", "gene_symbol", "SYMBOL", "feature"), colnames(df))[1L]
+    genes_all <- if (!is.na(gene_col)) as.character(df[[gene_col]]) else rownames(df)
+    padj_col <- intersect(c("padj", "FDR", "adj.P.Val"), colnames(df))[1L]
+    lfc_col  <- intersect(c("log2FoldChange", "logFC", "avg_log2FC"), colnames(df))[1L]
+    idx <- seq_len(nrow(df))
+    if (!is.na(padj_col)) {
+      ord <- order(df[[padj_col]], na.last = TRUE)
+      idx <- ord
+      p_th <- shared_rv$padj_thresh %||% 0.05
+      l_th <- shared_rv$lfc_thresh %||% 1
+      sig <- idx[!is.na(df[[padj_col]][idx]) & df[[padj_col]][idx] < p_th]
+      if (!is.na(lfc_col) && length(sig) > 0L) {
+        sig_lfc <- sig[!is.na(df[[lfc_col]][sig]) & abs(df[[lfc_col]][sig]) >= l_th]
+        if (length(sig_lfc) > 0L) sig <- sig_lfc
+      }
+      if (length(sig) > 0L) idx <- sig
+    }
+    top_genes <- utils::head(ts_scratchpad_normalize_genes(genes_all[idx]), 100L)
+    if (length(top_genes) == 0L) {
+      showNotification("Aucun gène valide trouvé dans la table DE.", type = "warning", duration = 3)
+      return()
+    }
+    global_data$gene_scratchpad <- ts_scratchpad_add(
+      global_data$gene_scratchpad, top_genes,
+      source = "bulk_de", label = shared_rv$active_contrast %||% "DE"
+    )
+    showNotification(
+      sprintf("🧬 %d gène(s) DE envoyés vers le Panier (total : %d).",
+              length(top_genes), length(global_data$gene_scratchpad$genes)),
+      type = "message", duration = 3
+    )
+  })
 }

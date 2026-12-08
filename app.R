@@ -192,6 +192,7 @@ ts_drive_boot(getwd())
 # le chargent via load_project_pkg() (cf. test-plotting-pkg-pilot.R).
 source("tools/pkg_skeleton/R/palettes.R")
 source("tools/pkg_skeleton/R/theme.R")   # PLOT-S1 : resolveur de theme partage (ts_theme)
+source("tools/pkg_skeleton/R/gene_scratchpad.R")  # BH-28 : panier transversal de genes (Gene Scratchpad)
 source("tools/pkg_skeleton/R/export.R")  # PLOT-S2 : helper d'export unifie (ts_export_plot)
 source("tools/pkg_skeleton/R/datatable.R")  # PLOT-S3 : wrapper DT harmonise (ts_datatable)
 source("tools/pkg_skeleton/R/complex_heatmap.R")  # PLOT-S4 : coeur ComplexHeatmap unifie (ts_complex_heatmap)
@@ -919,6 +920,14 @@ ui_static <- page_navbar(
         onclick = "if(window.__tsDock){window.__tsDock.restore('global_palette_pip','ts_dock_pill_palette');}",
         span(class = "small fw-semibold", i18n$t("🎨 Palette")),
         span(id = "ts_dock_dots_palette", class = "d-inline-flex align-items-center gap-1")
+      ),
+      tags$button(
+        type = "button",
+        id = "ts_dock_pill_scratchpad",
+        class = "btn btn-sm btn-outline-primary bg-body shadow-sm rounded-pill d-inline-flex align-items-center gap-2 px-3 py-1",
+        onclick = "if(window.__tsDock){window.__tsDock.restore('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
+        span(class = "small fw-semibold", i18n$t("🧬 Panier")),
+        span(id = "ts_dock_count_scratchpad", class = "badge rounded-pill text-bg-primary", "0")
       )
     ),
     div(
@@ -935,7 +944,7 @@ ui_static <- page_navbar(
           tags$button(
             type = "button",
             id = "pip_shade_btn",
-            class = "btn btn-link text-white p-0 px-1 text-decoration-none",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none ts-shade-btn",
             style = "font-size:0.85rem;line-height:1;",
             title = "Replier / Déplier (Window-shade)",
             onclick = "if(window.__tsDock){window.__tsDock.toggleShade('global_palette_pip');}",
@@ -1180,7 +1189,7 @@ ui_static <- page_navbar(
                 var p = document.getElementById(panelId);
                 if (!p) return;
                 var bd = p.querySelector('.card-body');
-                var btn = p.querySelector('#pip_shade_btn');
+                var btn = p.querySelector('.ts-shade-btn') || p.querySelector('#pip_shade_btn');
                 if (!bd) return;
                 var hidden = (bd.style.display === 'none');
                 bd.style.display = hidden ? 'block' : 'none';
@@ -1440,6 +1449,113 @@ ui_static <- page_navbar(
           }
         })();
       "))
+    ),
+    div(
+      id = "global_scratchpad_pip",
+      class = "card shadow-lg border-info",
+      style = "display:none; position:fixed; bottom:18px; right:18px; width:345px; max-height:78vh; overflow-y:auto; z-index:1055;",
+      div(
+        id = "global_scratchpad_pip_header",
+        class = "card-header bg-info text-dark d-flex justify-content-between align-items-center py-2 px-3",
+        style = "cursor:move; user-select:none;",
+        span(class = "small fw-bold", i18n$t("🧬 Panier Gènes (BH-28)")),
+        div(
+          class = "d-flex align-items-center gap-1",
+          tags$button(
+            type = "button",
+            id = "scratchpad_shade_btn",
+            class = "btn btn-link text-dark p-0 px-1 text-decoration-none ts-shade-btn",
+            style = "font-size:0.85rem;line-height:1;",
+            title = "Replier / Déplier (Window-shade)",
+            onclick = "if(window.__tsDock){window.__tsDock.toggleShade('global_scratchpad_pip');}",
+            "▾"
+          ),
+          tags$button(
+            type = "button",
+            id = "scratchpad_minimize_btn",
+            class = "btn btn-link text-dark p-0 px-1 text-decoration-none fw-bold",
+            style = "font-size:0.95rem;line-height:1;",
+            title = "Réduire dans le dock",
+            onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
+            "—"
+          ),
+          tags$button(
+            type = "button",
+            class = "btn-close btn-sm",
+            `aria-label` = "Close",
+            onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}"
+          )
+        )
+      ),
+      div(
+        class = "card-body p-3",
+        p(class = "small text-muted mb-2",
+          i18n$t("Panier transversal partagé entre Bulk DE, Single-Cell et Spatial.")),
+        uiOutput("scratchpad_status_ui"),
+        div(
+          class = "mt-2",
+          textAreaInput(
+            "scratchpad_paste_input",
+            NULL,
+            rows = 2,
+            width = "100%",
+            placeholder = .tr_plain("Coller gènes (ex: TP53, CD4, PTPRC ou c(...))")
+          )
+        ),
+        div(
+          class = "d-flex gap-1 mt-1",
+          actionButton("scratchpad_add_btn", i18n$t("➕ Ajouter"), class = "btn-info btn-sm flex-fill fw-semibold"),
+          tags$button(
+            type = "button",
+            id = "scratchpad_copy_r_btn",
+            class = "btn btn-outline-secondary btn-sm flex-fill",
+            onclick = "if(window.__tsCopyScratchpadR){window.__tsCopyScratchpadR(this);}",
+            "📋 Copier R"
+          ),
+          actionButton("scratchpad_clear_btn", i18n$t("🗑️ Vider"), class = "btn-outline-danger btn-sm")
+        )
+      ),
+      tags$script(HTML("
+        (function(){
+          var el = document.getElementById('global_scratchpad_pip');
+          var hdr = document.getElementById('global_scratchpad_pip_header');
+          if (!el || !hdr) return;
+          hdr.addEventListener('dblclick', function(e){
+            if (!e.target.closest('button') && window.__tsDock) window.__tsDock.toggleShade('global_scratchpad_pip');
+          });
+          var dx = 0, dy = 0, sx = 0, sy = 0;
+          hdr.onmousedown = function(e) {
+            if (e.target.closest('button')) return;
+            e.preventDefault();
+            sx = e.clientX; sy = e.clientY;
+            document.onmouseup = function() { document.onmouseup = null; document.onmousemove = null; };
+            document.onmousemove = function(ev) {
+              dx = sx - ev.clientX; dy = sy - ev.clientY;
+              sx = ev.clientX; sy = ev.clientY;
+              el.style.right = 'auto'; el.style.bottom = 'auto';
+              el.style.top = Math.max(8, el.offsetTop - dy) + 'px';
+              el.style.left = Math.max(8, el.offsetLeft - dx) + 'px';
+            };
+          };
+          window.__tsCopyScratchpadR = function(btn) {
+            var box = document.getElementById('scratchpad_status_ui');
+            var rTxt = box ? (box.querySelector('[data-r-vec]') || {}).getAttribute('data-r-vec') : null;
+            var txt = rTxt || 'character(0)';
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(txt).catch(function(){});
+            }
+            var old = btn.textContent;
+            btn.textContent = '✓ Copié !';
+            setTimeout(function(){ btn.textContent = old; }, 1400);
+          };
+          if (window.Shiny && Shiny.addCustomMessageHandler) {
+            Shiny.addCustomMessageHandler('ts_scratchpad_badge', function(msg) {
+              var b = document.getElementById('ts_dock_count_scratchpad');
+              if (b && msg && typeof msg.count !== 'undefined') b.textContent = String(msg.count);
+            });
+          }
+        })();
+      "))
     )
   )
 )
@@ -1558,6 +1674,8 @@ server <- function(input, output, session) {
     spatial_multi_integration = NULL,
     
     spatial_reimport_signal = NULL,   # {name=, at=} -- signal re-import sous nom deja actif (voir mod_spatial.R)
+
+    gene_scratchpad = ts_scratchpad_new(),  # BH-28 : panier transversal de genes Bulk/SC/Spatial
 
     # ── i18n (Phase 1) ──────────────────────────────────────────────────────
     # language : reactive TRIGGER — every language-aware renderUI reads it,
@@ -2409,9 +2527,11 @@ server <- function(input, output, session) {
           traj_genes                  = shared$traj_genes
         ) else NULL,
 
-        saved_at    = Sys.time(),
+        saved_at        = Sys.time(),
 
-        app_version = "Biomentat v1.0"
+        gene_scratchpad = global_data$gene_scratchpad,
+
+        app_version     = "Biomentat v1.0"
 
       )
 
@@ -2498,6 +2618,10 @@ server <- function(input, output, session) {
 
       # MD-2 : résultat de comparaison absent des snapshots antérieurs.
       global_data$bulk_multi_comparison <- snapshot$bulk_multi_comparison %||% NULL
+
+      if (!is.null(snapshot$gene_scratchpad) && is.list(snapshot$gene_scratchpad)) {
+        global_data$gene_scratchpad <- snapshot$gene_scratchpad
+      }
 
       global_data$spatial_obj <- snapshot$spatial_obj
       
@@ -2888,6 +3012,83 @@ server <- function(input, output, session) {
     global_data$plot_params <- p_params
     options(TS_GLOBAL_PLOT_PARAMS = p_params)
     showNotification(.tr("Paramètres graphiques appliqués."), type = "message", duration = 3)
+  })
+
+  # ── BH-28 : Global Gene Scratchpad observers ──────────────────────────────
+  observe({
+    pad <- global_data$gene_scratchpad
+    n_g <- if (is.list(pad) && !is.null(pad$genes)) length(pad$genes) else 0L
+    session$sendCustomMessage("ts_scratchpad_badge", list(count = n_g))
+  })
+
+  output$scratchpad_status_ui <- renderUI({
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    genes <- pad$genes %||% character(0)
+    n_g <- length(genes)
+    r_vec <- ts_scratchpad_format_r(genes)
+    src_txt <- if (length(pad$sources) > 0L) {
+      last_s <- pad$sources[[length(pad$sources)]]
+      paste0(" · ", last_s$source %||% "manual",
+             if (!is.null(last_s$label)) paste0(" (", last_s$label, ")") else "")
+    } else ""
+    show_g <- utils::head(genes, 40L)
+    chips <- lapply(show_g, function(g) {
+      tags$span(
+        class = "badge rounded-pill text-bg-light border d-inline-flex align-items-center gap-1 me-1 mb-1",
+        style = "font-size:0.74rem;",
+        g,
+        tags$button(
+          type = "button",
+          class = "btn-close",
+          style = "font-size:0.5rem;",
+          `aria-label` = paste("Remove", g),
+          onclick = sprintf("if(window.Shiny){Shiny.setInputValue('scratchpad_remove_gene', %s, {priority:'event'});}",
+                            jsonlite::toJSON(g, auto_unbox = TRUE))
+        )
+      )
+    })
+    extra_badge <- if (n_g > 40L) {
+      tags$span(class = "badge rounded-pill text-bg-secondary mb-1", paste0("+", n_g - 40L))
+    }
+    div(
+      `data-r-vec` = r_vec,
+      div(class = "small fw-semibold mb-1",
+          sprintf(.tr("%d gène(s) en mémoire%s"), n_g, src_txt)),
+      if (n_g == 0L) {
+        div(class = "small text-muted fst-italic", .tr("Panier vide — ajoutez des gènes depuis Bulk DE, SC, Spatial ou ci-dessous."))
+      } else {
+        div(style = "max-height:140px; overflow-y:auto;", chips, extra_badge)
+      }
+    )
+  })
+
+  observeEvent(input$scratchpad_add_btn, {
+    parsed <- ts_scratchpad_parse(input$scratchpad_paste_input %||% "")
+    if (length(parsed) == 0L) {
+      showNotification(.tr("Aucun symbole de gène valide détecté."), type = "warning", duration = 3)
+      return()
+    }
+    before_n <- length((global_data$gene_scratchpad %||% ts_scratchpad_new())$genes)
+    global_data$gene_scratchpad <- ts_scratchpad_add(
+      global_data$gene_scratchpad, parsed, source = "manual"
+    )
+    after_n <- length(global_data$gene_scratchpad$genes)
+    updateTextAreaInput(session, "scratchpad_paste_input", value = "")
+    showNotification(
+      sprintf(.tr("🧬 %d gène(s) ajouté(s) au panier (total : %d)."), after_n - before_n, after_n),
+      type = "message", duration = 3
+    )
+  })
+
+  observeEvent(input$scratchpad_remove_gene, {
+    g <- input$scratchpad_remove_gene
+    req(is.character(g), nzchar(g))
+    global_data$gene_scratchpad <- ts_scratchpad_remove(global_data$gene_scratchpad, g)
+  })
+
+  observeEvent(input$scratchpad_clear_btn, {
+    global_data$gene_scratchpad <- ts_scratchpad_clear(global_data$gene_scratchpad)
+    showNotification(.tr("🧬 Panier de gènes vidé."), type = "message", duration = 2)
   })
 
   observeEvent(input$pip_import_palette_btn, {

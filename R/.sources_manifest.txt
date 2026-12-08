@@ -32,6 +32,7 @@ tools/pkg_skeleton/R/job_timebox.R
 tools/pkg_skeleton/R/tour_registry.R
 tools/pkg_skeleton/R/palettes.R
 tools/pkg_skeleton/R/theme.R
+tools/pkg_skeleton/R/gene_scratchpad.R
 tools/pkg_skeleton/R/export.R
 tools/pkg_skeleton/R/datatable.R
 tools/pkg_skeleton/R/complex_heatmap.R

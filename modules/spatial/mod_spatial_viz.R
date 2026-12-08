@@ -54,7 +54,13 @@ mod_spatial_viz_controls_ui <- function(id) {
         # ONE gene to inspect full-size/interactively belongs here. Purely
         # a convenience selectInput that feeds the same `gene` field above;
         # NULL/hidden until Moran's I has been run at least once.
-        uiOutput(ns("moran_quickpick_ui"))
+        uiOutput(ns("moran_quickpick_ui")),
+        uiOutput(ns("scratchpad_quickpick_ui")),
+        div(
+          class = "d-grid mt-1 mb-2",
+          actionButton(ns("send_gene_to_scratchpad"), i18n$t("➕ Ajouter ce gène au Panier"),
+                       class = "btn-outline-info btn-sm")
+        )
       ),
       
       conditionalPanel(
@@ -1037,11 +1043,46 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       # a chaque appel enregistre `g` de facon fiable tout en preservant la
       # recherche libre ensuite (meme liste qu'a l'initialisation).
       updateSelectizeInput(session, "gene", choices = all_genes, selected = g, server = TRUE)
-      # Le champ "gene" n'etait utile que si color_by == "gene" -- sans ce
-      # changement, choisir un gene ici ne se "voyait" nulle part tant que
-      # l'utilisateur ne changeait pas MANUELLEMENT "Colorer par" -> "Gene".
       updateSelectInput(session, "color_by", selected = "gene")
     }, ignoreInit = TRUE)
+
+    # ── BH-28 : Global Gene Scratchpad hooks (Spatial) ────────────────────────
+    output$scratchpad_quickpick_ui <- renderUI({
+      global_data$language
+      pad <- global_data$gene_scratchpad
+      req(pad, length(pad$genes) > 0L, global_data$spatial_obj$sketch)
+      matched <- ts_scratchpad_intersect(pad, rownames(global_data$spatial_obj$sketch),
+                                         case_insensitive = TRUE, limit = 100L)
+      if (length(matched) == 0L) return(NULL)
+      selectInput(
+        ns("scratchpad_gene_pick"),
+        .tr("🧬 Depuis le Panier transversal"),
+        choices = c(stats::setNames("", sprintf(.tr("\u2014 %d gène(s) du Panier \u2014"), length(matched))),
+                    stats::setNames(matched, matched))
+      )
+    })
+
+    observeEvent(input$scratchpad_gene_pick, {
+      req(nzchar(input$scratchpad_gene_pick), global_data$spatial_obj$sketch)
+      g <- input$scratchpad_gene_pick
+      all_genes <- rownames(global_data$spatial_obj$sketch)
+      if (!g %in% all_genes) return()
+      updateSelectizeInput(session, "gene", choices = all_genes, selected = g, server = TRUE)
+      updateSelectInput(session, "color_by", selected = "gene")
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$send_gene_to_scratchpad, {
+      g <- trimws(input$gene %||% "")
+      if (!nzchar(g)) {
+        showNotification(.tr("Sélectionnez d'abord un gène spatial."), type = "warning", duration = 3)
+        return()
+      }
+      global_data$gene_scratchpad <- ts_scratchpad_add(
+        global_data$gene_scratchpad, g, source = "spatial_viz"
+      )
+      showNotification(sprintf(.tr("🧬 '%s' ajouté au Panier transversal."), g),
+                       type = "message", duration = 3)
+    })
 
     # --------------------------------------------------------------------------
     # "Ajouter au rapport" -- sauvegarde la CONFIG de la vue actuelle (pas une
