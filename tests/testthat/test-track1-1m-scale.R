@@ -7,7 +7,7 @@ skip_if_not_installed("Seurat")
 suppressPackageStartupMessages(library(SeuratObject))
 
 .root <- if (exists("ts_project_root", mode = "function")) ts_project_root() else "."
-for (.f in c("thresholds.R", "capability_registry.R", "sc_bpcells.R", "sc_plotting.R")) {
+for (.f in c("defaults.R", "thresholds.R", "capability_registry.R", "theme.R", "sc_bpcells.R", "sc_plotting.R")) {
   .p <- file.path(.root, "tools", "pkg_skeleton", "R", .f)
   if (file.exists(.p)) source(.p, local = FALSE)
 }

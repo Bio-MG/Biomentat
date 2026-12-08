@@ -16,8 +16,10 @@ suppressPackageStartupMessages({
   library(ragg)
 })
 
+source("tools/pkg_skeleton/R/defaults.R")
 source("tools/pkg_skeleton/R/thresholds.R")
 source("tools/pkg_skeleton/R/capability_registry.R")
+source("tools/pkg_skeleton/R/theme.R")
 source("tools/pkg_skeleton/R/sc_bpcells.R")
 source("tools/pkg_skeleton/R/sc_plotting.R")
 

@@ -1,0 +1,39 @@
+{
+  "protocol": "R8 External Parity",
+  "date": "2026-12-08T00:49:18+0100",
+  "r_version": "R version 4.6.2 (2026-10-29 ucrt)",
+  "sc_parity": {
+    "dataset": "datasets/data_sc/pbmc_1000cells",
+    "seurat_version": "6.0.1",
+    "scanpy_version": "1.12.4",
+    "common_cells": 961,
+    "ari": 0.6017,
+    "mean_top20_marker_jaccard": 0.1555,
+    "ari_threshold": 0.8,
+    "ari_pass": false
+  },
+  "bulk_de_parity": {
+    "dataset": "datasets/data_bulk/GSE52778_2cond_paired_8",
+    "deseq2_version": "1.54.0",
+    "edger_version": "5.0.0",
+    "limma_version": "4.0.0",
+    "pydeseq2_version": "0.7.0",
+    "pydeseq2_status": "PASS",
+    "n_genes": 17780,
+    "r_lfc_deseq2_vs_edger": 0.9994,
+    "r_lfc_deseq2_vs_limma": 0.9859,
+    "r_lfc_deseq2_vs_pydeseq2": 1,
+    "sig_jaccard_deseq2_vs_edger": 0.7157,
+    "sig_jaccard_deseq2_vs_pydeseq2": 0.9915
+  },
+  "pathway_tf_parity": {
+    "decoupler_r_version": "2.17.0",
+    "decoupler_py_version": "2.3.1",
+    "decoupler_py_status": "PASS",
+    "network_source": "synthetic_offline",
+    "n_regulators": 12,
+    "r_ulm_vs_mlm": 1,
+    "r_ulm_r_vs_py": 1,
+    "r_mlm_r_vs_py": 1
+  }
+}

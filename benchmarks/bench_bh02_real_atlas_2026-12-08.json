@@ -1,0 +1,31 @@
+{
+  "benchmark": "BH02_Real_Atlas_500k_Plus",
+  "date": "2026-12-08T01:26:18+0100",
+  "dataset": "1M_neurons_filtered_gene_bc_matrices_h5.h5",
+  "n_genes": 27998,
+  "n_cells": 1306127,
+  "n_clusters": 29,
+  "umap_threads": 7,
+  "s4_auto_bpcells": {
+    "use_bpcells": true,
+    "reason": "cell_count (1306127 > 150000)",
+    "est_sparse_mb": 41854.82,
+    "est_dense_mb": 278998.8994,
+    "threshold": 150000,
+    "available_ram_mb": 18061.8281
+  },
+  "timings_s": {
+    "import_write_open": 195.97,
+    "gene_major_build": 101.88,
+    "gene_major_lookup": 1.16,
+    "norm_hvg": 55.25,
+    "bpcells_svds_pca30": 1193.87,
+    "hnsw_leiden": 232.9,
+    "fast_cpu_umap": 539.2,
+    "scattermore_ragg_png": 5.11,
+    "total": 2325.34
+  },
+  "d1_png_kb": 697.72,
+  "peak_rss_mb": 4533.91,
+  "verdict": "PASS"
+}

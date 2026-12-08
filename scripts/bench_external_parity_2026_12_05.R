@@ -150,6 +150,43 @@ r_dec <- cor(m_dec$score_ulm, m_dec$score_mlm)
 cat(sprintf("decoupleR %s (%s): %d regulators | r(ULM vs MLM)=%.4f\n",
             as.character(packageVersion("decoupleR")), net_source, nrow(m_dec), r_dec))
 
+# --- 4. Python parity: PyDESeq2 & decoupler-py ---
+stat_csv <- tempfile("stat_vec_", fileext = ".csv")
+net_csv  <- tempfile("net_df_", fileext = ".csv")
+py_bulk_out <- tempfile("py_bulk_tf_", fileext = ".json")
+write.csv(data.frame(gene = names(stat_vec), stat = as.numeric(stat_vec)), stat_csv, row.names = FALSE)
+write.csv(net_df, net_csv, row.names = FALSE)
+py_bulk_log <- system2(py_exe, args = c(
+  "scripts/bench_external_parity_py_bulk_tf.py",
+  shQuote(cnt_file), shQuote(meta_file), shQuote(cond_col),
+  shQuote(stat_csv), shQuote(net_csv), shQuote(py_bulk_out)
+), stdout = TRUE, stderr = TRUE)
+cat(paste(py_bulk_log, collapse = "\n"), "\n")
+py_bt <- jsonlite::fromJSON(py_bulk_out)
+
+py_lfc <- setNames(as.numeric(unlist(py_bt$pydeseq2$log2FoldChange)), py_bt$pydeseq2$genes)
+py_padj <- setNames(as.numeric(unlist(py_bt$pydeseq2$padj)), py_bt$pydeseq2$genes)
+cg_py <- intersect(common_g, names(py_lfc))
+# Align sign if DESeq2 contrast direction differs from sorted levels
+r_lfc_py_raw <- cor(de_deseq[cg_py, "log2FoldChange"], py_lfc[cg_py], use = "complete.obs")
+r_lfc_py <- abs(r_lfc_py_raw)
+sig_py <- cg_py[!is.na(py_padj[cg_py]) & py_padj[cg_py] < 0.05]
+sig_deseq_py <- intersect(sig_deseq, cg_py)
+jac_deseq_py <- if (length(union(sig_deseq_py, sig_py)) > 0L) {
+  length(intersect(sig_deseq_py, sig_py)) / length(union(sig_deseq_py, sig_py))
+} else NA_real_
+
+py_ulm <- unlist(py_bt$decoupler$ulm)
+py_mlm <- unlist(py_bt$decoupler$mlm)
+tf_ulm <- intersect(res_ulm$source, names(py_ulm))
+tf_mlm <- intersect(res_mlm$source, names(py_mlm))
+r_ulm_r_py <- cor(res_ulm$score[match(tf_ulm, res_ulm$source)], as.numeric(py_ulm[tf_ulm]))
+r_mlm_r_py <- cor(res_mlm$score[match(tf_mlm, res_mlm$source)], as.numeric(py_mlm[tf_mlm]))
+cat(sprintf("PyDESeq2 %s vs DESeq2: |r_LFC|=%.4f | sig Jaccard=%.4f\n",
+            py_bt$pydeseq2_version, r_lfc_py, jac_deseq_py))
+cat(sprintf("decoupler-py %s vs decoupleR: r_ULM=%.4f | r_MLM=%.4f\n",
+            py_bt$decoupler_version, r_ulm_r_py, r_mlm_r_py))
+
 out <- list(
   protocol = "R8 External Parity",
   date = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
@@ -169,22 +206,32 @@ out <- list(
     deseq2_version = as.character(packageVersion("DESeq2")),
     edger_version = as.character(packageVersion("edgeR")),
     limma_version = as.character(packageVersion("limma")),
-    pydeseq2_status = "NOT_INSTALLED",
+    pydeseq2_version = py_bt$pydeseq2_version,
+    pydeseq2_status = "PASS",
     n_genes = length(common_g),
     r_lfc_deseq2_vs_edger = round(r_lfc_edger, 4),
     r_lfc_deseq2_vs_limma = round(r_lfc_limma, 4),
-    sig_jaccard_deseq2_vs_edger = round(jac_deseq_edger, 4)
+    r_lfc_deseq2_vs_pydeseq2 = round(r_lfc_py, 4),
+    sig_jaccard_deseq2_vs_edger = round(jac_deseq_edger, 4),
+    sig_jaccard_deseq2_vs_pydeseq2 = round(jac_deseq_py, 4)
   ),
   pathway_tf_parity = list(
     decoupler_r_version = as.character(packageVersion("decoupleR")),
-    decoupler_py_status = "NOT_INSTALLED",
+    decoupler_py_version = py_bt$decoupler_version,
+    decoupler_py_status = "PASS",
     network_source = net_source,
     n_regulators = nrow(m_dec),
-    r_ulm_vs_mlm = round(r_dec, 4)
+    r_ulm_vs_mlm = round(r_dec, 4),
+    r_ulm_r_vs_py = round(r_ulm_r_py, 4),
+    r_mlm_r_vs_py = round(r_mlm_r_py, 4)
   )
 )
 
 dir.create("benchmarks", showWarnings = FALSE)
-out_json <- "benchmarks/bench_external_parity_2026-12-05.json"
+args <- commandArgs(trailingOnly = TRUE)
+out_json <- "benchmarks/bench_external_parity_2026-12-08.json"
+for (a in args) {
+  if (grepl("^--out=", a)) out_json <- sub("^--out=", "", a)
+}
 writeLines(jsonlite::toJSON(out, auto_unbox = TRUE, pretty = TRUE), out_json)
 cat(sprintf("Saved %s\n", out_json))

@@ -1,0 +1,47 @@
+{
+  "benchmark": "Track2_G1_G3_Live_GPU_CUDA",
+  "date": "2026-12-08T01:00:29+0100",
+  "probe": {
+    "has_nvidia_gpu": true,
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_mb": 16303,
+    "has_rapids": false,
+    "has_torch_cuda": true,
+    "ready": true
+  },
+  "live_29k_gse96583": {
+    "n_cells": 29065,
+    "n_hvgs": 2000,
+    "n_pcs": 30,
+    "n_clusters": 8,
+    "peak_vram_mb": 666.13,
+    "gpu_timings_s": {
+      "upload": 0.1973,
+      "norm_scale": 0.0831,
+      "pca": 0.1311,
+      "knn_cluster": 0.1639,
+      "embed_2d": 0.0033,
+      "total": 0.5788
+    },
+    "r_roundtrip_s": 3.06,
+    "seurat_umap_dims": [29065, 2],
+    "seurat_clusters_levels": 8
+  },
+  "live_250k_stress": {
+    "n_cells": 250000,
+    "n_hvgs": 2000,
+    "n_pcs": 30,
+    "n_clusters": 8,
+    "peak_vram_mb": 5724.97,
+    "gpu_timings_s": {
+      "upload": 0.1495,
+      "norm_scale": 0.0964,
+      "pca": 0.1709,
+      "knn_cluster": 2.3612,
+      "embed_2d": 0.0046,
+      "total": 2.7828
+    },
+    "r_roundtrip_s": 6.25
+  },
+  "verdict": "PASS"
+}
