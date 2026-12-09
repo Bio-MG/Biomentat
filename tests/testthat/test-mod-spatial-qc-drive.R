@@ -30,6 +30,7 @@ source_project_file("tools/pkg_skeleton/R/error_state.R")           # ts_error_s
 source_project_file("tools/pkg_skeleton/R/drive_allowlist.R")
 source_project_file("tools/pkg_skeleton/R/drive_watcher.R")
 source_project_file("tools/pkg_skeleton/R/spatial_stats.R")      # the domain
+source_project_file("tools/pkg_skeleton/R/palettes.R")           # spatial_hotspot_colors
 source_project_file("modules/spatial/mod_spatial_qc.R")  # the code under test
 
 if (!exists(".tr", envir = globalenv()))
