@@ -15,6 +15,7 @@ test_that("mod_bulk_multi_ui exposes BK-07 meta_method and tab_meta outputs", {
   local_i18n <- list(t = function(x) x)
   env <- new.env(parent = globalenv())
   env$i18n <- local_i18n
+  env$.tr_plain <- function(x) x
   env$layout_sidebar <- bslib::layout_sidebar
   env$sidebar <- bslib::sidebar
   env$navset_card_underline <- bslib::navset_card_underline
