@@ -76,7 +76,7 @@ suppressPackageStartupMessages(library(shiny))
     "mod_sc_datasets_ui", "mod_sc_mapping_ui",
     "mod_sc_markers_output_ui", "mod_sc_markers_ui",
     "mod_sc_metadata_ui", "mod_sc_pathways_output_ui",
-    "mod_sc_pathways_ui", "mod_sc_pipeline_ui",
+    "mod_sc_pathways_ui", "mod_sc_pipeline_ui", "mod_sc_pipeline_perf_ui",
     "mod_sc_pseudobulk_output_ui", "mod_sc_pseudobulk_ui",
     "mod_sc_rarity_output_ui", "mod_sc_rarity_ui",
     "mod_sc_report_consolidated_output_ui", "mod_sc_report_consolidated_ui",

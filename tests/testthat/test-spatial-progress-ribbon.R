@@ -116,6 +116,7 @@ test_that("mod_spatial_ui renders spatial_progress_ribbon_ui inside .ts-spatial-
     "modules/spatial/mod_spatial_viz.R",
     "modules/spatial/mod_spatial_multi.R",
     "modules/spatial/mod_spatial_niche.R",
+    "modules/spatial/mod_spatial_lr.R",
     "modules/spatial/mod_spatial_export.R",
     "modules/spatial/mod_spatial_report.R",
     "modules/spatial/mod_spatial_qc.R",

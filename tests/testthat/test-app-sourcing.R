@@ -228,10 +228,11 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # v1.3 Track1+BK (2026-12-07) : re-basage 186 -> 190 (+4 :
   # panel_bus_repro.R, sc_qc_report.R, cross_omics_bridge.R, mod_sc_qc.R) +3 palettes/packs -> 193.
   # BH-28 (2026-12-08) : re-basage 193 -> 194 (+1 : tools/pkg_skeleton/R/gene_scratchpad.R).
+  # v1.3 (2026-12-10) : re-basage 194 -> 195 (+1 : modules/spatial/mod_spatial_lr.R).
   expect_identical(
-    length(.app_explicit(.app_src)), 194L,
-    info = paste("app.R doit porter exactement 194 source() explicites",
-                 "(193 anterieurs + 1 BH-28 gene_scratchpad.R)",
+    length(.app_explicit(.app_src)), 195L,
+    info = paste("app.R doit porter exactement 195 source() explicites",
+                 "(194 anterieurs + 1 v1.3 mod_spatial_lr.R)",
                  "-- le compte observe differe")
   )
   # et plus AUCUNE boucle list.files() de sourcing : M2 a deplie la derniere,

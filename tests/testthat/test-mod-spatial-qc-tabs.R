@@ -241,6 +241,7 @@ test_that("L1b: the parent Spatial module mounts the QC module at results_qc / p
               "modules/spatial/mod_spatial_viz.R",
               "modules/spatial/mod_spatial_multi.R",
               "modules/spatial/mod_spatial_niche.R",
+              "modules/spatial/mod_spatial_lr.R",
               "modules/spatial/mod_spatial_export.R",
               "modules/spatial/mod_spatial_report.R",
               "modules/spatial/mod_spatial_qc.R",

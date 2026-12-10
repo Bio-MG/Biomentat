@@ -180,6 +180,7 @@ modules/spatial/mod_spatial_viz_roi.R
 modules/spatial/mod_spatial_viz.R
 modules/spatial/mod_spatial_multi.R
 modules/spatial/mod_spatial_niche.R
+modules/spatial/mod_spatial_lr.R
 modules/spatial/deconv/mod_spatial_deconv_ui.R
 modules/spatial/deconv/mod_spatial_deconv_reference.R
 modules/spatial/deconv/mod_spatial_deconv_refviz.R

@@ -21,6 +21,7 @@ source_project_file("modules/spatial/deconv/mod_spatial_deconv.R")
 source_project_file("modules/spatial/mod_spatial_viz.R")
 source_project_file("modules/spatial/mod_spatial_multi.R")
 source_project_file("modules/spatial/mod_spatial_niche.R")
+source_project_file("modules/spatial/mod_spatial_lr.R")
 source_project_file("modules/spatial/mod_spatial_export.R")
 source_project_file("modules/spatial/mod_spatial_report.R")
 source_project_file("modules/spatial/mod_spatial_qc.R")
@@ -56,6 +57,7 @@ test_that("mod_spatial_server : padlock titles & breadcrumb lock badge react to 
     mod_spatial_viz_server = noop_srv,
     mod_spatial_multi_server = noop_srv,
     mod_spatial_niche_server = noop_srv,
+    mod_spatial_lr_server = noop_srv,
     mod_spatial_pipeline_server = noop_srv,
     mod_spatial_export_server = noop_srv,
     mod_spatial_report_server = noop_srv

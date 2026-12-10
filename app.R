@@ -3084,54 +3084,60 @@ server <- function(input, output, session) {
                           selected = isolate(input$global_palette_select) %||% "default"), silent = TRUE)
   })
 
+  .pip_color_chip <- function(id, val, lbl, upper = TRUE) {
+    val <- if (isTRUE(upper)) {
+      sub("^#([0-9A-Fa-f]{6})[0-9A-Fa-f]{2}$", "#\\1", toupper(as.character(val)))
+    } else {
+      as.character(val)
+    }
+    pick_val <- if (isTRUE(upper)) "this.value.toUpperCase()" else "this.value"
+    js_pick <- sprintf(
+      "var t=document.getElementById('%s_txt'); if(t){t.value=%s;} Shiny.setInputValue('%s', this.value, {priority:'event'}); Shiny.setInputValue('pip_user_edited_color', Date.now(), {priority:'event'});",
+      id, pick_val, id
+    )
+    js_txt <- sprintf(
+      "var c=document.getElementById('%s_picker'); if(c && /^#[0-9A-Fa-f]{6}$/.test(this.value)){c.value=this.value; Shiny.setInputValue('%s', this.value, {priority:'event'}); Shiny.setInputValue('pip_user_edited_color', Date.now(), {priority:'event'});}",
+      id, id
+    )
+    div(
+      class = "d-flex flex-column align-items-center gap-1",
+      tags$label(
+        `for` = paste0(id, "_picker"),
+        class = "d-flex align-items-center gap-1 mb-0",
+        style = "cursor:pointer;",
+        tags$input(
+          id = paste0(id, "_picker"),
+          type = "color", value = val,
+          style = "width:24px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
+          oninput = js_pick,
+          onchange = js_pick
+        ),
+        span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
+      ),
+      tags$input(
+        id = paste0(id, "_txt"),
+        type = "text",
+        class = "form-control form-control-sm",
+        value = val,
+        style = "width:66px;font-family:monospace;font-size:0.68rem;height:20px;padding:1px 3px;",
+        oninput = js_txt,
+        onchange = js_txt
+      )
+    )
+  }
+
   output$pip_manual_grad_ui <- renderUI({
     gr  <- pip_manual_grad_rv()
     lo  <- gr$low  %||% "#2166AC"
     mid <- gr$mid  %||% "#FFFFFF"
     hi  <- gr$high %||% "#B2182B"
-    .gp <- function(id, val, lbl) {
-      val <- sub("^#([0-9A-Fa-f]{6})[0-9A-Fa-f]{2}$", "#\\1", toupper(as.character(val)))
-      js_pick <- sprintf(
-        "var t=document.getElementById('%s_txt'); if(t){t.value=this.value.toUpperCase();} Shiny.setInputValue('%s', this.value, {priority:'event'}); Shiny.setInputValue('pip_user_edited_color', Date.now(), {priority:'event'});",
-        id, id
-      )
-      js_txt <- sprintf(
-        "var c=document.getElementById('%s_picker'); if(c && /^#[0-9A-Fa-f]{6}$/.test(this.value)){c.value=this.value; Shiny.setInputValue('%s', this.value, {priority:'event'}); Shiny.setInputValue('pip_user_edited_color', Date.now(), {priority:'event'});}",
-        id, id
-      )
-      div(
-        class = "d-flex flex-column align-items-center gap-1",
-        tags$label(
-          `for` = paste0(id, "_picker"),
-          class = "d-flex align-items-center gap-1 mb-0",
-          style = "cursor:pointer;",
-          tags$input(
-            id = paste0(id, "_picker"),
-            type = "color", value = val,
-            style = "width:24px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            oninput = js_pick,
-            onchange = js_pick
-          ),
-          span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
-        ),
-        tags$input(
-          id = paste0(id, "_txt"),
-          type = "text",
-          class = "form-control form-control-sm",
-          value = val,
-          style = "width:66px;font-family:monospace;font-size:0.68rem;height:20px;padding:1px 3px;",
-          oninput = js_txt,
-          onchange = js_txt
-        )
-      )
-    }
     div(
       class = "d-flex align-items-center justify-content-between gap-1",
-      .gp("pip_grad_low",  lo,  "Min"),
+      .pip_color_chip("pip_grad_low",  lo,  "Min", upper = TRUE),
       span(class = "small text-muted", "→"),
-      .gp("pip_grad_mid",  mid, "Mid"),
+      .pip_color_chip("pip_grad_mid",  mid, "Mid", upper = TRUE),
       span(class = "small text-muted", "→"),
-      .gp("pip_grad_high", hi,  "Max")
+      .pip_color_chip("pip_grad_high", hi,  "Max", upper = TRUE)
     )
   })
 
@@ -3140,46 +3146,11 @@ server <- function(input, output, session) {
     v_up <- rl[["up"]]   %||% "#D73027"
     v_dn <- rl[["down"]] %||% "#4575B4"
     v_ns <- rl[["ns"]]   %||% "#BDC3C7"
-    .rp <- function(id, val, lbl) {
-      js_pick <- sprintf(
-        "var t=document.getElementById('%s_txt'); if(t){t.value=this.value;} Shiny.setInputValue('%s', this.value, {priority:'event'}); Shiny.setInputValue('pip_user_edited_color', Date.now(), {priority:'event'});",
-        id, id
-      )
-      js_txt <- sprintf(
-        "var c=document.getElementById('%s_picker'); if(c && /^#[0-9A-Fa-f]{6}$/.test(this.value)){c.value=this.value; Shiny.setInputValue('%s', this.value, {priority:'event'}); Shiny.setInputValue('pip_user_edited_color', Date.now(), {priority:'event'});}",
-        id, id
-      )
-      div(
-        class = "d-flex flex-column align-items-center gap-1",
-        tags$label(
-          `for` = paste0(id, "_picker"),
-          class = "d-flex align-items-center gap-1 mb-0",
-          style = "cursor:pointer;",
-          tags$input(
-            id = paste0(id, "_picker"),
-            type = "color", value = val,
-            style = "width:24px;height:20px;border:1px solid #ccc;border-radius:4px;padding:0;cursor:pointer;",
-            oninput = js_pick,
-            onchange = js_pick
-          ),
-          span(class = "small text-muted", style = "font-size:0.7rem;", lbl)
-        ),
-        tags$input(
-          id = paste0(id, "_txt"),
-          type = "text",
-          class = "form-control form-control-sm",
-          value = val,
-          style = "width:66px;font-family:monospace;font-size:0.68rem;height:20px;padding:1px 3px;",
-          oninput = js_txt,
-          onchange = js_txt
-        )
-      )
-    }
     div(
       class = "d-flex align-items-center justify-content-between gap-1",
-      .rp("pip_role_up",   v_up, "Up/+"),
-      .rp("pip_role_down", v_dn, "Down/-"),
-      .rp("pip_role_ns",   v_ns, "NS")
+      .pip_color_chip("pip_role_up",   v_up, "Up/+",   upper = FALSE),
+      .pip_color_chip("pip_role_down", v_dn, "Down/-", upper = FALSE),
+      .pip_color_chip("pip_role_ns",   v_ns, "NS",     upper = FALSE)
     )
   })
 

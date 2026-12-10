@@ -122,6 +122,7 @@ test_that("A2/A3: rendered sidebar carries sticky head + density CSS, ids unchan
               "modules/spatial/mod_spatial_viz.R",
               "modules/spatial/mod_spatial_multi.R",
               "modules/spatial/mod_spatial_niche.R",
+              "modules/spatial/mod_spatial_lr.R",
               "modules/spatial/mod_spatial_export.R",
               "modules/spatial/mod_spatial_report.R",
               "modules/spatial/mod_spatial_qc.R",
