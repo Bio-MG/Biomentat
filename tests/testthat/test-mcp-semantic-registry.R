@@ -135,6 +135,8 @@ test_that("SOTA R3 audit and CMap MCP handlers execute cleanly", {
 # `library(clusterProfiler)` échouait ensuite DANS LA MÊME PROCESS pour tous
 # les fichiers de test suivants. Série polluée, shards propres => FALSIFIED.
 test_that(".ts_renv_libs() exposes only the library of the RUNNING R version", {
+  skip_if(!dir.exists(file.path(ts_project_root(), "renv", "library")),
+          "renv/library not provisioned in lightweight CI")
   before <- .libPaths()
   on.exit(.libPaths(before), add = TRUE)
   e <- .mcp_sem_env()
