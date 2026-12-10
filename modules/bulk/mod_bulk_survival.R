@@ -53,6 +53,8 @@ mod_bulk_survival_output_ui <- function(id) {
         id = ns("survival_tabs"),
         nav_panel("Kaplan-Meier", value = "surv_km_tab", uiOutput(ns("surv_km_ui"))),
         nav_panel("Cox", value = "surv_cox_tab", DTOutput(ns("surv_cox_table"))),
+        nav_panel(i18n$t("Forest Plot (Cox)"), value = "surv_forest_tab", uiOutput(ns("surv_forest_ui"))),
+        nav_panel(i18n$t("ROC Survie (AUC(t))"), value = "surv_roc_tab", uiOutput(ns("surv_roc_ui"))),
         nav_panel(i18n$t("Notes"), uiOutput(ns("surv_notes_ui")))
       ),
       fluidRow(
@@ -333,6 +335,115 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
         C = round(df$concordance, 3), stringsAsFactors = FALSE, check.names = FALSE)
       ts_datatable(df_disp, page_length = 15L,
                    filename_base = "bulk_survival_results", filter = "none")
+    })
+
+    output$surv_forest_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox (panneau de gauche) pour afficher le Forest Plot.")))
+      }
+      plotOutput(ns("surv_forest_plot"), height = "520px")
+    })
+
+    output$surv_forest_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox)
+      df <- shared_rv$survival_cox
+      df <- df[is.finite(df$hr) & is.finite(df$hr_lower) & is.finite(df$hr_upper) &
+                 df$hr > 0 & df$hr_lower > 0 & df$hr_upper > 0, , drop = FALSE]
+      req(nrow(df) > 0L)
+      top_df <- utils::head(df, 25L)
+      p_use <- ifelse(is.na(top_df$p_adj_BH), top_df$p, top_df$p_adj_BH)
+      top_df$direction <- ifelse(
+        !is.finite(p_use) | p_use >= 0.05,
+        "NS",
+        ifelse(top_df$hr > 1, "Risk (HR > 1)", "Protective (HR < 1)")
+      )
+      top_df$feature <- factor(top_df$feature, levels = rev(top_df$feature))
+      pal_vals <- c("Risk (HR > 1)" = "#B2182B", "Protective (HR < 1)" = "#2166AC", "NS" = "#999999")
+      ggplot2::ggplot(top_df, ggplot2::aes(x = hr, y = feature, color = direction)) +
+        ggplot2::geom_vline(xintercept = 1, linetype = "dashed", color = "#475569") +
+        ggplot2::geom_errorbarh(ggplot2::aes(xmin = hr_lower, xmax = hr_upper), height = 0.25, linewidth = 0.7) +
+        ggplot2::geom_point(size = 2.8) +
+        ggplot2::scale_x_log10() +
+        ggplot2::scale_color_manual(values = pal_vals, drop = FALSE) +
+        ts_theme("minimal", 12) +
+        ggplot2::labs(
+          title = .tr("Forest Plot — Modèles Cox (Top 25)"),
+          x = .tr("Hazard Ratio (échelle log, IC 95%)"),
+          y = NULL,
+          color = .tr("Statut (BH < 0.05)")
+        )
+    })
+
+    output$surv_roc_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox pour évaluer la discrimination ROC temps-dépendante.")))
+      }
+      plotOutput(ns("surv_roc_plot"), height = "520px")
+    })
+
+    output$surv_roc_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox, global_data$bulk_obj)
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      req(!is.null(val))
+      top_feats <- utils::head(shared_rv$survival_cox$feature, 5L)
+      fmat <- tryCatch(.survival_feature_matrix(top_feats), error = function(e) NULL)
+      req(!is.null(fmat), ncol(fmat) >= 1L)
+
+      # Fit multivariate Cox (or univariate if 1 feature) for linear predictor risk score
+      df_fit <- data.frame(time = val$time, status = val$status, fmat, check.names = FALSE)
+      df_fit <- df_fit[stats::complete.cases(df_fit), , drop = FALSE]
+      req(nrow(df_fit) >= 10L, sum(df_fit$status == 1L) >= 3L)
+      pred_cols <- setdiff(colnames(df_fit), c("time", "status"))
+      fml <- stats::as.formula(paste("survival::Surv(time, status) ~", paste(sprintf("`%s`", pred_cols), collapse = " + ")))
+      fit <- tryCatch(survival::coxph(fml, data = df_fit), error = function(e) NULL)
+      req(!is.null(fit))
+      risk_score <- as.numeric(stats::predict(fit, type = "lp"))
+
+      # Compute cumulative/dynamic ROC at 25%, 50%, 75% follow-up quantiles
+      times <- stats::quantile(df_fit$time[df_fit$status == 1L], probs = c(0.25, 0.50, 0.75), na.rm = TRUE)
+      times <- unique(round(as.numeric(times), 2))
+      roc_list <- lapply(times, function(t0) {
+        cases <- df_fit$time <= t0 & df_fit$status == 1L
+        ctrls <- df_fit$time > t0
+        if (sum(cases) < 2L || sum(ctrls) < 2L) return(NULL)
+        cuts <- sort(unique(risk_score), decreasing = TRUE)
+        tpr <- vapply(cuts, function(c0) mean(risk_score[cases] >= c0), numeric(1))
+        fpr <- vapply(cuts, function(c0) mean(risk_score[ctrls] >= c0), numeric(1))
+        tpr <- c(0, tpr, 1); fpr <- c(0, fpr, 1)
+        ord <- order(fpr, tpr)
+        fpr <- fpr[ord]; tpr <- tpr[ord]
+        auc <- sum(diff(fpr) * (tpr[-1] + tpr[-length(tpr)]) / 2)
+        data.frame(
+          fpr = fpr, tpr = tpr,
+          horizon = sprintf("t = %s (AUC = %.3f)", format(t0, digits = 3), auc),
+          stringsAsFactors = FALSE
+        )
+      })
+      roc_df <- do.call(rbind, Filter(Negate(is.null), roc_list))
+      if (is.null(roc_df) || nrow(roc_df) == 0L) {
+        return(ggplot2::ggplot() +
+                 ggplot2::labs(title = .tr("Nombre d'événements/contrôles insuffisant pour ROC temps-dépendante")) +
+                 ts_theme("minimal"))
+      }
+      roc_df$horizon <- factor(roc_df$horizon, levels = unique(roc_df$horizon))
+      ggplot2::ggplot(roc_df, ggplot2::aes(x = fpr, y = tpr, color = horizon)) +
+        ggplot2::geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "#94A3B8") +
+        ggplot2::geom_path(linewidth = 1.0) +
+        ts_theme("minimal", 12) +
+        ggplot2::labs(
+          title = sprintf(.tr("ROC temps-dépendante (Score Cox, %d variable(s))"), length(pred_cols)),
+          x = .tr("1 - Spécificité (FPR)"),
+          y = .tr("Sensibilité (TPR)"),
+          color = .tr("Horizon")
+        )
     })
 
     output$surv_notes_ui <- renderUI({

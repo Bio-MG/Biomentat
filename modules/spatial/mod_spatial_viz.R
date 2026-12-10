@@ -582,7 +582,8 @@ mod_spatial_viz_ui <- function(id) {
                 "B"
               )
             ),
-            tags$script(HTML(sprintf("
+            tags$script(HTML(paste0(
+              sprintf("
               (function() {
                 var stageId = '%s';
                 var wrapId = '%s';
@@ -590,7 +591,12 @@ mod_spatial_viz_ui <- function(id) {
                 var sliderId = '%s';
                 var axisId = '%s';
                 var plotAId = '%s';
-                var plotBId = '%s';
+                var plotBId = '%s';",
+                ns("curtain_stage"), ns("curtain_plot_b_wrap"), ns("curtain_handle"),
+                ns("curtain_split_pct"), ns("curtain_axis"),
+                ns("curtain_plot_a"), ns("curtain_plot_b")
+              ),
+              "
                 var pct = 50;
                 var dragging = false;
                 var syncingZoom = false;
@@ -617,9 +623,10 @@ mod_spatial_viz_ui <- function(id) {
                     }
                     if (!has) return;
                     syncingZoom = true;
-                    Promise.resolve(Plotly.relayout(dst, upd)).finally(function() {
-                      syncingZoom = false;
-                    });
+                    Promise.resolve(Plotly.relayout(dst, upd)).then(
+                      function() { syncingZoom = false; },
+                      function() { syncingZoom = false; }
+                    );
                   });
                 }
 
@@ -655,8 +662,8 @@ mod_spatial_viz_ui <- function(id) {
                   if (!wrap || !handle) return;
                   var ax = getAxis();
                   if (ax === 'x') {
-                    wrap.style.clipPath = 'inset(0 0 0 ' + pct + '%%)';
-                    handle.style.left = pct + '%%';
+                    wrap.style.clipPath = 'inset(0 0 0 ' + pct + '%)';
+                    handle.style.left = pct + '%';
                     handle.style.top = '0';
                     handle.style.bottom = '0';
                     handle.style.right = 'auto';
@@ -666,8 +673,8 @@ mod_spatial_viz_ui <- function(id) {
                     handle.style.marginTop = '0';
                     handle.style.cursor = 'ew-resize';
                   } else {
-                    wrap.style.clipPath = 'inset(' + pct + '%% 0 0 0)';
-                    handle.style.top = pct + '%%';
+                    wrap.style.clipPath = 'inset(' + pct + '% 0 0 0)';
+                    handle.style.top = pct + '%';
                     handle.style.left = '0';
                     handle.style.right = '0';
                     handle.style.bottom = 'auto';
@@ -734,6 +741,20 @@ mod_spatial_viz_ui <- function(id) {
                 } else {
                   initCurtain();
                 }
+                var stageEl = document.getElementById(stageId);
+                if (stageEl && !stageEl._bk66StageZoomHooked) {
+                  stageEl._bk66StageZoomHooked = true;
+                  stageEl.addEventListener('pointerenter', ensureZoomSync, { passive: true });
+                  stageEl.addEventListener('pointerdown', ensureZoomSync, { passive: true });
+                  stageEl.addEventListener('wheel', ensureZoomSync, { passive: true });
+                }
+                if (window.jQuery) {
+                  window.jQuery(document).off('shiny:value.bk66').on('shiny:value.bk66', function(e) {
+                    if (e && e.target && (e.target.id === plotAId || e.target.id === plotBId)) {
+                      scheduleZoomSync();
+                    }
+                  });
+                }
                 document.addEventListener('shiny:value', function(e) {
                   if (e && e.target && (e.target.id === plotAId || e.target.id === plotBId)) {
                     scheduleZoomSync();
@@ -753,9 +774,7 @@ mod_spatial_viz_ui <- function(id) {
                   }, 60);
                 });
               })();
-            ", ns("curtain_stage"), ns("curtain_plot_b_wrap"), ns("curtain_handle"),
-               ns("curtain_split_pct"), ns("curtain_axis"),
-               ns("curtain_plot_a"), ns("curtain_plot_b"))))
+            ")))
           )
         )
       )

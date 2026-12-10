@@ -1049,6 +1049,11 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             icon = icon("cogs"),
                             value = "1_pipeline",
                             mod_sc_pipeline_ui(ns("pipeline"))),
+            accordion_panel(tagList(i18n$t("Performance / RAM"), " · BPCells / GPU",
+                                    span(class = "badge text-bg-secondary ms-1", "Optionnel")),
+                            icon = icon("microchip"),
+                            value = "1b_pipeline_perf",
+                            mod_sc_pipeline_perf_ui(ns("pipeline"))),
             accordion_panel(i18n$t("0b. Rapport QC Multi-Échantillons"),
                             icon = icon("clipboard-list"),
                             value = "0b_sc_qc",
@@ -1570,14 +1575,14 @@ mod_sc_server <- function(id, global_data) {
     session$onFlushed(function() {
       try(bslib::accordion_panel_close(
         id = "acc_prep",
-        values = c("0_mapping", "0b_sc_qc", "0_metadata", "0_sc_datasets"),
+        values = c("0_mapping", "1b_pipeline_perf", "0b_sc_qc", "0_metadata", "0_sc_datasets"),
         session = session
       ), silent = TRUE)
     }, once = TRUE)
     observeEvent(global_data$sc_obj, {
       try(bslib::accordion_panel_close(
         id = "acc_prep",
-        values = c("0_mapping", "0b_sc_qc", "0_metadata", "0_sc_datasets"),
+        values = c("0_mapping", "1b_pipeline_perf", "0b_sc_qc", "0_metadata", "0_sc_datasets"),
         session = session
       ), silent = TRUE)
     }, once = TRUE)

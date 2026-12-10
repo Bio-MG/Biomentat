@@ -180,7 +180,13 @@ ts_run_gpu_worker_seurat <- function(obj, n_hvgs = 2000L, n_pcs = 30L,
   )
   bin_path <- file.path(out_dir, "hvg_matrix.bin")
   con <- file(bin_path, "wb")
-  writeBin(as.numeric(as.matrix(mat)), con, size = 4L, endian = "little")
+  n_c <- ncol(mat)
+  chunk_sz <- 50000L
+  for (start_c in seq.int(1L, n_c, by = chunk_sz)) {
+    end_c <- min(n_c, start_c + chunk_sz - 1L)
+    writeBin(as.numeric(as.matrix(mat[, start_c:end_c, drop = FALSE])),
+             con, size = 4L, endian = "little")
+  }
   close(con)
   m_list$hvg_bin_path <- normalizePath(bin_path, winslash = "/", mustWork = FALSE)
   jsonlite::write_json(m_list, prep$manifest_path, auto_unbox = TRUE, pretty = TRUE)

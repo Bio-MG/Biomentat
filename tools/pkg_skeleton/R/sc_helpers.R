@@ -742,7 +742,9 @@ plot_correlation_matrix <- function(seurat_obj, features, method = "pearson",
 
 #' @param top_n Number of top-correlated genes to display as nodes.
 
-plot_gene_correlation_network <- function(corr_df, target_gene, top_n = 20, tr = NULL) {
+plot_gene_correlation_network <- function(corr_df, target_gene, top_n = 20, tr = NULL,
+                                          palette = "default", manual_colors = NULL,
+                                          manual_volcano_colors = NULL) {
   tr <- tr %||% function(x) x
 
   top <- head(corr_df, top_n)
@@ -763,7 +765,31 @@ plot_gene_correlation_network <- function(corr_df, target_gene, top_n = 20, tr =
 
 
 
-  edge_colors <- ifelse(edges$correlation > 0, "#27AE60", "#E74C3C")
+  col_pos  <- "#27AE60"
+  col_neg  <- "#E74C3C"
+  col_seed <- "#3498DB"
+  col_ns   <- "#95A5A6"
+  if (identical(palette, "manual")) {
+    if (!is.null(manual_volcano_colors)) {
+      col_pos <- unname(manual_volcano_colors[["up"]]   %||% col_pos)
+      col_neg <- unname(manual_volcano_colors[["down"]] %||% col_neg)
+      col_ns  <- unname(manual_volcano_colors[["ns"]]   %||% col_ns)
+    }
+    if (length(manual_colors) > 0L) col_seed <- unname(manual_colors[1L])
+  } else if (!identical(palette, "default")) {
+    if (exists("bulk_role_colors", mode = "function")) {
+      rc <- bulk_role_colors(palette)
+      col_pos <- unname(rc[["Up"]]   %||% col_pos)
+      col_neg <- unname(rc[["Down"]] %||% col_neg)
+      col_ns  <- unname(rc[["NS"]]   %||% col_ns)
+    }
+    if (exists("sc_discrete_colors", mode = "function")) {
+      sc_c <- sc_discrete_colors(c("seed"), palette = palette)
+      if (length(sc_c) > 0L) col_seed <- unname(sc_c[1L])
+    }
+  }
+
+  edge_colors <- ifelse(edges$correlation > 0, col_pos, col_neg)
 
   edge_widths <- scales::rescale(edges$weight, to = c(1, 5))
 
@@ -771,7 +797,7 @@ plot_gene_correlation_network <- function(corr_df, target_gene, top_n = 20, tr =
 
   node_sizes  <- ifelse(igraph::V(g)$name == target_gene, 15, 8)
 
-  node_colors <- ifelse(igraph::V(g)$name == target_gene, "#3498DB", "#95A5A6")
+  node_colors <- ifelse(igraph::V(g)$name == target_gene, col_seed, col_ns)
 
 
 
@@ -807,7 +833,7 @@ plot_gene_correlation_network <- function(corr_df, target_gene, top_n = 20, tr =
 
          legend = c(tr("Correlation positive"), tr("Correlation negative"), tr("Gene cible")),
 
-         col    = c("#27AE60", "#E74C3C", "#3498DB"),
+         col    = c(col_pos, col_neg, col_seed),
 
          pch    = c(15, 15, 19), pt.cex = c(2, 2, 2.5),
 

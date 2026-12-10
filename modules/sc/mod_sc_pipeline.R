@@ -191,7 +191,7 @@
 # a sparse dgCMatrix comfortably fits in 32Go even with generous headroom for
 # ScaleData()/RunPCA() intermediates -- BPCells' overhead (slower per-access,
 # disk I/O) only pays off once RAM would otherwise be the bottleneck.
-.BPCELLS_AUTO_THRESHOLD <- if (exists("TS_BPCELLS_AUTO_THRESHOLD")) TS_BPCELLS_AUTO_THRESHOLD else 150000L
+.BPCELLS_AUTO_THRESHOLD <- if (exists("TS_BPCELLS_AUTO_THRESHOLD")) TS_BPCELLS_AUTO_THRESHOLD else 100000L
 
 # M4 (features 19-22, jalon BIOMENTAT 2026-10-26) : défauts des contrôles
 # contrefactuels doublets/ambiant — SOURCE UNIQUE defaults.R (contrat
@@ -298,8 +298,13 @@ mod_sc_pipeline_ui <- function(id) {
     # (mesuré E2E : « Progress$new() ne montre rien pendant la phase t-SNE/
     # finale »). Alimentée par le serveur ci-dessous (.tl_set/.tl_end).
     uiOutput(ns("pipeline_timeline")),
-    uiOutput(ns("qc_summary_label")),
-    hr(),
+    uiOutput(ns("qc_summary_label"))
+  )
+}
+
+mod_sc_pipeline_perf_ui <- function(id) {
+  ns <- NS(id)
+  tagList(
     h6(i18n$t("Gros Dataset — Backend Disque (BPCells)"), style="font-weight:bold;"),
     selectInput(ns("bpcells_mode"), i18n$t("Mode"),
                 choices = setNames(c("auto", "always", "never"),

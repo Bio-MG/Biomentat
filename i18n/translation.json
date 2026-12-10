@@ -16064,6 +16064,130 @@
     {
       "fr": "📋 Copier R",
       "en": "📋 Copy R"
+    },
+    {
+      "fr": "1 - Spécificité (FPR)",
+      "en": "1 - Specificity (FPR)"
+    },
+    {
+      "fr": "6b. Ligand-Récepteur (CellTalkDB-lite)",
+      "en": "6b. Ligand-Receptor (CellTalkDB-lite)"
+    },
+    {
+      "fr": "Aucun z-score (permutations = 0)",
+      "en": "No z-score (permutations = 0)"
+    },
+    {
+      "fr": "Aucune paire ligand/récepteur trouvée dans l'échantillon.",
+      "en": "No ligand/receptor pair found in the sample."
+    },
+    {
+      "fr": "Carte disponible pour les top 20 paires uniquement",
+      "en": "Map available for the top 20 pairs only"
+    },
+    {
+      "fr": "Carte spatiale L-R",
+      "en": "L-R Spatial Map"
+    },
+    {
+      "fr": "CSV invalide : colonnes 'ligand' et 'receptor' requises.",
+      "en": "Invalid CSV: 'ligand' and 'receptor' columns required."
+    },
+    {
+      "fr": "Distribution z-score",
+      "en": "z-score Distribution"
+    },
+    {
+      "fr": "Erreur pendant le calcul des scores LR — voir le log.",
+      "en": "Error while computing LR scores — see log."
+    },
+    {
+      "fr": "Évalue la co-occurrence spatiale de paires ligand-récepteur dans les voisinages k-NN.",
+      "en": "Evaluates spatial co-occurrence of ligand-receptor pairs in k-NN neighborhoods."
+    },
+    {
+      "fr": "Forest Plot — Modèles Cox (Top 25)",
+      "en": "Forest Plot — Cox Models (Top 25)"
+    },
+    {
+      "fr": "Forest Plot (Cox)",
+      "en": "Forest Plot (Cox)"
+    },
+    {
+      "fr": "Hazard Ratio (échelle log, IC 95%)",
+      "en": "Hazard Ratio (log scale, 95% CI)"
+    },
+    {
+      "fr": "Horizon",
+      "en": "Horizon"
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox (panneau de gauche) pour afficher le Forest Plot.",
+      "en": "Run Cox models first (left panel) to display the Forest Plot."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour évaluer la discrimination ROC temps-dépendante.",
+      "en": "Run Cox models first to evaluate time-dependent ROC discrimination."
+    },
+    {
+      "fr": "Les paires sont triées par |z_score| (Hotspot : z > 0 & p < 0.05 ; Coldspot : z < 0 & p < 0.05).",
+      "en": "Pairs are sorted by |z_score| (Hotspot: z > 0 & p < 0.05; Coldspot: z < 0 & p < 0.05)."
+    },
+    {
+      "fr": "Mode démo : aucune paire canonique trouvée, test sur 20 paires synthétiques de l'échantillon.",
+      "en": "Demo mode: no canonical pair found, testing 20 synthetic pairs from the sample."
+    },
+    {
+      "fr": "Nombre d'événements/contrôles insuffisant pour ROC temps-dépendante",
+      "en": "Insufficient events/controls for time-dependent ROC"
+    },
+    {
+      "fr": "Paire ligand-récepteur",
+      "en": "Ligand-receptor pair"
+    },
+    {
+      "fr": "Paires L-R personnalisées (CSV : ligand, receptor)",
+      "en": "Custom L-R pairs (CSV: ligand, receptor)"
+    },
+    {
+      "fr": "ROC Survie (AUC(t))",
+      "en": "Survival ROC (AUC(t))"
+    },
+    {
+      "fr": "ROC temps-dépendante (Score Cox, %d variable(s))",
+      "en": "Time-dependent ROC (Cox Score, %d variable(s))"
+    },
+    {
+      "fr": "Score L-R",
+      "en": "L-R Score"
+    },
+    {
+      "fr": "Score spatial L-R",
+      "en": "L-R Spatial Score"
+    },
+    {
+      "fr": "Scores LR calculés : {pairs} paire(s) évaluée(s), {spots} spot(s).",
+      "en": "LR scores computed: {pairs} pair(s) evaluated, {spots} spot(s)."
+    },
+    {
+      "fr": "Sensibilité (TPR)",
+      "en": "Sensitivity (TPR)"
+    },
+    {
+      "fr": "Statut (BH < 0.05)",
+      "en": "Status (BH < 0.05)"
+    },
+    {
+      "fr": "Tableau des paires L-R",
+      "en": "L-R Pairs Table"
+    },
+    {
+      "fr": "Top 20 paires L-R par z-score spatial",
+      "en": "Top 20 L-R pairs by spatial z-score"
+    },
+    {
+      "fr": "Top 20 paires ligand-récepteur colorées selon le verdict Hotspot / Coldspot / NS.",
+      "en": "Top 20 ligand-receptor pairs colored by Hotspot / Coldspot / NS verdict."
     }
   ]
 }

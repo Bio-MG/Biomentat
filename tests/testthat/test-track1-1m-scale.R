@@ -22,7 +22,8 @@ for (.f in c("defaults.R", "thresholds.R", "capability_registry.R", "theme.R", "
 }
 
 test_that("S4 ts_resolve_bpcells_auto respects count ceiling and RAM budget", {
-  res_hi <- ts_resolve_bpcells_auto(n_cells = 200000L, n_genes = 30000L, available_ram_mb = 64000)
+  expect_identical(TS_BPCELLS_AUTO_THRESHOLD, 100000L)
+  res_hi <- ts_resolve_bpcells_auto(n_cells = 110000L, n_genes = 30000L, available_ram_mb = 64000)
   expect_true(res_hi$use_bpcells)
   expect_true(grepl("cell_count", res_hi$reason))
 

@@ -145,3 +145,71 @@ test_that("export Cox : note de multi-testing attachée", {
   expect_match(attr(ex, "multiple_testing_note"), "BH")
   expect_error(build_survival_export(data.frame(x = 1)), class = "bulk_survival_error")
 })
+
+test_that("Forest Plot (Cox) : classification BH < 0.05 (Risk/Protective/NS) et ggplot log-scale", {
+  cox_df <- data.frame(
+    feature = c("RISK_GENE", "PROT_GENE", "NS_GENE"),
+    hr = c(2.4, 0.45, 1.1),
+    hr_lower = c(1.5, 0.25, 0.7),
+    hr_upper = c(3.8, 0.80, 1.7),
+    p = c(0.001, 0.005, 0.65),
+    p_adj_BH = c(0.003, 0.0075, 0.65),
+    stringsAsFactors = FALSE
+  )
+  df <- cox_df[is.finite(cox_df$hr) & is.finite(cox_df$hr_lower) & is.finite(cox_df$hr_upper) &
+                 cox_df$hr > 0 & cox_df$hr_lower > 0 & cox_df$hr_upper > 0, , drop = FALSE]
+  p_use <- ifelse(is.na(df$p_adj_BH), df$p, df$p_adj_BH)
+  df$direction <- ifelse(
+    !is.finite(p_use) | p_use >= 0.05,
+    "NS",
+    ifelse(df$hr > 1, "Risk (HR > 1)", "Protective (HR < 1)")
+  )
+  expect_identical(df$direction, c("Risk (HR > 1)", "Protective (HR < 1)", "NS"))
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = hr, y = feature, color = direction)) +
+    ggplot2::geom_vline(xintercept = 1, linetype = "dashed") +
+    ggplot2::geom_errorbarh(ggplot2::aes(xmin = hr_lower, xmax = hr_upper), height = 0.25) +
+    ggplot2::geom_point(size = 2.8) +
+    ggplot2::scale_x_log10()
+  expect_s3_class(p, "ggplot")
+})
+
+test_that("ROC temps-dépendante : score Cox multivarié, AUC(t) bornée et > 0.5 sur signal pronostique", {
+  skip_if_not_installed("survival")
+  set.seed(123)
+  n <- 60
+  os_days <- c(seq(100, 900, length.out = 30), seq(1200, 2800, length.out = 30))
+  os_event <- c(rep(1L, 25), rep(0L, 5), rep(1L, 10), rep(0L, 20))
+  meta <- data.frame(
+    row.names = paste0("s", seq_len(n)),
+    os_days = os_days,
+    os_event = os_event
+  )
+  val <- bulk_survival_validate_metadata(meta, "os_days", "os_event")
+  # High expression on short survival / event samples -> strong prognostic signal
+  sig1 <- ifelse(seq_len(n) <= 30, rnorm(n, 8, 0.6), rnorm(n, 3, 0.6))
+  sig2 <- rnorm(n, 5, 1.0)
+  df_fit <- data.frame(time = val$time, status = val$status, SIG1 = sig1, SIG2 = sig2)
+  fit <- survival::coxph(survival::Surv(time, status) ~ SIG1 + SIG2, data = df_fit)
+  risk_score <- as.numeric(stats::predict(fit, type = "lp"))
+
+  times <- unique(round(as.numeric(
+    stats::quantile(df_fit$time[df_fit$status == 1L], probs = c(0.25, 0.50, 0.75), na.rm = TRUE)
+  ), 2))
+  aucs <- vapply(times, function(t0) {
+    cases <- df_fit$time <= t0 & df_fit$status == 1L
+    ctrls <- df_fit$time > t0
+    if (sum(cases) < 2L || sum(ctrls) < 2L) return(NA_real_)
+    cuts <- sort(unique(risk_score), decreasing = TRUE)
+    tpr <- c(0, vapply(cuts, function(c0) mean(risk_score[cases] >= c0), numeric(1)), 1)
+    fpr <- c(0, vapply(cuts, function(c0) mean(risk_score[ctrls] >= c0), numeric(1)), 1)
+    ord <- order(fpr, tpr)
+    fpr <- fpr[ord]; tpr <- tpr[ord]
+    sum(diff(fpr) * (tpr[-1] + tpr[-length(tpr)]) / 2)
+  }, numeric(1))
+
+  aucs_ok <- aucs[is.finite(aucs)]
+  expect_gte(length(aucs_ok), 1L)
+  expect_true(all(aucs_ok >= 0 & aucs_ok <= 1))
+  expect_true(all(aucs_ok > 0.65))
+})

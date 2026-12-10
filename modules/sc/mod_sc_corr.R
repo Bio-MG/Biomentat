@@ -202,20 +202,36 @@ mod_sc_corr_server <- function(id, global_data, shared_rv) {
                           weight=top$abs_correlation, correlation=top$correlation)
       g <- graph_from_data_frame(edges, directed=FALSE)
       pal_key <- state_get(shared_rv, "sc_palette") %||% global_data$global_palette %||% "default"
-      pal_cols <- if (!identical(pal_key, "default") && exists("sc_discrete_colors", mode = "function")) {
-        sc_discrete_colors(c("pos", "neg", "seed"), palette = pal_key,
-                           manual_colors = state_get(shared_rv, "sc_manual_colors"))
-      } else {
-        c(pos = "#27AE60", neg = "#E74C3C", seed = "#3498DB")
+      col_pos  <- "#27AE60"
+      col_neg  <- "#E74C3C"
+      col_seed <- "#3498DB"
+      col_ns   <- "#95A5A6"
+      if (identical(pal_key, "manual")) {
+        volc <- state_get(shared_rv, "sc_manual_volcano_colors")
+        if (!is.null(volc)) {
+          col_pos <- unname(volc[["up"]]   %||% col_pos)
+          col_neg <- unname(volc[["down"]] %||% col_neg)
+          col_ns  <- unname(volc[["ns"]]   %||% col_ns)
+        }
+        man_c <- state_get(shared_rv, "sc_manual_colors")
+        if (length(man_c) > 0L) col_seed <- unname(man_c[1L])
+      } else if (!identical(pal_key, "default")) {
+        if (exists("bulk_role_colors", mode = "function")) {
+          rc <- bulk_role_colors(pal_key)
+          col_pos <- unname(rc[["Up"]]   %||% col_pos)
+          col_neg <- unname(rc[["Down"]] %||% col_neg)
+          col_ns  <- unname(rc[["NS"]]   %||% col_ns)
+        }
+        if (exists("sc_discrete_colors", mode = "function")) {
+          sc_c <- sc_discrete_colors(c("seed"), palette = pal_key)
+          if (length(sc_c) > 0L) col_seed <- unname(sc_c[1L])
+        }
       }
-      col_pos  <- unname(pal_cols[1] %||% "#27AE60")
-      col_neg  <- unname(pal_cols[2] %||% "#E74C3C")
-      col_seed <- unname(pal_cols[3] %||% "#3498DB")
       edge_colors <- ifelse(edges$correlation > 0, col_pos, col_neg)
       edge_widths <- scales::rescale(edges$weight, to=c(1,5))
       layout      <- layout_with_fr(g)
       node_sizes  <- ifelse(V(g)$name == seed, 15, 8)
-      node_colors <- ifelse(V(g)$name == seed, col_seed, "#95A5A6")
+      node_colors <- ifelse(V(g)$name == seed, col_seed, col_ns)
       par(mar=c(0,0,2,0))
       plot(g, layout=layout, vertex.size=node_sizes, vertex.color=node_colors,
            vertex.label.cex=0.7, vertex.label.color="black", vertex.label.family="sans",

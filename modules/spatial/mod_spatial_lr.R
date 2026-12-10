@@ -1,70 +1,76 @@
 # =============================================================================
 # modules/spatial/mod_spatial_lr.R — Ligand-Receptor paires (B5 core)
 # =============================================================================
-# v1 (vague 8 — backlog, separate session): module inspire de mod_spatial_niche.R
-#    mais pour les paires ligand-recepteur (CellTalkDB/CellPhoneDB). Pas de
-#    telechargement auto dans ce premier temps (fichier statique plus tard) :
-#    l'utilisateur fournit les gènes LR via lr_pairs_db.
-#
-# Pattern ExtendedTask/mirai identique aux sous-onglets B1/B6/B4 de
-# mod_spatial_niche.R et au pipeline de deconvolution/mod_spatial_cluster.R.
-#
-# Input: a curated LR pairs file (ligand, receptor, pathway/context).
-# Output: per-spot mean LR score + pair-level z-scores/significance (optionnel).
-#
-# Sidebar: expression source = global_data$spatial_obj$sketch; k_neighbors; n_perm.
+# Spatial co-occurrence scoring of Ligand-Receptor (L-R) pairs across k-NN
+# neighborhoods using spatial_lr_score(). Supports a curated built-in panel
+# (human/mouse canonical pairs) or a user-supplied CSV (ligand, receptor).
 # =============================================================================
+
+.spatial_lr_builtin_pairs <- function() {
+  data.frame(
+    ligand = c(
+      "CD274", "CCL5", "CXCL12", "VEGFA", "TGFB1", "TNF", "IL6", "CCL2",
+      "SPP1", "COL1A1", "FN1", "LGALS9", "CD47", "APOE", "CSF1", "CXCL9",
+      "CXCL10", "IFNG", "EGF", "PDGFB", "HGF", "IGF1", "BMP4", "WNT5A",
+      "DLL4", "JAG1", "ICAM1", "VCAM1", "SEMA3A", "NAMPT",
+      "Cd274", "Ccl5", "Cxcl12", "Vegfa", "Tgfb1", "Tnf", "Il6", "Ccl2",
+      "Spp1", "Col1a1", "Fn1", "Lgals9", "Cd47", "Apoe", "Csf1"
+    ),
+    receptor = c(
+      "PDCD1", "CCR5", "CXCR4", "KDR", "TGFBR1", "TNFRSF1A", "IL6R", "CCR2",
+      "CD44", "ITGB1", "ITGA5", "HAVCR2", "SIRPA", "LRP1", "CSF1R", "CXCR3",
+      "CXCR3", "IFNGR1", "EGFR", "PDGFRB", "MET", "IGF1R", "BMPR1A", "FZD5",
+      "NOTCH1", "NOTCH1", "ITGAL", "ITGA4", "NRP1", "INSR",
+      "Pdcd1", "Ccr5", "Cxcr4", "Kdr", "Tgfbr1", "Tnfrsf1a", "Il6r", "Ccr2",
+      "Cd44", "Itgb1", "Itga5", "Havcr2", "Sirpa", "Lrp1", "Csf1r"
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+mod_spatial_lr_controls_ui <- function(id) {
+  ns <- NS(id)
+  tagList(
+    div(class = "alert alert-light", style = "font-size:0.8rem;",
+        bsicons::bs_icon("info-circle"), " ",
+        i18n$t("Évalue la co-occurrence spatiale de paires ligand-récepteur dans les voisinages k-NN.")),
+    fileInput(
+      ns("lr_csv"),
+      i18n$t("Paires L-R personnalisées (CSV : ligand, receptor)"),
+      accept = c(".csv", ".tsv", ".txt")
+    ),
+    numericInput(ns("k_neighbors"), i18n$t("Voisins spatiaux (neighbors.k)"), 30, min = 5, max = 200, step = 5),
+    numericInput(ns("n_perm"), i18n$t("Permutations (enveloppe nulle)"), 100, min = 0, max = 500, step = 10),
+    bslib::input_task_button(ns("btn_lr"), i18n$t("Calculer les scores LR"), icon = icon("dna")),
+    verbatimTextOutput(ns("lr_progress_text"), placeholder = TRUE)
+  )
+}
 
 mod_spatial_lr_ui <- function(id) {
   ns <- NS(id)
-  layout_sidebar(
-    sidebar = sidebar(
-      title = i18n$t("Ligand-Recepteur (CellTalkDB-lite)"), width = 380,
-
-      div(class = "alert alert-light", style = "font-size:0.8rem;",
-           bsicons::bs_icon("info-circle"),
-           i18n$t(" Evalue la co-occurrence spatiale de paires ligand-récepteur basée sur l'expression gène dans les voisinages (BANKSY-lite). ")),
-
-      div(class = "alert alert-warning", style = "font-size:0.8rem;",
-           bsicons::bs_icon("exclamation-triangle"),
-           i18n$t(" Les paires LR doivent etre fournies via lr_pairs_db (fichier CSV ). Le telechargement auto de CellTalkDB/CellPhoneDB n'est pas supporte dans ce module.")),
-
-      numericInput(ns("k_neighbors"), i18n$t("Voisins spatiaux (neighbors.k)"), 30, min = 5, max = 200, step = 5),
-      numericInput(ns("n_perm"), i18n$t("Permutations (enveloppe nulle)"), 100, min = 10, max = 500, step = 10),
-
-      bslib::input_task_button(ns("btn_lr"), i18n$t("Calculer les scores LR"),
-                                icon = icon("dna")),
-      verbatimTextOutput(ns("lr_progress_text"), placeholder = TRUE),
-
-      hr(),
-      h6(i18n$t("Top paires par spot"), style = "font-weight:bold;"),
-      div(class = "alert alert-light", style = "font-size:0.8rem;",
-           bsicons::bs_icon("list-ul"),
-           i18n$t("Tableau des top-20 paires ligand-récepteur par spot, trie par |z_score|.")),
-
-      hr(),
-      h6(i18n$t("Carte spatiale de signification"), style = "font-weight:bold;"),
-      div(class = "alert alert-light", style = "font-size:0.8rem;",
-           bsicons::bs_icon("map-marker-alt"),
-           i18n$t("Visualisez la distribution des paires sélectionnées (Hotspot/Coldspot/NS) sur le fond histologique.")),
-
-      uiOutput(ns("slot_spot_selector")),
-      uiOutput(ns("slot_pair_selector"))
+  navset_card_underline(
+    id = ns("lr_tabs"),
+    nav_panel(
+      i18n$t("Tableau des paires L-R"),
+      value = "lr_table_tab",
+      div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
+          i18n$t("Les paires sont triées par |z_score| (Hotspot : z > 0 & p < 0.05 ; Coldspot : z < 0 & p < 0.05).")),
+      DT::DTOutput(ns("lr_pairs_table"))
     ),
-
-    navset_card_underline(
-      nav_panel(i18n$t("Top paires par spot"),
-                div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
-                     i18n$t("Les paires sont triees par |z_score|. Les lignes avec NS ne sont pas considerees ")),
-                card(full_screen = TRUE, fill = FALSE,
-                     card_body(fillable = FALSE, plotOutput(ns("lr_spot_map"), height = "500px"))),
-                DT::DTOutput(ns("lr_pairs_table"))),
-
-      nav_panel(i18n$t("Repartition des paires par spot"),
-                div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
-                     i18n$t("Distribution des Hotspot/Coldspot/NS par spot.")),
-                card(full_screen = TRUE, fill = FALSE,
-                     card_body(fillable = FALSE, plotOutput(ns("lr_signif_hist"), height = "450px"))))
+    nav_panel(
+      i18n$t("Carte spatiale L-R"),
+      value = "lr_map_tab",
+      div(class = "mb-2", uiOutput(ns("slot_pair_selector"))),
+      card(full_screen = TRUE, fill = FALSE,
+           card_body(fillable = FALSE, plotOutput(ns("lr_spot_map"), height = "520px")))
+    ),
+    nav_panel(
+      i18n$t("Distribution z-score"),
+      value = "lr_hist_tab",
+      div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
+          i18n$t("Top 20 paires ligand-récepteur colorées selon le verdict Hotspot / Coldspot / NS.")),
+      card(full_screen = TRUE, fill = FALSE,
+           card_body(fillable = FALSE, plotOutput(ns("lr_signif_hist"), height = "460px")))
     )
   )
 }
@@ -73,15 +79,12 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
-    # Session-scoped scalar translation (plain strings, never HTML spans).
     .tr <- function(key) {
       tr <- global_data$i18n
       if (is.null(tr)) return(key)
       tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key)
     }
 
-    # i18n: push translated labels for build-time-frozen inputs on every
-    # language change (values NEVER change; selection is preserved).
     observeEvent(global_data$language, {
       updateNumericInput(session, "k_neighbors", label = .tr("Voisins spatiaux (neighbors.k)"))
       updateNumericInput(session, "n_perm", label = .tr("Permutations (enveloppe nulle)"))
@@ -90,38 +93,29 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
     log_file <- spatial_log_path(session, "lr")
     tracker  <- create_reactive_tracker(session, log_file)
 
-    # ── UI slots for spot/pair selection (post-calculation) ────────────────
-    output$slot_spot_selector <- renderUI({
-      global_data$language  # re-render on language switch
-      req(shared_rv$lr_result)
-      spots <- unique(shared_rv$lr_result$spot_scores$from_spot)
-      if (!length(spots)) return(NULL)
-      tags$span(.tr("Sélectionnez un spot (pour la carte en dessous, si disponible):"))
-    })
-
     output$slot_pair_selector <- renderUI({
-      global_data$language  # re-render on language switch
+      global_data$language
       req(shared_rv$lr_result)
-      # Unique LR pairs sorted by |z_score| globally
-      if (!is.null(shared_rv$lr_result$pair_scores) && nrow(shared_rv$lr_result$pair_scores) > 0) {
-        top_pairs <- shared_rv$lr_result$pair_scores[order(-abs(shared_rv$lr_result$pair_scores$z_score)), ]
-        top_pairs <- head(top_pairs, 100L)
-        selectInput(ns("slot_lr_pair"), .tr("Selecter une paire ligand-récepteur"),
-                    choices = paste0(shared_rv$lr_result$pair_scores$ligand, "-",
-                                     shared_rv$lr_result$pair_scores$receptor),
-                    selected = NULL)
-      }
+      sp <- shared_rv$lr_result$spot_scores
+      ps <- shared_rv$lr_result$pair_scores
+      if (is.null(ps) || nrow(ps) == 0L) return(NULL)
+      avail_pairs <- intersect(ps$pair_name, setdiff(colnames(sp), "id"))
+      if (!length(avail_pairs)) avail_pairs <- ps$pair_name
+      selectInput(
+        ns("slot_lr_pair"),
+        .tr("Paire ligand-récepteur"),
+        choices = avail_pairs,
+        selected = avail_pairs[1L]
+      )
     })
 
-    # ── ExtendedTask for spatial_lr_score ───────────────────────────────────
     lr_task <- ExtendedTask$new(function(coords, expr_mat, lr_pairs, k_neighbors, n_perm, log_file) {
       mirai::mirai(
         {
           spatial_lr_score(
             coords = coords,
             expr_mat = expr_mat,
-            ligands = lr_pairs$ligand,
-            receptors = lr_pairs$receptor,
+            lr_pairs = lr_pairs,
             k_neighbors = k_neighbors,
             n_perm = n_perm,
             log_file = log_file
@@ -135,130 +129,170 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
     bslib::bind_task_button(lr_task, "btn_lr")
 
     observeEvent(input$btn_lr, {
-      req(global_data$spatial_obj$coords, lr_pairs_db)
+      req(global_data$spatial_obj$coords)
+      sk <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
+      req(sk)
 
-      # Filter genes to those in the sketch
-      genes <- unique(c(lr_pairs_db$ligand, lr_pairs_db$receptor))
-      sk <- global_data$spatial_obj$sketch
-      keep <- genes[genes %in% rownames(sk)]
-      expr_mat <- SeuratObject::LayerData(sk, layer = "data")[keep, , drop = FALSE]
+      lr_pairs <- NULL
+      if (!is.null(input$lr_csv) && nzchar(input$lr_csv$datapath %||% "")) {
+        lr_pairs <- tryCatch({
+          df_up <- utils::read.csv(input$lr_csv$datapath, stringsAsFactors = FALSE)
+          cn <- tolower(colnames(df_up))
+          l_idx <- which(cn %in% c("ligand", "l", "from", "source"))[1L]
+          r_idx <- which(cn %in% c("receptor", "r", "to", "target"))[1L]
+          if (is.na(l_idx) || is.na(r_idx)) NULL
+          else data.frame(ligand = trimws(as.character(df_up[[l_idx]])),
+                          receptor = trimws(as.character(df_up[[r_idx]])),
+                          stringsAsFactors = FALSE)
+        }, error = function(e) NULL)
+        if (is.null(lr_pairs) || nrow(lr_pairs) == 0L) {
+          showNotification(.tr("CSV invalide : colonnes 'ligand' et 'receptor' requises."), type = "error", duration = 6)
+          return()
+        }
+      } else {
+        lr_pairs <- .spatial_lr_builtin_pairs()
+      }
 
-      # Handle case where no overlap (return early)
-      if (!length(keep)) {
+      avail_genes <- rownames(sk)
+      matched <- lr_pairs[lr_pairs$ligand %in% avail_genes & lr_pairs$receptor %in% avail_genes, , drop = FALSE]
+      used_demo_fallback <- FALSE
+      if (nrow(matched) == 0L && is.null(input$lr_csv)) {
+        # Fallback for synthetic/demo datasets whose gene names are Gene_1..Gene_N
+        if (length(avail_genes) >= 12L) {
+          used_demo_fallback <- TRUE
+          k_demo <- min(20L, floor(length(avail_genes) / 2L))
+          matched <- data.frame(
+            ligand = avail_genes[seq_len(k_demo)],
+            receptor = avail_genes[k_demo + seq_len(k_demo)],
+            stringsAsFactors = FALSE
+          )
+        }
+      }
+
+      if (nrow(matched) == 0L) {
         shared_rv$lr_result <- NULL
-        shared_rv$lr_params <- list(expr_source = "none_found", genes_used = keep,
-                                     k_neighbors = input$k_neighbors, n_perm = input$n_perm)
-        showNotification(.tr("Aucun des gènes ligand/récepteur trouvés dans l'échantillon."),
-                          type = "warning", duration = 6)
+        showNotification(.tr("Aucune paire ligand/récepteur trouvée dans l'échantillon."), type = "warning", duration = 6)
         return()
       }
 
+      keep <- unique(c(matched$ligand, matched$receptor))
+      expr_mat <- tryCatch(
+        as.matrix(SeuratObject::LayerData(sk, layer = "data")[keep, , drop = FALSE]),
+        error = function(e) as.matrix(SeuratObject::LayerData(sk, layer = "counts")[keep, , drop = FALSE])
+      )
+
       reset_log(log_file)
-      # v1: store params as mirror of what was used (not for auto-pipeline yet)
-      shared_rv$lr_params <- list(expr_source = "sketch_data", genes_used = keep,
-                                   k_neighbors = input$k_neighbors, n_perm = input$n_perm)
+      shared_rv$lr_params <- list(
+        expr_source = if (used_demo_fallback) "demo_synthetic_pairs" else "sketch_data",
+        genes_used = keep,
+        k_neighbors = input$k_neighbors,
+        n_perm = input$n_perm
+      )
+      if (used_demo_fallback) {
+        showNotification(.tr("Mode démo : aucune paire canonique trouvée, test sur 20 paires synthétiques de l'échantillon."),
+                         type = "message", duration = 5)
+      }
 
       lr_task$invoke(
-        coords       = global_data$spatial_obj$coords,
-        expr_mat     = expr_mat,
-        lr_pairs     = lr_pairs_db,
-        k_neighbors  = input$k_neighbors,
-        n_perm       = input$n_perm,
-        log_file     = log_file
+        coords = global_data$spatial_obj$coords,
+        expr_mat = expr_mat,
+        lr_pairs = matched,
+        k_neighbors = input$k_neighbors,
+        n_perm = input$n_perm,
+        log_file = log_file
       )
     })
 
     observeEvent(lr_task$status(), {
       if (lr_task$status() == "success") {
         res <- lr_task$result()
+        ps <- res$pair_scores
+        if (!is.null(ps) && nrow(ps) > 0L) {
+          ps$pair_name <- paste0(ps$ligand, "-", ps$receptor)
+          ps$signif <- ifelse(
+            is.na(ps$p_value) | ps$p_value >= 0.05,
+            "NS",
+            ifelse(ps$z_score > 0, "Hotspot", "Coldspot")
+          )
+          res$pair_scores <- ps[order(-abs(ifelse(is.na(ps$z_score), 0, ps$z_score))), , drop = FALSE]
+        }
         shared_rv$lr_result <- res
-        showNotification(.t_fmt(.tr("Scores LR calculés : {pairs} lignes de scores pairs; {spots} spots avec voisins."),
-                                pairs = nrow(res$pair_scores),
-                                spots = nrow(res$spot_scores) - ifelse(is.null(res$skipped), 0L, as.integer(res$skipped))))
+        showNotification(
+          .t_fmt(.tr("Scores LR calculés : {pairs} paire(s) évaluée(s), {spots} spot(s)."),
+                 pairs = nrow(res$pair_scores), spots = nrow(res$spot_scores)),
+          type = "message", duration = 5
+        )
       } else if (lr_task$status() == "error") {
         if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(lr_task)
         showNotification(
-          .tr("Erreur pendant le calcul des scores LR — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
-          type = "error", duration = 10)
+          .tr("Erreur pendant le calcul des scores LR — voir le log."),
+          type = "error", duration = 10
+        )
       }
     })
 
     output$lr_progress_text <- renderText({
-      global_data$language  # re-render on language switch
+      global_data$language
       lines <- tracker()
-      if (length(lines) == 0) return(.tr("En attente..."))
+      if (length(lines) == 0L) return(.tr("En attente..."))
       paste(lines, collapse = "\n")
     })
 
-    # ── Results UI: Top pairs table (by |z_score|), spot map, hist ──────────
     output$lr_pairs_table <- DT::renderDT({
+      global_data$language
       req(shared_rv$lr_result)
       df <- shared_rv$lr_result$pair_scores
-      if (nrow(df) == 0) {
+      if (is.null(df) || nrow(df) == 0L) {
         return(ts_datatable(data.frame(
-          from_spot = character(), to_spot = character(), ligand = character(), receptor = character(),
-          score = numeric(0), z_score = numeric(0), p_value = numeric(0), signif = character()
-        ), page_length = 15L, filename_base = "spatial_lr_table",
-           filter = "none", scroll_x = FALSE))
+          pair_name = character(), ligand = character(), receptor = character(),
+          mean_score = numeric(), z_score = numeric(), p_value = numeric(), signif = character()
+        ), page_length = 15L, filename_base = "spatial_lr_table", filter = "none", scroll_x = FALSE))
       }
-
-      # Add composite pair name (ligand-receptor) and sort by |z_score|
-      df$pair_name <- paste0(df$ligand, "-", df$receptor)
-      df_sorted <- df[order(-abs(df$z_score)), ]
-      head_tbl <- head(df_sorted[, c("from_spot", "to_spot", "pair_name", "score", "z_score", "p_value", "signif")], 50L)
-
-      ts_datatable(head_tbl, page_length = 15L, filename_base = "spatial_lr_table",
-                   filter = "none") |>
-        DT::formatColumn("z_score", inline = "cell", format = function(v) sprintf("%.2f", v),
-                         class = ifelse(abs(v) > 1.96, "text-danger fw-bold",
-                                    ifelse(abs(v) < -1.96, "text-info fw-bold", "muted"))) |>
-        DT::formatColumn("signif", list(list(targets = 7), bsicons::bs_icon(x, class = paste("align-middle", x))))
+      tbl <- df[, c("pair_name", "ligand", "receptor", "mean_score", "z_score", "p_value", "signif"), drop = FALSE]
+      dt <- ts_datatable(tbl, page_length = 15L, filename_base = "spatial_lr_table", filter = "none")
+      dt <- DT::formatRound(dt, columns = c("mean_score", "z_score"), digits = 3)
+      DT::formatSignif(dt, columns = "p_value", digits = 3)
     })
 
     output$lr_spot_map <- renderPlot({
-      global_data$language  # re-render on language switch
-      req(shared_rv$lr_result)
-      # Only if spot_scores has valid data from a selected pair
-      req(input$slot_lr_pair %in% shared_rv$lr_result$pair_scores[, "pair_name"])
-
+      global_data$language
+      req(shared_rv$lr_result, input$slot_lr_pair, global_data$spatial_obj$coords)
       sp <- shared_rv$lr_result$spot_scores
-      # Filter to only the selected pair (if possible - for simplicity, plot overall signif)
-      # For now, map the mean score or classify by z_score threshold from spot summary
-      if (!is.null(sp) && nrow(sp) > 0) {
-        # Use 'mean_lr_score' as primary; add 'signif' column in table above
-        df_plot <- sp[, c("spot_id", "mean_lr_score")]
-        long_df <- reshape2::melt(df_plot, id.vars = "spot_id", variable.name = NULL, value.name = "score")
-        # For mapping: use score directly or map by z if we had per-spot z
-        pal_fill <- if (exists("sc_discrete_colors", mode = "function")) {
-          unname(sc_discrete_colors("1", palette = shared_rv$color_palette %||% "default",
-                                    manual_colors = shared_rv$manual_discrete)[1])
-        } else "#2166AC"
-        ggplot2::ggplot(long_df, ggplot2::aes(x = score)) +
-          ggplot2::geom_histogram(bins = 30, fill = pal_fill, color = "white") +
-          ts_theme("minimal", 12) +
-          ggplot2::labs(title = .tr("Repartition des scores LR moyens par spot"), x = .tr("Moyenne score LR"), y = .tr("Count")) +
-          ggplot2::labs(subtitle = sprintf(.tr("k=%d, %d permutations: shared_rv$lr_result$spot_scores"),
-                                          input$k_neighbors, input$n_perm))
-      } else {
-        ggplot2::ggplot() +
-          ggplot2::labs(title = .tr("Aucune donnée de scores LR disponible"), subtitle = .tr("Calculez d'abord les scores (onglet gauche)")) +
-          ts_theme("minimal")
+      coords <- global_data$spatial_obj$coords
+      pair <- input$slot_lr_pair
+      if (is.null(sp) || !(pair %in% colnames(sp))) {
+        return(ggplot2::ggplot() +
+                 ggplot2::labs(title = .tr("Carte disponible pour les top 20 paires uniquement")) +
+                 ts_theme("minimal"))
       }
+      df_plot <- merge(coords[, c("id", "x", "y"), drop = FALSE],
+                       sp[, c("id", pair), drop = FALSE], by = "id")
+      colnames(df_plot)[4] <- "lr_score"
+      p <- ggplot2::ggplot(df_plot, ggplot2::aes(x = x, y = y, color = lr_score)) +
+        ggplot2::geom_point(size = 1.8, alpha = 0.9) +
+        ggplot2::coord_fixed() +
+        ts_theme("minimal", 12) +
+        ggplot2::labs(title = paste0(.tr("Score spatial L-R"), " : ", pair),
+                      color = .tr("Score L-R"), x = "X", y = "Y")
+      if (exists("sc_continuous_colors", mode = "function")) {
+        cols <- sc_continuous_colors(
+          palette = shared_rv$color_palette %||% "default",
+          manual_grad = shared_rv$manual_grad
+        )
+        p <- p + ggplot2::scale_color_gradientn(colours = cols)
+      }
+      p
     })
 
     output$lr_signif_hist <- renderPlot({
-      global_data$language  # re-render on language switch
+      global_data$language
       req(shared_rv$lr_result)
-      req(!is.null(shared_rv$lr_result$pair_scores) && nrow(shared_rv$lr_result$pair_scores) > 0)
-
       df <- shared_rv$lr_result$pair_scores
-      signif_counts <- table(df$signif)
-      if (!length(signif_counts)) {
-        return(ggplot2::ggplot() + ggplot2::labs(title = .tr("Aucune donnée")) + ts_theme("minimal"))
+      req(!is.null(df) && nrow(df) > 0L)
+      top_df <- utils::head(df[is.finite(df$z_score), , drop = FALSE], 20L)
+      if (nrow(top_df) == 0L) {
+        return(ggplot2::ggplot() + ggplot2::labs(title = .tr("Aucun z-score (permutations = 0)")) + ts_theme("minimal"))
       }
-
-      df_cnt <- as.data.frame(signif_counts, stringsAsFactors = FALSE)
-      colnames(df_cnt) <- c("name", "count")
       hs_cols <- if (exists("spatial_hotspot_colors", mode = "function")) {
         spatial_hotspot_colors(shared_rv)
       } else c("NS" = "#999999", "Hotspot" = "#B2182B", "Coldspot" = "#2166AC")
@@ -267,16 +301,17 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
         "Hotspot" = unname(hs_cols["Hotspot (chaud)"] %||% hs_cols["Hotspot"] %||% "#B2182B"),
         "Coldspot" = unname(hs_cols["Coldspot (froid)"] %||% hs_cols["Coldspot"] %||% "#2166AC")
       )
-      ggplot2::ggplot(df_cnt, ggplot2::aes(x = reorder(name, count), y = count, fill = name)) +
-        ggplot2::geom_bar(stat = "identity", width = 0.7) +
-        ggplot2::scale_fill_manual(
-          values = pal_vals,
-          labels = c("NS" = .tr("NS"), "Hotspot" = .tr("Hotspot (chaud)"), "Coldspot" = .tr("Coldspot (froid)")),
-          na.value = "#999999"
-        ) +
-        ts_theme("minimal", 12) +
+      top_df$pair_name <- factor(top_df$pair_name, levels = rev(top_df$pair_name))
+      ggplot2::ggplot(top_df, ggplot2::aes(x = pair_name, y = z_score, fill = signif)) +
+        ggplot2::geom_col(width = 0.72) +
+        ggplot2::geom_hline(yintercept = c(-1.96, 1.96), linetype = "dashed", color = "#475569") +
+        ggplot2::scale_fill_manual(values = pal_vals, drop = FALSE) +
         ggplot2::coord_flip() +
-        ggplot2::labs(title = .tr("Repartition Hotspot/Coldspot/NS des paires LR"), x = .tr("Signification"), y = .tr("Nombre"))
+        ts_theme("minimal", 12) +
+        ggplot2::labs(
+          title = .tr("Top 20 paires L-R par z-score spatial"),
+          x = NULL, y = "z-score", fill = .tr("Signification")
+        )
     })
   })
 }

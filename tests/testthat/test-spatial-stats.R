@@ -350,3 +350,68 @@ test_that("le mock de dependance ne fuit pas dans globalenv", {
   expect_false(exists("requireNamespace", envir = globalenv(), inherits = FALSE))
   expect_true(requireNamespace("RANN", quietly = TRUE))
 })
+
+test_that("spatial_lr_score : happy path all pairs valid (0 skipped) and permutations", {
+  skip_if_not_installed("RANN")
+  set.seed(42)
+  n <- 30L
+  coords <- data.frame(id = paste0("s", seq_len(n)),
+                       x = runif(n, 0, 10),
+                       y = runif(n, 0, 10))
+  expr <- matrix(runif(4 * n, 0, 2), nrow = 4,
+                 dimnames = list(c("LigA", "RecA", "LigB", "RecB"), coords$id))
+  lr <- data.frame(ligand = c("LigA", "LigB"),
+                   receptor = c("RecA", "RecB"),
+                   stringsAsFactors = FALSE)
+
+  res <- spatial_lr_score(coords, expr, lr, k_neighbors = 5, n_perm = 25)
+  expect_named(res, c("pair_scores", "spot_scores", "skipped"))
+  expect_identical(nrow(res$skipped), 0L)
+  expect_named(res$skipped, c("ligand", "receptor", "reason"))
+  expect_identical(nrow(res$pair_scores), 2L)
+  expect_true(all(c("LigA-RecA", "LigB-RecB") %in% colnames(res$spot_scores)))
+  expect_identical(nrow(res$spot_scores), n)
+  expect_true(all(is.finite(res$pair_scores$mean_score)))
+  expect_true(all(is.finite(res$pair_scores$z_score)))
+  expect_true(all(res$pair_scores$p_value >= 0 & res$pair_scores$p_value <= 1))
+})
+
+test_that("spatial_lr_score : directional co-localized signal and partial skipped pairs", {
+  skip_if_not_installed("RANN")
+  set.seed(7)
+  n <- 40
+  # Cluster 1 (spots 1..20) near (0,0) co-expresses Lig1 & Rec1; Cluster 2 near (100,100) has ~0
+  coords <- data.frame(
+    id = paste0("s", seq_len(n)),
+    x = c(runif(20, 0, 2), runif(20, 98, 100)),
+    y = c(runif(20, 0, 2), runif(20, 98, 100))
+  )
+  expr <- matrix(0.05, nrow = 2, ncol = n,
+                 dimnames = list(c("Lig1", "Rec1"), coords$id))
+  expr["Lig1", 1:20] <- 5 + runif(20, 0, 0.5)
+  expr["Rec1", 1:20] <- 5 + runif(20, 0, 0.5)
+  lr <- data.frame(ligand = c("Lig1", "MissingL"),
+                   receptor = c("Rec1", "Rec1"),
+                   stringsAsFactors = FALSE)
+
+  res <- spatial_lr_score(coords, expr, lr, k_neighbors = 6, n_perm = 40)
+  expect_identical(nrow(res$pair_scores), 1L)
+  expect_identical(nrow(res$skipped), 1L)
+  expect_identical(res$skipped$ligand[1], "MissingL")
+  expect_gt(res$pair_scores$z_score[1], 1.5)
+  expect_lt(res$pair_scores$p_value[1], 0.15)
+})
+
+test_that("spatial_lr_score : n_perm = 0 skips permutations and returns NA z/p", {
+  skip_if_not_installed("RANN")
+  coords <- data.frame(id = paste0("s", 1:15), x = seq_len(15), y = seq_len(15))
+  expr <- matrix(seq_len(30) / 10, nrow = 2,
+                 dimnames = list(c("L1", "R1"), coords$id))
+  lr <- data.frame(ligand = "L1", receptor = "R1", stringsAsFactors = FALSE)
+
+  res <- spatial_lr_score(coords, expr, lr, k_neighbors = 4, n_perm = 0)
+  expect_true(is.finite(res$pair_scores$mean_score[1]))
+  expect_true(is.na(res$pair_scores$z_score[1]))
+  expect_true(is.na(res$pair_scores$p_value[1]))
+  expect_identical(nrow(res$spot_scores), 15L)
+})

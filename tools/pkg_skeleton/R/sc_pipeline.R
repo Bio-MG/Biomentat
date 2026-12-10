@@ -293,7 +293,7 @@ run_sc_auto_pipeline_core <- function(obj, params = list(), log_file = NULL) {
       exists("sc_backend_status", mode = "function") && sc_backend_status(obj) == "memory") {
     if (exists(".bpcells_available", mode = "function") && .bpcells_available() &&
         exists("convert_seurat_to_bpcells", mode = "function")) {
-      conv <- tryCatch(convert_seurat_to_bpcells(obj), error = function(e) NULL)
+      conv <- tryCatch(convert_seurat_to_bpcells(obj, create_gene_major = TRUE), error = function(e) NULL)
       if (!is.null(conv) && !is.null(conv$object)) {
         obj <- conv$object
         log_fn(sprintf("✓ Backend disque (BPCells) activé — %s cellules", format(ncol(obj), big.mark = " ")))
@@ -865,7 +865,7 @@ run_sc_manual_pipeline_core <- function(obj, params = list(), log_file = NULL,
   run_ambient  <- isTRUE(params$run_ambient)
   bpcells_mode <- as.character(params$bpcells_mode %||% "auto")
   bpcells_threshold <- as.numeric(params$bpcells_threshold %||%
-    if (exists("TS_BPCELLS_AUTO_THRESHOLD")) TS_BPCELLS_AUTO_THRESHOLD else 150000L)
+    if (exists("TS_BPCELLS_AUTO_THRESHOLD")) TS_BPCELLS_AUTO_THRESHOLD else 100000L)
   norm_method  <- as.character(params$norm_method %||% "log")
   pca_dim      <- as.integer(params$pca_dim %||% 20)
   clust_res    <- as.numeric(params$clust_res %||% 0.5)
@@ -1029,7 +1029,7 @@ run_sc_manual_pipeline_core <- function(obj, params = list(), log_file = NULL,
         note("warning", paste0("Package 'BPCells' non installé — pipeline exécuté en RAM comme d'habitude. ",
                                "Installez-le pour les très gros datasets (remotes::install_github('bnprks/BPCells/r'))."))
       } else {
-        conv <- tryCatch(convert_seurat_to_bpcells(obj), error = function(e) {
+        conv <- tryCatch(convert_seurat_to_bpcells(obj, create_gene_major = TRUE), error = function(e) {
           note("warning", paste("BPCells: conversion échouée, poursuite en RAM —", e$message))
           NULL
         })
@@ -1137,45 +1137,85 @@ run_sc_manual_pipeline_core <- function(obj, params = list(), log_file = NULL,
     clust_dims <- if (harmony_applied) min(pca_dim, ncol(Seurat::Embeddings(obj, "harmony")))
                   else pca_dim
 
-    # ── Step 5 : Clustering ─────────────────────────────────────────────────
+    # ── Step 5 : Clustering (Track 4 C2 HNSW+Leiden sur BPCells disque) ─────
     step <- "cluster"; .man_tl("cluster", "running")
     t0 <- Sys.time()
-    obj <- FindNeighbors(obj, reduction = clust_red, dims = 1:clust_dims)
-    obj <- tryCatch(
-      FindClusters(obj, resolution = clust_res, algorithm = cluster_algo),
-      error = function(e) {
-        if (cluster_algo != 1L) {
-          algo_name <- c("2" = "Louvain multilevel", "3" = "SLM", "4" = "Leiden")[as.character(cluster_algo)]
-          note("warning", paste0(algo_name %||% "Algorithme",
-                                 " indisponible/a échoué sur cet objet — repli sur Louvain standard. ",
-                                 e$message))
-          FindClusters(obj, resolution = clust_res, algorithm = 1)
-        } else stop(e)
+    is_disk_backend <- exists("sc_backend_status", mode = "function") &&
+      identical(sc_backend_status(obj), "disk")
+    hnsw_done <- FALSE
+    if (is_disk_backend && exists("run_fast_hnsw_leiden", mode = "function")) {
+      hnsw_res <- tryCatch({
+        pca_m <- SeuratObject::Embeddings(obj, clust_red)[, seq_len(clust_dims), drop = FALSE]
+        run_fast_hnsw_leiden(pca_m, k = 20L, resolution = clust_res)
+      }, error = function(e) NULL)
+      if (!is.null(hnsw_res) && !is.null(hnsw_res$clusters)) {
+        obj$seurat_clusters <- hnsw_res$clusters
+        SeuratObject::Idents(obj) <- hnsw_res$clusters
+        hnsw_done <- TRUE
+        note("info", sprintf("Clustering HNSW + Leiden (%d clusters) sur backend disque.", hnsw_res$n_clusters))
       }
-    )
+    }
+    if (!hnsw_done) {
+      obj <- FindNeighbors(obj, reduction = clust_red, dims = 1:clust_dims)
+      obj <- tryCatch(
+        FindClusters(obj, resolution = clust_res, algorithm = cluster_algo),
+        error = function(e) {
+          if (cluster_algo != 1L) {
+            algo_name <- c("2" = "Louvain multilevel", "3" = "SLM", "4" = "Leiden")[as.character(cluster_algo)]
+            note("warning", paste0(algo_name %||% "Algorithme",
+                                   " indisponible/a échoué sur cet objet — repli sur Louvain standard. ",
+                                   e$message))
+            FindClusters(obj, resolution = clust_res, algorithm = 1)
+          } else stop(e)
+        }
+      )
+    }
     timings$clustering_s <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
     .man_tl("cluster", "done")
 
-    # ── Step 6 : réduction principale ───────────────────────────────────────
+    # ── Step 6 : réduction principale (Track 4 C3 multi-thread uwot sur disque) ─
     step <- "reduction"; .man_tl("reduction", "running")
     t0 <- Sys.time()
-    if (harmony_applied) {
-      obj <- .man_seeded(RunUMAP(obj, reduction = "harmony", dims = 1:clust_dims,
-                                 verbose = FALSE, reduction.name = "umap_harmony"), seed)
-    } else if (identical(reduction_method, "harmony")) {
-      obj <- .man_seeded(RunUMAP(obj, dims = 1:pca_dim, verbose = FALSE), seed)
-    } else if (identical(reduction_method, "umap")) {
-      obj <- .man_seeded(RunUMAP(obj, dims = 1:pca_dim, verbose = FALSE), seed)
-    } else if (identical(reduction_method, "tsne")) {
-      obj <- .man_seeded(RunTSNE(obj, dims = 1:pca_dim, verbose = FALSE), seed)
-    } else if (identical(reduction_method, "dm")) {
-      if (requireNamespace("destiny", quietly = TRUE)) {
-        dm_emb <- .man_dm_from_pca(Seurat::Embeddings(obj, "pca"), npcs = pca_dim)
-        obj[["dm"]] <- CreateDimReducObject(embeddings = dm_emb,
-                                            key = "DM_", assay = DefaultAssay(obj))
-      } else {
-        note("warning", "Package 'destiny' introuvable. UMAP utilisé.")
+    fast_umap_done <- FALSE
+    if (is_disk_backend && reduction_method %in% c("umap", "harmony") &&
+        exists("run_fast_cpu_umap", mode = "function")) {
+      u_red  <- if (harmony_applied) "harmony" else "pca"
+      u_dims <- if (harmony_applied) clust_dims else pca_dim
+      u_name <- if (harmony_applied) "umap_harmony" else "umap"
+      u_key  <- if (harmony_applied) "UMAPHARMONY_" else "UMAP_"
+      u_res <- tryCatch({
+        pca_m <- SeuratObject::Embeddings(obj, u_red)[, seq_len(u_dims), drop = FALSE]
+        run_fast_cpu_umap(pca_m, seed = seed)
+      }, error = function(e) NULL)
+      if (!is.null(u_res) && is.matrix(u_res$embedding)) {
+        obj[[u_name]] <- CreateDimReducObject(
+          embeddings = u_res$embedding,
+          key = u_key,
+          assay = DefaultAssay(obj)
+        )
+        fast_umap_done <- TRUE
+        note("info", sprintf("UMAP CPU multi-thread (%d threads, fast_sgd) sur backend disque.", u_res$n_threads))
+      }
+    }
+    if (!fast_umap_done) {
+      if (harmony_applied) {
+        obj <- .man_seeded(RunUMAP(obj, reduction = "harmony", dims = 1:clust_dims,
+                                   verbose = FALSE, reduction.name = "umap_harmony"), seed)
+      } else if (identical(reduction_method, "harmony")) {
         obj <- .man_seeded(RunUMAP(obj, dims = 1:pca_dim, verbose = FALSE), seed)
+      } else if (identical(reduction_method, "umap")) {
+        obj <- .man_seeded(RunUMAP(obj, dims = 1:pca_dim, verbose = FALSE), seed)
+      } else if (identical(reduction_method, "tsne")) {
+        obj <- .man_seeded(RunTSNE(obj, dims = 1:pca_dim, verbose = FALSE), seed)
+      } else if (identical(reduction_method, "dm")) {
+        if (requireNamespace("destiny", quietly = TRUE)) {
+          dm_emb <- .man_dm_from_pca(Seurat::Embeddings(obj, "pca"), npcs = pca_dim)
+          obj[["dm"]] <- CreateDimReducObject(embeddings = dm_emb,
+                                              key = "DM_", assay = DefaultAssay(obj))
+        } else {
+          note("warning", "Package 'destiny' introuvable. UMAP utilisé.")
+          obj <- .man_seeded(RunUMAP(obj, dims = 1:pca_dim, verbose = FALSE), seed)
+        }
       }
     }
     timings$reduction_s <- as.numeric(difftime(Sys.time(), t0, units = "secs"))

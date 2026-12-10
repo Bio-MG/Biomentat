@@ -151,6 +151,7 @@ def main():
     parser.add_argument("--manifest", type=str, help="Path to G4 manifest.json")
     parser.add_argument("--out", type=str, help="Path to output result.json")
     parser.add_argument("--dry-run", action="store_true", help="Validate manifest without GPU compute")
+    parser.add_argument("--n-pcs", type=int, default=30, help="Number of principal components")
     args = parser.parse_args()
 
     if args.check:
@@ -177,7 +178,7 @@ def main():
 
     env = probe_env()
     if env["torch_cuda"]:
-        res = run_torch_cuda_pipeline(manifest)
+        res = run_torch_cuda_pipeline(manifest, n_pcs=args.n_pcs)
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(res, f)
         print(

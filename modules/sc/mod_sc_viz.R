@@ -780,14 +780,18 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       if (!identical(input$sc_palette, "manual")) return(NULL)
       type <- input$viz_type
       if (!isTRUE(type %in% c("feature", "dot", "heatmap", "correlation_matrix", "heatmap_hier"))) return(NULL)
+      g_grad <- global_data$global_manual_gradient %||% state_get(shared_rv, "sc_manual_gradient")
+      low_def  <- g_grad$low  %||% "#2166AC"
+      mid_def  <- g_grad$mid  %||% "#FFFFFF"
+      high_def <- g_grad$high %||% "#B2182B"
       if (type %in% c("feature", "dot")) {
         ids      <- c("sc_grad_low", "sc_grad_high")
         labels   <- c("Bas (expression min)", "Haut (expression max)")
-        defaults <- c("#2166AC", "#B2182B")
+        defaults <- c(low_def, high_def)
       } else {
         ids      <- c("sc_grad_low", "sc_grad_mid", "sc_grad_high")
         labels   <- c("Bas (-1)", "Milieu (0)", "Haut (+1)")
-        defaults <- c("#2166AC", "#FFFFFF", "#B2182B")
+        defaults <- c(low_def, mid_def, high_def)
       }
       div(
         class = "border rounded p-2 mb-2", style = "background:#f8f9fa;",
@@ -799,13 +803,17 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     sc_gradient_vec <- reactive({
       if (!identical(input$sc_palette, "manual")) return(NULL)
       type <- input$viz_type
+      g_grad <- global_data$global_manual_gradient %||% state_get(shared_rv, "sc_manual_gradient")
+      low_def  <- g_grad$low  %||% "#2166AC"
+      mid_def  <- g_grad$mid  %||% "#FFFFFF"
+      high_def <- g_grad$high %||% "#B2182B"
       if (type %in% c("feature", "dot")) {
-        list(low  = input$sc_grad_low  %||% "#2166AC",
-             high = input$sc_grad_high %||% "#B2182B")
+        list(low  = input$sc_grad_low  %||% low_def,
+             high = input$sc_grad_high %||% high_def)
       } else if (type %in% c("heatmap", "correlation_matrix", "heatmap_hier")) {
-        list(low  = input$sc_grad_low  %||% "#2166AC",
-             mid  = input$sc_grad_mid  %||% "#FFFFFF",
-             high = input$sc_grad_high %||% "#B2182B")
+        list(low  = input$sc_grad_low  %||% low_def,
+             mid  = input$sc_grad_mid  %||% mid_def,
+             high = input$sc_grad_high %||% high_def)
       } else NULL
     })
 
@@ -1061,10 +1069,17 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       pal_hex <- if (is_disc) {
         lvls <- levels(factor(df[[col_name]]))
         unname(sc_discrete_colors(lvls, palette = pal_name, manual_colors = man_cols))
-      } else if (identical(pal_name, "default") || identical(pal_name, "viridis")) {
-        c("#440154", "#3B528B", "#21908C", "#5DC863", "#FDE725")
+      } else if (identical(pal_name, "manual")) {
+        mg <- sc_gradient_vec() %||% list()
+        grDevices::colorRampPalette(c(mg$low %||% "#2166AC", mg$high %||% "#B2182B"))(8L)
+      } else if (pal_name %in% c("viridis", "plasma", "magma", "inferno", "cividis") &&
+                 requireNamespace("viridisLite", quietly = TRUE)) {
+        viridisLite::viridis(8L, option = pal_name)
+      } else if (exists("sequential_ramp_colors", mode = "function")) {
+        rc <- sequential_ramp_colors(pal_name, manual_colors = man_cols)
+        grDevices::colorRampPalette(c(rc$low, rc$high))(8L)
       } else {
-        unname(sc_discrete_colors(seq_len(8L), palette = pal_name, manual_colors = man_cols))
+        c("#440154", "#3B528B", "#21908C", "#5DC863", "#FDE725")
       }
       payload_msg <- list(
         targetId = session$ns("plot_webgl2_canvas"),

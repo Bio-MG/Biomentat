@@ -314,8 +314,13 @@ spatial_lr_score <- function(coords, expr_mat, lr_pairs, k_neighbors = 30,
   
   avail <- rownames(expr_mat)
   ok <- lr_pairs$ligand %in% avail & lr_pairs$receptor %in% avail
-  skipped <- data.frame(ligand = lr_pairs$ligand[!ok], receptor = lr_pairs$receptor[!ok],
-                        reason = "gene absent de la matrice", stringsAsFactors = FALSE)
+  skipped <- if (any(!ok)) {
+    data.frame(ligand = lr_pairs$ligand[!ok], receptor = lr_pairs$receptor[!ok],
+               reason = "gene absent de la matrice", stringsAsFactors = FALSE)
+  } else {
+    data.frame(ligand = character(0), receptor = character(0),
+               reason = character(0), stringsAsFactors = FALSE)
+  }
   lr_pairs <- lr_pairs[ok, , drop = FALSE]
   if (nrow(lr_pairs) == 0) stop(errorCondition("Aucune paire ligand-recepteur exploitable (genes absents).", class = "spatial_stats_error"))
   

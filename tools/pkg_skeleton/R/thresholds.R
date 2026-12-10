@@ -7,7 +7,7 @@
 # --- Hard cell-count ceilings -----------------------------------------------
 TS_MAX_TRAJECTORY_CELLS    <- 100000L  # trajectory disabled above this
 TS_AUTO_TSNE_MAX_CELLS     <- 30000L   # auto t-SNE disabled above this
-TS_BPCELLS_AUTO_THRESHOLD  <- 150000L  # auto disk-backend above this
+TS_BPCELLS_AUTO_THRESHOLD  <- 100000L  # auto disk-backend above this (S4; RAM-aware floor = 50k)
 TS_PREVIEW_MAX_CELLS       <- 50000L   # viz preview subsample threshold
 TS_DENSITY_MAX_CELLS       <- 50000L   # 2D density subsample cap
 TS_3D_MAX_CELLS            <- 50000L   # 3D plot subsample cap
