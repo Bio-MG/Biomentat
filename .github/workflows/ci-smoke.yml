@@ -28,9 +28,10 @@ jobs:
       - name: Install lightweight test dependencies
         run: |
           Rscript -e "
-            install.packages(c('jsonlite', 'testthat'), Ncpus = 2L)
+            install.packages(c('jsonlite', 'testthat', 'digest'), Ncpus = 2L)
             if (!requireNamespace('testthat', quietly = TRUE)) stop('testthat failed to install')
             if (!requireNamespace('jsonlite', quietly = TRUE)) stop('jsonlite failed to install')
+            if (!requireNamespace('digest', quietly = TRUE)) stop('digest failed to install')
           "
 
       - name: Check repository conventions
