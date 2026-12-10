@@ -149,29 +149,15 @@
   # VOLCANO — static (export) + optional interactive (plotly, native tooltip)
   # =========================================================================
   # Up/Down/NS are FIXED semantic roles (not an arbitrary N-level grouping),
-  # so this reuses bulk_role_colors() rather than the per-level picker used
-  # for PCA/Heatmap/QC — same "Manuel" MODE (shared_rv$bulk_palette, set in
-  # the Step 1 sidebar), but only 3 swatches regardless of dataset.
-  output$volcano_manual_palette_ui <- renderUI({
-    global_data$language  # i18n
-    if (!identical(shared_rv$bulk_palette, "manual")) return(NULL)
-    div(
-      class = "border rounded p-2 mb-2", style = "background:#f8f9fa;",
-      h6(.tr("Couleurs manuelles \u2014 Up / Down / Non-significatif"),
-         style = "font-size:0.85em;font-weight:bold;margin-bottom:6px;"),
-      manual_color_picker_ui(ns, c("role_color_up", "role_color_down", "role_color_ns"),
-                             c(.tr("Up-r\u00e9gul\u00e9"), .tr("Down-r\u00e9gul\u00e9"), .tr("Non-significatif")),
-                             c("#E74C3C", "#2980B9", "#BDC3C7"))
-    )
-  })
-
+  # so this reuses bulk_role_colors() with manual overrides controlled by the
+  # floating PiP Palette (`shared_rv$manual_role_colors`).
   volcano_role_colors <- reactive({
     pal <- shared_rv$bulk_palette %||% "default"
     ov <- shared_rv$manual_role_colors
     manual_vec <- if (identical(pal, "manual")) {
-      c(Up = input$role_color_up %||% (ov[["Up"]] %||% "#E74C3C"),
-        Down = input$role_color_down %||% (ov[["Down"]] %||% "#2980B9"),
-        NS = input$role_color_ns %||% (ov[["NS"]] %||% "#BDC3C7"))
+      c(Up = ov[["Up"]] %||% "#E74C3C",
+        Down = ov[["Down"]] %||% "#2980B9",
+        NS = ov[["NS"]] %||% "#BDC3C7")
     } else NULL
     cols <- bulk_role_colors(pal, manual_vec)
     if (!is.null(ov) && length(ov) > 0L) {
