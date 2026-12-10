@@ -484,7 +484,9 @@ test_that("T6 pins : app.R source le module (manifeste) et le DÉSACTIVE (décis
               info = "la marque de démontage bulk est absente de app.R (arbitrage merge 2026-11-07)")
   expect_true(grepl("BIOSTAT-SC-DISMOUNT-UI", app_src, fixed = TRUE),
               info = "la marque de démontage SC est absente de app.R (décision opérateur 2026-11-07)")
-  expect_false(grepl("(?m)^\\s*mod_biostat_(tree|mirror)_(ui|server)\\(", app_src, perl = TRUE),
+  # RE-BASAGE (2026-12-10, v1.4 P2.3) : les DEUX montages inline (tab_bulk +
+  # tab_sc) restent DÉMONTÉS (BULK-9 fill guard), montage modale biostat_guided autorisé.
+  expect_false(grepl('(?m)^\\s*mod_biostat_(tree|mirror)_(ui|server)\\("(biostat_bulk|biostat_sc)"', app_src, perl = TRUE),
               info = paste("app.R monte encore un module biostat en ligne active —",
                            "démontage opérateur 2026-11-07 incomplet"))
 

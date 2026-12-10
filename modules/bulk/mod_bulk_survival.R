@@ -308,7 +308,8 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
         bo <- global_data$bulk_obj
         if (!is.list(bo$survival)) bo$survival <- list()
         bo$survival$cox <- list(n_features = nrow(cox_df),
-                                best = cox_df$feature[1], best_p = cox_df$p[1])
+                                best = cox_df$feature[1], best_p = cox_df$p[1],
+                                table = cox_df)
         global_data$bulk_obj <- bo
         w <- attr(cox_df, "warnings")
         if (length(w) > 0L) showNotification(paste("\u26a0\ufe0f", w), type = "warning", duration = 8)

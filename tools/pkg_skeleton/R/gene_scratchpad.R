@@ -44,6 +44,9 @@ ts_scratchpad_new <- function(genes = character(0),
   list(
     version      = 1L,
     genes        = clean,
+    clusters     = character(0),
+    signatures   = character(0),
+    rois         = character(0),
     sources      = sources,
     active_label = if (!is.null(label) && nzchar(as.character(label)[1L])) as.character(label)[1L] else NULL,
     updated_at   = now
@@ -112,6 +115,9 @@ ts_scratchpad_add <- function(pad, genes, source = "manual", label = NULL) {
   list(
     version      = as.integer(pad$version %||% 0L) + 1L,
     genes        = merged,
+    clusters     = ts_scratchpad_normalize_genes(pad$clusters %||% character(0)),
+    signatures   = ts_scratchpad_normalize_genes(pad$signatures %||% character(0)),
+    rois         = ts_scratchpad_normalize_genes(pad$rois %||% character(0)),
     sources      = sources,
     active_label = src_entry$label %||% pad$active_label,
     updated_at   = now
@@ -134,6 +140,9 @@ ts_scratchpad_remove <- function(pad, genes) {
   list(
     version      = as.integer(pad$version %||% 0L) + 1L,
     genes        = kept,
+    clusters     = ts_scratchpad_normalize_genes(pad$clusters %||% character(0)),
+    signatures   = ts_scratchpad_normalize_genes(pad$signatures %||% character(0)),
+    rois         = ts_scratchpad_normalize_genes(pad$rois %||% character(0)),
     sources      = pad$sources %||% list(),
     active_label = pad$active_label,
     updated_at   = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
@@ -149,6 +158,9 @@ ts_scratchpad_clear <- function(pad) {
   list(
     version      = prev_v + 1L,
     genes        = character(0),
+    clusters     = character(0),
+    signatures   = character(0),
+    rois         = character(0),
     sources      = list(),
     active_label = NULL,
     updated_at   = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
@@ -196,4 +208,898 @@ ts_scratchpad_format_r <- function(pad) {
   if (length(genes) == 0L) return("character(0)")
   quoted <- sprintf('"%s"', gsub('"', '\\"', genes, fixed = TRUE))
   paste0("c(", paste(quoted, collapse = ", "), ")")
+}
+
+# ── v1.4 P2.1 : Cross-Omics Study Cart helpers ────────────────────────────────
+
+#' Add pinned items (SC clusters, DE signatures, or Spatial ROIs) to the Study Cart
+#'
+#' @param pad Existing cart state (or NULL).
+#' @param category One of `"clusters"`, `"signatures"`, `"rois"`.
+#' @param items Character vector of labels to pin.
+#' @return Updated cart state with incremented `version`.
+ts_cart_add_item <- function(pad, category = c("clusters", "signatures", "rois"), items) {
+  cat_name <- match.arg(category)
+  if (is.null(pad) || !is.list(pad)) pad <- ts_scratchpad_new()
+  incoming <- ts_scratchpad_normalize_genes(items)
+  if (length(incoming) == 0L) return(pad)
+  cur <- ts_scratchpad_normalize_genes(pad[[cat_name]] %||% character(0))
+  merged <- ts_scratchpad_normalize_genes(c(cur, incoming))
+  pad[[cat_name]] <- merged
+  pad$version <- as.integer(pad$version %||% 0L) + 1L
+  pad$updated_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+  pad
+}
+
+#' Remove pinned items from a Study Cart category
+#'
+#' @param pad Existing cart state.
+#' @param category One of `"clusters"`, `"signatures"`, `"rois"`.
+#' @param items Character vector of labels to remove.
+#' @return Updated cart state.
+ts_cart_remove_item <- function(pad, category = c("clusters", "signatures", "rois"), items) {
+  cat_name <- match.arg(category)
+  if (is.null(pad) || !is.list(pad)) return(ts_scratchpad_new())
+  drop <- ts_scratchpad_normalize_genes(items)
+  cur <- ts_scratchpad_normalize_genes(pad[[cat_name]] %||% character(0))
+  if (length(drop) == 0L || length(cur) == 0L) return(pad)
+  kept <- setdiff(cur, drop)
+  if (length(kept) == length(cur)) return(pad)
+  pad[[cat_name]] <- kept
+  pad$version <- as.integer(pad$version %||% 0L) + 1L
+  pad$updated_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+  pad
+}
+
+#' Count total pinned items across Genes, Clusters, Signatures, and ROIs
+#'
+#' @param pad Study Cart state list.
+#' @return Integer scalar total count.
+ts_cart_total_count <- function(pad) {
+  if (is.null(pad) || !is.list(pad)) return(0L)
+  as.integer(
+    length(pad$genes %||% character(0)) +
+    length(pad$clusters %||% character(0)) +
+    length(pad$signatures %||% character(0)) +
+    length(pad$rois %||% character(0))
+  )
+}
+
+.ts_cart_seurat_gene_means <- function(obj, genes) {
+  out <- stats::setNames(rep(NA_real_, length(genes)), genes)
+  if (is.null(obj) || length(genes) == 0L) return(out)
+  univ <- tryCatch(rownames(obj), error = function(e) character(0))
+  if (length(univ) == 0L) return(out)
+  matched <- ts_scratchpad_intersect(genes, univ, case_insensitive = TRUE)
+  if (length(matched) == 0L) return(out)
+  mat <- tryCatch(
+    SeuratObject::LayerData(obj, layer = "data")[matched, , drop = FALSE],
+    error = function(e) tryCatch(
+      SeuratObject::LayerData(obj, layer = "counts")[matched, , drop = FALSE],
+      error = function(e2) NULL
+    )
+  )
+  if (is.null(mat) || nrow(mat) == 0L) return(out)
+  vals <- round(as.numeric(Matrix::rowMeans(mat)), 2L)
+  names(vals) <- rownames(mat)
+  for (g in genes) {
+    hit <- matched[match(tolower(g), tolower(matched))]
+    if (!is.na(hit) && hit %in% names(vals)) out[[g]] <- vals[[hit]]
+  }
+  out
+}
+
+#' Compute compact cross-omics concordance mini-preview for Study Cart genes
+#'
+#' @param genes Character vector of gene symbols.
+#' @param sc_obj Optional Seurat Single-Cell object.
+#' @param spatial_obj Optional Biomentat spatial list (`$sketch` or `$full`).
+#' @param bulk_de Optional Bulk DE data.frame (`log2FoldChange`/`logFC`).
+#' @param max_genes Maximum number of genes to summarize (default `6L`).
+#' @return Data.frame with columns `gene`, `sc_mean`, `spatial_mean`, `bulk_log2fc`.
+ts_cart_concordance_summary <- function(genes, sc_obj = NULL, spatial_obj = NULL,
+                                        bulk_de = NULL, max_genes = 6L) {
+  g_list <- utils::head(ts_scratchpad_normalize_genes(genes), as.integer(max_genes))
+  if (length(g_list) == 0L) {
+    return(data.frame(
+      gene = character(0), sc_mean = numeric(0),
+      spatial_mean = numeric(0), bulk_log2fc = numeric(0),
+      stringsAsFactors = FALSE
+    ))
+  }
+  sc_means <- .ts_cart_seurat_gene_means(sc_obj, g_list)
+  sp_obj <- if (is.list(spatial_obj)) (spatial_obj$sketch %||% spatial_obj$full) else NULL
+  sp_means <- .ts_cart_seurat_gene_means(sp_obj, g_list)
+
+  bulk_fc <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  if (is.data.frame(bulk_de) && nrow(bulk_de) > 0L) {
+    lfc_col <- intersect(c("log2FoldChange", "logFC", "avg_log2FC"), colnames(bulk_de))[1L]
+    gene_col <- intersect(c("gene", "Gene", "gene_symbol", "SYMBOL", "feature"), colnames(bulk_de))[1L]
+    if (!is.na(lfc_col)) {
+      b_genes <- if (!is.na(gene_col)) as.character(bulk_de[[gene_col]]) else rownames(bulk_de)
+      b_low <- tolower(as.character(b_genes))
+      for (g in g_list) {
+        idx <- match(tolower(g), b_low)
+        if (!is.na(idx)) bulk_fc[[g]] <- round(as.numeric(bulk_de[[lfc_col]][idx]), 2L)
+      }
+    }
+  }
+
+  data.frame(
+    gene = g_list,
+    sc_mean = as.numeric(sc_means[g_list]),
+    spatial_mean = as.numeric(sp_means[g_list]),
+    bulk_log2fc = as.numeric(bulk_fc[g_list]),
+    stringsAsFactors = FALSE
+  )
+}
+
+.ts_cart_chip_group <- function(items, title_lbl, category, remove_input, badge_cls) {
+  if (length(items) == 0L) return(NULL)
+  shown <- utils::head(items, 25L)
+  chips <- lapply(shown, function(val) {
+    onclick_js <- if (identical(category, "genes")) {
+      sprintf("if(window.Shiny){Shiny.setInputValue('%s', %s, {priority:'event'});}",
+              remove_input, jsonlite::toJSON(val, auto_unbox = TRUE))
+    } else {
+      sprintf("if(window.Shiny){Shiny.setInputValue('%s', {category:%s, value:%s}, {priority:'event'});}",
+              remove_input, jsonlite::toJSON(category, auto_unbox = TRUE),
+              jsonlite::toJSON(val, auto_unbox = TRUE))
+    }
+    shiny::tags$span(
+      class = paste("badge rounded-pill border d-inline-flex align-items-center gap-1 me-1 mb-1", badge_cls),
+      style = "font-size:0.73rem;",
+      val,
+      shiny::tags$button(
+        type = "button",
+        class = "btn-close",
+        style = "font-size:0.5rem;",
+        `aria-label` = paste("Remove", val),
+        onclick = onclick_js
+      )
+    )
+  })
+  extra <- if (length(items) > 25L) {
+    shiny::tags$span(class = "badge rounded-pill text-bg-secondary mb-1", paste0("+", length(items) - 25L))
+  }
+  shiny::div(
+    class = "mb-2",
+    shiny::div(class = "text-uppercase text-muted fw-semibold mb-1", style = "font-size:0.68rem;", title_lbl),
+    shiny::div(style = "max-height:110px; overflow-y:auto;", chips, extra)
+  )
+}
+
+#' Render shared Cross-Omics Study Cart UI body (used by dock PiP & SC drawer)
+#'
+#' @param pad Study Cart state list.
+#' @param concordance_df Output of `ts_cart_concordance_summary()`.
+#' @param tr_fn Translation function `function(key) -> character(1)`.
+#' @param remove_gene_input Shiny input ID for gene removal.
+#' @param remove_item_input Shiny input ID for cluster/signature/ROI removal.
+#' @param project_input Shiny input ID for 1-click tab projection.
+#' @return A `shiny::tagList`.
+ts_study_cart_render_body <- function(pad,
+                                      concordance_df = NULL,
+                                      tr_fn = function(x) x,
+                                      remove_gene_input = "scratchpad_remove_gene",
+                                      remove_item_input = "scratchpad_remove_item",
+                                      project_input = "cart_project_target") {
+  pad <- pad %||% ts_scratchpad_new()
+  genes <- pad$genes %||% character(0)
+  clusters <- pad$clusters %||% character(0)
+  sigs <- pad$signatures %||% character(0)
+  rois <- pad$rois %||% character(0)
+  total_n <- ts_cart_total_count(pad)
+  r_vec <- ts_scratchpad_format_r(genes)
+  src_txt <- if (length(pad$sources) > 0L) {
+    last_s <- pad$sources[[length(pad$sources)]]
+    paste0(" · ", last_s$source %||% "manual",
+           if (!is.null(last_s$label)) paste0(" (", last_s$label, ")") else "")
+  } else ""
+
+  proj_btn <- function(target, label, icon_name) {
+    shiny::tags$button(
+      type = "button",
+      class = "btn btn-outline-primary btn-xs text-start",
+      style = "font-size:0.74rem;",
+      onclick = sprintf("if(window.Shiny){Shiny.setInputValue('%s', %s, {priority:'event'});}",
+                        project_input, jsonlite::toJSON(target, auto_unbox = TRUE)),
+      shiny::icon(icon_name), " ", label
+    )
+  }
+
+  conc_block <- if (is.data.frame(concordance_df) && nrow(concordance_df) > 0L) {
+    rows <- lapply(seq_len(nrow(concordance_df)), function(i) {
+      r <- concordance_df[i, , drop = FALSE]
+      fmt <- function(v) if (is.na(v)) "\u2014" else sprintf("%.2f", v)
+      shiny::tags$tr(
+        shiny::tags$td(shiny::tags$code(r$gene)),
+        shiny::tags$td(class = "text-end", fmt(r$sc_mean)),
+        shiny::tags$td(class = "text-end", fmt(r$spatial_mean)),
+        shiny::tags$td(class = "text-end", fmt(r$bulk_log2fc))
+      )
+    })
+    shiny::div(
+      class = "mt-2 border-top pt-2",
+      shiny::div(class = "text-uppercase text-muted fw-semibold mb-1", style = "font-size:0.68rem;",
+                 tr_fn("Aperçu concordance Cross-Omics")),
+      shiny::tags$table(
+        class = "table table-sm table-borderless mb-0",
+        style = "font-size:0.74rem;",
+        shiny::tags$thead(
+          shiny::tags$tr(
+            shiny::tags$th(tr_fn("Gène")),
+            shiny::tags$th(class = "text-end", "SC"),
+            shiny::tags$th(class = "text-end", "Spatial"),
+            shiny::tags$th(class = "text-end", "Bulk log2FC")
+          )
+        ),
+        shiny::tags$tbody(rows)
+      )
+    )
+  } else NULL
+
+  shiny::div(
+    `data-r-vec` = r_vec,
+    shiny::div(class = "small fw-semibold mb-1",
+               sprintf(tr_fn("%d élément(s) dans le Panier d'étude%s"), total_n, src_txt)),
+    if (total_n == 0L) {
+      shiny::div(class = "small text-muted fst-italic",
+                 tr_fn("Panier vide — ajoutez des gènes depuis Bulk DE, SC, Spatial ou ci-dessous."))
+    } else {
+      shiny::tagList(
+        .ts_cart_chip_group(genes, tr_fn("Gènes"), "genes", remove_gene_input, "text-bg-light"),
+        .ts_cart_chip_group(clusters, tr_fn("Clusters SC"), "clusters", remove_item_input, "text-bg-info-subtle text-dark"),
+        .ts_cart_chip_group(sigs, tr_fn("Signatures DE"), "signatures", remove_item_input, "text-bg-warning-subtle text-dark"),
+        .ts_cart_chip_group(rois, tr_fn("ROIs Spatiales"), "rois", remove_item_input, "text-bg-success-subtle text-dark")
+      )
+    },
+    conc_block,
+    if (length(genes) > 0L) {
+      shiny::div(
+        class = "mt-2 border-top pt-2",
+        shiny::div(class = "text-uppercase text-muted fw-semibold mb-1", style = "font-size:0.68rem;",
+                   tr_fn("Projeter en 1 clic")),
+        shiny::div(
+          class = "d-grid gap-1",
+          style = "grid-template-columns: 1fr 1fr;",
+          proj_btn("sc_viz", tr_fn("SC UMAP / DotPlot"), "braille"),
+          proj_btn("spatial_viz", tr_fn("Carte Spatiale / L-R"), "map"),
+          proj_btn("bulk", tr_fn("Bulk Volcano / Survie"), "chart-line"),
+          proj_btn("pathways", tr_fn("Pathways (ORA/GSEA)"), "project-diagram")
+        ),
+        shiny::div(
+          class = "d-grid gap-1 mt-1",
+          shiny::tags$button(
+            type = "button",
+            class = "btn btn-primary btn-xs text-center fw-semibold",
+            style = "font-size:0.75rem;",
+            onclick = sprintf("if(window.Shiny){Shiny.setInputValue('%s', 'concordance', {priority:'event'});}",
+                              project_input),
+            shiny::icon("layer-group"), " ", tr_fn("Vue Concordance SC \u2194 Spatial \u2194 Bulk")
+          )
+        )
+      )
+    } else NULL
+  )
+}
+
+# ── v1.4 P2.3 : Guided Analysis Tree Atlas (data-aware navigation) ────────────
+
+#' Build data-aware Guided Analysis Tree items mirroring ARCHITECTURE_FEATURE_TREE.md
+#'
+#' @param has_sc Logical, whether a Single-Cell dataset is loaded.
+#' @param has_spatial Logical, whether a Spatial dataset is loaded.
+#' @param has_bulk Logical, whether a Bulk RNA dataset is loaded.
+#' @param has_ref Logical, whether a Shared SC Reference is prepared for Spatial.
+#' @return A list of workflow card specifications.
+ts_guided_analysis_atlas <- function(has_sc = FALSE,
+                                     has_spatial = FALSE,
+                                     has_bulk = FALSE,
+                                     has_ref = FALSE) {
+  list(
+    list(
+      id = "sc_explore",
+      domain = "Single-Cell",
+      title_key = "Exploration SC & 16 modes de visualisation",
+      desc_key = "UMAP/t-SNE, FeaturePlot, DotPlot, Violons, Densité 2D, 3D WebGL2 & Marqueurs.",
+      target_tab = "tab_sc",
+      import_tab = "tab_import_sc",
+      ready = isTRUE(has_sc),
+      req_label_key = "Requiert : Single-Cell"
+    ),
+    list(
+      id = "sc_da",
+      domain = "Single-Cell",
+      title_key = "Abondance différentielle & Pseudobulk",
+      desc_key = "Audit de design, Milo, scCODA et Pseudobulk DESeq2/edgeR sans pseudo-réplication.",
+      target_tab = "tab_sc",
+      import_tab = "tab_import_sc",
+      ready = isTRUE(has_sc),
+      req_label_key = "Requiert : Single-Cell"
+    ),
+    list(
+      id = "spatial_map",
+      domain = "Spatial",
+      title_key = "Cartographie spatiale, Rideau Split A/B & Hotspots",
+      desc_key = "Expression tissulaire, Getis-Ord Gi*, SVGs et segmentation BANKSY/Niches.",
+      target_tab = "tab_spatial",
+      import_tab = "tab_import_spatial",
+      ready = isTRUE(has_spatial),
+      req_label_key = "Requiert : Spatial"
+    ),
+    list(
+      id = "spatial_lr",
+      domain = "Spatial",
+      title_key = "Communication spatiale Ligand-Récepteur (6b)",
+      desc_key = "Co-occurrence k-NN avec base CellChatDB / canonique auto-chargée et permutations.",
+      target_tab = "tab_spatial",
+      import_tab = "tab_import_spatial",
+      ready = isTRUE(has_spatial),
+      req_label_key = "Requiert : Spatial"
+    ),
+    list(
+      id = "spatial_deconv",
+      domain = "Spatial + SC",
+      title_key = "Déconvolution spatiale (RCTD / Label Transfer)",
+      desc_key = "Projette les types cellulaires de la référence SC partagée sur les spots spatiaux.",
+      target_tab = "tab_spatial",
+      import_tab = "tab_import_spatial",
+      ready = isTRUE(has_spatial) && (isTRUE(has_sc) || isTRUE(has_ref)),
+      req_label_key = "Requiert : Spatial + Réf SC"
+    ),
+    list(
+      id = "bulk_de",
+      domain = "Bulk RNA",
+      title_key = "Analyse différentielle Bulk, WGCNA & Survie",
+      desc_key = "DESeq2 / edgeR / limma-voom, Volcano, Heatmap, Cox Forest Plot & Time-ROC.",
+      target_tab = "tab_bulk",
+      import_tab = "tab_import_bulk",
+      ready = isTRUE(has_bulk),
+      req_label_key = "Requiert : Bulk RNA"
+    ),
+    list(
+      id = "cross_concordance",
+      domain = "Cross-Omics",
+      title_key = "Vue Concordance SC \u2194 Spatial \u2194 Bulk",
+      desc_key = "Compare un g\u00e8ne ou une signature sur les 3 modalit\u00e9s synchronis\u00e9es + Bundle Publication 1-clic.",
+      target_tab = "modal_concordance",
+      import_tab = "tab_import_sc",
+      ready = isTRUE(has_sc) || isTRUE(has_spatial) || isTRUE(has_bulk),
+      req_label_key = "Requiert : 1+ modalit\u00e9 charg\u00e9e"
+    )
+  )
+}
+
+# ── v1.4 P3.1 : Unified SC <-> Spatial <-> Bulk Concordance View ─────────────
+
+.ts_conc_extract_expr <- function(obj, genes) {
+  if (is.null(obj) || length(genes) == 0L) return(NULL)
+  univ <- tryCatch(rownames(obj), error = function(e) character(0))
+  if (length(univ) == 0L) return(NULL)
+  matched <- ts_scratchpad_intersect(genes, univ, case_insensitive = TRUE)
+  if (length(matched) == 0L) return(NULL)
+  mat <- tryCatch(
+    SeuratObject::LayerData(obj, layer = "data")[matched, , drop = FALSE],
+    error = function(e) tryCatch(
+      SeuratObject::LayerData(obj, layer = "counts")[matched, , drop = FALSE],
+      error = function(e2) NULL
+    )
+  )
+  if (is.null(mat) || nrow(mat) == 0L) return(NULL)
+  scores <- as.numeric(Matrix::colMeans(mat))
+  list(scores = scores, matched = matched, cells = colnames(mat))
+}
+
+#' Compute per-cluster Single-Cell expression summary for Concordance View
+#'
+#' @param sc_obj Seurat Single-Cell object (or NULL).
+#' @param genes Character vector of 1+ gene symbols (single gene or signature).
+#' @param cluster_col Optional metadata column name for clusters/cell types.
+#' @return Data.frame with `cluster`, `mean_expr`, `pct_expr`, `n_cells`, or empty df.
+ts_concordance_sc_data <- function(sc_obj, genes, cluster_col = NULL) {
+  empty <- data.frame(
+    cluster = character(0), mean_expr = numeric(0),
+    pct_expr = numeric(0), n_cells = integer(0),
+    stringsAsFactors = FALSE
+  )
+  ex <- .ts_conc_extract_expr(sc_obj, genes)
+  if (is.null(ex) || length(ex$scores) == 0L) return(empty)
+
+  md <- tryCatch(sc_obj@meta.data, error = function(e) NULL)
+  grp <- NULL
+  if (is.data.frame(md) && nrow(md) == length(ex$scores)) {
+    cand <- c(cluster_col, "cell_type", "celltype", "seurat_clusters", "cluster", "ident")
+    cand <- cand[!is.na(cand) & nzchar(as.character(cand))]
+    hit <- intersect(cand, colnames(md))[1L]
+    if (!is.na(hit)) grp <- as.character(md[[hit]])
+  }
+  if (is.null(grp)) {
+    grp <- tryCatch(as.character(SeuratObject::Idents(sc_obj)), error = function(e) NULL)
+  }
+  if (is.null(grp) || length(grp) != length(ex$scores)) {
+    grp <- rep("All cells", length(ex$scores))
+  }
+  grp[is.na(grp) | !nzchar(grp)] <- "Unassigned"
+
+  u_grp <- sort(unique(grp))
+  rows <- lapply(u_grp, function(g) {
+    idx <- which(grp == g)
+    vals <- ex$scores[idx]
+    data.frame(
+      cluster = g,
+      mean_expr = round(mean(vals, na.rm = TRUE), 3L),
+      pct_expr = round(100 * mean(vals > 0, na.rm = TRUE), 1L),
+      n_cells = length(idx),
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  out <- out[order(-out$mean_expr, out$cluster), , drop = FALSE]
+  rownames(out) <- NULL
+  attr(out, "matched_genes") <- ex$matched
+  out
+}
+
+#' Compute Spatial tissue coordinates & expression scores for Concordance View
+#'
+#' @param spatial_obj Biomentat spatial list (`$sketch`/`$full` + `$coords`).
+#' @param genes Character vector of 1+ gene symbols.
+#' @return Data.frame with `spot`, `x`, `y`, `expr`, `region` (and attributes).
+ts_concordance_spatial_data <- function(spatial_obj, genes) {
+  empty <- data.frame(
+    spot = character(0), x = numeric(0), y = numeric(0),
+    expr = numeric(0), region = character(0),
+    stringsAsFactors = FALSE
+  )
+  if (!is.list(spatial_obj)) return(empty)
+  sp_obj <- spatial_obj$sketch %||% spatial_obj$full
+  ex <- .ts_conc_extract_expr(sp_obj, genes)
+  if (is.null(ex) || length(ex$scores) == 0L) return(empty)
+
+  coords <- spatial_obj$coords
+  if (!is.data.frame(coords) || nrow(coords) == 0L) {
+    coords <- tryCatch(
+      SeuratObject::GetTissueCoordinates(sp_obj),
+      error = function(e) NULL
+    )
+  }
+  if (!is.data.frame(coords) || nrow(coords) == 0L) return(empty)
+
+  x_col <- intersect(c("x", "imagerow", "imagecol", "pxl_col_in_fullres", "X"), colnames(coords))[1L]
+  y_col <- intersect(c("y", "imagecol", "imagerow", "pxl_row_in_fullres", "Y"), colnames(coords))[1L]
+  if (is.na(x_col) || is.na(y_col) || identical(x_col, y_col)) {
+    num_cols <- colnames(coords)[vapply(coords, is.numeric, logical(1))]
+    if (length(num_cols) < 2L) return(empty)
+    x_col <- num_cols[1L]
+    y_col <- num_cols[2L]
+  }
+
+  cell_ids <- ex$cells
+  coord_ids <- if (!is.null(rownames(coords))) rownames(coords) else as.character(coords[[1L]])
+  common <- intersect(cell_ids, coord_ids)
+  if (length(common) > 0L) {
+    ci <- match(common, cell_ids)
+    ki <- match(common, coord_ids)
+    scores <- ex$scores[ci]
+    xv <- as.numeric(coords[[x_col]][ki])
+    yv <- as.numeric(coords[[y_col]][ki])
+    spots <- common
+  } else if (nrow(coords) == length(ex$scores)) {
+    scores <- ex$scores
+    xv <- as.numeric(coords[[x_col]])
+    yv <- as.numeric(coords[[y_col]])
+    spots <- cell_ids
+  } else {
+    return(empty)
+  }
+
+  md <- tryCatch(sp_obj@meta.data, error = function(e) NULL)
+  reg <- rep("Tissue", length(spots))
+  if (is.data.frame(md) && nrow(md) > 0L) {
+    r_col <- intersect(c("roi_label", "niche_cluster", "seurat_clusters", "region"), colnames(md))[1L]
+    if (!is.na(r_col) && all(spots %in% rownames(md))) {
+      reg <- as.character(md[spots, r_col])
+    }
+  }
+
+  out <- data.frame(
+    spot = spots, x = xv, y = yv,
+    expr = round(scores, 3L),
+    region = reg,
+    stringsAsFactors = FALSE
+  )
+  attr(out, "matched_genes") <- ex$matched
+  attr(out, "mean_expr") <- round(mean(scores, na.rm = TRUE), 3L)
+  attr(out, "pct_pos") <- round(100 * mean(scores > 0, na.rm = TRUE), 1L)
+  out
+}
+
+#' Compute Bulk RNA DE log2FC and Survival Cox HR summary for Concordance View
+#'
+#' @param bulk_de Optional Bulk DE data.frame.
+#' @param bulk_surv Optional Bulk survival list (`$cox$table`).
+#' @param genes Character vector of 1+ gene symbols.
+#' @return Data.frame with `gene`, `log2fc`, `padj`, `cox_hr`, `cox_ci_low`, `cox_ci_high`, `cox_p`.
+ts_concordance_bulk_data <- function(bulk_de = NULL, bulk_surv = NULL, genes = character(0)) {
+  g_list <- ts_scratchpad_normalize_genes(genes)
+  empty <- data.frame(
+    gene = character(0), log2fc = numeric(0), padj = numeric(0),
+    cox_hr = numeric(0), cox_ci_low = numeric(0), cox_ci_high = numeric(0),
+    cox_p = numeric(0), stringsAsFactors = FALSE
+  )
+  if (length(g_list) == 0L) return(empty)
+
+  lfc <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  padj <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  if (is.data.frame(bulk_de) && nrow(bulk_de) > 0L) {
+    lfc_col <- intersect(c("log2FoldChange", "logFC", "avg_log2FC"), colnames(bulk_de))[1L]
+    p_col <- intersect(c("padj", "FDR", "adj.P.Val", "p_val_adj", "pvalue"), colnames(bulk_de))[1L]
+    g_col <- intersect(c("gene", "Gene", "gene_symbol", "SYMBOL", "feature"), colnames(bulk_de))[1L]
+    b_genes <- if (!is.na(g_col)) as.character(bulk_de[[g_col]]) else rownames(bulk_de)
+    b_low <- tolower(as.character(b_genes))
+    if (!is.na(lfc_col)) {
+      for (g in g_list) {
+        idx <- match(tolower(g), b_low)
+        if (!is.na(idx)) {
+          lfc[[g]] <- round(as.numeric(bulk_de[[lfc_col]][idx]), 3L)
+          if (!is.na(p_col)) padj[[g]] <- as.numeric(bulk_de[[p_col]][idx])
+        }
+      }
+    }
+  }
+
+  hr <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  ci_lo <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  ci_hi <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  cox_p <- stats::setNames(rep(NA_real_, length(g_list)), g_list)
+  cox_tbl <- if (is.list(bulk_surv) && is.list(bulk_surv$cox)) bulk_surv$cox$table else NULL
+  if (is.data.frame(cox_tbl) && nrow(cox_tbl) > 0L && "feature" %in% colnames(cox_tbl)) {
+    c_low <- tolower(as.character(cox_tbl$feature))
+    for (g in g_list) {
+      idx <- match(tolower(g), c_low)
+      if (!is.na(idx)) {
+        hr[[g]] <- if ("hr" %in% colnames(cox_tbl)) as.numeric(cox_tbl$hr[idx]) else NA_real_
+        ci_lo[[g]] <- if ("ci_low" %in% colnames(cox_tbl)) as.numeric(cox_tbl$ci_low[idx]) else NA_real_
+        ci_hi[[g]] <- if ("ci_high" %in% colnames(cox_tbl)) as.numeric(cox_tbl$ci_high[idx]) else NA_real_
+        cox_p[[g]] <- if ("p" %in% colnames(cox_tbl)) as.numeric(cox_tbl$p[idx]) else NA_real_
+      }
+    }
+  }
+
+  data.frame(
+    gene = g_list,
+    log2fc = as.numeric(lfc[g_list]),
+    padj = as.numeric(padj[g_list]),
+    cox_hr = as.numeric(hr[g_list]),
+    cox_ci_low = as.numeric(ci_lo[g_list]),
+    cox_ci_high = as.numeric(ci_hi[g_list]),
+    cox_p = as.numeric(cox_p[g_list]),
+    stringsAsFactors = FALSE
+  )
+}
+
+.ts_conc_empty_plot <- function(title_txt, msg_txt, accent = "#64748b") {
+  ggplot2::ggplot() +
+    ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg_txt,
+                      size = 3.8, color = accent, lineheight = 1.25) +
+    ggplot2::xlim(0, 1) + ggplot2::ylim(0, 1) +
+    ggplot2::labs(title = title_txt) +
+    ggplot2::theme_void(base_size = 11) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold", hjust = 0.5, margin = ggplot2::margin(b = 8)),
+      panel.background = ggplot2::element_rect(fill = "#f8fafc", color = "#e2e8f0")
+    )
+}
+
+#' Render Panel 1 (Single-Cell cluster expression) for Concordance View
+ts_concordance_plot_sc <- function(sc_df, feature_label = "Feature",
+                                   palette_colors = c("#0072B2", "#E69F00", "#009E73", "#CC79A7")) {
+  if (!is.data.frame(sc_df) || nrow(sc_df) == 0L) {
+    return(.ts_conc_empty_plot(
+      paste0("Single-Cell · ", feature_label),
+      "No matching gene in Single-Cell\n(Load SC dataset or check species symbol)"
+    ))
+  }
+  df <- utils::head(sc_df, 14L)
+  df$cluster <- factor(df$cluster, levels = rev(df$cluster))
+  cols <- rep(palette_colors, length.out = nrow(df))
+  names(cols) <- as.character(df$cluster)
+
+  ggplot2::ggplot(df, ggplot2::aes(x = mean_expr, y = cluster, fill = cluster)) +
+    ggplot2::geom_col(width = 0.68, alpha = 0.9, show.legend = FALSE) +
+    ggplot2::geom_text(
+      ggplot2::aes(label = sprintf("%.2f (%.0f%%)", mean_expr, pct_expr)),
+      hjust = -0.08, size = 3.0, color = "#1e293b"
+    ) +
+    ggplot2::scale_fill_manual(values = cols) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0, 0.32))) +
+    ggplot2::labs(
+      title = paste0("Single-Cell · ", feature_label),
+      subtitle = sprintf("Mean expression & %% expressing (%d clusters)", nrow(sc_df)),
+      x = "Mean expression", y = NULL
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold", size = 11.5),
+      plot.subtitle = ggplot2::element_text(color = "#475569", size = 9),
+      panel.grid.major.y = ggplot2::element_blank()
+    )
+}
+
+#' Render Panel 2 (Spatial tissue map) for Concordance View
+ts_concordance_plot_spatial <- function(sp_df, feature_label = "Feature",
+                                        palette_colors = c("#0072B2", "#E69F00", "#009E73", "#CC79A7")) {
+  if (!is.data.frame(sp_df) || nrow(sp_df) == 0L) {
+    return(.ts_conc_empty_plot(
+      paste0("Spatial · ", feature_label),
+      "No matching gene in Spatial\n(Load Spatial dataset or check species symbol)"
+    ))
+  }
+  lo_col <- "#f1f5f9"
+  mid_col <- palette_colors[min(2L, length(palette_colors))]
+  hi_col <- palette_colors[1L]
+  mean_v <- attr(sp_df, "mean_expr") %||% round(mean(sp_df$expr, na.rm = TRUE), 2L)
+  pct_v <- attr(sp_df, "pct_pos") %||% round(100 * mean(sp_df$expr > 0, na.rm = TRUE), 1L)
+
+  ggplot2::ggplot(sp_df, ggplot2::aes(x = x, y = y, color = expr)) +
+    ggplot2::geom_point(size = 1.9, alpha = 0.92) +
+    ggplot2::scale_color_gradientn(colors = c(lo_col, mid_col, hi_col), name = "Expr") +
+    ggplot2::coord_fixed() +
+    ggplot2::labs(
+      title = paste0("Spatial · ", feature_label),
+      subtitle = sprintf("Mean %.2f · %.1f%% positive (%d spots)", mean_v, pct_v, nrow(sp_df)),
+      x = NULL, y = NULL
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold", size = 11.5),
+      plot.subtitle = ggplot2::element_text(color = "#475569", size = 9),
+      axis.text = ggplot2::element_blank(),
+      panel.grid = ggplot2::element_blank(),
+      legend.position = "right"
+    )
+}
+
+#' Render Panel 3 (Bulk DE log2FC & Survival Cox HR) for Concordance View
+ts_concordance_plot_bulk <- function(bulk_df, feature_label = "Feature",
+                                     palette_colors = c("#0072B2", "#E69F00", "#009E73", "#CC79A7")) {
+  if (!is.data.frame(bulk_df) || nrow(bulk_df) == 0L ||
+      (all(is.na(bulk_df$log2fc)) && all(is.na(bulk_df$cox_hr)))) {
+    return(.ts_conc_empty_plot(
+      paste0("Bulk RNA · ", feature_label),
+      "No Bulk DE / Survival result for this feature\n(Import Bulk RNA and run DE or Cox Survival)"
+    ))
+  }
+  df <- utils::head(bulk_df[!is.na(bulk_df$log2fc) | !is.na(bulk_df$cox_hr), , drop = FALSE], 12L)
+  df$gene <- factor(df$gene, levels = rev(df$gene))
+  up_col <- palette_colors[1L]
+  dn_col <- palette_colors[min(2L, length(palette_colors))]
+
+  if (any(!is.na(df$log2fc))) {
+    df$dir <- ifelse(is.na(df$log2fc), "NA", ifelse(df$log2fc >= 0, "Up", "Down"))
+    df$lbl <- vapply(seq_len(nrow(df)), function(i) {
+      parts <- character(0)
+      if (!is.na(df$log2fc[i])) parts <- c(parts, sprintf("log2FC %.2f", df$log2fc[i]))
+      if (!is.na(df$cox_hr[i])) parts <- c(parts, sprintf("HR %.2f", df$cox_hr[i]))
+      paste(parts, collapse = " | ")
+    }, character(1))
+    ggplot2::ggplot(df, ggplot2::aes(x = log2fc, y = gene, fill = dir)) +
+      ggplot2::geom_vline(xintercept = 0, linetype = "dashed", color = "#64748b") +
+      ggplot2::geom_col(width = 0.62, alpha = 0.9, show.legend = FALSE) +
+      ggplot2::geom_text(ggplot2::aes(label = lbl),
+                         hjust = ifelse(df$log2fc >= 0, -0.06, 1.06), size = 2.9, color = "#1e293b") +
+      ggplot2::scale_fill_manual(values = c(Up = up_col, Down = dn_col, `NA` = "#94a3b8")) +
+      ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.28, 0.35))) +
+      ggplot2::labs(
+        title = paste0("Bulk RNA · ", feature_label),
+        subtitle = "DE log2FC (+ Survival Cox HR when available)",
+        x = "log2 Fold Change", y = NULL
+      ) +
+      ggplot2::theme_minimal(base_size = 11) +
+      ggplot2::theme(
+        plot.title = ggplot2::element_text(face = "bold", size = 11.5),
+        plot.subtitle = ggplot2::element_text(color = "#475569", size = 9),
+        panel.grid.major.y = ggplot2::element_blank()
+      )
+  } else {
+    ggplot2::ggplot(df, ggplot2::aes(x = cox_hr, y = gene)) +
+      ggplot2::geom_vline(xintercept = 1, linetype = "dashed", color = "#64748b") +
+      ggplot2::geom_point(size = 3.2, color = up_col) +
+      ggplot2::geom_errorbarh(ggplot2::aes(xmin = cox_ci_low, xmax = cox_ci_high),
+                              height = 0.22, color = up_col, na.rm = TRUE) +
+      ggplot2::labs(
+        title = paste0("Bulk Survival · ", feature_label),
+        subtitle = "Univariate Cox Hazard Ratio (95% CI)",
+        x = "Hazard Ratio (HR)", y = NULL
+      ) +
+      ggplot2::theme_minimal(base_size = 11) +
+      ggplot2::theme(
+        plot.title = ggplot2::element_text(face = "bold", size = 11.5),
+        plot.subtitle = ggplot2::element_text(color = "#475569", size = 9)
+      )
+  }
+}
+
+# ── v1.4 P3.2 : 1-Click Publication Bundle (Offline HTML + SVG/PDF + R code) ─
+
+#' Generate exact reproducible R script for Cross-Omics Concordance Publication Bundle
+ts_publication_repro_script <- function(feature_label, genes, palette_name = "default",
+                                        palette_colors = c("#0072B2", "#E69F00", "#009E73", "#CC79A7"),
+                                        provenance = list()) {
+  gene_vec <- ts_scratchpad_format_r(genes)
+  pal_vec <- ts_scratchpad_format_r(palette_colors)
+  ts_now <- provenance$generated_at %||% format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+  paste(c(
+    "# =============================================================================",
+    "# Biomentat v1.4 — Reproducible Cross-Omics Publication Script",
+    paste0("# Generated: ", ts_now),
+    paste0("# Feature / Signature: ", feature_label),
+    paste0("# Active PiP Palette: ", palette_name),
+    "# =============================================================================",
+    "library(ggplot2)",
+    "library(SeuratObject)",
+    "library(Matrix)",
+    "",
+    paste0("feature_label  <- ", jsonlite::toJSON(as.character(feature_label)[1L], auto_unbox = TRUE)),
+    paste0("target_genes   <- ", gene_vec),
+    paste0("palette_name   <- ", jsonlite::toJSON(as.character(palette_name)[1L], auto_unbox = TRUE)),
+    paste0("palette_colors <- ", pal_vec),
+    "",
+    "# Load exported concordance tables (or pass live sc_obj / spatial_obj / bulk_de)",
+    "sc_df     <- if (file.exists('tables/concordance_sc.csv')) read.csv('tables/concordance_sc.csv') else data.frame()",
+    "sp_df     <- if (file.exists('tables/concordance_spatial.csv')) read.csv('tables/concordance_spatial.csv') else data.frame()",
+    "bulk_df   <- if (file.exists('tables/concordance_bulk.csv')) read.csv('tables/concordance_bulk.csv') else data.frame()",
+    "",
+    "# Regenerate publication figures using Biomentat pure helpers",
+    "if (file.exists('tools/pkg_skeleton/R/gene_scratchpad.R')) source('tools/pkg_skeleton/R/gene_scratchpad.R')",
+    "p_sc   <- ts_concordance_plot_sc(sc_df, feature_label, palette_colors)",
+    "p_sp   <- ts_concordance_plot_spatial(sp_df, feature_label, palette_colors)",
+    "p_bulk <- ts_concordance_plot_bulk(bulk_df, feature_label, palette_colors)",
+    "",
+    "ggsave('panel_sc.pdf', p_sc, width = 6, height = 4.5)",
+    "ggsave('panel_spatial.pdf', p_sp, width = 6, height = 4.5)",
+    "ggsave('panel_bulk.pdf', p_bulk, width = 6, height = 4.5)",
+    "sessionInfo()"
+  ), collapse = "\n")
+}
+
+.ts_pub_save_plot_assets <- function(plot_obj, dir_fig, stem, width = 6, height = 4.5) {
+  svg_path <- file.path(dir_fig, paste0(stem, ".svg"))
+  pdf_path <- file.path(dir_fig, paste0(stem, ".pdf"))
+  png_path <- file.path(dir_fig, paste0(stem, ".png"))
+  ok_svg <- tryCatch({
+    grDevices::svg(svg_path, width = width, height = height)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    print(plot_obj)
+    TRUE
+  }, error = function(e) FALSE)
+  ok_pdf <- tryCatch({
+    grDevices::pdf(pdf_path, width = width, height = height)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    print(plot_obj)
+    TRUE
+  }, error = function(e) FALSE)
+  b64_uri <- ""
+  ok_png <- tryCatch({
+    grDevices::png(png_path, width = as.integer(width * 150), height = as.integer(height * 150), res = 150)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    print(plot_obj)
+    TRUE
+  }, error = function(e) FALSE)
+  if (isTRUE(ok_png) && file.exists(png_path)) {
+    raw_b <- readBin(png_path, what = "raw", n = file.info(png_path)$size)
+    b64_uri <- paste0("data:image/png;base64,", jsonlite::base64_enc(raw_b))
+    unlink(png_path)
+  }
+  list(svg = if (ok_svg) svg_path else NULL,
+       pdf = if (ok_pdf) pdf_path else NULL,
+       img_uri = b64_uri)
+}
+
+#' Build a 1-Click Publication Bundle (offline HTML + SVG/PDF + CSV + R script + provenance)
+#'
+#' @param bundle_dir Target output directory.
+#' @param feature_label Title of gene or pinned signature.
+#' @param genes Character vector of genes.
+#' @param sc_df Output of `ts_concordance_sc_data()`.
+#' @param sp_df Output of `ts_concordance_spatial_data()`.
+#' @param bulk_df Output of `ts_concordance_bulk_data()`.
+#' @param palette_name Active PiP palette name.
+#' @param palette_colors Hex color vector.
+#' @param provenance Optional list of session/dataset provenance fields.
+#' @return List with `bundle_dir`, `files`, `html_path`, `script_path`, `provenance_path`.
+ts_build_publication_bundle <- function(bundle_dir,
+                                        feature_label,
+                                        genes,
+                                        sc_df = NULL,
+                                        sp_df = NULL,
+                                        bulk_df = NULL,
+                                        palette_name = "default",
+                                        palette_colors = c("#0072B2", "#E69F00", "#009E73", "#CC79A7"),
+                                        provenance = list()) {
+  dir.create(bundle_dir, recursive = TRUE, showWarnings = FALSE)
+  fig_dir <- file.path(bundle_dir, "figures")
+  tbl_dir <- file.path(bundle_dir, "tables")
+  dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+  dir.create(tbl_dir, recursive = TRUE, showWarnings = FALSE)
+
+  p_sc <- ts_concordance_plot_sc(sc_df, feature_label, palette_colors)
+  p_sp <- ts_concordance_plot_spatial(sp_df, feature_label, palette_colors)
+  p_bk <- ts_concordance_plot_bulk(bulk_df, feature_label, palette_colors)
+
+  a_sc <- .ts_pub_save_plot_assets(p_sc, fig_dir, "panel_sc")
+  a_sp <- .ts_pub_save_plot_assets(p_sp, fig_dir, "panel_spatial")
+  a_bk <- .ts_pub_save_plot_assets(p_bk, fig_dir, "panel_bulk")
+
+  if (is.data.frame(sc_df)) utils::write.csv(sc_df, file.path(tbl_dir, "concordance_sc.csv"), row.names = FALSE)
+  if (is.data.frame(sp_df)) utils::write.csv(sp_df, file.path(tbl_dir, "concordance_spatial.csv"), row.names = FALSE)
+  if (is.data.frame(bulk_df)) utils::write.csv(bulk_df, file.path(tbl_dir, "concordance_bulk.csv"), row.names = FALSE)
+
+  now_iso <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
+  prov <- utils::modifyList(list(
+    platform = "Biomentat v1.4",
+    generated_at = now_iso,
+    feature_label = as.character(feature_label)[1L],
+    genes = as.character(ts_scratchpad_normalize_genes(genes)),
+    palette_name = as.character(palette_name)[1L],
+    palette_colors = as.character(palette_colors),
+    r_version = R.version.string,
+    n_sc_clusters = if (is.data.frame(sc_df)) nrow(sc_df) else 0L,
+    n_spatial_spots = if (is.data.frame(sp_df)) nrow(sp_df) else 0L,
+    n_bulk_rows = if (is.data.frame(bulk_df)) nrow(bulk_df) else 0L
+  ), provenance %||% list())
+
+  prov_path <- file.path(bundle_dir, "provenance.json")
+  writeLines(jsonlite::toJSON(prov, pretty = TRUE, auto_unbox = TRUE), prov_path, useBytes = TRUE)
+
+  r_code <- ts_publication_repro_script(feature_label, genes, palette_name, palette_colors, prov)
+  script_path <- file.path(bundle_dir, "reproducible_analysis.R")
+  writeLines(r_code, script_path, useBytes = TRUE)
+
+  esc <- function(x) {
+    x <- gsub("&", "&amp;", as.character(x), fixed = TRUE)
+    x <- gsub("<", "&lt;", x, fixed = TRUE)
+    gsub(">", "&gt;", x, fixed = TRUE)
+  }
+  img_card <- function(title, uri) {
+    body <- if (nzchar(uri)) sprintf('<img src="%s" alt="%s" />', uri, esc(title)) else '<p class="muted">Figure saved in figures/</p>'
+    sprintf('<div class="card"><h3>%s</h3>%s</div>', esc(title), body)
+  }
+  html_doc <- paste0(
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>',
+    '<title>Biomentat Publication Bundle — ', esc(feature_label), '</title>',
+    '<style>body{font-family:system-ui,-apple-system,sans-serif;margin:24px;color:#0f172a;background:#f8fafc;}',
+    'h1{margin:0 0 6px;font-size:1.5rem;} .meta{color:#475569;font-size:0.9rem;margin-bottom:18px;}',
+    '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:20px;}',
+    '.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,0.04);}',
+    '.card h3{margin:0 0 10px;font-size:1rem;} .card img{width:100%;height:auto;border-radius:6px;}',
+    'pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow-x:auto;font-size:0.82rem;}',
+    '.pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:0.78rem;margin-right:6px;}',
+    '</style></head><body>',
+    '<h1>Biomentat v1.4 — Cross-Omics Publication Bundle</h1>',
+    '<div class="meta"><span class="pill">', esc(feature_label), '</span>',
+    '<span class="pill">Palette: ', esc(palette_name), '</span>',
+    '<span class="pill">Generated: ', esc(now_iso), '</span></div>',
+    '<div class="grid">',
+    img_card("Single-Cell Cluster Expression", a_sc$img_uri),
+    img_card("Spatial Tissue Map", a_sp$img_uri),
+    img_card("Bulk DE & Survival", a_bk$img_uri),
+    '</div>',
+    '<div class="card"><h3>Reproducible R Script (reproducible_analysis.R)</h3><pre>', esc(r_code), '</pre></div>',
+    '<div class="card" style="margin-top:16px;"><h3>Parameter & Session Provenance (provenance.json)</h3><pre>',
+    esc(jsonlite::toJSON(prov, pretty = TRUE, auto_unbox = TRUE)), '</pre></div>',
+    '</body></html>'
+  )
+  html_path <- file.path(bundle_dir, "publication_report.html")
+  writeLines(html_doc, html_path, useBytes = TRUE)
+
+  all_files <- list.files(bundle_dir, recursive = TRUE)
+  list(
+    bundle_dir = bundle_dir,
+    files = all_files,
+    html_path = html_path,
+    script_path = script_path,
+    provenance_path = prov_path
+  )
 }

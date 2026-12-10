@@ -6,26 +6,81 @@
 # (human/mouse canonical pairs) or a user-supplied CSV (ligand, receptor).
 # =============================================================================
 
-.spatial_lr_builtin_pairs <- function() {
-  data.frame(
+.spatial_lr_detect_species <- function(avail_genes) {
+  g <- as.character(avail_genes %||% character(0))
+  g <- g[!is.na(g) & nzchar(g) & !grepl("^Gene_[0-9]+$", g)]
+  if (length(g) == 0L) return("human")
+  g_sub <- utils::head(g, 500L)
+  n_upper <- sum(grepl("^[A-Z][A-Z0-9-]+$", g_sub))
+  n_title <- sum(grepl("^[A-Z][a-z][a-z0-9-]+$", g_sub))
+  if (n_title > n_upper) "mouse" else "human"
+}
+
+.spatial_lr_builtin_pairs <- function(species = "all") {
+  human_df <- data.frame(
     ligand = c(
       "CD274", "CCL5", "CXCL12", "VEGFA", "TGFB1", "TNF", "IL6", "CCL2",
       "SPP1", "COL1A1", "FN1", "LGALS9", "CD47", "APOE", "CSF1", "CXCL9",
       "CXCL10", "IFNG", "EGF", "PDGFB", "HGF", "IGF1", "BMP4", "WNT5A",
       "DLL4", "JAG1", "ICAM1", "VCAM1", "SEMA3A", "NAMPT",
-      "Cd274", "Ccl5", "Cxcl12", "Vegfa", "Tgfb1", "Tnf", "Il6", "Ccl2",
-      "Spp1", "Col1a1", "Fn1", "Lgals9", "Cd47", "Apoe", "Csf1"
+      "PDCD1LG2", "CTLA4", "CD80", "CD86", "IL10", "IL1B", "CCL3", "CCL4",
+      "CXCL13", "CXCL16", "FGF2", "VEGFC", "ANGPT2", "MDK", "PTN"
     ),
     receptor = c(
       "PDCD1", "CCR5", "CXCR4", "KDR", "TGFBR1", "TNFRSF1A", "IL6R", "CCR2",
       "CD44", "ITGB1", "ITGA5", "HAVCR2", "SIRPA", "LRP1", "CSF1R", "CXCR3",
       "CXCR3", "IFNGR1", "EGFR", "PDGFRB", "MET", "IGF1R", "BMPR1A", "FZD5",
       "NOTCH1", "NOTCH1", "ITGAL", "ITGA4", "NRP1", "INSR",
-      "Pdcd1", "Ccr5", "Cxcr4", "Kdr", "Tgfbr1", "Tnfrsf1a", "Il6r", "Ccr2",
-      "Cd44", "Itgb1", "Itga5", "Havcr2", "Sirpa", "Lrp1", "Csf1r"
+      "PDCD1", "CD80", "CD28", "CD28", "IL10RA", "IL1R1", "CCR5", "CCR5",
+      "CXCR5", "CXCR6", "FGFR1", "FLT4", "TEK", "NCL", "PTPRZ1"
     ),
     stringsAsFactors = FALSE
   )
+  mouse_df <- data.frame(
+    ligand = c(
+      "Cd274", "Ccl5", "Cxcl12", "Vegfa", "Tgfb1", "Tnf", "Il6", "Ccl2",
+      "Spp1", "Col1a1", "Fn1", "Lgals9", "Cd47", "Apoe", "Csf1", "Cxcl9",
+      "Cxcl10", "Ifng", "Egf", "Pdgfb", "Hgf", "Igf1", "Bmp4", "Wnt5a",
+      "Dll4", "Jag1", "Icam1", "Vcam1", "Sema3a", "Nampt",
+      "Pdcd1lg2", "Ctla4", "Cd80", "Cd86", "Il10", "Il1b", "Ccl3", "Ccl4",
+      "Cxcl13", "Cxcl16", "Fgf2", "Vegfc", "Angpt2", "Mdk", "Ptn"
+    ),
+    receptor = c(
+      "Pdcd1", "Ccr5", "Cxcr4", "Kdr", "Tgfbr1", "Tnfrsf1a", "Il6r", "Ccr2",
+      "Cd44", "Itgb1", "Itga5", "Havcr2", "Sirpa", "Lrp1", "Csf1r", "Cxcr3",
+      "Cxcr3", "Ifngr1", "Egfr", "Pdgfrb", "Met", "Igf1r", "Bmpr1a", "Fzd5",
+      "Notch1", "Notch1", "Itgal", "Itga4", "Nrp1", "Insr",
+      "Pdcd1", "Cd80", "Cd28", "Cd28", "Il10ra", "Il1r1", "Ccr5", "Ccr5",
+      "Cxcr5", "Cxcr6", "Fgfr1", "Flt4", "Tek", "Ncl", "Ptprz1"
+    ),
+    stringsAsFactors = FALSE
+  )
+  if (identical(species, "human")) return(human_df)
+  if (identical(species, "mouse")) return(mouse_df)
+  rbind(human_df, mouse_df)
+}
+
+.spatial_lr_load_database <- function(species = "auto", avail_genes = NULL) {
+  sp <- if (identical(species, "auto")) .spatial_lr_detect_species(avail_genes) else species
+  if (!sp %in% c("human", "mouse")) sp <- "human"
+  if (requireNamespace("CellChat", quietly = TRUE)) {
+    db_obj <- tryCatch(
+      getExportedValue("CellChat", paste0("CellChatDB.", sp)),
+      error = function(e) NULL
+    )
+    inter <- if (is.list(db_obj)) db_obj$interaction else NULL
+    if (is.data.frame(inter) && all(c("ligand", "receptor") %in% colnames(inter))) {
+      lig <- trimws(vapply(strsplit(as.character(inter$ligand), "_"), `[`, character(1), 1L))
+      rec <- trimws(vapply(strsplit(as.character(inter$receptor), "_"), `[`, character(1), 1L))
+      keep <- !is.na(lig) & nzchar(lig) & !is.na(rec) & nzchar(rec)
+      df <- unique(data.frame(ligand = lig[keep], receptor = rec[keep], stringsAsFactors = FALSE))
+      if (nrow(df) > 0L) {
+        return(list(pairs = df, source = paste0("cellchatdb_", sp), species = sp, n_total = nrow(df)))
+      }
+    }
+  }
+  df <- .spatial_lr_builtin_pairs(species = sp)
+  list(pairs = df, source = paste0("embedded_canonical_", sp), species = sp, n_total = nrow(df))
 }
 
 mod_spatial_lr_controls_ui <- function(id) {
@@ -34,13 +89,31 @@ mod_spatial_lr_controls_ui <- function(id) {
     div(class = "alert alert-light", style = "font-size:0.8rem;",
         bsicons::bs_icon("info-circle"), " ",
         i18n$t("Évalue la co-occurrence spatiale de paires ligand-récepteur dans les voisinages k-NN.")),
-    fileInput(
-      ns("lr_csv"),
-      i18n$t("Paires L-R personnalisées (CSV : ligand, receptor)"),
-      accept = c(".csv", ".tsv", ".txt")
+    uiOutput(ns("lr_db_badge")),
+    selectInput(
+      ns("lr_species"),
+      i18n$t("Base L-R (espèce)"),
+      choices = c("Auto" = "auto", "Human" = "human", "Mouse" = "mouse"),
+      selected = "auto"
     ),
     numericInput(ns("k_neighbors"), i18n$t("Voisins spatiaux (neighbors.k)"), 30, min = 5, max = 200, step = 5),
     numericInput(ns("n_perm"), i18n$t("Permutations (enveloppe nulle)"), 100, min = 0, max = 500, step = 10),
+    tags$details(
+      class = "mb-2 border rounded p-2",
+      tags$summary(
+        class = "small fw-semibold text-muted",
+        style = "cursor:pointer;",
+        i18n$t("Avancé / CSV personnalisé")
+      ),
+      div(
+        class = "mt-2",
+        fileInput(
+          ns("lr_csv"),
+          i18n$t("Paires L-R personnalisées (CSV : ligand, receptor)"),
+          accept = c(".csv", ".tsv", ".txt")
+        )
+      )
+    ),
     bslib::input_task_button(ns("btn_lr"), i18n$t("Calculer les scores LR"), icon = icon("dna")),
     verbatimTextOutput(ns("lr_progress_text"), placeholder = TRUE)
   )
@@ -86,9 +159,27 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
     }
 
     observeEvent(global_data$language, {
+      updateSelectInput(session, "lr_species", label = .tr("Base L-R (espèce)"))
       updateNumericInput(session, "k_neighbors", label = .tr("Voisins spatiaux (neighbors.k)"))
       updateNumericInput(session, "n_perm", label = .tr("Permutations (enveloppe nulle)"))
     }, ignoreInit = TRUE)
+
+    output$lr_db_badge <- renderUI({
+      global_data$language
+      sk <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
+      avail <- if (!is.null(sk)) tryCatch(rownames(sk), error = function(e) NULL) else NULL
+      db_info <- .spatial_lr_load_database(species = input$lr_species %||% "auto", avail_genes = avail)
+      has_cc <- startsWith(db_info$source, "cellchatdb_")
+      div(
+        class = "mb-2 d-flex align-items-center gap-1 flex-wrap",
+        tags$span(
+          class = paste("badge", if (has_cc) "text-bg-success" else "text-bg-info"),
+          if (has_cc) paste0("CellChatDB (", db_info$species, ")")
+          else paste0(.tr("Base canonique intégrée"), " (", db_info$species, ")")
+        ),
+        tags$span(class = "small text-muted", sprintf("%d %s", db_info$n_total, .tr("paires")))
+      )
+    })
 
     log_file <- spatial_log_path(session, "lr")
     tracker  <- create_reactive_tracker(session, log_file)
@@ -133,7 +224,9 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
       sk <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
       req(sk)
 
+      avail_genes <- rownames(sk)
       lr_pairs <- NULL
+      lr_source <- "custom_csv"
       if (!is.null(input$lr_csv) && nzchar(input$lr_csv$datapath %||% "")) {
         lr_pairs <- tryCatch({
           df_up <- utils::read.csv(input$lr_csv$datapath, stringsAsFactors = FALSE)
@@ -150,10 +243,11 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
           return()
         }
       } else {
-        lr_pairs <- .spatial_lr_builtin_pairs()
+        db_info <- .spatial_lr_load_database(species = input$lr_species %||% "auto", avail_genes = avail_genes)
+        lr_pairs <- db_info$pairs
+        lr_source <- db_info$source
       }
 
-      avail_genes <- rownames(sk)
       matched <- lr_pairs[lr_pairs$ligand %in% avail_genes & lr_pairs$receptor %in% avail_genes, , drop = FALSE]
       used_demo_fallback <- FALSE
       if (nrow(matched) == 0L && is.null(input$lr_csv)) {
@@ -184,6 +278,7 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
       reset_log(log_file)
       shared_rv$lr_params <- list(
         expr_source = if (used_demo_fallback) "demo_synthetic_pairs" else "sketch_data",
+        lr_source = lr_source,
         genes_used = keep,
         k_neighbors = input$k_neighbors,
         n_perm = input$n_perm

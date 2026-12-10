@@ -1,0 +1,67 @@
+{
+  "benchmark": "Biomentat_v1.4_P3.3_Real_MultiOmics_Showcase",
+  "date": "2026-12-10T04:28:23+0100",
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_mb": 16303,
+    "cuda_ready": true,
+    "r_version": "R version 4.6.2 (2026-10-29 ucrt)"
+  },
+  "case_study_1_human_skin_multiomics": {
+    "title": "Human Skin Multi-Omics (scRNA-seq + Xenium FFPE + Bulk GSE52778)",
+    "sc_cells": 7563,
+    "sc_genes": 17328,
+    "xenium_cells": 112551,
+    "xenium_genes": 10017,
+    "bulk_genes": 39376,
+    "shared_sc_spatial_genes": 4238,
+    "concordance_target": "A2ML1",
+    "pub_bundle_files": 15,
+    "gpu_cuda_ok": true,
+    "gpu_peak_vram_mb": 266.05,
+    "gpu_timings_s": {
+      "upload": 0.1466,
+      "norm_scale": 0.0842,
+      "pca": 0.1397,
+      "knn_cluster": 0.1348,
+      "embed_2d": 0.004,
+      "total": 0.5095
+    },
+    "timings_s": {
+      "sc_load": 2.1,
+      "sc_gpu_cuda_roundtrip": 6.39,
+      "xenium_bpcells": 4.25,
+      "bulk_load_fc": 0.31,
+      "concordance_and_pub_bundle": 2.77,
+      "total": 16.29
+    },
+    "rss_mb": 961.84,
+    "verdict": "PASS"
+  },
+  "case_study_2_visium_hd_mouse_brain": {
+    "title": "Mouse Brain Visium HD 16um (BPCells + CUDA GPU + CellChatDB.mouse)",
+    "total_spots": 98917,
+    "total_genes": 19059,
+    "gpu_subset_spots": 25000,
+    "gpu_cuda_ok": true,
+    "gpu_peak_vram_mb": 572.32,
+    "gpu_timings_s": {
+      "upload": 0.2259,
+      "norm_scale": 0.0878,
+      "pca": 0.173,
+      "knn_cluster": 0.181,
+      "embed_2d": 0.0051,
+      "total": 0.673
+    },
+    "cellchatdb_mouse_pairs": 3379,
+    "lr_computed_pairs": 40,
+    "timings_s": {
+      "visium_hd_bpcells": 3.72,
+      "visium_hd_25k_gpu_cuda_roundtrip": 11.15,
+      "cellchatdb_spatial_lr": 1.99,
+      "total": 16.91
+    },
+    "rss_mb": 2039.69,
+    "verdict": "PASS"
+  }
+}

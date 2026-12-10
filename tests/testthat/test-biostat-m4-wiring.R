@@ -403,8 +403,11 @@ test_that("W7 pont bulk_shared_rv : publié par mod_bulk, monté dans app.R, lec
   expect_true(grepl("BIOSTAT-BULK-DISMOUNT-SERVER", app_src, fixed = TRUE),
               info = paste("app.R: la marque de démontage BIOSTAT-BULK-DISMOUNT",
                            "est absente (arbitrage merge 2026-11-07)"))
-  expect_false(grepl("(?m)^\\s*mod_biostat_tree_server\\(", app_src, perl = TRUE),
-              info = paste("app.R remonte l'assistant M4 en ligne active —",
+  # RE-BASAGE (2026-12-10, v1.4 P2.3) : le montage inline sur tab_bulk reste
+  # DÉMONTÉ (BULK-9 fill guard) ; le montage fill-safe en modale (`biostat_guided`)
+  # est autorisé dans le Guide d'analyse global.
+  expect_false(grepl('(?m)^\\s*mod_biostat_tree_server\\("(biostat_bulk|biostat_sc)"', app_src, perl = TRUE),
+              info = paste("app.R remonte l'assistant M4 inline sur bulk/sc —",
                            "BULK-9 réapparaîtrait (chaîne fill rompue)"))
   # Le MIROIR SC est DÉMONTÉ aussi (2026-11-07, décision opérateur : retour
   # au long-terme roadmap avec meilleure visuelle/intégration) — zéro montage

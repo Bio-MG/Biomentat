@@ -771,12 +771,16 @@ ui_static <- page_navbar(
       )
     },
 
-    # ── Footer (Help, Tour, Reset) ───────────────────────────────────────────
+    # ── Footer (Help, Tour, Guided Tree, Reset) ──────────────────────────────
     div(
       class = "pt-1",
       actionButton("help_btn", i18n$t("📖 Guide / Aide"),
                    icon = icon("question-circle"),
                    class = "btn-info btn-sm w-100 mb-1"),
+      actionButton("open_guided_tree_btn", i18n$t("🧭 Guide d'analyse"),
+                   class = "btn-outline-primary btn-sm w-100 mb-1"),
+      actionButton("open_concordance_btn", i18n$t("🔬 Concordance Multi-Omics"),
+                   class = "btn-outline-info btn-sm w-100 mb-1"),
       # N4 biomentat-tour (satellites slice S6, mission A)
       mod_tour_ui("tour"),
       actionButton("reset_app", i18n$t("\U0001F504 R\u00e9initialiser l'App"),
@@ -914,7 +918,7 @@ ui_static <- page_navbar(
   footer = tagList(
     div(
       id = "ts-utility-dock",
-      style = "position:fixed; bottom:14px; right:18px; display:flex; flex-direction:row-reverse; align-items:center; gap:8px; z-index:1054;",
+      style = "position:fixed; bottom:14px; right:18px; display:flex; flex-direction:row-reverse; align-items:center; gap:8px; z-index:1044;",
       tags$button(
         type = "button",
         id = "ts_dock_pill_palette",
@@ -928,14 +932,14 @@ ui_static <- page_navbar(
         id = "ts_dock_pill_scratchpad",
         class = "btn btn-sm btn-outline-primary bg-body shadow-sm rounded-pill d-inline-flex align-items-center gap-2 px-3 py-1",
         onclick = "if(window.__tsDock){window.__tsDock.restore('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
-        span(class = "small fw-semibold", i18n$t("🧬 Panier")),
+        span(class = "small fw-semibold", i18n$t("🧬 Panier d'étude")),
         span(id = "ts_dock_count_scratchpad", class = "badge rounded-pill text-bg-primary", "0")
       )
     ),
     div(
       id = "global_palette_pip",
       class = "card shadow-lg border-primary",
-      style = "display:none; position:fixed; bottom:18px; right:18px; width:355px; max-height:82vh; overflow:hidden; z-index:1055;",
+      style = "display:none; position:fixed; bottom:18px; right:18px; width:355px; max-height:82vh; overflow:hidden; z-index:1045;",
       div(
         id = "global_palette_pip_header",
         class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
@@ -1501,18 +1505,18 @@ ui_static <- page_navbar(
     div(
       id = "global_scratchpad_pip",
       class = "card shadow-lg border-info",
-      style = "display:none; position:fixed; bottom:18px; right:18px; width:345px; max-height:78vh; overflow-y:auto; z-index:1055;",
+      style = "display:none; position:fixed; bottom:18px; right:18px; width:345px; max-height:78vh; overflow-y:auto; z-index:1045;",
       div(
         id = "global_scratchpad_pip_header",
-        class = "card-header bg-info text-dark d-flex justify-content-between align-items-center py-2 px-3",
+        class = "card-header bg-info text-white d-flex justify-content-between align-items-center py-2 px-3",
         style = "cursor:move; user-select:none;",
-        span(class = "small fw-bold", i18n$t("🧬 Panier Gènes (BH-28)")),
+        span(class = "small fw-bold", i18n$t("🧬 Panier d'étude Cross-Omics")),
         div(
           class = "d-flex align-items-center gap-1",
           tags$button(
             type = "button",
             id = "scratchpad_shade_btn",
-            class = "btn btn-link text-dark p-0 px-1 text-decoration-none ts-shade-btn",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none ts-shade-btn",
             style = "font-size:0.85rem;line-height:1;",
             title = "Replier / Déplier (Window-shade)",
             onclick = "if(window.__tsDock){window.__tsDock.toggleShade('global_scratchpad_pip');}",
@@ -1521,7 +1525,7 @@ ui_static <- page_navbar(
           tags$button(
             type = "button",
             id = "scratchpad_minimize_btn",
-            class = "btn btn-link text-dark p-0 px-1 text-decoration-none fw-bold",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
             style = "font-size:0.95rem;line-height:1;",
             title = "Réduire dans le dock",
             onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
@@ -1529,7 +1533,7 @@ ui_static <- page_navbar(
           ),
           tags$button(
             type = "button",
-            class = "btn-close btn-sm",
+            class = "btn-close btn-close-white btn-sm",
             `aria-label` = "Close",
             onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}"
           )
@@ -1561,6 +1565,12 @@ ui_static <- page_navbar(
             "📋 Copier R"
           ),
           actionButton("scratchpad_clear_btn", i18n$t("🗑️ Vider"), class = "btn-outline-danger btn-sm")
+        ),
+        div(
+          class = "d-flex flex-wrap gap-1 mt-2 pt-2 border-top",
+          actionButton("cart_pin_sc_cluster", i18n$t("+ Clusters SC"), class = "btn-outline-info btn-xs flex-fill", style = "font-size:0.72rem;"),
+          actionButton("cart_pin_spatial_roi", i18n$t("+ ROIs Spatial"), class = "btn-outline-success btn-xs flex-fill", style = "font-size:0.72rem;"),
+          actionButton("cart_pin_bulk_sig", i18n$t("+ Signature DE"), class = "btn-outline-warning btn-xs flex-fill", style = "font-size:0.72rem;")
         )
       ),
       tags$script(HTML("
@@ -1598,8 +1608,12 @@ ui_static <- page_navbar(
           };
           if (window.Shiny && Shiny.addCustomMessageHandler) {
             Shiny.addCustomMessageHandler('ts_scratchpad_badge', function(msg) {
+              var txt = (msg && typeof msg.count !== 'undefined') ? String(msg.count) : '0';
               var b = document.getElementById('ts_dock_count_scratchpad');
-              if (b && msg && typeof msg.count !== 'undefined') b.textContent = String(msg.count);
+              if (b) b.textContent = txt;
+              document.querySelectorAll('.ts-study-cart-badge').forEach(function(el) {
+                el.textContent = txt;
+              });
             });
           }
         })();
@@ -1723,7 +1737,8 @@ server <- function(input, output, session) {
     
     spatial_reimport_signal = NULL,   # {name=, at=} -- signal re-import sous nom deja actif (voir mod_spatial.R)
 
-    gene_scratchpad = ts_scratchpad_new(),  # BH-28 : panier transversal de genes Bulk/SC/Spatial
+    gene_scratchpad = ts_scratchpad_new(),  # BH-28 / P2.1 : Cross-Omics Study Cart
+    cart_project_req = NULL,                # P2.1 : 1-click project request {target, genes, ts}
 
     # ── i18n (Phase 1) ──────────────────────────────────────────────────────
     # language : reactive TRIGGER — every language-aware renderUI reads it,
@@ -3283,52 +3298,40 @@ server <- function(input, output, session) {
     showNotification(.tr("Paramètres graphiques appliqués."), type = "message", duration = 3)
   })
 
-  # ── BH-28 : Global Gene Scratchpad observers ──────────────────────────────
+  # ── BH-28 / P2.1 : Cross-Omics Study Cart observers ─────────────────────────
   observe({
     pad <- global_data$gene_scratchpad
-    n_g <- if (is.list(pad) && !is.null(pad$genes)) length(pad$genes) else 0L
+    n_g <- ts_cart_total_count(pad)
     session$sendCustomMessage("ts_scratchpad_badge", list(count = n_g))
   })
 
-  output$scratchpad_status_ui <- renderUI({
-    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
-    genes <- pad$genes %||% character(0)
-    n_g <- length(genes)
-    r_vec <- ts_scratchpad_format_r(genes)
-    src_txt <- if (length(pad$sources) > 0L) {
-      last_s <- pad$sources[[length(pad$sources)]]
-      paste0(" · ", last_s$source %||% "manual",
-             if (!is.null(last_s$label)) paste0(" (", last_s$label, ")") else "")
-    } else ""
-    show_g <- utils::head(genes, 40L)
-    chips <- lapply(show_g, function(g) {
-      tags$span(
-        class = "badge rounded-pill text-bg-light border d-inline-flex align-items-center gap-1 me-1 mb-1",
-        style = "font-size:0.74rem;",
-        g,
-        tags$button(
-          type = "button",
-          class = "btn-close",
-          style = "font-size:0.5rem;",
-          `aria-label` = paste("Remove", g),
-          onclick = sprintf("if(window.Shiny){Shiny.setInputValue('scratchpad_remove_gene', %s, {priority:'event'});}",
-                            jsonlite::toJSON(g, auto_unbox = TRUE))
-        )
-      )
-    })
-    extra_badge <- if (n_g > 40L) {
-      tags$span(class = "badge rounded-pill text-bg-secondary mb-1", paste0("+", n_g - 40L))
-    }
-    div(
-      `data-r-vec` = r_vec,
-      div(class = "small fw-semibold mb-1",
-          sprintf(.tr("%d gène(s) en mémoire%s"), n_g, src_txt)),
-      if (n_g == 0L) {
-        div(class = "small text-muted fst-italic", .tr("Panier vide — ajoutez des gènes depuis Bulk DE, SC, Spatial ou ci-dessous."))
-      } else {
-        div(style = "max-height:140px; overflow-y:auto;", chips, extra_badge)
+  .resolve_bulk_de_df <- function() {
+    de <- global_data$bulk_de_results %||%
+      (if (is.list(global_data$bulk_obj)) global_data$bulk_obj$de_results %||% global_data$bulk_obj$de_table else NULL)
+    if (is.data.frame(de) && nrow(de) > 0L) return(de)
+    rv <- global_data$bulk_shared_rv
+    if (!is.null(rv)) {
+      ct <- rv$contrasts
+      if (is.list(ct) && length(ct) > 0L) {
+        ac <- rv$active_contrast
+        sel <- if (!is.null(ac) && ac %in% names(ct)) ct[[ac]] else ct[[1L]]
+        if (is.data.frame(sel) && nrow(sel) > 0L) return(sel)
       }
+    }
+    NULL
+  }
+
+  output$scratchpad_status_ui <- renderUI({
+    global_data$language
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    conc <- ts_cart_concordance_summary(
+      pad$genes %||% character(0),
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      bulk_de = .resolve_bulk_de_df(),
+      max_genes = 6L
     )
+    ts_study_cart_render_body(pad, concordance_df = conc, tr_fn = .tr)
   })
 
   observeEvent(input$scratchpad_add_btn, {
@@ -3358,6 +3361,90 @@ server <- function(input, output, session) {
   observeEvent(input$scratchpad_clear_btn, {
     global_data$gene_scratchpad <- ts_scratchpad_clear(global_data$gene_scratchpad)
     showNotification(.tr("🧬 Panier de gènes vidé."), type = "message", duration = 2)
+  })
+
+  observeEvent(input$scratchpad_remove_item, {
+    it <- input$scratchpad_remove_item
+    req(is.list(it), is.character(it$category), is.character(it$value))
+    if (it$category %in% c("clusters", "signatures", "rois")) {
+      global_data$gene_scratchpad <- ts_cart_remove_item(
+        global_data$gene_scratchpad, category = it$category, items = it$value
+      )
+    }
+  })
+
+  observeEvent(input$cart_pin_sc_cluster, {
+    obj <- global_data$sc_obj
+    if (is.null(obj)) {
+      showNotification(.tr("Aucun objet Single-Cell chargé."), type = "warning", duration = 3)
+      return()
+    }
+    cl <- tryCatch(utils::head(sort(unique(as.character(SeuratObject::Idents(obj)))), 4L),
+                   error = function(e) character(0))
+    if (length(cl) == 0L) {
+      showNotification(.tr("Aucun cluster SC détecté."), type = "warning", duration = 3)
+      return()
+    }
+    global_data$gene_scratchpad <- ts_cart_add_item(global_data$gene_scratchpad, "clusters", cl)
+    showNotification(sprintf(.tr("📌 %d cluster(s) SC épinglé(s)."), length(cl)), type = "message", duration = 3)
+  })
+
+  observeEvent(input$cart_pin_spatial_roi, {
+    sp <- global_data$spatial_obj
+    if (is.null(sp) || is.null(sp$sketch)) {
+      showNotification(.tr("Aucun objet Spatial chargé."), type = "warning", duration = 3)
+      return()
+    }
+    md <- sp$sketch@meta.data
+    roi_col <- intersect(c("roi_label", "niche_cluster", "seurat_clusters", "region"), colnames(md))[1L]
+    vals <- if (!is.na(roi_col)) utils::head(sort(unique(as.character(md[[roi_col]]))), 4L) else c("ROI_1")
+    global_data$gene_scratchpad <- ts_cart_add_item(global_data$gene_scratchpad, "rois", vals)
+    showNotification(sprintf(.tr("📌 %d ROI(s) spatiale(s) épinglée(s)."), length(vals)), type = "message", duration = 3)
+  })
+
+  observeEvent(input$cart_pin_bulk_sig, {
+    sig <- global_data$cross_omics_signature
+    lbl <- if (is.list(sig) && nzchar(sig$source_label %||% "")) {
+      sig$source_label
+    } else if (!is.null(global_data$bulk_obj)) {
+      "Bulk_Active_Cohort"
+    } else {
+      NULL
+    }
+    if (is.null(lbl)) {
+      showNotification(.tr("Aucune signature Bulk DE active."), type = "warning", duration = 3)
+      return()
+    }
+    global_data$gene_scratchpad <- ts_cart_add_item(global_data$gene_scratchpad, "signatures", lbl)
+    showNotification(sprintf(.tr("📌 Signature '%s' épinglée."), lbl), type = "message", duration = 3)
+  })
+
+  observeEvent(input$cart_project_target, {
+    target <- as.character(input$cart_project_target %||% "")
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    genes <- pad$genes %||% character(0)
+    if (length(genes) == 0L) {
+      showNotification(.tr("🧬 Le Panier de gènes est vide."), type = "warning", duration = 3)
+      return()
+    }
+    if (identical(target, "sc_viz")) {
+      global_data$cart_project_req <- list(target = "sc_viz", genes = genes, ts = as.numeric(Sys.time()))
+      bslib::nav_select("main_nav", "tab_sc", session = session)
+    } else if (identical(target, "spatial_viz")) {
+      global_data$cart_project_req <- list(target = "spatial_viz", genes = genes, ts = as.numeric(Sys.time()))
+      bslib::nav_select("main_nav", "tab_spatial", session = session)
+    } else if (identical(target, "bulk")) {
+      bslib::nav_select("main_nav", "tab_bulk", session = session)
+      showNotification(sprintf(.tr("🧬 %d gène(s) du Panier prêts dans l'onglet Bulk RNA."), length(genes)),
+                       type = "message", duration = 3)
+    } else if (identical(target, "pathways")) {
+      dest <- if (!is.null(global_data$sc_obj)) "tab_sc" else "tab_bulk"
+      bslib::nav_select("main_nav", dest, session = session)
+      showNotification(sprintf(.tr("🧬 %d gène(s) prêts pour l'enrichissement Pathways (ORA/GSEA)."), length(genes)),
+                       type = "message", duration = 3)
+    } else if (identical(target, "concordance")) {
+      .open_concordance_modal()
+    }
   })
 
   observeEvent(input$pip_import_palette_btn, {
@@ -3804,6 +3891,302 @@ server <- function(input, output, session) {
   # server()) ; consomme le registre PUR verbatim — machine à états pure,
   # effets session par seams à défauts de production (en-tête mod_tour.R).
   mod_tour_server("tour")
+
+  # ── v1.4 P2.3 : Guided Analysis Tree (modal fill-safe) ───────────────────
+  mod_biostat_tree_server("biostat_guided", global_data)
+
+  observeEvent(input$open_guided_tree_btn, {
+    has_sc <- !is.null(global_data$sc_obj)
+    has_sp <- !is.null(global_data$spatial_obj)
+    has_bk <- !is.null(global_data$bulk_obj)
+    has_rf <- !is.null(global_data$spatial_reference)
+    atlas <- ts_guided_analysis_atlas(
+      has_sc = has_sc, has_spatial = has_sp, has_bulk = has_bk, has_ref = has_rf
+    )
+    status_pill <- function(lbl, ok) {
+      tags$span(
+        class = paste("badge rounded-pill", if (ok) "text-bg-success" else "text-bg-secondary"),
+        paste0(lbl, ": ", if (ok) .tr("Actif") else .tr("Non chargé"))
+      )
+    }
+    cards <- lapply(atlas, function(item) {
+      dest_tab <- if (isTRUE(item$ready)) item$target_tab else item$import_tab
+      btn_lbl <- if (isTRUE(item$ready)) .tr("Ouvrir →") else .tr("Importer →")
+      btn_cls <- if (isTRUE(item$ready)) "btn btn-sm btn-primary" else "btn btn-sm btn-outline-secondary"
+      badge_el <- if (isTRUE(item$ready)) {
+        tags$span(class = "badge text-bg-success", .tr("Prêt"))
+      } else {
+        tags$span(class = "badge text-bg-light border text-muted", .tr(item$req_label_key))
+      }
+      div(
+        class = "card border shadow-sm",
+        div(
+          class = "card-body p-3 d-flex flex-column justify-content-between gap-2",
+          div(
+            div(class = "d-flex justify-content-between align-items-start gap-2 mb-1",
+                tags$span(class = "badge text-bg-info-subtle text-dark", item$domain),
+                badge_el),
+            h6(class = "fw-bold mb-1", .tr(item$title_key)),
+            p(class = "small text-muted mb-0", .tr(item$desc_key))
+          ),
+          div(
+            class = "d-flex justify-content-end",
+            tags$button(
+              type = "button",
+              class = btn_cls,
+              onclick = sprintf("if(window.Shiny){Shiny.setInputValue('guided_jump_tab', %s, {priority:'event'});}",
+                                jsonlite::toJSON(dest_tab, auto_unbox = TRUE)),
+              btn_lbl
+            )
+          )
+        )
+      )
+    })
+    showModal(modalDialog(
+      title = .tr("🧭 Guide d'analyse & Arbre de décision"),
+      size = "xl",
+      easyClose = TRUE,
+      footer = modalButton(.tr("Fermer")),
+      bslib::navset_card_pill(
+        id = "guided_tree_tabs",
+        bslib::nav_panel(
+          title = .tr("Quelle analyse pour mes données ?"),
+          div(
+            class = "p-2",
+            div(
+              class = "d-flex flex-wrap gap-2 mb-3 pb-2 border-bottom",
+              status_pill("Single-Cell", has_sc),
+              status_pill("Spatial", has_sp),
+              status_pill("Bulk RNA", has_bk),
+              status_pill(.tr("Réf SC partagée"), has_rf)
+            ),
+            div(
+              class = "d-grid gap-3",
+              style = "grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));",
+              cards
+            )
+          )
+        ),
+        bslib::nav_panel(
+          title = .tr("Assistant biostatistique (M3)"),
+          div(class = "p-2", mod_biostat_tree_ui("biostat_guided"))
+        )
+      )
+    ))
+  })
+
+  observeEvent(input$guided_jump_tab, {
+    tab <- as.character(input$guided_jump_tab %||% "")
+    req(nzchar(tab))
+    removeModal()
+    if (identical(tab, "modal_concordance")) {
+      .open_concordance_modal()
+    } else {
+      bslib::nav_select("main_nav", tab, session = session)
+    }
+  })
+
+  # ── v1.4 P3.1 & P3.2 : Cross-Omics Concordance View + 1-Click Publication Bundle ──
+  .conc_palette_info <- reactive({
+    pal <- global_data$global_palette %||% input$global_palette_select %||% "default"
+    cols <- if (identical(pal, "manual")) {
+      pip_manual_colors_rv()
+    } else if (exists("sc_discrete_colors", mode = "function")) {
+      sc_discrete_colors(seq_len(8L), palette = pal)
+    } else {
+      c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#999999")
+    }
+    list(name = as.character(pal)[1L], colors = as.character(cols))
+  })
+
+  .conc_candidate_genes <- function() {
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    cand <- pad$genes %||% character(0)
+    if (!is.null(global_data$sc_obj)) {
+      sc_g <- tryCatch(utils::head(rownames(global_data$sc_obj), 20L), error = function(e) character(0))
+      cand <- c(cand, sc_g)
+    }
+    if (is.list(global_data$spatial_obj)) {
+      sp_o <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
+      sp_g <- tryCatch(utils::head(rownames(sp_o), 20L), error = function(e) character(0))
+      cand <- c(cand, sp_g)
+    }
+    ts_scratchpad_normalize_genes(cand)
+  }
+
+  .open_concordance_modal <- function() {
+    cand <- .conc_candidate_genes()
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    default_gene <- if (length(cand) > 0L) cand[1L] else ""
+    pal_info <- isolate(.conc_palette_info())
+    showModal(modalDialog(
+      title = div(
+        class = "d-flex flex-wrap justify-content-between align-items-center gap-2 w-100",
+        span(.tr("🔬 Vue Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)")),
+        div(
+          class = "d-flex align-items-center gap-2",
+          tags$span(class = "badge text-bg-light border",
+                    sprintf("%s: %s", .tr("Palette active"), pal_info$name)),
+          downloadButton("conc_pub_bundle_dl", .tr("📦 Bundle Publication 1-clic (.zip)"),
+                         class = "btn-success btn-sm")
+        )
+      ),
+      size = "xl",
+      easyClose = TRUE,
+      footer = modalButton(.tr("Fermer")),
+      div(
+        class = "p-1",
+        tags$style(shiny::HTML(
+          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img { max-width: 100% !important; height: auto !important; display: block; }"
+        )),
+        div(
+          class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
+          div(
+            class = "col-md-3",
+            radioButtons(
+              "conc_mode", .tr("Mode de comparaison"),
+              choices = stats::setNames(c("gene", "signature"),
+                                        c(.tr("Gène unique"), .tr("Signature du Panier"))),
+              selected = if (length(pad$genes %||% character(0)) >= 2L) "gene" else "gene",
+              inline = TRUE
+            )
+          ),
+          div(
+            class = "col-md-5",
+            selectizeInput(
+              "conc_feature_select", .tr("Gène cible (ou signature)"),
+              choices = cand, selected = default_gene,
+              options = list(create = TRUE, placeholder = .tr("Saisir un symbole de gène..."))
+            )
+          ),
+          div(
+            class = "col-md-4",
+            uiOutput("conc_metrics_strip")
+          )
+        ),
+        bslib::layout_columns(
+          col_widths = c(4, 4, 4),
+          div(class = "card border shadow-sm p-2", plotOutput("conc_plot_sc", height = "340px")),
+          div(class = "card border shadow-sm p-2", plotOutput("conc_plot_spatial", height = "340px")),
+          div(class = "card border shadow-sm p-2", plotOutput("conc_plot_bulk", height = "340px"))
+        )
+      )
+    ))
+  }
+
+  observeEvent(input$open_concordance_btn, {
+    .open_concordance_modal()
+  })
+
+  conc_active_query <- reactive({
+    mode <- input$conc_mode %||% "gene"
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    if (identical(mode, "signature")) {
+      g <- pad$genes %||% character(0)
+      if (length(g) == 0L) g <- ts_scratchpad_normalize_genes(input$conc_feature_select %||% character(0))
+      lbl <- if (length(pad$signatures %||% character(0)) > 0L) {
+        pad$signatures[1L]
+      } else {
+        sprintf("Study Cart (%d genes)", length(g))
+      }
+      list(label = lbl, genes = g)
+    } else {
+      sel <- trimws(as.character(input$conc_feature_select %||% ""))
+      if (!nzchar(sel)) {
+        cand <- .conc_candidate_genes()
+        sel <- if (length(cand) > 0L) cand[1L] else ""
+      }
+      list(label = if (nzchar(sel)) sel else "Feature", genes = if (nzchar(sel)) sel else character(0))
+    }
+  })
+
+  conc_data_bundle <- reactive({
+    q <- conc_active_query()
+    bulk_de <- .resolve_bulk_de_df()
+    bulk_surv <- if (is.list(global_data$bulk_obj)) global_data$bulk_obj$survival else NULL
+    list(
+      label = q$label,
+      genes = q$genes,
+      sc = ts_concordance_sc_data(global_data$sc_obj, q$genes),
+      spatial = ts_concordance_spatial_data(global_data$spatial_obj, q$genes),
+      bulk = ts_concordance_bulk_data(bulk_de, bulk_surv, q$genes)
+    )
+  })
+
+  output$conc_metrics_strip <- renderUI({
+    global_data$language
+    d <- conc_data_bundle()
+    sc_txt <- if (nrow(d$sc) > 0L) sprintf("SC max %.2f", max(d$sc$mean_expr, na.rm = TRUE)) else "SC —"
+    sp_txt <- if (nrow(d$spatial) > 0L) {
+      sprintf("Spatial %.2f (%.0f%%+)", attr(d$spatial, "mean_expr") %||% 0, attr(d$spatial, "pct_pos") %||% 0)
+    } else "Spatial —"
+    bk_lfc <- if (nrow(d$bulk) > 0L && any(!is.na(d$bulk$log2fc))) {
+      sprintf("Bulk log2FC %.2f", stats::na.omit(d$bulk$log2fc)[1L])
+    } else if (nrow(d$bulk) > 0L && any(!is.na(d$bulk$cox_hr))) {
+      sprintf("Bulk HR %.2f", stats::na.omit(d$bulk$cox_hr)[1L])
+    } else "Bulk —"
+    div(
+      class = "d-flex flex-wrap gap-1 justify-content-end",
+      tags$span(class = "badge text-bg-primary-subtle text-dark border", sc_txt),
+      tags$span(class = "badge text-bg-success-subtle text-dark border", sp_txt),
+      tags$span(class = "badge text-bg-warning-subtle text-dark border", bk_lfc)
+    )
+  })
+
+  output$conc_plot_sc <- renderPlot({
+    d <- conc_data_bundle()
+    pal <- .conc_palette_info()
+    ts_concordance_plot_sc(d$sc, d$label, pal$colors)
+  })
+
+  output$conc_plot_spatial <- renderPlot({
+    d <- conc_data_bundle()
+    pal <- .conc_palette_info()
+    ts_concordance_plot_spatial(d$spatial, d$label, pal$colors)
+  })
+
+  output$conc_plot_bulk <- renderPlot({
+    d <- conc_data_bundle()
+    pal <- .conc_palette_info()
+    ts_concordance_plot_bulk(d$bulk, d$label, pal$colors)
+  })
+
+  output$conc_pub_bundle_dl <- downloadHandler(
+    filename = function() {
+      lbl <- gsub("[^A-Za-z0-9_-]+", "_", isolate(conc_active_query()$label %||% "study"))
+      sprintf("biomentat_publication_bundle_%s_%s.zip", lbl, format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      d <- isolate(conc_data_bundle())
+      pal <- isolate(.conc_palette_info())
+      tmp_dir <- tempfile("biomentat_pub_bundle_")
+      on.exit(unlink(tmp_dir, recursive = TRUE, force = TRUE), add = TRUE)
+      ts_build_publication_bundle(
+        bundle_dir = tmp_dir,
+        feature_label = d$label,
+        genes = d$genes,
+        sc_df = d$sc,
+        sp_df = d$spatial,
+        bulk_df = d$bulk,
+        palette_name = pal$name,
+        palette_colors = pal$colors,
+        provenance = list(
+          has_sc = !is.null(global_data$sc_obj),
+          has_spatial = !is.null(global_data$spatial_obj),
+          has_bulk = !is.null(global_data$bulk_obj)
+        )
+      )
+      files_to_zip <- list.files(tmp_dir, full.names = TRUE)
+      if (requireNamespace("zip", quietly = TRUE)) {
+        zip::zipr(zipfile = file, files = files_to_zip)
+      } else {
+        old_wd <- getwd()
+        on.exit(setwd(old_wd), add = TRUE)
+        setwd(tmp_dir)
+        utils::zip(zipfile = file, files = list.files(".", recursive = TRUE))
+      }
+    }
+  )
 
   # W8.2b: Opt-in Bio AI Assistant (mounted only when enabled by parameter).
   if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||

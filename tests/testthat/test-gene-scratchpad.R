@@ -69,3 +69,137 @@ test_that("app.R wires gene_scratchpad.R, dock pill, and session state", {
   expect_true(grepl('global_scratchpad_pip', app_txt, fixed = TRUE))
   expect_true(grepl('gene_scratchpad = ts_scratchpad_new()', app_txt, fixed = TRUE))
 })
+
+test_that("P2.1 Study Cart manages clusters, signatures, ROIs, concordance, and shared UI", {
+  pad <- ts_scratchpad_new(c("CD4", "TP53"), source = "manual")
+  pad <- ts_cart_add_item(pad, "clusters", c("Cluster_0", "Cluster_1"))
+  pad <- ts_cart_add_item(pad, "signatures", "BulkDE_A_vs_B")
+  pad <- ts_cart_add_item(pad, "rois", c("ROI_Tumor", "ROI_Stroma"))
+  expect_identical(ts_cart_total_count(pad), 7L)
+
+  pad <- ts_cart_remove_item(pad, "rois", "ROI_Stroma")
+  expect_identical(pad$rois, "ROI_Tumor")
+  expect_identical(ts_cart_total_count(pad), 6L)
+
+  bulk_df <- data.frame(
+    gene = c("CD4", "TP53"),
+    log2FoldChange = c(1.85, -0.72),
+    stringsAsFactors = FALSE
+  )
+  conc <- ts_cart_concordance_summary(pad$genes, bulk_de = bulk_df)
+  expect_identical(nrow(conc), 2L)
+  expect_equal(conc$bulk_log2fc, c(1.85, -0.72))
+
+  ui_html <- as.character(ts_study_cart_render_body(pad, concordance_df = conc))
+  expect_true(grepl("Cluster_0", ui_html, fixed = TRUE))
+  expect_true(grepl("BulkDE_A_vs_B", ui_html, fixed = TRUE))
+  expect_true(grepl("ROI_Tumor", ui_html, fixed = TRUE))
+  expect_true(grepl("cart_project_target", ui_html, fixed = TRUE))
+  expect_true(grepl("1.85", ui_html, fixed = TRUE))
+})
+
+test_that("P2.3 Guided Analysis Atlas reflects loaded datasets", {
+  atlas_empty <- ts_guided_analysis_atlas()
+  expect_true(length(atlas_empty) >= 5L)
+  expect_false(any(vapply(atlas_empty, function(x) isTRUE(x$ready), logical(1))))
+
+  atlas_sc_sp <- ts_guided_analysis_atlas(has_sc = TRUE, has_spatial = TRUE, has_bulk = FALSE)
+  ready_ids <- vapply(Filter(function(x) isTRUE(x$ready), atlas_sc_sp), `[[`, character(1), "id")
+  expect_true("sc_explore" %in% ready_ids)
+  expect_true("spatial_lr" %in% ready_ids)
+  expect_true("spatial_deconv" %in% ready_ids)
+  expect_true("cross_concordance" %in% ready_ids)
+  expect_false("bulk_de" %in% ready_ids)
+})
+
+test_that("P3.1 Cross-Omics Concordance helpers compute SC, Spatial & Bulk summaries and plots", {
+  # Synthetic Bulk DE + Cox survival
+  bulk_de <- data.frame(
+    gene = c("CD3D", "MS4A1"),
+    log2FoldChange = c(1.65, -0.84),
+    padj = c(0.001, 0.04),
+    stringsAsFactors = FALSE
+  )
+  bulk_surv <- list(cox = list(table = data.frame(
+    feature = c("CD3D", "MS4A1"),
+    hr = c(0.72, 1.45),
+    ci_low = c(0.55, 1.05),
+    ci_high = c(0.94, 2.01),
+    p = c(0.015, 0.024),
+    stringsAsFactors = FALSE
+  )))
+  b_df <- ts_concordance_bulk_data(bulk_de, bulk_surv, c("cd3d", "MS4A1"))
+  expect_identical(nrow(b_df), 2L)
+  expect_equal(b_df$log2fc, c(1.65, -0.84))
+  expect_equal(b_df$cox_hr, c(0.72, 1.45))
+
+  # Synthetic SC & Spatial data.frames for plot builders
+  sc_df <- data.frame(
+    cluster = c("T_cells", "B_cells"),
+    mean_expr = c(2.4, 0.15),
+    pct_expr = c(85.0, 12.0),
+    n_cells = c(120L, 80L),
+    stringsAsFactors = FALSE
+  )
+  sp_df <- data.frame(
+    spot = paste0("S", 1:6),
+    x = c(1, 2, 3, 1, 2, 3),
+    y = c(1, 1, 1, 2, 2, 2),
+    expr = c(0, 1.2, 2.5, 0.4, 1.8, 0.1),
+    region = rep("Cortex", 6),
+    stringsAsFactors = FALSE
+  )
+  pal <- c("#0072B2", "#E69F00", "#009E73", "#CC79A7")
+  p_sc <- ts_concordance_plot_sc(sc_df, "CD3D", pal)
+  p_sp <- ts_concordance_plot_spatial(sp_df, "CD3D", pal)
+  p_bk <- ts_concordance_plot_bulk(b_df, "CD3D", pal)
+  expect_s3_class(p_sc, "ggplot")
+  expect_s3_class(p_sp, "ggplot")
+  expect_s3_class(p_bk, "ggplot")
+
+  # Empty-state fallback never errors
+  expect_s3_class(ts_concordance_plot_sc(NULL, "NONE", pal), "ggplot")
+  expect_s3_class(ts_concordance_plot_spatial(NULL, "NONE", pal), "ggplot")
+  expect_s3_class(ts_concordance_plot_bulk(NULL, "NONE", pal), "ggplot")
+})
+
+test_that("P3.2 1-Click Publication Bundle exports offline HTML, vector SVG/PDF, R script & provenance", {
+  tmp_dir <- tempfile("pub_bundle_test_")
+  on.exit(unlink(tmp_dir, recursive = TRUE, force = TRUE), add = TRUE)
+  sc_df <- data.frame(cluster = c("C0", "C1"), mean_expr = c(1.8, 0.3), pct_expr = c(75, 20), n_cells = c(50L, 40L))
+  sp_df <- data.frame(spot = c("S1", "S2", "S3"), x = c(1, 2, 3), y = c(1, 2, 1), expr = c(0.5, 1.9, 0.1), region = "R1")
+  bk_df <- data.frame(gene = "CD3D", log2fc = 1.42, padj = 0.002, cox_hr = 0.78, cox_ci_low = 0.6, cox_ci_high = 0.99, cox_p = 0.04)
+
+  res <- ts_build_publication_bundle(
+    bundle_dir = tmp_dir,
+    feature_label = "CD3D",
+    genes = c("CD3D"),
+    sc_df = sc_df,
+    sp_df = sp_df,
+    bulk_df = bk_df,
+    palette_name = "okabe_ito",
+    palette_colors = c("#0072B2", "#E69F00", "#009E73", "#CC79A7"),
+    provenance = list(has_sc = TRUE, has_spatial = TRUE, has_bulk = TRUE)
+  )
+  expect_true(file.exists(res$html_path))
+  expect_true(file.exists(res$script_path))
+  expect_true(file.exists(res$provenance_path))
+  expect_true(file.exists(file.path(tmp_dir, "figures", "panel_sc.pdf")))
+  expect_true(file.exists(file.path(tmp_dir, "figures", "panel_spatial.pdf")))
+  expect_true(file.exists(file.path(tmp_dir, "figures", "panel_bulk.pdf")))
+  expect_true(file.exists(file.path(tmp_dir, "tables", "concordance_sc.csv")))
+
+  html_txt <- paste(readLines(res$html_path, warn = FALSE), collapse = "\n")
+  expect_true(grepl("Biomentat v1.4", html_txt, fixed = TRUE))
+  expect_true(grepl("data:image/png;base64,", html_txt, fixed = TRUE))
+  expect_true(grepl("okabe_ito", html_txt, fixed = TRUE))
+
+  r_txt <- paste(readLines(res$script_path, warn = FALSE), collapse = "\n")
+  expect_true(grepl("ts_concordance_plot_sc", r_txt, fixed = TRUE))
+  expect_true(grepl("CD3D", r_txt, fixed = TRUE))
+
+  prov <- jsonlite::fromJSON(res$provenance_path)
+  expect_identical(prov$feature_label, "CD3D")
+  expect_identical(prov$palette_name, "okabe_ito")
+  expect_identical(as.integer(prov$n_sc_clusters), 2L)
+})

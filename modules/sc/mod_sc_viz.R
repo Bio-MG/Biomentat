@@ -303,13 +303,14 @@ mod_sc_viz_output_ui <- function(id) {
             uiOutput(ns("export_fidelity_note")),
             downloadButton(ns("export_plot"), i18n$t("Exporter"))
           ),
-          # Pastille tiroir état (CCC_NAV_DRAWER clôture C6, 2026-11-12) :
+          # P2.1 : Cross-Omics Study Cart drawer (recycled from Navigation & filtres)
           tags$button(type = "button",
-                      class = "btn btn-sm btn-outline-secondary flex-shrink-0",
+                      class = "btn btn-sm btn-outline-primary flex-shrink-0 d-inline-flex align-items-center gap-1",
                       `data-bs-toggle` = "offcanvas",
                       `data-bs-target` = paste0("#", ns("viz_drawer")),
                       `aria-controls` = ns("viz_drawer"),
-                      icon("list-ul"), " ", i18n$t("Navigation & filtres"))
+                      icon("cart-shopping"), " ", i18n$t("Panier d'étude"),
+                      tags$span(class = "badge rounded-pill text-bg-primary ts-study-cart-badge ms-1", "0"))
         )
       )
     ),
@@ -340,16 +341,21 @@ mod_sc_viz_output_ui <- function(id) {
       `aria-labelledby` = ns("viz_drawer_title"),
       tags$div(class = "offcanvas-header",
                h5(id = ns("viz_drawer_title"), class = "offcanvas-title",
-                  icon("list-ul"), " ", i18n$t("Navigation Viz")),
+                  icon("dna"), " ", i18n$t("Panier d'étude Cross-Omics")),
                # .tr_plain (strip span) — JAMAIS de $t() brut en contexte
                # attribut (BUG A11Y « Fermer », motif bc9c09a) :
                tags$button(type = "button", class = "btn-close",
                            `data-bs-dismiss` = "offcanvas",
                            `aria-label` = .tr_plain("Fermer"))),
       tags$div(class = "offcanvas-body",
-        h6(i18n$t("État de la vue")),
-        div(class = "small text-muted", `aria-live` = "polite",
-            uiOutput(ns("viz_drawer_summary")))
+        uiOutput(ns("viz_drawer_cart_ui")),
+        tags$details(
+          class = "mt-3 border-top pt-2",
+          tags$summary(class = "small fw-semibold text-muted", style = "cursor:pointer;",
+                       i18n$t("État de la vue")),
+          div(class = "small text-muted mt-1", `aria-live` = "polite",
+              uiOutput(ns("viz_drawer_summary")))
+        )
       )
     )
   )
@@ -1460,6 +1466,39 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       showNotification(sprintf(.tr("🧬 %d gène(s) chargé(s) depuis le Panier."), length(matched)),
                        type = "message", duration = 3)
     })
+
+    output$viz_drawer_cart_ui <- renderUI({
+      global_data$language
+      pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+      conc <- ts_cart_concordance_summary(
+        pad$genes %||% character(0),
+        sc_obj = global_data$sc_obj,
+        spatial_obj = global_data$spatial_obj,
+        bulk_de = global_data$bulk_de_results %||%
+          (if (is.list(global_data$bulk_obj)) global_data$bulk_obj$de_results else NULL),
+        max_genes = 6L
+      )
+      ts_study_cart_render_body(pad, concordance_df = conc, tr_fn = .tr)
+    })
+
+    observeEvent(global_data$cart_project_req, {
+      req_obj <- global_data$cart_project_req
+      req(is.list(req_obj), identical(req_obj$target, "sc_viz"), global_data$sc_obj)
+      obj <- global_data$sc_obj
+      var_features <- tryCatch(VariableFeatures(obj), error = function(e) character(0))
+      gene_choices <- c(var_features, setdiff(rownames(obj), var_features))
+      matched <- ts_scratchpad_intersect(req_obj$genes %||% character(0), rownames(obj),
+                                         case_insensitive = TRUE, limit = 10L)
+      if (length(matched) == 0L) {
+        showNotification(.tr("Aucun gène du Panier trouvé dans cet objet Single-Cell."), type = "warning", duration = 4)
+        return()
+      }
+      updateSelectizeInput(session, "feat_sel", choices = gene_choices, selected = matched, server = TRUE)
+      target_viz <- if (length(matched) == 1L) "feature" else "dot"
+      updateSelectInput(session, "viz_type", selected = target_viz)
+      showNotification(sprintf(.tr("🧬 %d gène(s) projeté(s) sur Single-Cell (%s)."), length(matched), target_viz),
+                       type = "message", duration = 3)
+    }, ignoreInit = TRUE)
 
     observeEvent(input$send_to_scratchpad, {
       sel <- input$feat_sel %||% character(0)

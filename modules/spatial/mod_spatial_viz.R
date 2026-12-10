@@ -1466,6 +1466,22 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "color_by", selected = "gene")
     }, ignoreInit = TRUE)
 
+    observeEvent(global_data$cart_project_req, {
+      req_obj <- global_data$cart_project_req
+      req(is.list(req_obj), identical(req_obj$target, "spatial_viz"), global_data$spatial_obj$sketch)
+      all_genes <- rownames(global_data$spatial_obj$sketch)
+      matched <- ts_scratchpad_intersect(req_obj$genes %||% character(0), all_genes,
+                                         case_insensitive = TRUE, limit = 10L)
+      if (length(matched) == 0L) {
+        showNotification(.tr("Aucun gène du Panier trouvé dans cet objet Spatial."), type = "warning", duration = 4)
+        return()
+      }
+      updateSelectizeInput(session, "gene", choices = all_genes, selected = matched[1L], server = TRUE)
+      updateSelectInput(session, "color_by", selected = "gene")
+      showNotification(sprintf(.tr("🧬 Gène '%s' projeté sur la carte Spatiale."), matched[1L]),
+                       type = "message", duration = 3)
+    }, ignoreInit = TRUE)
+
     observeEvent(input$send_gene_to_scratchpad, {
       g <- trimws(input$gene %||% "")
       if (!nzchar(g)) {

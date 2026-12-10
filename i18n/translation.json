@@ -16188,6 +16188,278 @@
     {
       "fr": "Top 20 paires ligand-récepteur colorées selon le verdict Hotspot / Coldspot / NS.",
       "en": "Top 20 ligand-receptor pairs colored by Hotspot / Coldspot / NS verdict."
+    },
+    {
+      "fr": "🧬 Panier d'étude",
+      "en": "🧬 Study Cart"
+    },
+    {
+      "fr": "🧬 Panier d'étude Cross-Omics",
+      "en": "🧬 Cross-Omics Study Cart"
+    },
+    {
+      "fr": "Panier d'étude",
+      "en": "Study Cart"
+    },
+    {
+      "fr": "Panier d'étude Cross-Omics",
+      "en": "Cross-Omics Study Cart"
+    },
+    {
+      "fr": "+ Clusters SC",
+      "en": "+ SC Clusters"
+    },
+    {
+      "fr": "+ ROIs Spatial",
+      "en": "+ Spatial ROIs"
+    },
+    {
+      "fr": "+ Signature DE",
+      "en": "+ DE Signature"
+    },
+    {
+      "fr": "%d élément(s) dans le Panier d'étude%s",
+      "en": "%d item(s) in Study Cart%s"
+    },
+    {
+      "fr": "Clusters SC",
+      "en": "SC Clusters"
+    },
+    {
+      "fr": "Signatures DE",
+      "en": "DE Signatures"
+    },
+    {
+      "fr": "ROIs Spatiales",
+      "en": "Spatial ROIs"
+    },
+    {
+      "fr": "Aperçu concordance Cross-Omics",
+      "en": "Cross-Omics concordance preview"
+    },
+    {
+      "fr": "Projeter en 1 clic",
+      "en": "1-Click Project"
+    },
+    {
+      "fr": "SC UMAP / DotPlot",
+      "en": "SC UMAP / DotPlot"
+    },
+    {
+      "fr": "Carte Spatiale / L-R",
+      "en": "Spatial Map / L-R"
+    },
+    {
+      "fr": "Bulk Volcano / Survie",
+      "en": "Bulk Volcano / Survival"
+    },
+    {
+      "fr": "Pathways (ORA/GSEA)",
+      "en": "Pathways (ORA/GSEA)"
+    },
+    {
+      "fr": "Aucun cluster SC détecté.",
+      "en": "No SC cluster detected."
+    },
+    {
+      "fr": "📌 %d cluster(s) SC épinglé(s).",
+      "en": "📌 Pinned %d SC cluster(s)."
+    },
+    {
+      "fr": "Aucun objet Spatial chargé.",
+      "en": "No Spatial object loaded."
+    },
+    {
+      "fr": "📌 %d ROI(s) spatiale(s) épinglée(s).",
+      "en": "📌 Pinned %d spatial ROI(s)."
+    },
+    {
+      "fr": "Aucune signature Bulk DE active.",
+      "en": "No active Bulk DE signature."
+    },
+    {
+      "fr": "📌 Signature '%s' épinglée.",
+      "en": "📌 Pinned signature '%s'."
+    },
+    {
+      "fr": "🧬 %d gène(s) du Panier prêts dans l'onglet Bulk RNA.",
+      "en": "🧬 %d Cart gene(s) ready in Bulk RNA tab."
+    },
+    {
+      "fr": "🧬 %d gène(s) prêts pour l'enrichissement Pathways (ORA/GSEA).",
+      "en": "🧬 %d gene(s) ready for Pathways (ORA/GSEA) enrichment."
+    },
+    {
+      "fr": "🧬 %d gène(s) projeté(s) sur Single-Cell (%s).",
+      "en": "🧬 Projected %d gene(s) to Single-Cell (%s)."
+    },
+    {
+      "fr": "Aucun gène du Panier trouvé dans cet objet Spatial.",
+      "en": "No Cart gene found in this Spatial object."
+    },
+    {
+      "fr": "🧬 Gène '%s' projeté sur la carte Spatiale.",
+      "en": "🧬 Projected gene '%s' to Spatial map."
+    },
+    {
+      "fr": "Base L-R (espèce)",
+      "en": "L-R Database (species)"
+    },
+    {
+      "fr": "Avancé / CSV personnalisé",
+      "en": "Advanced / Custom CSV"
+    },
+    {
+      "fr": "Base canonique intégrée",
+      "en": "Built-in canonical DB"
+    },
+    {
+      "fr": "🧭 Guide d'analyse",
+      "en": "🧭 Guided Analysis Tree"
+    },
+    {
+      "fr": "🧭 Guide d'analyse & Arbre de décision",
+      "en": "🧭 Guided Analysis & Decision Tree"
+    },
+    {
+      "fr": "Quelle analyse pour mes données ?",
+      "en": "What analysis fits my data?"
+    },
+    {
+      "fr": "Assistant biostatistique (M3)",
+      "en": "Biostatistical Decision Assistant (M3)"
+    },
+    {
+      "fr": "Non chargé",
+      "en": "Not loaded"
+    },
+    {
+      "fr": "Ouvrir →",
+      "en": "Open →"
+    },
+    {
+      "fr": "Importer →",
+      "en": "Import →"
+    },
+    {
+      "fr": "Prêt",
+      "en": "Ready"
+    },
+    {
+      "fr": "Réf SC partagée",
+      "en": "Shared SC Ref"
+    },
+    {
+      "fr": "Exploration SC & 16 modes de visualisation",
+      "en": "SC Exploration & 16 Visualization Modes"
+    },
+    {
+      "fr": "UMAP/t-SNE, FeaturePlot, DotPlot, Violons, Densité 2D, 3D WebGL2 & Marqueurs.",
+      "en": "UMAP/t-SNE, FeaturePlot, DotPlot, Violin, 2D Density, 3D WebGL2 & Markers."
+    },
+    {
+      "fr": "Requiert : Single-Cell",
+      "en": "Requires: Single-Cell"
+    },
+    {
+      "fr": "Abondance différentielle & Pseudobulk",
+      "en": "Differential Abundance & Pseudobulk"
+    },
+    {
+      "fr": "Audit de design, Milo, scCODA et Pseudobulk DESeq2/edgeR sans pseudo-réplication.",
+      "en": "Design audit, Milo, scCODA, and DESeq2/edgeR Pseudobulk without pseudo-replication."
+    },
+    {
+      "fr": "Cartographie spatiale, Rideau Split A/B & Hotspots",
+      "en": "Spatial Mapping, Split Curtain A/B & Hotspots"
+    },
+    {
+      "fr": "Expression tissulaire, Getis-Ord Gi*, SVGs et segmentation BANKSY/Niches.",
+      "en": "Tissue expression, Getis-Ord Gi*, SVGs, and BANKSY/Niche segmentation."
+    },
+    {
+      "fr": "Requiert : Spatial",
+      "en": "Requires: Spatial"
+    },
+    {
+      "fr": "Communication spatiale Ligand-Récepteur (6b)",
+      "en": "Spatial Ligand-Receptor Communication (6b)"
+    },
+    {
+      "fr": "Co-occurrence k-NN avec base CellChatDB / canonique auto-chargée et permutations.",
+      "en": "k-NN co-occurrence with auto-loaded CellChatDB / canonical DB and permutations."
+    },
+    {
+      "fr": "Déconvolution spatiale (RCTD / Label Transfer)",
+      "en": "Spatial Deconvolution (RCTD / Label Transfer)"
+    },
+    {
+      "fr": "Projette les types cellulaires de la référence SC partagée sur les spots spatiaux.",
+      "en": "Projects cell types from shared SC reference onto spatial spots."
+    },
+    {
+      "fr": "Requiert : Spatial + Réf SC",
+      "en": "Requires: Spatial + SC Ref"
+    },
+    {
+      "fr": "Analyse différentielle Bulk, WGCNA & Survie",
+      "en": "Bulk Differential Expression, WGCNA & Survival"
+    },
+    {
+      "fr": "DESeq2 / edgeR / limma-voom, Volcano, Heatmap, Cox Forest Plot & Time-ROC.",
+      "en": "DESeq2 / edgeR / limma-voom, Volcano, Heatmap, Cox Forest Plot & Time-ROC."
+    },
+    {
+      "fr": "Requiert : Bulk RNA",
+      "en": "Requires: Bulk RNA"
+    },
+    {
+      "fr": "Vue Concordance SC ↔ Spatial ↔ Bulk",
+      "en": "SC ↔ Spatial ↔ Bulk Concordance View"
+    },
+    {
+      "fr": "Compare un gène ou une signature sur les 3 modalités synchronisées + Bundle Publication 1-clic.",
+      "en": "Compare a gene or signature across all 3 synchronized modalities + 1-Click Publication Bundle."
+    },
+    {
+      "fr": "Requiert : 1+ modalité chargée",
+      "en": "Requires: 1+ loaded modality"
+    },
+    {
+      "fr": "🔬 Concordance Multi-Omics",
+      "en": "🔬 Cross-Omics Concordance"
+    },
+    {
+      "fr": "🔬 Vue Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)",
+      "en": "🔬 Cross-Omics Concordance View (SC ↔ Spatial ↔ Bulk)"
+    },
+    {
+      "fr": "📦 Bundle Publication 1-clic (.zip)",
+      "en": "📦 1-Click Publication Bundle (.zip)"
+    },
+    {
+      "fr": "Mode de comparaison",
+      "en": "Comparison mode"
+    },
+    {
+      "fr": "Gène unique",
+      "en": "Single gene"
+    },
+    {
+      "fr": "Signature du Panier",
+      "en": "Study Cart signature"
+    },
+    {
+      "fr": "Gène cible (ou signature)",
+      "en": "Target gene (or signature)"
+    },
+    {
+      "fr": "Saisir un symbole de gène...",
+      "en": "Enter a gene symbol..."
+    },
+    {
+      "fr": "paires",
+      "en": "pairs"
     }
   ]
 }
