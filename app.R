@@ -4183,7 +4183,7 @@ server <- function(input, output, session) {
         old_wd <- getwd()
         on.exit(setwd(old_wd), add = TRUE)
         setwd(tmp_dir)
-        utils::zip(zipfile = file, files = list.files(".", recursive = TRUE))
+        utils::zip(zipfile = file, files = list.files(path = ".", recursive = TRUE))
       }
     }
   )
