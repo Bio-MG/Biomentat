@@ -404,6 +404,7 @@ mod_import_sc_ui <- function(id) {
             uiOutput(ns("file_list_display")),
             # Roadmap 3.4 : sélection par fichier avant chargement.
             uiOutput(ns("file_select_ui")),
+            uiOutput(ns("h5ad_preview_multi_ui")),
             shinyjs::hidden(
               actionButton(ns("btn_cancel_import_b"), i18n$t("⛔ Annuler l'import"),
                            class = "btn-outline-danger w-100 mb-1")
@@ -420,7 +421,8 @@ mod_import_sc_ui <- function(id) {
             actionButton(ns("btn_load_single"), i18n$t("Charger"), class = "btn-warning w-100"),
             # .rda/.RData "Inspect & Select" — carte conditionnelle mutualisée
             # (contrat docs/contracts/RDATA_IMPORT_CONTRACT.md)
-            rdata_picker_ui(ns("rdata_picker_sc"))
+            rdata_picker_ui(ns("rdata_picker_sc")),
+            uiOutput(ns("h5ad_preview_ui"))
           ),
           # MD-4 (décision 5) : label optionnel + relation déclarée — un
           # import étiqueté enregistre une COPIE du jeu importé dans le
@@ -637,11 +639,111 @@ mod_import_sc_server <- function(id, global_data) {
       log_fn    = add_log
     )
 
+    # ── v1.5 H-14 : Aperçu instantané .h5ad (obs/var sans matrice X) ────────
+    h5ad_preview_rv <- reactiveVal(NULL)
+    h5ad_preview_multi_rv <- reactiveVal(NULL)
+
+    .render_h5ad_preview_card <- function(info) {
+      if (is.null(info)) return(NULL)
+      if (!isTRUE(info$ok)) {
+        return(div(class = "alert alert-warning py-1 px-2 mt-2 mb-2 small",
+                   paste0("⚠️ .h5ad : ", info$error %||% "")))
+      }
+      rows_ui <- if (is.data.frame(info$col_summary) && nrow(info$col_summary) > 0L) {
+        lapply(seq_len(nrow(info$col_summary)), function(i) {
+          r <- info$col_summary[i, , drop = FALSE]
+          tags$tr(
+            tags$td(class = "fw-semibold", r$column),
+            tags$td(tags$span(class = "badge text-bg-light border", r$type)),
+            tags$td(r$n_unique),
+            tags$td(class = "text-muted", r$preview)
+          )
+        })
+      } else NULL
+      div(
+        class = "card border-info mt-2 mb-2 shadow-sm",
+        div(
+          class = "card-header py-1 px-2 bg-info-subtle d-flex flex-wrap justify-content-between align-items-center gap-1",
+          tags$span(class = "small fw-bold", .tr("⚡ Aperçu instantané .h5ad (matrice X non chargée)")),
+          tags$span(class = "badge text-bg-light border", info$file_name)
+        ),
+        div(
+          class = "card-body p-2",
+          div(
+            class = "d-flex flex-wrap gap-1 mb-2",
+            tags$span(class = "badge text-bg-primary", sprintf("%s cells", format(info$n_cells, big.mark = " "))),
+            if (!is.na(info$n_genes)) {
+              tags$span(class = "badge text-bg-success", sprintf("%s genes", format(info$n_genes, big.mark = " ")))
+            },
+            tags$span(class = "badge text-bg-secondary", sprintf("%d obs cols", info$n_obs_cols)),
+            tags$span(class = "badge text-bg-light border", sprintf("%.2f MB", info$file_size_mb))
+          ),
+          if (!is.null(rows_ui)) {
+            div(
+              style = "max-height: 170px; overflow-y: auto;",
+              tags$div(class = "small fw-semibold mb-1", .tr("Métadonnées cellules (obs)")),
+              tags$table(
+                class = "table table-sm table-striped mb-0 small",
+                tags$thead(tags$tr(
+                  tags$th("Col"), tags$th("Type"), tags$th("Unique"), tags$th("Values")
+                )),
+                tags$tbody(rows_ui)
+              )
+            )
+          }
+        )
+      )
+    }
+
+    output$h5ad_preview_ui <- renderUI({
+      global_data$language
+      .render_h5ad_preview_card(h5ad_preview_rv())
+    })
+
+    output$h5ad_preview_multi_ui <- renderUI({
+      global_data$language
+      .render_h5ad_preview_card(h5ad_preview_multi_rv())
+    })
+
+    observeEvent(input$file_upload, {
+      files <- input$file_upload
+      if (is.null(files) || nrow(files) == 0L) {
+        h5ad_preview_multi_rv(NULL)
+        return()
+      }
+      idx <- which(grepl("\\.h5ad$", files$name %||% "", ignore.case = TRUE))[1L]
+      if (is.na(idx)) {
+        h5ad_preview_multi_rv(NULL)
+        return()
+      }
+      prev <- ts_h5ad_preview_metadata(files$datapath[idx], file_name = files$name[idx])
+      h5ad_preview_multi_rv(prev)
+      if (isTRUE(prev$ok)) {
+        add_log(sprintf("⚡ .h5ad %s : %d cellules × %s gènes (%d colonnes obs)",
+                        prev$file_name, prev$n_cells,
+                        ifelse(is.na(prev$n_genes), "?", as.character(prev$n_genes)),
+                        prev$n_obs_cols))
+      }
+    })
+
     # Dépôt d'un fichier .rda/.RData en Option C : contrôle d'intégrité puis
     # transfert au composant (aperçu + auto-import si objet unique compatible)
     observeEvent(input$single_file_upload, {
       f <- input$single_file_upload
       req(f)
+      if (grepl("\\.h5ad$", f$name %||% f$datapath, ignore.case = TRUE)) {
+        rdata_file_rv(NULL)
+        prev <- ts_h5ad_preview_metadata(f$datapath, file_name = f$name)
+        h5ad_preview_rv(prev)
+        if (isTRUE(prev$ok)) {
+          add_log(sprintf("⚡ .h5ad %s : %d cellules × %s gènes (%d colonnes obs)",
+                          prev$file_name, prev$n_cells,
+                          ifelse(is.na(prev$n_genes), "?", as.character(prev$n_genes)),
+                          prev$n_obs_cols))
+        }
+        return()
+      }
+      h5ad_preview_rv(NULL)
       if (!rdata_is_explorable_file(f$datapath)) {
         rdata_file_rv(NULL)
         return()

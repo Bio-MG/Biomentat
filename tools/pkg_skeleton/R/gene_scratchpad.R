@@ -1460,7 +1460,8 @@ ts_upset_plot_plotly <- function(upset_res, palette_colors = NULL, selected_comb
     plotly::layout(
       title = list(text = sprintf("%s (%d unique genes)", title, upset_res$total_unique %||% 0L)),
       margin = list(t = 48, b = 16, l = 110, r = 16)
-    )
+    ) |>
+    plotly::event_register("plotly_click")
 }
 
 #' Static ggplot2 + patchwork UpSet plot for Cross-Omics intersections (H-03)
@@ -1524,4 +1525,87 @@ ts_upset_plot_gg <- function(upset_res, palette_colors = NULL, title = "Cross-Om
                    panel.grid.major.x = ggplot2::element_blank())
 
   patchwork::wrap_plots(p_top, p_bot, ncol = 1L, heights = c(0.62, 0.38))
+}
+
+# ── v1.5 H-14 : Instant .h5ad Metadata Preview via anndataR::read_elem ────────
+
+#' Instant .h5ad metadata preview without loading the X expression matrix (H-14)
+#'
+#' @param path Path to an existing `.h5ad` file.
+#' @param file_name Optional original filename (used for `.h5ad` extension check on Shiny temp paths).
+#' @param max_cols Maximum number of `obs` columns to summarize (default 12L).
+#' @param max_levels Maximum number of categorical levels to show per column (default 8L).
+#' @return List with `ok`, `file_name`, `file_size_mb`, `n_cells`, `n_genes`, `n_obs_cols`,
+#'   `obs_cols`, `col_summary`, `head_obs`, `error`.
+ts_h5ad_preview_metadata <- function(path, file_name = NULL, max_cols = 12L, max_levels = 8L) {
+  disp_name <- file_name %||% if (is.character(path) && length(path) == 1L) basename(path) else ""
+  if (!is.character(path) || length(path) != 1L || !nzchar(path) || !file.exists(path)) {
+    return(list(ok = FALSE, file_name = disp_name, error = "Fichier .h5ad introuvable."))
+  }
+  if (!grepl("\\.h5ad$", disp_name, ignore.case = TRUE)) {
+    return(list(ok = FALSE, file_name = disp_name, error = "Extension .h5ad requise."))
+  }
+  if (!requireNamespace("anndataR", quietly = TRUE)) {
+    return(list(ok = FALSE, file_name = disp_name, error = "Package 'anndataR' non disponible."))
+  }
+
+  obs <- tryCatch(anndataR::read_elem(path, "obs"), error = function(e) e)
+  if (inherits(obs, "error") || !is.data.frame(obs)) {
+    msg <- if (inherits(obs, "error")) conditionMessage(obs) else "Objet 'obs' invalide."
+    return(list(ok = FALSE, file_name = disp_name, error = msg))
+  }
+  var <- tryCatch(anndataR::read_elem(path, "var"), error = function(e) NULL)
+  file_size_mb <- round(as.numeric(file.info(path)$size) / (1024^2), 2)
+
+  cols <- colnames(obs) %||% character(0)
+  cols_sub <- utils::head(cols, max_cols)
+  sum_rows <- lapply(cols_sub, function(cn) {
+    v <- obs[[cn]]
+    non_na <- v[!is.na(v)]
+    if (is.numeric(v)) {
+      tp <- "numeric"
+      nu <- length(unique(non_na))
+      prev <- if (length(non_na) > 0L) {
+        sprintf("%.2g .. %.2g", min(non_na), max(non_na))
+      } else "NA"
+    } else {
+      tp <- if (is.logical(v)) "logical" else "categorical"
+      vc <- as.character(non_na)
+      nu <- length(unique(vc))
+      if (length(vc) > 0L) {
+        tb <- sort(table(vc), decreasing = TRUE)
+        tb <- utils::head(tb, max_levels)
+        prev <- paste(sprintf("%s (%d)", names(tb), as.integer(tb)), collapse = ", ")
+      } else {
+        prev <- "NA"
+      }
+    }
+    data.frame(
+      column = cn,
+      type = tp,
+      n_unique = as.integer(nu),
+      preview = prev,
+      stringsAsFactors = FALSE
+    )
+  })
+  col_summary <- if (length(sum_rows) > 0L) {
+    do.call(rbind, sum_rows)
+  } else {
+    data.frame(column = character(0), type = character(0),
+               n_unique = integer(0), preview = character(0), stringsAsFactors = FALSE)
+  }
+
+  list(
+    ok = TRUE,
+    path = path,
+    file_name = disp_name,
+    file_size_mb = file_size_mb,
+    n_cells = as.integer(nrow(obs)),
+    n_genes = if (is.data.frame(var)) as.integer(nrow(var)) else NA_integer_,
+    n_obs_cols = as.integer(ncol(obs)),
+    obs_cols = cols,
+    col_summary = col_summary,
+    head_obs = utils::head(obs, 5L),
+    error = NULL
+  )
 }

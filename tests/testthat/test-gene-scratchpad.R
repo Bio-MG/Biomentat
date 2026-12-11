@@ -262,3 +262,36 @@ test_that("H-03 ts_upset_plot_plotly and ts_upset_plot_gg return valid plot obje
   p_gg_empty <- ts_upset_plot_gg(ts_upset_compute_intersections(list(A = "X")))
   expect_s3_class(p_gg_empty, "ggplot")
 })
+
+test_that("H-14 ts_h5ad_preview_metadata reads obs/var without loading X", {
+  skip_if_not_installed("anndataR")
+  tf <- tempfile(fileext = ".h5ad")
+  on.exit(unlink(tf), add = TRUE)
+  ad <- anndataR::AnnData(
+    X = Matrix::rsparsematrix(12L, 8L, 0.4),
+    obs = data.frame(
+      row.names = paste0("Cell_", seq_len(12L)),
+      cell_type = rep(c("T_cell", "B_cell"), 6L),
+      batch = rep(c("S1", "S2"), each = 6L),
+      score = seq_len(12L) * 0.5,
+      stringsAsFactors = FALSE
+    ),
+    var = data.frame(row.names = paste0("Gene_", seq_len(8L)), hvg = c(TRUE, TRUE, rep(FALSE, 6L)))
+  )
+  anndataR::write_h5ad(ad, tf)
+
+  res <- ts_h5ad_preview_metadata(tf, file_name = "pbmc_demo.h5ad")
+  expect_true(isTRUE(res$ok))
+  expect_identical(res$file_name, "pbmc_demo.h5ad")
+  expect_identical(res$n_cells, 12L)
+  expect_identical(res$n_genes, 8L)
+  expect_identical(res$n_obs_cols, 3L)
+  expect_true(all(c("cell_type", "batch", "score") %in% res$col_summary$column))
+  expect_identical(nrow(res$head_obs), 5L)
+
+  bad_ext <- ts_h5ad_preview_metadata(tf, file_name = "not_h5ad.rds")
+  expect_false(isTRUE(bad_ext$ok))
+
+  bad_path <- ts_h5ad_preview_metadata(file.path(tempdir(), "missing_file_xyz.h5ad"))
+  expect_false(isTRUE(bad_path$ok))
+})

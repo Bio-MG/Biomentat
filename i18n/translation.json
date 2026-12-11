@@ -16492,6 +16492,14 @@
     {
       "fr": "Au moins 2 ensembles omiques non vides sont requis pour calculer les intersections UpSet.",
       "en": "At least 2 non-empty omics gene sets are required to compute UpSet intersections."
+    },
+    {
+      "fr": "⚡ Aperçu instantané .h5ad (matrice X non chargée)",
+      "en": "⚡ Instant .h5ad preview (X matrix not loaded)"
+    },
+    {
+      "fr": "Métadonnées cellules (obs)",
+      "en": "Cell metadata (obs)"
     }
   ]
 }

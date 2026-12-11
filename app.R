@@ -777,8 +777,9 @@ ui_static <- page_navbar(
       actionButton("help_btn", i18n$t("📖 Guide / Aide"),
                    icon = icon("question-circle"),
                    class = "btn-info btn-sm w-100 mb-1"),
-      actionButton("open_guided_tree_btn", i18n$t("🧭 Guide d'analyse"),
-                   class = "btn-outline-primary btn-sm w-100 mb-1"),
+      # Hidden in v1.5 per operator request; server handler preserved for future doc-report evolution
+      # actionButton("open_guided_tree_btn", i18n$t("🧭 Guide d'analyse"),
+      #              class = "btn-outline-primary btn-sm w-100 mb-1"),
       actionButton("open_concordance_btn", i18n$t("🔬 Concordance Multi-Omics"),
                    class = "btn-outline-info btn-sm w-100 mb-1"),
       # N4 biomentat-tour (satellites slice S6, mission A)
@@ -3447,7 +3448,7 @@ server <- function(input, output, session) {
     } else if (identical(target, "concordance")) {
       .open_concordance_modal()
     }
-  })
+  }, ignoreInit = TRUE)
 
   observeEvent(input$pip_import_palette_btn, {
     mode <- input$pip_import_mode %||% "catalogue"
@@ -3979,7 +3980,7 @@ server <- function(input, output, session) {
     } else {
       bslib::nav_select("main_nav", tab, session = session)
     }
-  })
+  }, ignoreInit = TRUE)
 
   # ── v1.4 P3.1 & P3.2 : Cross-Omics Concordance View + 1-Click Publication Bundle ──
   .conc_palette_info <- reactive({
@@ -4103,7 +4104,7 @@ server <- function(input, output, session) {
 
   observeEvent(input$open_concordance_btn, {
     .open_concordance_modal()
-  })
+  }, ignoreInit = TRUE)
 
   conc_active_query <- reactive({
     mode <- input$conc_mode %||% "gene"
