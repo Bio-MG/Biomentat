@@ -324,7 +324,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
     wgcna_power_task <- if (!is.null(.wgcna_ext_task_cls) &&
                             requireNamespace("mirai", quietly = TRUE) &&
                             exists("ensure_app_daemons", mode = "function")) {
-      t <- .wgcna_ext_task_cls$new(function(vst_mat, n_top, deps = .wgcna_deps) {
+      t_power <- .wgcna_ext_task_cls$new(function(vst_mat, n_top, deps = .wgcna_deps) {
         ensure_app_daemons()
         m <- mirai::mirai(
           {
@@ -335,9 +335,9 @@ mod_bulk_wgcna_output_ui <- function(id) {
         )
         if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(wgcna_power_handle, m) else m
       })
-      tryCatch(bslib::bind_task_button(t, "run_wgcna_power"), error = function(e) NULL)
+      tryCatch(bslib::bind_task_button(t_power, "run_wgcna_power"), error = function(e) NULL)
       observe({
-        shinyjs::toggle("btn_cancel_wgcna_power", condition = identical(t$status(), "running"))
+        shinyjs::toggle("btn_cancel_wgcna_power", condition = identical(t_power$status(), "running"))
       })
       observeEvent(input$btn_cancel_wgcna_power, {
         if (exists("ts_async_handle_cancel", mode = "function")) ts_async_handle_cancel(wgcna_power_handle)
@@ -347,15 +347,15 @@ mod_bulk_wgcna_output_ui <- function(id) {
         }
         showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
       })
-      observeEvent(t$status(), {
-        st <- t$status()
+      observeEvent(t_power$status(), {
+        st <- t_power$status()
         if (identical(st, "success")) {
           if (exists("ts_async_handle_is_cancelled", mode = "function") &&
               isTRUE(ts_async_handle_is_cancelled(wgcna_power_handle))) {
             return()
           }
           tryCatch({
-            .apply_wgcna_power_result(t$result())
+            .apply_wgcna_power_result(t_power$result())
             if (isTRUE(wgcna_power_drive_active())) {
               wgcna_power_drive_active(FALSE)
               ts_drive_job_finish("bulk-wgcna-run_wgcna_power", status = "done")
@@ -370,7 +370,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
             }
           })
         } else if (identical(st, "error")) {
-          err <- tryCatch(t$result(), error = function(e) e)
+          err <- tryCatch(t_power$result(), error = function(e) e)
           showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(err)), type = "error", duration = 10)
           shared_rv$wgcna_power <- NULL
           if (isTRUE(wgcna_power_drive_active())) {
@@ -380,7 +380,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
           }
         }
       })
-      t
+      t_power
     } else {
       NULL
     }
@@ -390,7 +390,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
     wgcna_modules_task <- if (!is.null(.wgcna_ext_task_cls) &&
                               requireNamespace("mirai", quietly = TRUE) &&
                               exists("ensure_app_daemons", mode = "function")) {
-      t <- .wgcna_ext_task_cls$new(function(vst_mat, power, n_top, deps = .wgcna_deps) {
+      t_modules <- .wgcna_ext_task_cls$new(function(vst_mat, power, n_top, deps = .wgcna_deps) {
         ensure_app_daemons()
         m <- mirai::mirai(
           {
@@ -401,9 +401,9 @@ mod_bulk_wgcna_output_ui <- function(id) {
         )
         if (exists("ts_async_handle_track", mode = "function")) ts_async_handle_track(wgcna_modules_handle, m) else m
       })
-      tryCatch(bslib::bind_task_button(t, "run_wgcna_modules"), error = function(e) NULL)
+      tryCatch(bslib::bind_task_button(t_modules, "run_wgcna_modules"), error = function(e) NULL)
       observe({
-        shinyjs::toggle("btn_cancel_wgcna_modules", condition = identical(t$status(), "running"))
+        shinyjs::toggle("btn_cancel_wgcna_modules", condition = identical(t_modules$status(), "running"))
       })
       observeEvent(input$btn_cancel_wgcna_modules, {
         if (exists("ts_async_handle_cancel", mode = "function")) ts_async_handle_cancel(wgcna_modules_handle)
@@ -413,15 +413,15 @@ mod_bulk_wgcna_output_ui <- function(id) {
         }
         showNotification(.tr("Calcul annulé."), type = "warning", duration = 5)
       })
-      observeEvent(t$status(), {
-        st <- t$status()
+      observeEvent(t_modules$status(), {
+        st <- t_modules$status()
         if (identical(st, "success")) {
           if (exists("ts_async_handle_is_cancelled", mode = "function") &&
               isTRUE(ts_async_handle_is_cancelled(wgcna_modules_handle))) {
             return()
           }
           tryCatch({
-            .apply_wgcna_modules_result(t$result())
+            .apply_wgcna_modules_result(t_modules$result())
             if (isTRUE(wgcna_modules_drive_active())) {
               wgcna_modules_drive_active(FALSE)
               ts_drive_job_finish("bulk-wgcna-run_wgcna_modules", status = "done")
@@ -436,7 +436,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
             }
           })
         } else if (identical(st, "error")) {
-          err <- tryCatch(t$result(), error = function(e) e)
+          err <- tryCatch(t_modules$result(), error = function(e) e)
           showNotification(paste(.tr("Erreur WGCNA:"), conditionMessage(err)), type = "error", duration = 10)
           shared_rv$wgcna_modules <- NULL
           if (isTRUE(wgcna_modules_drive_active())) {
@@ -446,7 +446,7 @@ mod_bulk_wgcna_output_ui <- function(id) {
           }
         }
       })
-      t
+      t_modules
     } else {
       NULL
     }

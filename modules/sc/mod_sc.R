@@ -1522,8 +1522,9 @@ mod_sc_server <- function(id, global_data) {
         label = paste("📄", .tr("Générer le Rapport")))
     }, ignoreInit = TRUE)
 
-    observeEvent(state_get(shared_rv, "active_tab"), {
-      tab <- state_get(shared_rv, "active_tab")
+    sc_active_tab_rx <- shiny::reactive(state_get(shared_rv, "active_tab"))
+    observeEvent(sc_active_tab_rx(), {
+      tab <- sc_active_tab_rx()
       req(tab)
       info <- .sc_tab_to_step_info(tab)
       if (!is.null(info) && !identical(info$panel, isolate(active_sc_step_rv()))) {
@@ -1774,8 +1775,9 @@ mod_sc_server <- function(id, global_data) {
     # échantillon — mod_sc_pipeline.R:363) : ses sliders vivent dans ce
     # module-hors-périmètre, leurs valeurs ne sont PAS devinables ici — le
     # rappel pointe vers le panneau, sans chiffres fabriqués.
-    observeEvent(state_get(shared_rv, "qc_snapshot"), {
-      if (is.data.frame(state_get(shared_rv, "qc_snapshot"))) {
+    sc_qc_snapshot_rx <- shiny::reactive(state_get(shared_rv, "qc_snapshot"))
+    observeEvent(sc_qc_snapshot_rx(), {
+      if (is.data.frame(sc_qc_snapshot_rx())) {
         qc_applied_rv(list(source = "manual"))
       }
     }, ignoreInit = TRUE)

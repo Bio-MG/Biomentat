@@ -441,6 +441,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
     })
 
     # ── Update choices after pipeline ──────────────────────────────────────
+    cluster_cols_rv <- reactiveVal(c("seurat_clusters" = "seurat_clusters"))
     observeEvent(global_data$sc_obj, {
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
@@ -457,6 +458,19 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       var_genes <- Seurat::VariableFeatures(obj)
       all_genes <- c(var_genes, setdiff(rownames(obj), var_genes))
       updateSelectizeInput(session, "traj_genes", choices = all_genes, server = TRUE)
+
+      cat_cols <- names(meta)[vapply(meta, function(x) is.factor(x) || is.character(x), logical(1))]
+      cols <- if ("seurat_clusters" %in% cat_cols) {
+        c("seurat_clusters", setdiff(cat_cols, "seurat_clusters"))
+      } else {
+        cat_cols
+      }
+      if (!length(cols)) cols <- "seurat_clusters"
+      cluster_cols_rv(setNames(cols, cols))
+
+      updateNumericInput(session, "traj_root_cell",
+                         max = ncol(obj),
+                         value = min(isolate(input$traj_root_cell) %||% 1, ncol(obj)))
 
       # Item #12: hydrate traj_result from auto-pipeline / restored metadata
       # (or clear stale result when the new object has no pseudotime).
@@ -480,7 +494,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
           ))
         }
       }
-    })
+    }, ignoreInit = FALSE)
 
     # ── 0bis. Method help + Slingshot controls (Slingshot integration) ─────
 
@@ -494,22 +508,8 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       }
     })
 
-    # Categorical metadata columns usable as cluster labels (seurat_clusters
-    # offered FIRST; other factor/character columns are listed so the user
-    # can explicitly select them — never silently substituted).
-    cluster_cols_rv <- reactiveVal(c("seurat_clusters" = "seurat_clusters"))
-    observeEvent(global_data$sc_obj, {
-      req(global_data$sc_obj)
-      meta <- global_data$sc_obj@meta.data
-      cat_cols <- names(meta)[vapply(meta, function(x) is.factor(x) || is.character(x), logical(1))]
-      cols <- if ("seurat_clusters" %in% cat_cols) {
-        c("seurat_clusters", setdiff(cat_cols, "seurat_clusters"))
-      } else {
-        cat_cols
-      }
-      if (!length(cols)) cols <- "seurat_clusters"
-      cluster_cols_rv(setNames(cols, cols))
-    })
+    # Categorical metadata columns usable as cluster labels (populated in
+    # the single global_data$sc_obj observer above).
 
     # Slingshot-only controls: rendered ONLY when method == "slingshot".
     # If seurat_clusters is missing, an explicit French warning is shown and
@@ -572,14 +572,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       root_cell
     }
 
-    # Keep the numericInput ceiling in sync with the loaded object so an
-    # out-of-range root index can never be typed in silently.
-    observeEvent(global_data$sc_obj, {
-      req(global_data$sc_obj)
-      updateNumericInput(session, "traj_root_cell",
-                         max = ncol(global_data$sc_obj),
-                         value = min(isolate(input$traj_root_cell) %||% 1, ncol(global_data$sc_obj)))
-    }, ignoreInit = FALSE)
+    # NumericInput ceiling is kept in sync inside the single global_data$sc_obj observer above.
 
     # ── 1. Calculate trajectory ────────────────────────────────────────────
     # Both methods persist provenance into obj@meta.data so reports/exports

@@ -242,64 +242,37 @@
     covar_selected <- setdiff(input$covariates %||% character(0), input$condition_col)
     updateSelectizeInput(session, "covariates",  choices = covar_cols,
                          selected = covar_selected, server = TRUE)
+    if (!is.null(global_data$bulk_obj) && !is.null(input$condition_col)) {
+      lvls <- unique(na.omit(as.character(meta[[input$condition_col]])))
+      .trl <- function(key) { tr <- global_data$i18n; if (is.null(tr)) return(key)
+                              tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key) }
+      validate(need(length(lvls) >= 2, .trl("La colonne de condition doit avoir au moins 2 niveaux.")))
+      keep <- nzchar(input$group_ref %||% "") && nzchar(input$group_target %||% "") &&
+        input$group_ref %in% lvls && input$group_target %in% lvls
+      updateSelectInput(session, "group_ref",
+                        choices = lvls,
+                        selected = if (keep) input$group_ref else lvls[1])
+      updateSelectInput(session, "group_target",
+                        choices = lvls,
+                        selected = if (keep) input$group_target else lvls[min(2, length(lvls))])
+      if (!keep && (nzchar(input$group_ref %||% "") || nzchar(input$group_target %||% ""))) {
+        shared_rv$de_decl_valid <- FALSE
+      }
+      cat_cols_pa <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
+      cand <- tryCatch(bulk_detect_pair_col(meta, input$condition_col,
+                                            covariates = input$covariates %||% character(0)),
+                       error = function(e) NULL)
+      pair_choices <- stats::setNames(c("", cat_cols_pa),
+                                      c(.trl("Aucun appariement (indépendant)"), cat_cols_pa))
+      updateSelectInput(session, "pair_col", choices = pair_choices,
+                        selected = if (!is.null(cand)) cand else "")
+      if (!is.null(cand) && !identical(cand, input$pair_col)) {
+        msg <- .trl("Design apparié détecté — colonne « {col} » présélectionnée comme bloc (duplicateCorrelation, moteur limma). Modifiable dans « Colonne d'appariement ».")
+        showNotification(gsub("{col}", cand, msg, fixed = TRUE),
+                         id = "pa_pair_detect", type = "warning", duration = 12)
+      }
+    }
   }, ignoreNULL = TRUE)
-
-  # ── Update group_ref/group_target when condition_col changes ────────────
-  # BULK-6 (fix 2026-11-06) : le changement de colonne ne se traduit PLUS par
-  # une ré-résolution silencieuse du contraste. Deux cas :
-  #   • les groupes sélectionnés EXISTENT encore dans le nouveau vocabulaire
-  #     -> CONSERVÉS (aucun re-pick, la déclaration reste ce qu'elle est) ;
-  #   • sinon -> re-pick des deux premiers niveaux MAIS déclaration marquée
-  #     PÉRIMÉE (shared_rv$de_decl_valid <- FALSE) : la garde au RUN
-  #     (mod_bulk_de_run.R) refuse avec le banner de sync tant que le
-  #     contraste n'a pas été re-déclaré explicitement.
-  # Mesuré 2026-11-05 (BULK-6, ×2) : re-import sans re-déclaration -> le
-  # registre d'indices de l'ère précédente se réappliquait au NOUVEAU
-  # vocabulaire -> contraste cornea_vs_limbus calculé (3 189 « significatifs »)
-  # pendant que l'UI affichait CoV2_vs_mock. La garde existe au SET
-  # (VALUE_REFUSED drive) ; elle existe désormais aussi au RUN.
-  observeEvent(input$condition_col, {
-    req(global_data$bulk_obj, input$condition_col)
-    meta <- global_data$bulk_obj$metadata
-    lvls <- unique(na.omit(as.character(meta[[input$condition_col]])))
-    .trl <- function(key) { tr <- global_data$i18n; if (is.null(tr)) return(key)
-                            tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key) }
-    validate(need(length(lvls) >= 2, .trl("La colonne de condition doit avoir au moins 2 niveaux.")))
-    keep <- nzchar(input$group_ref %||% "") && nzchar(input$group_target %||% "") &&
-      input$group_ref %in% lvls && input$group_target %in% lvls
-    updateSelectInput(session, "group_ref",
-                      choices = lvls,
-                      selected = if (keep) input$group_ref else lvls[1])
-    updateSelectInput(session, "group_target",
-                      choices = lvls,
-                      selected = if (keep) input$group_target else lvls[min(2, length(lvls))])
-    if (!keep && (nzchar(input$group_ref %||% "") || nzchar(input$group_target %||% ""))) {
-      shared_rv$de_decl_valid <- FALSE
-    }
-    # ── GEMS PA v1 (D2) : auto-détection du bloc apparié ──────────────────────
-    # Candidat = colonne des métadonnées dont chaque niveau porte exactement
-    # 2 échantillons de CONDITIONS DISTINCTES (motif patient contrôle/traité).
-    # AUTO = présélection + avertissement i18n visible (notification) ;
-    # OVERRIDE manuel = le select pair_col (l'opérateur peut repasser à
-    # « aucun appariement »). Recalculée à CHAQUE changement de condition :
-    # le design change intégralement, la détection de l'ère précédente serait
-    # périmée (leçon BULK-6).
-    cat_cols_pa <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
-    cand <- tryCatch(bulk_detect_pair_col(meta, input$condition_col,
-                                          covariates = input$covariates %||% character(0)),
-                     error = function(e) NULL)
-    pair_choices <- stats::setNames(c("", cat_cols_pa),
-                                    c(.trl("Aucun appariement (indépendant)"), cat_cols_pa))
-    updateSelectInput(session, "pair_col", choices = pair_choices,
-                      selected = if (!is.null(cand)) cand else "")
-    if (!is.null(cand) && !identical(cand, input$pair_col)) {
-      # Interpolation {col} APRÈS traduction (motif .t_fmt) — la clé reste
-      # entière dans translation.json, jamais concaténée avant lookup.
-      msg <- .trl("Design apparié détecté — colonne « {col} » présélectionnée comme bloc (duplicateCorrelation, moteur limma). Modifiable dans « Colonne d'appariement ».")
-      showNotification(gsub("{col}", cand, msg, fixed = TRUE),
-                       id = "pa_pair_detect", type = "warning", duration = 12)
-    }
-  })
 
   # BULK-6 : un remplacement de dataset (bulk_obj_epoch : imports, GEO,
   # fusion, activation d'un jeu enregistré) PÉRIME la déclaration du

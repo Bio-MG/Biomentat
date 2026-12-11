@@ -500,7 +500,7 @@ ui_static <- page_navbar(
   # sans fill (page scroll unique, validé).
   fillable = c("tab_spatial", "tab_sc"),
 
-  title = "Biomentat v1.0 - Multi-Omics Platform",
+  title = "Biomentat v1.4 - Multi-Omics Platform",
   
   theme = my_theme,
 
@@ -1533,9 +1533,11 @@ ui_static <- page_navbar(
           ),
           tags$button(
             type = "button",
-            class = "btn-close btn-close-white btn-sm",
+            class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
+            style = "font-size:1.1rem;line-height:1;",
             `aria-label` = "Close",
-            onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}"
+            onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
+            "×"
           )
         )
       ),
@@ -2595,7 +2597,7 @@ server <- function(input, output, session) {
 
         gene_scratchpad = global_data$gene_scratchpad,
 
-        app_version     = "Biomentat v1.0"
+        app_version     = "Biomentat v1.4"
 
       )
 
@@ -3842,8 +3844,10 @@ server <- function(input, output, session) {
   # À CHAQUE émission du radio, y compris la valeur initiale envoyée à la
   # connexion : les renderUI des modules lisent wf_mode_version et
   # re-rendent leur style exactement quand un client (re)devient présent.
-  observeEvent(input$workflow_display_mode, {
-    changed <- !identical(global_data$workflow_display_mode, input$workflow_display_mode)
+  wf_mode_debounced <- shiny::debounce(shiny::reactive(input$workflow_display_mode), 250)
+  observeEvent(wf_mode_debounced(), {
+    val <- wf_mode_debounced()
+    changed <- !identical(global_data$workflow_display_mode, val)
     global_data$workflow_display_mode <- input$workflow_display_mode
     if (changed || isTRUE((global_data$wf_mode_version %||% 0L) == 0L)) {
       global_data$wf_mode_version <- (global_data$wf_mode_version %||% 0L) + 1L
@@ -3893,7 +3897,8 @@ server <- function(input, output, session) {
   mod_tour_server("tour")
 
   # ── v1.4 P2.3 : Guided Analysis Tree (modal fill-safe) ───────────────────
-  mod_biostat_tree_server("biostat_guided", global_data)
+  # BIOSTAT-GUIDED-HIDDEN (2026-12-11, décision opérateur) : Assistant biostatistique (M3) gardé masqué ; le Guide d'analyse sert de suivi/suggestion.
+  # mod_biostat_tree_server("biostat_guided", global_data)
 
   observeEvent(input$open_guided_tree_btn, {
     has_sc <- !is.null(global_data$sc_obj)
@@ -3947,29 +3952,19 @@ server <- function(input, output, session) {
       size = "xl",
       easyClose = TRUE,
       footer = modalButton(.tr("Fermer")),
-      bslib::navset_card_pill(
-        id = "guided_tree_tabs",
-        bslib::nav_panel(
-          title = .tr("Quelle analyse pour mes données ?"),
-          div(
-            class = "p-2",
-            div(
-              class = "d-flex flex-wrap gap-2 mb-3 pb-2 border-bottom",
-              status_pill("Single-Cell", has_sc),
-              status_pill("Spatial", has_sp),
-              status_pill("Bulk RNA", has_bk),
-              status_pill(.tr("Réf SC partagée"), has_rf)
-            ),
-            div(
-              class = "d-grid gap-3",
-              style = "grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));",
-              cards
-            )
-          )
+      div(
+        class = "p-2",
+        div(
+          class = "d-flex flex-wrap gap-2 mb-3 pb-2 border-bottom",
+          status_pill("Single-Cell", has_sc),
+          status_pill("Spatial", has_sp),
+          status_pill("Bulk RNA", has_bk),
+          status_pill(.tr("Réf SC partagée"), has_rf)
         ),
-        bslib::nav_panel(
-          title = .tr("Assistant biostatistique (M3)"),
-          div(class = "p-2", mod_biostat_tree_ui("biostat_guided"))
+        div(
+          class = "d-grid gap-3",
+          style = "grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));",
+          cards
         )
       )
     ))

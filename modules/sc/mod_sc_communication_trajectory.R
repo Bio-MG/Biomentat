@@ -140,7 +140,6 @@ mod_sc_communication_trajectory_server <- function(id, comm_state, global_data, 
     }
     observeEvent(input$trj_pt_col,       .trj_publish_view(), ignoreInit = TRUE)
     observeEvent(input$trj_assay,        .trj_publish_view(), ignoreInit = TRUE)
-    observeEvent(input$trj_lineage_mode, .trj_publish_view(), ignoreInit = TRUE)
     observeEvent(input$trj_nbins,        .trj_publish_view(), ignoreInit = TRUE)
     observeEvent(input$trj_pair,         .trj_publish_view(), ignoreInit = TRUE)
     observeEvent(input$trj_lineage_pick, .trj_publish_view(), ignoreInit = TRUE)
@@ -227,6 +226,7 @@ mod_sc_communication_trajectory_server <- function(id, comm_state, global_data, 
           .tr("Aucune colonne pseudotime_slingshot_* : le mode lignée est indisponible — retour au mode global."),
           type = "warning", duration = 6)
       }
+      .trj_publish_view()
     }, ignoreInit = TRUE)
     output$trj_guard <- renderUI({
       mc <- .trj_meta_cols()

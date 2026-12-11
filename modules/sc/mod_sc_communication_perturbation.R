@@ -154,22 +154,18 @@ mod_sc_communication_perturbation_server <- function(id, comm_state, global_data
     }
     observeEvent(input$pert_target, { .update_value_choices() }, ignoreInit = TRUE)
     # UN SEUL observateur par déclencheur (garde anti-duplication) : reset du
-    # contexte précédent + resynchronisation des choix de valeur.
+    # contexte précédent + resynchronisation des choix de valeur + bouton.
+    .pert_inited <- FALSE
     observeEvent(comm_state$result, {
-      pert_ctx(NULL)
-      .update_value_choices()
-    }, ignoreInit = TRUE, ignoreNULL = FALSE)
-
-    # ── 3F (O28, spéc §2.18) : garde préventive + jauge ─────────────────────
-    # Sans résultat de communication importé, la simulation n'a AUCUNE table à
-    # perturber : le bouton est désactivé AVANT le clic (l'erreur du moteur
-    # reste en seconde ligne de défense). Le clic déclenche la jauge — le
-    # constat 3F mesurait 0 withProgress ici alors que l'évaluation porte sur
-    # toutes les interactions importées (gel perçu de la session).
-    observeEvent(comm_state$result, {
+      if (.pert_inited) {
+        pert_ctx(NULL)
+        .update_value_choices()
+      } else {
+        .pert_inited <<- TRUE
+      }
       shiny::updateActionButton(session, "pert_compute",
                                 disabled = is.null(comm_state$result))
-    })
+    }, ignoreInit = FALSE, ignoreNULL = FALSE)
 
     output$pert_target_info <- renderText({
       req(comm_state$result)

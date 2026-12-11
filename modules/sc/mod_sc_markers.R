@@ -15,7 +15,7 @@
 #     shared_rv$markers_data directly, which this module never read back —
 #     so after an auto-pipeline run, the i18n$t("Table Marqueurs") tab stayed empty
 #     until the user manually clicked i18n$t("Trouver Marqueurs") again. Fixed with
-#     an observeEvent(shared_rv$markers_data, ...) sync, mirrored in
+#     an observer on shared_rv$markers_data, mirrored in
 #     mod_sc_corr.R and mod_sc_pathways.R for the same class of bug.
 #   - RAM-safety: FindAllMarkers now runs on a per-cluster-capped subsample
 #     (shared_rv$max_cells_heavy, set in i18n$t("1. Pipeline")) instead of always the

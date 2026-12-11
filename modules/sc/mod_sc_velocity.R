@@ -573,27 +573,20 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
       paste(parts, collapse = " ")
     })
 
-    # Keep reduction choices in sync with Seurat object
+    # Keep reduction choices in sync & reset when Seurat object changes (BUG 9)
     observeEvent(global_data$sc_obj, {
       obj <- global_data$sc_obj
       if (is.null(obj)) {
         updateSelectInput(session, "velocity_reduction", choices = character(0), selected = character(0))
-        return()
+      } else {
+        reds <- names(obj@reductions)
+        if (!length(reds)) reds <- c("umap", "pca")
+        updateSelectInput(session, "velocity_reduction",
+                          choices = reds,
+                          selected = if ("umap" %in% reds) "umap" else reds[1])
       }
-      reds <- names(obj@reductions)
-      if (!length(reds)) reds <- c("umap", "pca")
-      updateSelectInput(session, "velocity_reduction",
-                        choices = reds,
-                        selected = if ("umap" %in% reds) "umap" else reds[1])
-    }, ignoreInit = TRUE)
-
-    # Reset when Seurat object changes (BUG 9) — no velocity state may
-    # survive from a previous Seurat object. If the new Seurat object has the
-    # exact same cell/gene fingerprint (e.g. metadata/annotation update), keep
-    # the validated velocity bundle intact instead of wiping it.
-    observeEvent(global_data$sc_obj, {
-      new_fp <- if (is.null(global_data$sc_obj)) NULL else {
-        tryCatch(velocity_object_fingerprint(global_data$sc_obj), error = function(e) NULL)
+      new_fp <- if (is.null(obj)) NULL else {
+        tryCatch(velocity_object_fingerprint(obj), error = function(e) NULL)
       }
       if (!is.null(new_fp) && identical(new_fp, velocity_state$object_fingerprint) &&
           !is.null(velocity_state$result)) {

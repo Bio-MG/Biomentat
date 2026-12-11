@@ -374,34 +374,13 @@
     lvls
   })
 
-  output$heatmap_manual_palette_ui <- renderUI({
-    global_data$language  # i18n
-    if (!identical(shared_rv$bulk_palette, "manual")) return(NULL)
-    if (!nzchar(input$heatmap_annot %||% "")) {
-      return(div(class = "alert alert-warning", style = "font-size:0.8em;",
-                 .tr("S\u00e9lectionnez d'abord une \"Annotation colonnes\" pour personnaliser ses couleurs.")))
-    }
-    lvls <- tryCatch(manual_heatmap_levels(), error = function(e) character(0))
-    if (length(lvls) == 0) return(NULL)
-    ids <- paste0("heatmap_manual_color_", seq_along(lvls))
-    div(
-      class = "border rounded p-2 mb-2", style = "background:#f8f9fa;",
-      h6(.t_fmt(.tr("Couleurs manuelles \u2014 {var}"), var = input$heatmap_annot),
-         style = "font-size:0.85em;font-weight:bold;margin-bottom:6px;"),
-      manual_color_picker_ui(ns, ids, lvls, .default_manual_colors(length(lvls)))
-    )
-  })
-
   heatmap_manual_colors <- reactive({
     if (!identical(shared_rv$bulk_palette, "manual")) return(NULL)
     lvls <- tryCatch(manual_heatmap_levels(), error = function(e) character(0))
     if (length(lvls) == 0) return(NULL)
-    defaults <- .default_manual_colors(length(lvls))
-    vals <- vapply(seq_along(lvls), function(i) {
-      v <- input[[paste0("heatmap_manual_color_", i)]]
-      if (is.null(v) || !nzchar(v)) defaults[i] else v
-    }, character(1))
-    setNames(vals, lvls)
+    mc <- global_data$global_manual_colors
+    if (is.null(mc) || !length(mc)) return(NULL)
+    stats::setNames(rep_len(unname(as.character(mc)), length(lvls)), lvls)
   })
 
   # Statistical subtitle for the heatmap (PLOT-Q3) — same Up/Down/tested +

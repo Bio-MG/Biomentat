@@ -253,7 +253,6 @@ mod_bulk_de_heatmap_ui <- function(id) {
                                     c(.tr_plain("Tous (par p-adj)"), .tr_plain("Significatifs (Up+Down)"),
                                       .tr_plain("Up-r\u00e9gul\u00e9s"), .tr_plain("Down-r\u00e9gul\u00e9s"), .tr_plain("Non-significatifs")))))
           ),
-          uiOutput(ns("heatmap_manual_palette_ui")),
           # PLOT-S4 — reglages de clustering exposes par ts_complex_heatmap().
           # Les libelles de choix sont des termes techniques (euclidean, ward.D2…)
           # identiques en FR et EN : pas de cle i18n a ajouter pour eux.

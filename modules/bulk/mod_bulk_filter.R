@@ -153,7 +153,6 @@ mod_bulk_filter_pca_ui <- function(id) {
       column(4, selectizeInput(ns("pca_shape_by"), i18n$t("Forme par (optionnel)"), choices = NULL,
                                options = list(placeholder = .tr_placeholder(), allowEmptyOption = TRUE)))
     ),
-    uiOutput(ns("manual_palette_ui")),
     checkboxInput(ns("pca_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour identifier l'\u00e9chantillon)"), value = FALSE),
     uiOutput(ns("pca_container")),
     downloadButton(ns("dl_pca_png"), i18n$t("Export PNG (statique)"), class = "btn-sm btn-secondary mt-2"),
@@ -198,7 +197,6 @@ mod_bulk_filter_qc_ui <- function(id) {
       column(4, selectInput(ns("qc_corr_method"), i18n$t("M\u00e9thode"),
                             choices = c("Pearson" = "pearson", "Spearman" = "spearman")))
     ),
-    uiOutput(ns("qc_manual_palette_ui")),
     plotOutput(ns("plot_sample_corr"), height = "620px"),
     downloadButton(ns("dl_sample_corr_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
   )
@@ -363,7 +361,8 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
       shared_rv$pca_color_by    <- input$pca_color_by
       shared_rv$pca_shape_by    <- input$pca_shape_by
       shared_rv$bulk_palette    <- input$palette_choice
-      shared_rv$pca_manual_colors <- if (identical(input$palette_choice, "manual")) manual_palette_vec() else NULL
+      pal_eff <- shared_rv$bulk_palette %||% input$palette_choice %||% "default"
+      shared_rv$pca_manual_colors <- if (identical(pal_eff, "manual")) manual_palette_vec() else NULL
     })
 
     # ── Polish UI: disable the run button until an import actually exists ───
@@ -536,34 +535,14 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
       lvls
     })
 
-    output$manual_palette_ui <- renderUI({
-      global_data$language  # i18n
-      if (!identical(input$palette_choice, "manual")) return(NULL)
-      if (!nzchar(input$pca_color_by %||% "")) {
-        return(div(class = "alert alert-warning", style = "font-size:0.8em;",
-                   .tr("S\u00e9lectionnez d'abord une variable \"Colorer par\" pour personnaliser ses couleurs.")))
-      }
-      lvls <- tryCatch(manual_pca_levels(), error = function(e) character(0))
-      if (length(lvls) == 0) return(NULL)
-      ids <- paste0("manual_color_", seq_along(lvls))
-      div(
-        class = "border rounded p-2 mb-2", style = "background:#f8f9fa;",
-        h6(.t_fmt(.tr("Couleurs manuelles \u2014 {var}"), var = input$pca_color_by),
-           style = "font-size:0.85em;font-weight:bold;margin-bottom:6px;"),
-        manual_color_picker_ui(ns, ids, lvls, .default_manual_colors(length(lvls)))
-      )
-    })
-
     manual_palette_vec <- reactive({
-      if (!identical(input$palette_choice, "manual")) return(NULL)
+      pal <- shared_rv$bulk_palette %||% input$palette_choice %||% "default"
+      if (!identical(pal, "manual")) return(NULL)
       lvls <- tryCatch(manual_pca_levels(), error = function(e) character(0))
       if (length(lvls) == 0) return(NULL)
-      defaults <- .default_manual_colors(length(lvls))
-      vals <- vapply(seq_along(lvls), function(i) {
-        v <- input[[paste0("manual_color_", i)]]
-        if (is.null(v) || !nzchar(v)) defaults[i] else v
-      }, character(1))
-      setNames(vals, lvls)
+      mc <- global_data$global_manual_colors
+      if (is.null(mc) || !length(mc)) return(NULL)
+      stats::setNames(rep_len(unname(as.character(mc)), length(lvls)), lvls)
     })
 
     pca_plot <- reactive({
@@ -662,41 +641,21 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
       lvls
     })
 
-    output$qc_manual_palette_ui <- renderUI({
-      global_data$language  # i18n
-      if (!identical(input$palette_choice, "manual")) return(NULL)
-      if (!nzchar(input$qc_corr_annot %||% "")) {
-        return(div(class = "alert alert-warning", style = "font-size:0.8em;",
-                   .tr("S\u00e9lectionnez d'abord une \"Annotation\" pour personnaliser ses couleurs.")))
-      }
-      lvls <- tryCatch(manual_qc_levels(), error = function(e) character(0))
-      if (length(lvls) == 0) return(NULL)
-      ids <- paste0("qc_manual_color_", seq_along(lvls))
-      div(
-        class = "border rounded p-2 mb-2", style = "background:#f8f9fa;",
-        h6(.t_fmt(.tr("Couleurs manuelles \u2014 {var}"), var = input$qc_corr_annot),
-           style = "font-size:0.85em;font-weight:bold;margin-bottom:6px;"),
-        manual_color_picker_ui(ns, ids, lvls, .default_manual_colors(length(lvls)))
-      )
-    })
-
     qc_manual_colors <- reactive({
-      if (!identical(input$palette_choice, "manual")) return(NULL)
+      pal <- shared_rv$bulk_palette %||% input$palette_choice %||% "default"
+      if (!identical(pal, "manual")) return(NULL)
       lvls <- tryCatch(manual_qc_levels(), error = function(e) character(0))
       if (length(lvls) == 0) return(NULL)
-      defaults <- .default_manual_colors(length(lvls))
-      vals <- vapply(seq_along(lvls), function(i) {
-        v <- input[[paste0("qc_manual_color_", i)]]
-        if (is.null(v) || !nzchar(v)) defaults[i] else v
-      }, character(1))
-      setNames(vals, lvls)
+      mc <- global_data$global_manual_colors
+      if (is.null(mc) || !length(mc)) return(NULL)
+      stats::setNames(rep_len(unname(as.character(mc)), length(lvls)), lvls)
     })
 
     sample_corr_plot_fn <- function() {
       global_data$language                     # i18n trigger
       req(shared_rv$vst_mat)
       annot <- if (nzchar(input$qc_corr_annot %||% "")) input$qc_corr_annot else NULL
-      pal   <- input$palette_choice %||% "default"
+      pal   <- shared_rv$bulk_palette %||% input$palette_choice %||% "default"
       plot_sample_correlation_heatmap(
         shared_rv$vst_mat, global_data$bulk_obj$metadata,
         annotation_col = annot, method = input$qc_corr_method %||% "pearson",

@@ -16460,6 +16460,14 @@
     {
       "fr": "paires",
       "en": "pairs"
+    },
+    {
+      "fr": "Plasma (daltonien)",
+      "en": "Plasma (colorblind-safe)"
+    },
+    {
+      "fr": "Cividis (daltonien)",
+      "en": "Cividis (colorblind-safe)"
     }
   ]
 }
