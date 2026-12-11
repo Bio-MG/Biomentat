@@ -131,6 +131,21 @@ build_sc_viz_plot <- function(obj, cfg, sc_palette = "default", manual_colors = 
     return(.add(p, pal_fill))
   }
 
+  # 6b. Raincloud + Wilcoxon brackets (v1.5 H-02) ---------------------------
+  if (type == "raincloud") {
+    valid <- intersect(cfg$feat_sel %||% character(0), rownames(obj))
+    if (!length(valid)) stop(errorCondition("Aucun gène valide", class = "sc_plotting_error"))
+    show_st <- isTRUE(cfg$raincloud_stats %||% TRUE)
+    if (length(valid) == 1L) {
+      p <- sc_plot_raincloud(obj, valid[1L], group.by = grp, show_stats = show_st) + theme_fn
+      return(.add(p, pal_fill))
+    }
+    plots <- lapply(utils::head(valid, 4L), function(g) {
+      .add(sc_plot_raincloud(obj, g, group.by = grp, show_stats = show_st) + theme_fn, pal_fill)
+    })
+    return(patchwork::wrap_plots(plots, ncol = 2L))
+  }
+
   # 7. DotPlot ----------------------------------------------------------------
   if (type == "dot") {
     valid <- intersect(cfg$feat_sel %||% character(0), rownames(obj))
@@ -488,6 +503,158 @@ sc_render_scattermore_plot <- function(coords_df,
       sc <- sc_discrete_scale(palette = palette, manual_colors = manual_colors)
       if (!is.null(sc)) p <- suppressWarnings(p + sc)
     }
+  }
+  p
+}
+
+#' Raincloud plot with BH-adjusted Wilcoxon brackets via ggridges + ggpubr (v1.5 H-02)
+#'
+#' @param obj Seurat object.
+#' @param feature Single gene/feature name present in `rownames(obj)`.
+#' @param group.by Optional metadata column name (defaults to `Idents(obj)`).
+#' @param show_stats Logical; draw global test subtitle + BH Wilcoxon brackets.
+#' @param max_groups Maximum number of groups to display (default 12L).
+#' @param max_points_per_group Deterministic point cap per group (default 400L).
+#' @return A `ggplot2` object.
+sc_plot_raincloud <- function(obj, feature, group.by = NULL, show_stats = TRUE,
+                              max_groups = 12L, max_points_per_group = 400L) {
+  if (is.null(obj) || !is.character(feature) || length(feature) != 1L || !nzchar(feature)) {
+    stop(errorCondition("Feature invalide pour sc_plot_raincloud().", class = "sc_plotting_error"))
+  }
+  if (!feature %in% rownames(obj)) {
+    stop(errorCondition(sprintf("Gène introuvable dans l'objet : %s", feature), class = "sc_plotting_error"))
+  }
+  if (!requireNamespace("ggridges", quietly = TRUE)) {
+    stop(errorCondition("Package 'ggridges' requis pour sc_plot_raincloud().", class = "sc_plotting_error"))
+  }
+
+  avail_layers <- tryCatch(SeuratObject::Layers(obj), error = function(e) character(0))
+  lyr <- if ("data" %in% avail_layers) "data" else if ("counts" %in% avail_layers) "counts" else avail_layers[1L]
+  if (is.na(lyr) || !nzchar(lyr)) {
+    stop(errorCondition("Aucune couche d'expression disponible.", class = "sc_plotting_error"))
+  }
+  vec <- as.numeric(SeuratObject::LayerData(obj, layer = lyr)[feature, ])
+
+  md <- tryCatch(obj@meta.data, error = function(e) NULL)
+  grp <- NULL
+  if (!is.null(group.by) && nzchar(as.character(group.by)[1L]) &&
+      is.data.frame(md) && group.by %in% colnames(md)) {
+    grp <- as.character(md[[group.by]])
+  }
+  if (is.null(grp)) {
+    grp <- tryCatch(as.character(SeuratObject::Idents(obj)), error = function(e) rep("All", length(vec)))
+  }
+  grp[is.na(grp) | !nzchar(grp)] <- "Unassigned"
+
+  df <- data.frame(expr = vec, group = grp, stringsAsFactors = FALSE)
+  tab <- sort(table(df$group), decreasing = TRUE)
+  keep_grps <- names(tab)[seq_len(min(length(tab), as.integer(max_groups)))]
+  df <- df[df$group %in% keep_grps, , drop = FALSE]
+
+  meds <- tapply(df$expr, df$group, stats::median, na.rm = TRUE)
+  ord_lvls <- names(sort(meds, decreasing = FALSE))
+  df$group <- factor(df$group, levels = ord_lvls)
+
+  if (nrow(df) > max_points_per_group * length(ord_lvls)) {
+    parts <- lapply(split(seq_len(nrow(df)), df$group), function(idx) {
+      if (length(idx) <= max_points_per_group) idx else idx[round(seq(1L, length(idx), length.out = max_points_per_group))]
+    })
+    df <- df[sort(unlist(parts, use.names = FALSE)), , drop = FALSE]
+  }
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$expr, y = .data$group, fill = .data$group)) +
+    ggridges::geom_density_ridges(
+      jittered_points = TRUE,
+      position = ggridges::position_raincloud(adjust_vlines = TRUE, height = 0.14),
+      scale = 0.72,
+      alpha = 0.72,
+      point_size = 0.85,
+      point_alpha = 0.45,
+      quantile_lines = TRUE,
+      quantiles = 2L,
+      color = "#1E293B",
+      linewidth = 0.45
+    ) +
+    ggplot2::labs(title = feature, x = "Expression", y = NULL) +
+    ggplot2::theme(legend.position = "none")
+
+  if (!isTRUE(show_stats) || length(ord_lvls) < 2L) {
+    return(p)
+  }
+
+  global_sub <- NULL
+  if (length(ord_lvls) == 2L) {
+    wt <- tryCatch(stats::wilcox.test(expr ~ group, data = df), error = function(e) NULL)
+    if (!is.null(wt)) global_sub <- sprintf("Wilcoxon p = %.2e", wt$p.value)
+  } else {
+    kt <- tryCatch(stats::kruskal.test(expr ~ group, data = df), error = function(e) NULL)
+    if (!is.null(kt)) global_sub <- sprintf("Kruskal-Wallis p = %.2e", kt$p.value)
+  }
+
+  if (requireNamespace("ggpubr", quietly = TRUE)) {
+    pw <- tryCatch(
+      ggpubr::compare_means(expr ~ group, data = df, method = "wilcox.test", p.adjust.method = "BH"),
+      error = function(e) NULL
+    )
+    if (is.data.frame(pw) && nrow(pw) > 0L) {
+      sig_pw <- pw[!is.na(pw$p.adj) & pw$p.adj < 0.05, , drop = FALSE]
+      if (nrow(sig_pw) > 0L) {
+        sig_pw <- sig_pw[order(sig_pw$p.adj), , drop = FALSE]
+        sel_pw <- utils::head(sig_pw, 4L)
+      } else {
+        pw <- pw[order(pw$p.adj), , drop = FALSE]
+        sel_pw <- utils::head(pw, 2L)
+      }
+
+      y1 <- match(as.character(sel_pw$group1), ord_lvls)
+      y2 <- match(as.character(sel_pw$group2), ord_lvls)
+      ok <- !is.na(y1) & !is.na(y2)
+      if (any(ok)) {
+        sel_pw <- sel_pw[ok, , drop = FALSE]
+        y1 <- y1[ok]
+        y2 <- y2[ok]
+        xmax <- max(df$expr, na.rm = TRUE)
+        span <- max(diff(range(df$expr, na.rm = TRUE)), 0.5)
+        step_x <- 0.08 * span
+        x_pos <- xmax + step_x * seq_len(nrow(sel_pw))
+        tick_w <- 0.02 * span
+        br_df <- data.frame(
+          x = x_pos,
+          x_tick = x_pos - tick_w,
+          y_low = pmin(y1, y2) + 0.06,
+          y_high = pmax(y1, y2) - 0.06,
+          y_mid = (y1 + y2) / 2,
+          lbl = as.character(sel_pw$p.signif),
+          stringsAsFactors = FALSE
+        )
+        p <- p +
+          ggplot2::geom_segment(
+            data = br_df,
+            ggplot2::aes(x = .data$x, xend = .data$x, y = .data$y_low, yend = .data$y_high),
+            inherit.aes = FALSE, color = "#334155", linewidth = 0.45
+          ) +
+          ggplot2::geom_segment(
+            data = br_df,
+            ggplot2::aes(x = .data$x_tick, xend = .data$x, y = .data$y_low, yend = .data$y_low),
+            inherit.aes = FALSE, color = "#334155", linewidth = 0.45
+          ) +
+          ggplot2::geom_segment(
+            data = br_df,
+            ggplot2::aes(x = .data$x_tick, xend = .data$x, y = .data$y_high, yend = .data$y_high),
+            inherit.aes = FALSE, color = "#334155", linewidth = 0.45
+          ) +
+          ggplot2::geom_text(
+            data = br_df,
+            ggplot2::aes(x = .data$x + tick_w * 0.6, y = .data$y_mid, label = .data$lbl),
+            inherit.aes = FALSE, size = 3.2, hjust = 0, color = "#0F172A"
+          ) +
+          ggplot2::expand_limits(x = max(x_pos) + 0.12 * span)
+      }
+    }
+  }
+
+  if (!is.null(global_sub)) {
+    p <- p + ggplot2::labs(subtitle = paste0(global_sub, " (BH pairs)"))
   }
   p
 }

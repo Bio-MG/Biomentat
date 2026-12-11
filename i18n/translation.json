@@ -16516,6 +16516,14 @@
     {
       "fr": "Gènes du Panier",
       "en": "Study Cart genes"
+    },
+    {
+      "fr": "Raincloud + Wilcoxon (ggridges)",
+      "en": "Raincloud + Wilcoxon (ggridges)"
+    },
+    {
+      "fr": "Afficher brackets Wilcoxon (BH)",
+      "en": "Show Wilcoxon brackets (BH)"
     }
   ]
 }

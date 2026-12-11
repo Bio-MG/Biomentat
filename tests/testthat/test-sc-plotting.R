@@ -214,3 +214,41 @@ test_that("BK-04 : ts_clip_quantile_limits() et clip_quantiles = TRUE dans Featu
   ))
   expect_s3_class(p, "ggplot")
 })
+
+test_that("H-02 : sc_plot_raincloud() et build_sc_viz_plot(type = 'raincloud') avec ggridges + ggpubr", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("ggridges")
+  skip_if_not_installed("ggpubr")
+  suppressWarnings(suppressPackageStartupMessages(library(ggplot2)))
+
+  mat <- Matrix::Matrix(
+    c(
+      rpois(10, 1), rpois(10, 6), rpois(10, 14),
+      rpois(10, 5), rpois(10, 5), rpois(10, 5)
+    ),
+    nrow = 2L, ncol = 30L, byrow = TRUE, sparse = TRUE
+  )
+  rownames(mat) <- c("G1", "G2")
+  colnames(mat) <- paste0("C", seq_len(30L))
+  obj <- SeuratObject::CreateSeuratObject(counts = mat)
+  obj$seurat_clusters <- factor(rep(c("0", "1", "2"), each = 10L))
+  obj <- suppressWarnings(Seurat::NormalizeData(obj, verbose = FALSE))
+
+  p3 <- sc_plot_raincloud(obj, "G1", group.by = "seurat_clusters", show_stats = TRUE)
+  expect_s3_class(p3, "ggplot")
+  expect_no_error(suppressMessages(ggplot2::ggplot_build(p3)))
+
+  p_nostat <- sc_plot_raincloud(obj, "G1", group.by = "seurat_clusters", show_stats = FALSE)
+  expect_s3_class(p_nostat, "ggplot")
+  expect_no_error(suppressMessages(ggplot2::ggplot_build(p_nostat)))
+
+  obj2 <- obj[, obj$seurat_clusters %in% c("0", "2")]
+  p2 <- sc_plot_raincloud(obj2, "G1", group.by = "seurat_clusters", show_stats = TRUE)
+  expect_no_error(suppressMessages(ggplot2::ggplot_build(p2)))
+
+  p_dispatch <- build_sc_viz_plot(
+    obj,
+    list(type = "raincloud", feat_sel = c("G1", "G2"), group_by = "seurat_clusters", raincloud_stats = TRUE)
+  )
+  expect_true(inherits(p_dispatch, "ggplot") || inherits(p_dispatch, "patchwork"))
+})

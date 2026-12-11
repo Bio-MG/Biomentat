@@ -62,8 +62,9 @@ mod_sc_viz_ui <- function(id) {
         list(
           setNames(c("dim"), .tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
           setNames(c("feature", "dot"), c(.tr_plain("Feature Plot (Expression sur Réduction)"), .tr_plain("DotPlot"))),
-          setNames(c("violin", "stacked_violin", "ridge", "scatter", "correlation_matrix", "multi_sample", "volcano"),
+          setNames(c("violin", "stacked_violin", "ridge", "raincloud", "scatter", "correlation_matrix", "multi_sample", "volcano"),
                    c(.tr_plain("Distribution (Violin)"), .tr_plain("Stacked Violin Plot"), .tr_plain("Densité (Ridge Plot)"),
+                     .tr_plain("Raincloud + Wilcoxon (ggridges)"),
                      .tr_plain("Corrélation Gènes (Scatter Amélioré)"), .tr_plain("Matrice Corrélation"),
                      .tr_plain("Comparaison Multi-Échantillons"), .tr_plain("Volcano Plot"))),
           setNames(c("heatmap", "heatmap_hier"), c(.tr_plain("Heatmap (DoHeatmap)"), .tr_plain("Heatmap Hiérarchique (ComplexHeatmap)"))),
@@ -140,6 +141,12 @@ mod_sc_viz_ui <- function(id) {
     conditionalPanel(
       condition = "input.viz_type == 'violin'", ns = ns,
       checkboxInput(ns("violin_boxplot"), i18n$t("Superposer Boxplot"), value = FALSE)
+    ),
+
+    # Raincloud: Wilcoxon brackets overlay (v1.5 H-02)
+    conditionalPanel(
+      condition = "input.viz_type == 'raincloud'", ns = ns,
+      checkboxInput(ns("raincloud_stats"), i18n$t("Afficher brackets Wilcoxon (BH)"), value = TRUE)
     ),
 
     # FeaturePlot: BK-04 1st/99th percentile color clipping
@@ -539,8 +546,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
           list(
             setNames(c("dim"), .tr("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
             setNames(c("feature", "dot"), c(.tr("Feature Plot (Expression sur Réduction)"), .tr("DotPlot"))),
-            setNames(c("violin", "stacked_violin", "ridge", "scatter", "correlation_matrix", "multi_sample", "volcano"),
+            setNames(c("violin", "stacked_violin", "ridge", "raincloud", "scatter", "correlation_matrix", "multi_sample", "volcano"),
                      c(.tr("Distribution (Violin)"), .tr("Stacked Violin Plot"), .tr("Densité (Ridge Plot)"),
+                       .tr("Raincloud + Wilcoxon (ggridges)"),
                        .tr("Corrélation Gènes (Scatter Amélioré)"), .tr("Matrice Corrélation"),
                        .tr("Comparaison Multi-Échantillons"), .tr("Volcano Plot"))),
             setNames(c("heatmap", "heatmap_hier"), c(.tr("Heatmap (DoHeatmap)"), .tr("Heatmap Hiérarchique (ComplexHeatmap)"))),
@@ -591,7 +599,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # on demand so the exported file is always full-fidelity regardless of
     # what the live preview showed.
     .PREVIEW_MAX_CELLS  <- 25000L   # W1.1 #13 : aligné sur sc_umap_render_budget()
-    .PREVIEW_CELL_TYPES <- c("dim", "feature", "scatter", "violin")
+    .PREVIEW_CELL_TYPES <- c("dim", "feature", "scatter", "violin", "raincloud")
     preview_subsampled  <- reactiveVal(FALSE)
 
     .preview_obj <- function(obj, type, grp_col) {
@@ -638,7 +646,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       .viz_category_map <- c(
         dim = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
         feature = .tr("Expression"), dot = .tr("Expression"),
-        violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"),
+        violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"), raincloud = .tr("Profils"),
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
         multi_sample = .tr("Profils"), volcano = .tr("Profils"),
         heatmap = .tr("Heatmap"), heatmap_hier = .tr("Heatmap"),
@@ -689,6 +697,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         multi_gene         = input$multi_gene,
         multi_plot_type    = input$multi_plot_type,
         violin_boxplot     = input$violin_boxplot,
+        raincloud_stats    = input$raincloud_stats,
         clip_quantiles     = input$clip_quantiles,
         volcano_group1     = input$volcano_group1,
         volcano_group2     = input$volcano_group2,
@@ -1008,7 +1017,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
       r_mode <- active_scatter_renderer()
-      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) ||
+      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d", "raincloud")) ||
           identical(r_mode, "scattermore_ragg")) {
         plotOutput(ns("plot_static"), height="100%")
       } else if (identical(r_mode, "webgl2")) {
@@ -1120,7 +1129,10 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         current_plot(p)
         return(p)
       }
-      if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d")) return(NULL)
+      if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d", "raincloud")) return(NULL)
+      if (identical(type, "raincloud")) {
+        obj <- .preview_obj(obj, type, input$group_by %||% "seurat_clusters")
+      }
       if (identical(type, "heatmap_hier") && exists("ts_capability_badge_info", mode = "function")) {
         n_g <- max(1L, length(input$feat_sel %||% character(0)))
         n_c <- min(ncol(obj), suppressWarnings(as.integer(input$hier_max_cells %||% 5000L)))
@@ -1136,6 +1148,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
 
       cfg <- list(type=type, feat_sel=input$feat_sel, group_by=input$group_by,
                   pt_size=input$pt_size, plot_theme=input$plot_theme,
+                  raincloud_stats=input$raincloud_stats,
                   hier_max_cells=input$hier_max_cells,
                   hier_clust_distance=input$hier_clust_distance,
                   hier_clust_method=input$hier_clust_method,
@@ -1159,7 +1172,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       obj  <- global_data$sc_obj
       type <- input$viz_type
 
-      if (type %in% c("heatmap","stacked_violin","heatmap_hier","density_2d")) return(plotly_empty())
+      if (type %in% c("heatmap","stacked_violin","heatmap_hier","density_2d","raincloud")) return(plotly_empty())
 
       # Deduplicated: reuse .current_cfg() (check_duplication guard, 15-line threshold)
       base_cfg <- .current_cfg()
