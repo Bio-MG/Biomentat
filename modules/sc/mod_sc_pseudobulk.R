@@ -242,7 +242,25 @@ mod_sc_pseudobulk_output_ui <- function(id) {
       nav_panel(i18n$t("Volcano + MA-Plot"),
                 plotOutput(ns("pb_volcano"), height = "420px"),
                 plotOutput(ns("pb_ma"), height = "380px")),
-      nav_panel(i18n$t("Table DE"), DTOutput(ns("pb_de_table")))
+      nav_panel(i18n$t("Table DE"), DTOutput(ns("pb_de_table"))),
+      nav_panel(
+        i18n$t("Proportions cellulaires (edgeR binQL)"),
+        div(
+          class = "p-2",
+          div(
+            class = "d-flex flex-wrap align-items-end gap-2 mb-2 pb-2 border-bottom",
+            selectInput(ns("prop_cluster_col"), i18n$t("Colonne cluster / type cellulaire"),
+                        choices = NULL, width = "240px"),
+            actionButton(ns("run_prop_de"), i18n$t("Tester proportions (edgeR binQL)"),
+                         class = "btn-primary btn-sm", icon = icon("balance-scale")),
+            downloadButton(ns("dl_prop_csv"), i18n$t("Export CSV"),
+                           class = "btn-sm btn-outline-secondary")
+          ),
+          div(class = "small text-muted my-1", textOutput(ns("prop_status"))),
+          plotOutput(ns("prop_plot"), height = "420px"),
+          DTOutput(ns("prop_table"))
+        )
+      )
     )
   )
 }
@@ -296,6 +314,22 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
       split_choices <- c(setNames("none", .tr("Aucun (pseudobulk par échantillon entier)")),
                         setNames(cat_cols, cat_cols))
       updateSelectInput(session, "split_by", choices = split_choices, selected = "none")
+      cl_default <- intersect(c("cell_type", "celltype", "seurat_clusters", "cluster"), cat_cols)[1L]
+      if (is.na(cl_default)) cl_default <- cat_cols[1L]
+      updateSelectInput(session, "prop_cluster_col", choices = cat_cols, selected = cl_default)
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$condition_col, {
+      req(global_data$sc_obj, input$condition_col)
+      if (!is.null(pb$metadata)) return()
+      meta <- global_data$sc_obj@meta.data
+      if (!input$condition_col %in% colnames(meta)) return()
+      lvls <- unique(as.character(meta[[input$condition_col]]))
+      lvls <- lvls[!is.na(lvls) & nzchar(lvls)]
+      if (length(lvls) >= 2L) {
+        updateSelectInput(session, "group_target", choices = lvls, selected = lvls[1L])
+        updateSelectInput(session, "group_ref", choices = lvls, selected = lvls[2L])
+      }
     }, ignoreInit = TRUE)
 
     # ── Step 1: aggregate ───────────────────────────────────────────────────
@@ -604,6 +638,68 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
       content = function(file) {
         req(pb$de_result)
         write.csv(pb$de_result, file, row.names = FALSE)
+      }
+    )
+
+    # ── v1.5 H-09 : Differential cell-proportion DE via edgeR::binQLFit ───
+    prop_res_rv <- reactiveVal(NULL)
+    prop_status_rv <- reactiveVal("")
+    output$prop_status <- renderText({ prop_status_rv() })
+
+    observeEvent(input$run_prop_de, {
+      req(global_data$sc_obj, input$sample_col, input$condition_col,
+          input$prop_cluster_col, input$group_target, input$group_ref)
+      res <- tryCatch(
+        sc_prop_de_edger_binql(
+          meta_df = global_data$sc_obj@meta.data,
+          sample_col = input$sample_col,
+          condition_col = input$condition_col,
+          cluster_col = input$prop_cluster_col,
+          target_cond = input$group_target,
+          ref_cond = input$group_ref,
+          fdr_thresh = input$padj_thresh %||% 0.05
+        ),
+        error = function(e) {
+          prop_status_rv(paste("Erreur:", conditionMessage(e)))
+          showNotification(paste("Erreur proportions (edgeR binQL):", conditionMessage(e)),
+                           type = "error", duration = 8)
+          NULL
+        }
+      )
+      if (!is.null(res)) {
+        prop_res_rv(res)
+        n_sig <- sum(res$table$significant, na.rm = TRUE)
+        prop_status_rv(sprintf(
+          "OK — %d cluster(s) testé(s) sur %d échantillon(s), %d significatif(s) (FDR < %.2g).",
+          nrow(res$table), res$n_samples, n_sig, input$padj_thresh %||% 0.05
+        ))
+      }
+    })
+
+    output$prop_plot <- renderPlot({
+      res <- prop_res_rv()
+      req(res)
+      pal_nm <- shared_rv$sc_palette %||% global_data$global_palette %||% "default"
+      pal_cols <- if (exists("sc_discrete_colors", mode = "function")) {
+        sc_discrete_colors(seq_len(3L), palette = pal_nm)
+      } else NULL
+      sc_prop_de_plot(res, fdr_thresh = input$padj_thresh %||% 0.05, palette_colors = pal_cols)
+    })
+
+    output$prop_table <- renderDT({
+      res <- prop_res_rv()
+      req(res, is.data.frame(res$table))
+      ts_datatable(res$table, page_length = 15L,
+                   filename_base = "sc_proportions_edger_binql", rownames = FALSE,
+                   filter = "none")
+    })
+
+    output$dl_prop_csv <- downloadHandler(
+      filename = function() paste0("sc_proportions_binQL_", input$group_target, "_vs_", input$group_ref, "_", Sys.Date(), ".csv"),
+      content = function(file) {
+        res <- prop_res_rv()
+        req(res, is.data.frame(res$table))
+        utils::write.csv(res$table, file, row.names = FALSE)
       }
     )
   })

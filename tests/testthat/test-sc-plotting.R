@@ -252,3 +252,58 @@ test_that("H-02 : sc_plot_raincloud() et build_sc_viz_plot(type = 'raincloud') a
   )
   expect_true(inherits(p_dispatch, "ggplot") || inherits(p_dispatch, "patchwork"))
 })
+
+test_that("H-09 : sc_prop_de_edger_binql() et sc_prop_de_plot() via edgeR::binQLFit", {
+  skip_if_not_installed("edgeR")
+  skip_if_not_installed("ggplot2")
+  suppressWarnings(suppressPackageStartupMessages(library(ggplot2)))
+
+  # 6 samples (3 Ctrl, 3 Treat), T_cell strongly enriched in Treat, B_cell depleted
+  mk <- function(s, cond, n_t, n_b, n_m) {
+    data.frame(
+      sample_id = rep(s, n_t + n_b + n_m),
+      condition = rep(cond, n_t + n_b + n_m),
+      cell_type = c(rep("T_cell", n_t), rep("B_cell", n_b), rep("Mono", n_m)),
+      stringsAsFactors = FALSE
+    )
+  }
+  meta_df <- rbind(
+    mk("S1", "Ctrl", 20, 60, 20),
+    mk("S2", "Ctrl", 22, 58, 20),
+    mk("S3", "Ctrl", 18, 62, 20),
+    mk("S4", "Treat", 65, 20, 15),
+    mk("S5", "Treat", 62, 22, 16),
+    mk("S6", "Treat", 68, 18, 14)
+  )
+
+  res <- sc_prop_de_edger_binql(
+    meta_df = meta_df,
+    sample_col = "sample_id",
+    condition_col = "condition",
+    cluster_col = "cell_type",
+    target_cond = "Treat",
+    ref_cond = "Ctrl"
+  )
+  expect_identical(res$engine, "edgeR::binQLFit/binQLFTest")
+  expect_identical(res$n_samples, 6L)
+  expect_true(all(c("cluster", "logOR", "OR", "F", "PValue", "FDR", "significant") %in% colnames(res$table)))
+  t_row <- res$table[res$table$cluster == "T_cell", , drop = FALSE]
+  b_row <- res$table[res$table$cluster == "B_cell", , drop = FALSE]
+  expect_gt(t_row$logOR, 0.5)
+  expect_lt(t_row$FDR, 0.05)
+  expect_lt(b_row$logOR, -0.5)
+  expect_lt(b_row$FDR, 0.05)
+
+  p <- sc_prop_de_plot(res)
+  expect_s3_class(p, "ggplot")
+  expect_no_error(ggplot2::ggplot_build(p))
+
+  expect_error(
+    sc_prop_de_edger_binql(
+      meta_df = meta_df[meta_df$sample_id %in% c("S1", "S4"), ],
+      sample_col = "sample_id", condition_col = "condition", cluster_col = "cell_type",
+      target_cond = "Treat", ref_cond = "Ctrl"
+    ),
+    class = "sc_prop_de_error"
+  )
+})

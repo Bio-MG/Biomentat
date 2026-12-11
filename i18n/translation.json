@@ -16524,6 +16524,18 @@
     {
       "fr": "Afficher brackets Wilcoxon (BH)",
       "en": "Show Wilcoxon brackets (BH)"
+    },
+    {
+      "fr": "Proportions cellulaires (edgeR binQL)",
+      "en": "Cell Proportions (edgeR binQL)"
+    },
+    {
+      "fr": "Colonne cluster / type cellulaire",
+      "en": "Cluster / cell-type column"
+    },
+    {
+      "fr": "Tester proportions (edgeR binQL)",
+      "en": "Test proportions (edgeR binQL)"
     }
   ]
 }

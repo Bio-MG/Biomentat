@@ -659,3 +659,183 @@ sc_plot_raincloud <- function(obj, feature, group.by = NULL, show_stats = TRUE,
   p
 }
 
+#' Differential cell-proportion DE via edgeR::binQLFit() / binQLFTest() (v1.5 H-09)
+#'
+#' @param meta_df Cell-level metadata `data.frame` (e.g. `obj@meta.data`).
+#' @param sample_col Biological sample/replicate column name.
+#' @param condition_col Condition column name.
+#' @param cluster_col Cell-type / cluster column name.
+#' @param target_cond Target condition level (numerator of logOR).
+#' @param ref_cond Reference condition level (denominator of logOR).
+#' @param batch_col Optional batch covariate column name.
+#' @param fdr_thresh FDR significance cutoff (default 0.05).
+#' @return List with `table`, `counts`, `proportions`, `sample_meta`, `target`, `reference`, `n_samples`, `engine`.
+sc_prop_de_edger_binql <- function(meta_df, sample_col, condition_col, cluster_col,
+                                   target_cond, ref_cond, batch_col = NULL, fdr_thresh = 0.05) {
+  if (!is.data.frame(meta_df) || nrow(meta_df) == 0L) {
+    stop(errorCondition("meta_df doit être un data.frame non vide.", class = "sc_prop_de_error"))
+  }
+  for (col_nm in c(sample_col, condition_col, cluster_col)) {
+    if (!is.character(col_nm) || length(col_nm) != 1L || !col_nm %in% colnames(meta_df)) {
+      stop(errorCondition(sprintf("Colonne introuvable dans meta_df : %s", as.character(col_nm)[1L]),
+                          class = "sc_prop_de_error"))
+    }
+  }
+  if (identical(as.character(target_cond), as.character(ref_cond))) {
+    stop(errorCondition("Condition cible et référence doivent être distinctes.", class = "sc_prop_de_error"))
+  }
+  if (!requireNamespace("edgeR", quietly = TRUE)) {
+    stop(errorCondition("Package 'edgeR' requis pour sc_prop_de_edger_binql().", class = "sc_prop_de_error"))
+  }
+
+  s_vec <- as.character(meta_df[[sample_col]])
+  c_vec <- as.character(meta_df[[condition_col]])
+  k_vec <- as.character(meta_df[[cluster_col]])
+  keep <- !is.na(s_vec) & nzchar(s_vec) &
+    !is.na(c_vec) & c_vec %in% c(ref_cond, target_cond) &
+    !is.na(k_vec) & nzchar(k_vec)
+  if (!any(keep)) {
+    stop(errorCondition("Aucune cellule valide pour les conditions sélectionnées.", class = "sc_prop_de_error"))
+  }
+
+  sub_df <- data.frame(
+    sample = s_vec[keep],
+    condition = c_vec[keep],
+    cluster = k_vec[keep],
+    stringsAsFactors = FALSE
+  )
+  use_batch <- !is.null(batch_col) && is.character(batch_col) && length(batch_col) == 1L &&
+    nzchar(batch_col) && batch_col %in% colnames(meta_df)
+  if (use_batch) {
+    sub_df$batch <- as.character(meta_df[[batch_col]][keep])
+  }
+
+  tab <- table(sub_df$cluster, sub_df$sample)
+  y <- matrix(as.integer(tab), nrow = nrow(tab), ncol = ncol(tab),
+              dimnames = list(rownames(tab), colnames(tab)))
+  if (nrow(y) < 2L) {
+    stop(errorCondition("Au moins 2 clusters/types cellulaires sont requis.", class = "sc_prop_de_error"))
+  }
+  if (ncol(y) < 4L) {
+    stop(errorCondition("Au moins 4 échantillons (>= 2 par condition) sont requis.", class = "sc_prop_de_error"))
+  }
+
+  samples <- colnames(y)
+  samp_cond <- vapply(samples, function(s) {
+    vals <- sub_df$condition[sub_df$sample == s]
+    names(sort(table(vals), decreasing = TRUE))[1L]
+  }, character(1L))
+  cond_fac <- factor(samp_cond, levels = c(ref_cond, target_cond))
+  n_ref <- sum(cond_fac == ref_cond, na.rm = TRUE)
+  n_tgt <- sum(cond_fac == target_cond, na.rm = TRUE)
+  if (n_ref < 2L || n_tgt < 2L) {
+    stop(errorCondition(
+      sprintf("Au moins 2 échantillons par condition requis (%s: %d, %s: %d).",
+              ref_cond, n_ref, target_cond, n_tgt),
+      class = "sc_prop_de_error"
+    ))
+  }
+
+  sample_meta <- data.frame(sample = samples, condition = cond_fac, stringsAsFactors = FALSE)
+  rownames(sample_meta) <- samples
+
+  des <- stats::model.matrix(~ condition, data = sample_meta)
+  if (use_batch) {
+    samp_batch <- vapply(samples, function(s) {
+      vals <- sub_df$batch[sub_df$sample == s]
+      vals <- vals[!is.na(vals) & nzchar(vals)]
+      if (length(vals) == 0L) "NA" else names(sort(table(vals), decreasing = TRUE))[1L]
+    }, character(1L))
+    if (length(unique(samp_batch)) >= 2L) {
+      sample_meta$batch <- factor(samp_batch)
+      des_try <- stats::model.matrix(~ condition + batch, data = sample_meta)
+      if (qr(des_try)$rank == ncol(des_try) && ncol(des_try) < nrow(sample_meta)) {
+        des <- des_try
+      }
+    }
+  }
+
+  tot <- matrix(rep(colSums(y), each = nrow(y)), nrow = nrow(y), ncol = ncol(y))
+  z <- tot - y
+  fit <- edgeR::binQLFit(y, z, design = des)
+  qlf <- edgeR::binQLFTest(fit, coef = 2L)
+  tt <- edgeR::topTags(qlf, n = Inf, sort.by = "PValue")$table
+
+  prop_mat <- sweep(y, 2L, colSums(y), "/")
+  cl_ord <- rownames(tt)
+  mean_ref <- rowMeans(prop_mat[cl_ord, cond_fac == ref_cond, drop = FALSE], na.rm = TRUE)
+  mean_tgt <- rowMeans(prop_mat[cl_ord, cond_fac == target_cond, drop = FALSE], na.rm = TRUE)
+
+  out_tbl <- data.frame(
+    cluster = cl_ord,
+    mean_prop_ref = round(as.numeric(mean_ref), 4L),
+    mean_prop_target = round(as.numeric(mean_tgt), 4L),
+    delta_prop = round(as.numeric(mean_tgt - mean_ref), 4L),
+    logOR = round(as.numeric(tt$logOR), 4L),
+    OR = round(exp(as.numeric(tt$logOR)), 4L),
+    F = round(as.numeric(tt$F), 4L),
+    PValue = as.numeric(tt$PValue),
+    FDR = as.numeric(tt$FDR),
+    significant = !is.na(tt$FDR) & tt$FDR < fdr_thresh,
+    stringsAsFactors = FALSE
+  )
+
+  list(
+    table = out_tbl,
+    counts = y,
+    proportions = prop_mat,
+    sample_meta = sample_meta,
+    target = target_cond,
+    reference = ref_cond,
+    n_samples = ncol(y),
+    engine = "edgeR::binQLFit/binQLFTest"
+  )
+}
+
+#' Lollipop plot for edgeR::binQLFit differential cell-proportion results (v1.5 H-09)
+#'
+#' @param res Output of `sc_prop_de_edger_binql()`.
+#' @param fdr_thresh FDR threshold (default 0.05).
+#' @param palette_colors Optional palette colors (`c(enriched, depleted, ns)`).
+#' @return A `ggplot2` object.
+sc_prop_de_plot <- function(res, fdr_thresh = 0.05, palette_colors = NULL) {
+  if (!is.list(res) || !is.data.frame(res$table) || nrow(res$table) == 0L) {
+    return(ggplot2::ggplot() +
+             ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Aucun résultat disponible", color = "grey45") +
+             ggplot2::theme_void())
+  }
+  df <- res$table
+  df$direction <- ifelse(
+    !is.na(df$FDR) & df$FDR < fdr_thresh & df$logOR > 0, "Enriched",
+    ifelse(!is.na(df$FDR) & df$FDR < fdr_thresh & df$logOR < 0, "Depleted", "NS")
+  )
+  df <- df[order(df$logOR), , drop = FALSE]
+  df$cluster <- factor(df$cluster, levels = df$cluster)
+  df$lbl <- sprintf("%+.1f%% (FDR=%.2g)", df$delta_prop * 100, df$FDR)
+
+  pal <- if (!is.null(palette_colors) && length(palette_colors) >= 2L) {
+    c(Enriched = palette_colors[1L], Depleted = palette_colors[2L], NS = "#94A3B8")
+  } else {
+    c(Enriched = "#D55E00", Depleted = "#0072B2", NS = "#94A3B8")
+  }
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$logOR, y = .data$cluster, color = .data$direction)) +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dashed", color = "#64748B", linewidth = 0.5) +
+    ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$logOR, y = .data$cluster, yend = .data$cluster),
+                          linewidth = 1.0, alpha = 0.75) +
+    ggplot2::geom_point(size = 3.8) +
+    ggplot2::geom_text(
+      ggplot2::aes(label = .data$lbl, hjust = ifelse(.data$logOR >= 0, -0.12, 1.12)),
+      size = 3.0, color = "#1E293B", show.legend = FALSE
+    ) +
+    ggplot2::scale_color_manual(values = pal, drop = FALSE) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.28, 0.28))) +
+    ggplot2::labs(
+      title = sprintf("Differential Cell Proportions (%s vs %s)", res$target, res$reference),
+      subtitle = sprintf("%s · %d samples · FDR < %.2g", res$engine, res$n_samples, fdr_thresh),
+      x = "log Odds Ratio (logOR)", y = NULL, color = "Status"
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
+}
+
