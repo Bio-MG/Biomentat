@@ -249,8 +249,7 @@ mod_sc_pseudobulk_output_ui <- function(id) {
           class = "p-2",
           div(
             class = "d-flex flex-wrap align-items-end gap-2 mb-2 pb-2 border-bottom",
-            selectInput(ns("prop_cluster_col"), i18n$t("Colonne cluster / type cellulaire"),
-                        choices = NULL, width = "240px"),
+            uiOutput(ns("prop_cluster_col_ui")),
             actionButton(ns("run_prop_de"), i18n$t("Tester proportions (edgeR binQL)"),
                          class = "btn-primary btn-sm", icon = icon("balance-scale")),
             downloadButton(ns("dl_prop_csv"), i18n$t("Export CSV"),
@@ -314,9 +313,6 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
       split_choices <- c(setNames("none", .tr("Aucun (pseudobulk par échantillon entier)")),
                         setNames(cat_cols, cat_cols))
       updateSelectInput(session, "split_by", choices = split_choices, selected = "none")
-      cl_default <- intersect(c("cell_type", "celltype", "seurat_clusters", "cluster"), cat_cols)[1L]
-      if (is.na(cl_default)) cl_default <- cat_cols[1L]
-      updateSelectInput(session, "prop_cluster_col", choices = cat_cols, selected = cl_default)
     }, ignoreInit = TRUE)
 
     observeEvent(input$condition_col, {
@@ -642,6 +638,18 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
     )
 
     # ── v1.5 H-09 : Differential cell-proportion DE via edgeR::binQLFit ───
+    output$prop_cluster_col_ui <- renderUI({
+      global_data$language
+      req(global_data$sc_obj)
+      meta <- global_data$sc_obj@meta.data
+      cat_cols <- names(meta)[vapply(meta, function(x) is.factor(x) || is.character(x), logical(1))]
+      cat_cols <- unique(cat_cols[cat_cols %in% names(meta)])
+      cl_default <- intersect(c("cell_type", "celltype", "seurat_clusters", "cluster"), cat_cols)[1L]
+      if (is.na(cl_default) && length(cat_cols) > 0L) cl_default <- cat_cols[1L]
+      selectInput(ns("prop_cluster_col"), .tr("Colonne cluster / type cellulaire"),
+                  choices = cat_cols, selected = cl_default, width = "240px")
+    })
+
     prop_res_rv <- reactiveVal(NULL)
     prop_status_rv <- reactiveVal("")
     output$prop_status <- renderText({ prop_status_rv() })
