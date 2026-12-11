@@ -16500,6 +16500,22 @@
     {
       "fr": "Métadonnées cellules (obs)",
       "en": "Cell metadata (obs)"
+    },
+    {
+      "fr": "🌊 Alluvial Bulk → SC → Spatial",
+      "en": "🌊 Alluvial Bulk → SC → Spatial"
+    },
+    {
+      "fr": "Portée des gènes",
+      "en": "Gene scope"
+    },
+    {
+      "fr": "Top gènes cross-omics",
+      "en": "Top cross-omics genes"
+    },
+    {
+      "fr": "Gènes du Panier",
+      "en": "Study Cart genes"
     }
   ]
 }

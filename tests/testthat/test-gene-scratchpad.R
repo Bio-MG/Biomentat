@@ -295,3 +295,56 @@ test_that("H-14 ts_h5ad_preview_metadata reads obs/var without loading X", {
   bad_path <- ts_h5ad_preview_metadata(file.path(tempdir(), "missing_file_xyz.h5ad"))
   expect_false(isTRUE(bad_path$ok))
 })
+
+test_that("H-01 ts_cross_omics_alluvial_data and ggalluvial plot work across 3 modalities", {
+  skip_if_not_installed("ggalluvial")
+  skip_if_not_installed("SeuratObject")
+
+  genes <- c("CD3D", "MS4A1", "LYZ", "COL1A1", "EPCAM", "MKI67")
+  bulk_de <- data.frame(
+    gene = genes,
+    log2FoldChange = c(2.1, -1.8, 1.4, -0.1, 2.5, -1.2),
+    padj = c(0.001, 0.002, 0.01, 0.8, 0.0005, 0.02),
+    stringsAsFactors = FALSE
+  )
+
+  mat_sc <- methods::as(matrix(
+    c(
+      9, 8, 1, 1, 0, 0,
+      1, 0, 9, 8, 1, 0,
+      1, 1, 1, 1, 9, 8,
+      0, 0, 2, 1, 1, 0,
+      2, 1, 0, 0, 1, 9,
+      4, 5, 1, 1, 2, 1
+    ),
+    nrow = 6L, ncol = 6L, byrow = TRUE,
+    dimnames = list(genes, paste0("Cell_", 1:6))
+  ), "dgCMatrix")
+  sc_obj <- SeuratObject::CreateSeuratObject(counts = mat_sc)
+  sc_obj$cell_type <- c("T_cell", "T_cell", "B_cell", "B_cell", "Epithelial", "Epithelial")
+
+  mat_sp <- mat_sc
+  colnames(mat_sp) <- paste0("Spot_", 1:6)
+  sp_obj <- SeuratObject::CreateSeuratObject(counts = mat_sp)
+  sp_obj$roi_label <- c("Tumor_Core", "Tumor_Core", "Stroma", "Stroma", "Margin", "Margin")
+
+  res3 <- ts_cross_omics_alluvial_data(bulk_de = bulk_de, sc_obj = sc_obj, spatial_obj = sp_obj)
+  expect_identical(res3$axes, c("Bulk", "SingleCell", "Spatial"))
+  expect_identical(res3$n_genes, 6L)
+  expect_true(nrow(res3$flows_df) > 0L)
+  expect_true(all(c("Bulk", "SingleCell", "Spatial", "Freq") %in% colnames(res3$flows_df)))
+
+  p3 <- ts_cross_omics_alluvial_plot(res3, palette_colors = c("#0072B2", "#E69F00", "#009E73"))
+  expect_s3_class(p3, "ggplot")
+  expect_no_error(ggplot2::ggplot_build(p3))
+
+  res2 <- ts_cross_omics_alluvial_data(bulk_de = bulk_de, sc_obj = sc_obj, spatial_obj = NULL)
+  expect_identical(res2$axes, c("Bulk", "SingleCell"))
+  p2 <- ts_cross_omics_alluvial_plot(res2)
+  expect_no_error(ggplot2::ggplot_build(p2))
+
+  res1 <- ts_cross_omics_alluvial_data(bulk_de = bulk_de, sc_obj = NULL, spatial_obj = NULL)
+  expect_identical(res1$n_genes, 0L)
+  p1 <- ts_cross_omics_alluvial_plot(res1)
+  expect_s3_class(p1, "ggplot")
+})

@@ -1609,3 +1609,245 @@ ts_h5ad_preview_metadata <- function(path, file_name = NULL, max_cols = 12L, max
     error = NULL
   )
 }
+
+# ── v1.5 H-01 : Cross-Omics Alluvial Flow (Bulk -> SC -> Spatial, ggalluvial) ──
+
+.ts_alluvial_lump_strata <- function(vals, prefix, max_strata = 6L) {
+  vals <- as.character(vals)
+  absent_lbl <- paste0(prefix, " Absent")
+  low_lbl <- paste0(prefix, " Low/Zero")
+  fixed <- c(absent_lbl, low_lbl)
+  non_fixed <- vals[!(vals %in% fixed)]
+  if (length(non_fixed) == 0L) return(vals)
+  tab <- sort(table(non_fixed), decreasing = TRUE)
+  keep <- names(tab)[seq_len(min(length(tab), as.integer(max_strata)))]
+  other_lbl <- paste0(prefix, " Other")
+  ifelse(vals %in% c(fixed, keep), vals, other_lbl)
+}
+
+.ts_alluvial_extract_seurat_states <- function(obj, pool_keys, prefix, max_strata = 6L) {
+  absent_lbl <- paste0(prefix, " Absent")
+  out <- stats::setNames(rep(absent_lbl, length(pool_keys)), pool_keys)
+  if (is.null(obj) || length(pool_keys) == 0L) return(out)
+
+  univ <- tryCatch(rownames(obj), error = function(e) character(0))
+  if (length(univ) == 0L) return(out)
+  univ_keys <- toupper(univ)
+  idx <- match(pool_keys, univ_keys)
+  hit <- !is.na(idx)
+  if (!any(hit)) return(out)
+
+  matched_univ <- univ[idx[hit]]
+  matched_keys <- pool_keys[hit]
+  mat <- tryCatch({
+    avail <- SeuratObject::Layers(obj)
+    lyr <- if ("data" %in% avail) "data" else if ("counts" %in% avail) "counts" else avail[1L]
+    if (is.na(lyr) || !nzchar(lyr)) NULL else SeuratObject::LayerData(obj, layer = lyr)[matched_univ, , drop = FALSE]
+  }, error = function(e) tryCatch(
+    suppressWarnings(SeuratObject::LayerData(obj, layer = "counts")[matched_univ, , drop = FALSE]),
+    error = function(e2) NULL
+  ))
+  if (is.null(mat) || nrow(mat) == 0L || ncol(mat) == 0L) return(out)
+
+  md <- tryCatch(obj@meta.data, error = function(e) NULL)
+  grp <- NULL
+  if (is.data.frame(md) && nrow(md) == ncol(mat)) {
+    cand <- c("cell_type", "celltype", "roi_label", "niche_cluster", "seurat_clusters", "cluster", "ident")
+    hit_col <- intersect(cand, colnames(md))[1L]
+    if (!is.na(hit_col)) grp <- as.character(md[[hit_col]])
+  }
+  if (is.null(grp)) {
+    grp <- tryCatch(as.character(SeuratObject::Idents(obj)), error = function(e) NULL)
+  }
+  if (is.null(grp) || length(grp) != ncol(mat)) {
+    grp <- rep("All", ncol(mat))
+  }
+  grp[is.na(grp) | !nzchar(grp)] <- "Unassigned"
+  u_grp <- sort(unique(grp))
+
+  if (length(u_grp) <= 1L) {
+    rm <- as.numeric(Matrix::rowMeans(mat))
+    med <- stats::median(rm, na.rm = TRUE)
+    st <- ifelse(rm >= med, paste0(prefix, " High"), paste0(prefix, " Low"))
+    out[matched_keys] <- st
+    return(out)
+  }
+
+  cl_mat <- vapply(u_grp, function(cl) {
+    as.numeric(Matrix::rowMeans(mat[, grp == cl, drop = FALSE]))
+  }, numeric(nrow(mat)))
+  if (is.null(dim(cl_mat))) {
+    cl_mat <- matrix(cl_mat, nrow = nrow(mat), ncol = length(u_grp))
+  }
+  max_vals <- apply(cl_mat, 1L, max, na.rm = TRUE)
+  best_idx <- max.col(cl_mat, ties.method = "first")
+  raw_st <- ifelse(max_vals > 0, paste0(prefix, ": ", u_grp[best_idx]), paste0(prefix, " Low/Zero"))
+  out[matched_keys] <- .ts_alluvial_lump_strata(raw_st, prefix = prefix, max_strata = max_strata)
+  out
+}
+
+#' Compute Cross-Omics Alluvial Flow table across Bulk, Single-Cell, and Spatial (H-01)
+#'
+#' @param bulk_de Optional Bulk DE data.frame.
+#' @param sc_obj Optional Seurat Single-Cell object.
+#' @param spatial_obj Optional Spatial object or list(sketch, full).
+#' @param genes Optional character vector of target gene symbols (e.g. Study Cart).
+#' @param max_genes Maximum number of genes to include (default 250L).
+#' @param max_strata Maximum dominant clusters per Seurat modality before lumping (default 6L).
+#' @return List with `flows_df`, `gene_table`, `axes`, `n_genes`.
+ts_cross_omics_alluvial_data <- function(bulk_de = NULL, sc_obj = NULL, spatial_obj = NULL,
+                                         genes = NULL, max_genes = 250L, max_strata = 6L) {
+  sp_obj <- if (is.list(spatial_obj) && !inherits(spatial_obj, "Seurat")) {
+    spatial_obj$sketch %||% spatial_obj$full
+  } else {
+    spatial_obj
+  }
+  has_bulk <- is.data.frame(bulk_de) && nrow(bulk_de) > 0L
+  has_sc <- !is.null(sc_obj)
+  has_sp <- !is.null(sp_obj)
+  axes <- c(if (has_bulk) "Bulk", if (has_sc) "SingleCell", if (has_sp) "Spatial")
+
+  empty <- list(
+    flows_df = data.frame(),
+    gene_table = data.frame(),
+    axes = axes,
+    n_genes = 0L
+  )
+  if (length(axes) < 2L) return(empty)
+
+  display_map <- stats::setNames(character(0), character(0))
+  reg <- function(raw_g) {
+    res <- .ts_upset_register_display(raw_g, display_map)
+    display_map <<- res$map
+    res$keys
+  }
+
+  pool_keys <- reg(genes %||% character(0))
+  if (length(pool_keys) == 0L) {
+    bk_keys <- if (has_bulk) reg(.ts_upset_extract_de_genes(bulk_de, padj_max = 0.05, lfc_min = 0.25, max_genes = max_genes)) else character(0)
+    sc_keys <- if (has_sc) {
+      vf <- tryCatch(SeuratObject::VariableFeatures(sc_obj), error = function(e) character(0))
+      if (length(vf) == 0L) vf <- tryCatch(utils::head(rownames(sc_obj), max_genes), error = function(e) character(0))
+      reg(vf)
+    } else character(0)
+    sp_keys <- if (has_sp) {
+      vf <- tryCatch(SeuratObject::VariableFeatures(sp_obj), error = function(e) character(0))
+      if (length(vf) == 0L) vf <- tryCatch(utils::head(rownames(sp_obj), max_genes), error = function(e) character(0))
+      reg(vf)
+    } else character(0)
+
+    all_cands <- unique(c(bk_keys, sc_keys, sp_keys))
+    if (length(all_cands) == 0L) return(empty)
+    counts <- (all_cands %in% bk_keys) + (all_cands %in% sc_keys) + (all_cands %in% sp_keys)
+    pool_keys <- utils::head(all_cands[order(counts, decreasing = TRUE)], as.integer(max_genes))
+  } else {
+    pool_keys <- utils::head(pool_keys, as.integer(max_genes))
+  }
+  if (length(pool_keys) == 0L) return(empty)
+
+  gene_df <- data.frame(gene = unname(display_map[pool_keys]), stringsAsFactors = FALSE)
+
+  if (has_bulk) {
+    lfc_col <- intersect(c("log2FoldChange", "logFC", "avg_log2FC", "log2fc"), colnames(bulk_de))[1L]
+    p_col <- intersect(c("padj", "FDR", "adj.P.Val", "p_val_adj", "pvalue"), colnames(bulk_de))[1L]
+    g_col <- intersect(c("gene", "Gene", "gene_symbol", "SYMBOL", "feature"), colnames(bulk_de))[1L]
+    b_genes <- if (!is.na(g_col)) as.character(bulk_de[[g_col]]) else rownames(bulk_de)
+    b_keys <- toupper(trimws(as.character(b_genes)))
+    m_idx <- match(pool_keys, b_keys)
+    bk_state <- rep("Bulk Absent", length(pool_keys))
+    hit_b <- !is.na(m_idx)
+    if (any(hit_b) && !is.na(lfc_col)) {
+      lfcs <- suppressWarnings(as.numeric(bulk_de[[lfc_col]][m_idx[hit_b]]))
+      pvals <- if (!is.na(p_col)) suppressWarnings(as.numeric(bulk_de[[p_col]][m_idx[hit_b]])) else rep(0, sum(hit_b))
+      sig <- is.na(pvals) | pvals < 0.05
+      bk_state[hit_b] <- ifelse(
+        !is.na(lfcs) & lfcs > 0.25 & sig, "Bulk Up",
+        ifelse(!is.na(lfcs) & lfcs < -0.25 & sig, "Bulk Down", "Bulk NS")
+      )
+    } else if (any(hit_b)) {
+      bk_state[hit_b] <- "Bulk Present"
+    }
+    gene_df$Bulk <- bk_state
+  }
+
+  if (has_sc) {
+    gene_df$SingleCell <- unname(.ts_alluvial_extract_seurat_states(sc_obj, pool_keys, "SC", max_strata = max_strata))
+  }
+  if (has_sp) {
+    gene_df$Spatial <- unname(.ts_alluvial_extract_seurat_states(sp_obj, pool_keys, "Spatial", max_strata = max_strata))
+  }
+
+  agg <- stats::aggregate(
+    list(Freq = rep(1L, nrow(gene_df))),
+    by = gene_df[, axes, drop = FALSE],
+    FUN = sum
+  )
+  agg <- agg[order(agg$Freq, decreasing = TRUE), , drop = FALSE]
+  rownames(agg) <- NULL
+
+  list(
+    flows_df = agg,
+    gene_table = gene_df,
+    axes = axes,
+    n_genes = nrow(gene_df)
+  )
+}
+
+#' Plot Cross-Omics Alluvial Flow via ggalluvial (H-01)
+#'
+#' @param alluvial_res Output of `ts_cross_omics_alluvial_data()`.
+#' @param palette_colors Character vector of palette hex colors.
+#' @param title Plot title.
+#' @return A `ggplot` object.
+ts_cross_omics_alluvial_plot <- function(alluvial_res, palette_colors = NULL,
+                                         title = "Cross-Omics Alluvial Flow") {
+  if (!is.list(alluvial_res) || length(alluvial_res$axes) < 2L ||
+      !is.data.frame(alluvial_res$flows_df) || nrow(alluvial_res$flows_df) == 0L) {
+    return(.ts_conc_empty_plot(
+      title,
+      "At least 2 loaded modalities and matching genes required"
+    ))
+  }
+
+  lodes <- ggalluvial::to_lodes_form(
+    alluvial_res$flows_df,
+    key = "Modality",
+    value = "State",
+    id = "FlowID",
+    axes = alluvial_res$axes
+  )
+  lodes$Modality <- factor(lodes$Modality, levels = alluvial_res$axes)
+  lodes$State <- as.character(lodes$State)
+
+  u_states <- unique(lodes$State)
+  base_cols <- as.character(palette_colors %||% c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00"))
+  fill_cols <- if (length(u_states) <= length(base_cols)) {
+    base_cols[seq_along(u_states)]
+  } else {
+    grDevices::colorRampPalette(base_cols)(length(u_states))
+  }
+  names(fill_cols) <- u_states
+
+  ggplot2::ggplot(
+    lodes,
+    ggplot2::aes(x = Modality, stratum = State, alluvium = FlowID, y = Freq, fill = State)
+  ) +
+    ggalluvial::geom_flow(alpha = 0.65, width = 1/3, knot.pos = 0.4) +
+    ggalluvial::geom_stratum(width = 1/3, color = "white", linewidth = 0.4) +
+    ggplot2::geom_text(
+      stat = ggalluvial::StatStratum,
+      ggplot2::aes(label = ggplot2::after_stat(stratum)),
+      size = 3.0, color = "#0F172A"
+    ) +
+    ggplot2::scale_fill_manual(values = fill_cols, guide = "none") +
+    ggplot2::labs(
+      title = sprintf("%s (%d genes)", title, alluvial_res$n_genes %||% 0L),
+      subtitle = paste(alluvial_res$axes, collapse = "  \u2192  "),
+      x = NULL, y = "Genes"
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold"),
+      panel.grid.major.x = ggplot2::element_blank()
+    )
+}

@@ -4033,7 +4033,7 @@ server <- function(input, output, session) {
       div(
         class = "p-1",
         tags$style(shiny::HTML(
-          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img { max-width: 100% !important; height: auto !important; display: block; }"
+          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
         bslib::navset_card_pill(
           id = "conc_modal_tabs",
@@ -4095,6 +4095,27 @@ server <- function(input, output, session) {
               ),
               plotly::plotlyOutput("conc_upset_plot", height = "420px"),
               div(class = "mt-2 pt-2 border-top", uiOutput("conc_upset_genes_ui"))
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("🌊 Alluvial Bulk → SC → Spatial"),
+            div(
+              class = "p-2",
+              div(
+                class = "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom",
+                radioButtons(
+                  "conc_alluvial_scope", .tr("Portée des gènes"),
+                  choices = stats::setNames(
+                    c("auto", "cart"),
+                    c(.tr("Top gènes cross-omics"), .tr("Gènes du Panier"))
+                  ),
+                  selected = "auto",
+                  inline = TRUE
+                ),
+                downloadButton("conc_alluvial_csv_dl", .tr("Export CSV"),
+                               class = "btn-sm btn-outline-secondary")
+              ),
+              plotOutput("conc_alluvial_plot", height = "430px")
             )
           )
         )
@@ -4345,6 +4366,43 @@ server <- function(input, output, session) {
       })
       df_out <- do.call(rbind, Filter(Negate(is.null), rows))
       utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
+
+  # ── v1.5 H-01 : Cross-Omics Alluvial Flow (Bulk -> SC -> Spatial) ────────────
+  conc_alluvial_data <- reactive({
+    scope <- input$conc_alluvial_scope %||% "auto"
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    target_genes <- if (identical(scope, "cart")) pad$genes %||% character(0) else NULL
+    bulk_de <- .resolve_bulk_de_df()
+    ts_cross_omics_alluvial_data(
+      bulk_de = bulk_de,
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      genes = target_genes,
+      max_genes = 250L,
+      max_strata = 6L
+    )
+  })
+
+  output$conc_alluvial_plot <- renderPlot({
+    res <- conc_alluvial_data()
+    pal <- .conc_palette_info()
+    ts_cross_omics_alluvial_plot(
+      res,
+      palette_colors = pal$colors,
+      title = "Cross-Omics Alluvial Flow"
+    )
+  }, res = 110)
+
+  output$conc_alluvial_csv_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_alluvial_flows_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_alluvial_data())
+      tbl <- if (is.list(res) && is.data.frame(res$gene_table)) res$gene_table else data.frame(gene = character(0))
+      utils::write.csv(tbl, file, row.names = FALSE)
     }
   )
 
