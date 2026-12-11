@@ -16468,6 +16468,30 @@
     {
       "fr": "Cividis (daltonien)",
       "en": "Cividis (colorblind-safe)"
+    },
+    {
+      "fr": "⚖️ Concordance SC ↔ Spatial ↔ Bulk",
+      "en": "⚖️ SC ↔ Spatial ↔ Bulk Concordance"
+    },
+    {
+      "fr": "🧩 UpSet Cross-Omics (Intersections)",
+      "en": "🧩 Cross-Omics UpSet (Intersections)"
+    },
+    {
+      "fr": "Intersection sélectionnée",
+      "en": "Selected intersection"
+    },
+    {
+      "fr": "📌 Épingler dans le Panier",
+      "en": "📌 Pin to Study Cart"
+    },
+    {
+      "fr": "Cliquez sur une barre UpSet ou choisissez une intersection pour inspecter les gènes communs.",
+      "en": "Click an UpSet bar or pick an intersection to inspect overlapping genes."
+    },
+    {
+      "fr": "Au moins 2 ensembles omiques non vides sont requis pour calculer les intersections UpSet.",
+      "en": "At least 2 non-empty omics gene sets are required to compute UpSet intersections."
     }
   ]
 }

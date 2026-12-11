@@ -1103,3 +1103,425 @@ ts_build_publication_bundle <- function(bundle_dir,
     provenance_path = prov_path
   )
 }
+
+# ── v1.5 H-03 : Cross-Omics Interactive UpSet (Zero-Dep Harvest) ──────────────
+
+.ts_upset_register_display <- function(genes, display_map) {
+  genes <- ts_scratchpad_normalize_genes(genes)
+  if (length(genes) == 0L) return(list(keys = character(0), map = display_map))
+  keys <- toupper(genes)
+  keep <- !duplicated(keys)
+  keys <- keys[keep]
+  vals <- genes[keep]
+  new_keys <- setdiff(keys, names(display_map))
+  if (length(new_keys) > 0L) {
+    idx <- match(new_keys, keys)
+    add_map <- stats::setNames(vals[idx], new_keys)
+    display_map <- c(display_map, add_map)
+  }
+  list(keys = keys, map = display_map)
+}
+
+.ts_upset_extract_de_genes <- function(df, padj_max = 0.05, lfc_min = 0.5, max_genes = 500L) {
+  if (!is.data.frame(df) || nrow(df) == 0L) return(character(0))
+  cn <- colnames(df)
+  gcol <- intersect(c("gene", "Gene", "symbol", "Symbol", "feature"), cn)[1L]
+  g <- if (!is.na(gcol)) as.character(df[[gcol]]) else rownames(df)
+  if (is.null(g) || length(g) == 0L) return(character(0))
+  pcol <- intersect(c("padj", "p_val_adj", "FDR", "adj.P.Val", "p_val", "pvalue"), cn)[1L]
+  lcol <- intersect(c("log2FoldChange", "log2fc", "avg_log2FC", "logFC", "LFC"), cn)[1L]
+
+  pvals <- if (!is.na(pcol)) suppressWarnings(as.numeric(df[[pcol]])) else rep(NA_real_, length(g))
+  lfcs <- if (!is.na(lcol)) suppressWarnings(as.numeric(df[[lcol]])) else rep(NA_real_, length(g))
+
+  ok_p <- !is.na(pvals) & pvals <= padj_max
+  ok_l <- if (!is.na(lcol)) (!is.na(lfcs) & abs(lfcs) >= lfc_min) else TRUE
+  idx <- which(ok_p & ok_l)
+  if (length(idx) == 0L && !is.na(pcol)) {
+    ord <- order(pvals, na.last = NA)
+    idx <- utils::head(ord, min(200L, max_genes))
+  } else if (length(idx) == 0L) {
+    idx <- utils::head(seq_along(g), min(200L, max_genes))
+  } else if (!is.na(pcol)) {
+    idx <- idx[order(pvals[idx], na.last = TRUE)]
+  }
+  ts_scratchpad_normalize_genes(utils::head(g[idx], max_genes))
+}
+
+#' Extract Cross-Omics gene sets for UpSet intersection analysis (H-03)
+#'
+#' @param bulk_de Optional Bulk DE data.frame.
+#' @param sc_markers Optional Single-Cell markers data.frame.
+#' @param sc_obj Optional Seurat Single-Cell object (fallback to VariableFeatures/rownames).
+#' @param spatial_obj Optional Spatial object or list(sketch, full).
+#' @param spatial_cache Optional spatial_results_cache list (roi_de / svg).
+#' @param tf_genes Optional character vector of TF/regulon genes.
+#' @param cart_genes Optional character vector of Study Cart genes.
+#' @param padj_max Adjusted p-value cutoff (default 0.05).
+#' @param lfc_min Minimum |log2FC| cutoff (default 0.5).
+#' @param max_genes Maximum genes per set (default 500L).
+#' @return List with `sets` (named list of uppercase gene vectors) and `display_map`.
+ts_cross_omics_gene_sets <- function(bulk_de = NULL, sc_markers = NULL, sc_obj = NULL,
+                                     spatial_obj = NULL, spatial_cache = NULL,
+                                     tf_genes = NULL, cart_genes = NULL,
+                                     padj_max = 0.05, lfc_min = 0.5, max_genes = 500L) {
+  sets <- list()
+  display_map <- stats::setNames(character(0), character(0))
+
+  add_set <- function(name, raw_genes) {
+    reg <- .ts_upset_register_display(raw_genes, display_map)
+    display_map <<- reg$map
+    if (length(reg$keys) > 0L) {
+      sets[[name]] <<- utils::head(reg$keys, max_genes)
+    }
+  }
+
+  if (is.data.frame(bulk_de) && nrow(bulk_de) > 0L) {
+    add_set("Bulk DE", .ts_upset_extract_de_genes(bulk_de, padj_max, lfc_min, max_genes))
+  }
+
+  if (is.data.frame(sc_markers) && nrow(sc_markers) > 0L) {
+    add_set("SC Markers", .ts_upset_extract_de_genes(sc_markers, padj_max, lfc_min, max_genes))
+  } else if (!is.null(sc_obj)) {
+    vf <- tryCatch(SeuratObject::VariableFeatures(sc_obj), error = function(e) character(0))
+    if (length(vf) == 0L) vf <- tryCatch(utils::head(rownames(sc_obj), min(200L, max_genes)), error = function(e) character(0))
+    add_set("SC Variable", vf)
+  }
+
+  sp_df <- NULL
+  if (is.list(spatial_cache)) {
+    for (nm in c("roi_de", "svg", "markers")) {
+      cand <- spatial_cache[[nm]]
+      if (is.data.frame(cand) && nrow(cand) > 0L) {
+        sp_df <- cand
+        break
+      }
+    }
+  }
+  if (!is.null(sp_df)) {
+    add_set("Spatial Niche", .ts_upset_extract_de_genes(sp_df, padj_max, lfc_min, max_genes))
+  } else if (!is.null(spatial_obj)) {
+    sp_o <- if (is.list(spatial_obj)) (spatial_obj$sketch %||% spatial_obj$full) else spatial_obj
+    if (!is.null(sp_o)) {
+      vf_sp <- tryCatch(SeuratObject::VariableFeatures(sp_o), error = function(e) character(0))
+      if (length(vf_sp) == 0L) vf_sp <- tryCatch(utils::head(rownames(sp_o), min(200L, max_genes)), error = function(e) character(0))
+      add_set("Spatial Variable", vf_sp)
+    }
+  }
+
+  if (length(tf_genes %||% character(0)) > 0L) {
+    add_set("TF / Regulons", tf_genes)
+  }
+  if (length(cart_genes %||% character(0)) > 0L) {
+    add_set("Study Cart", cart_genes)
+  }
+
+  list(sets = sets, display_map = display_map)
+}
+
+#' Compute exact exclusive UpSet intersections in pure base R (H-03)
+#'
+#' @param gene_sets Named list of character vectors, or output of `ts_cross_omics_gene_sets()`.
+#' @param max_combos Maximum number of intersection columns to keep (default 20L).
+#' @param min_size Minimum intersection size (default 1L).
+#' @param display_map Optional named character vector mapping uppercase keys to display symbols.
+#' @return List with `sets_df`, `combos_df`, `matrix_df`, `genes_by_combo`, `total_unique`.
+ts_upset_compute_intersections <- function(gene_sets, max_combos = 20L, min_size = 1L,
+                                           display_map = NULL) {
+  if (is.list(gene_sets) && all(c("sets", "display_map") %in% names(gene_sets)) &&
+      is.list(gene_sets$sets)) {
+    if (is.null(display_map)) display_map <- gene_sets$display_map
+    gene_sets <- gene_sets$sets
+  }
+
+  empty_res <- list(
+    sets_df = data.frame(set = character(0), size = integer(0), stringsAsFactors = FALSE),
+    combos_df = data.frame(combo_id = character(0), degree = integer(0),
+                           size = integer(0), pct_union = numeric(0), stringsAsFactors = FALSE),
+    matrix_df = data.frame(combo_id = character(0), set = character(0),
+                           present = logical(0), stringsAsFactors = FALSE),
+    genes_by_combo = list(),
+    total_unique = 0L
+  )
+  if (!is.list(gene_sets) || length(gene_sets) == 0L) return(empty_res)
+
+  if (is.null(names(gene_sets))) {
+    names(gene_sets) <- paste0("Set_", seq_along(gene_sets))
+  }
+  if (is.null(display_map)) display_map <- stats::setNames(character(0), character(0))
+
+  norm_sets <- list()
+  for (nm in names(gene_sets)) {
+    reg <- .ts_upset_register_display(gene_sets[[nm]], display_map)
+    display_map <- reg$map
+    if (length(reg$keys) > 0L) norm_sets[[nm]] <- reg$keys
+  }
+  if (length(norm_sets) < 2L) return(empty_res)
+
+  set_names <- names(norm_sets)
+  universe <- unique(unlist(norm_sets, use.names = FALSE))
+  total_u <- length(universe)
+  if (total_u == 0L) return(empty_res)
+
+  mem_mat <- vapply(norm_sets, function(s) universe %in% s, logical(total_u))
+  if (is.null(dim(mem_mat))) mem_mat <- matrix(mem_mat, nrow = total_u, ncol = length(norm_sets))
+  colnames(mem_mat) <- set_names
+
+  sig <- apply(mem_mat, 1L, function(row) paste(which(row), collapse = "|"))
+  groups <- split(universe, sig)
+
+  combo_rows <- lapply(names(groups), function(k) {
+    idx <- as.integer(strsplit(k, "|", fixed = TRUE)[[1L]])
+    cid <- paste(set_names[idx], collapse = " & ")
+    g_keys <- groups[[k]]
+    disp <- unname(display_map[g_keys])
+    disp[is.na(disp)] <- g_keys[is.na(disp)]
+    list(
+      combo_id = cid,
+      idx = idx,
+      degree = length(idx),
+      size = length(g_keys),
+      genes = sort(unique(disp))
+    )
+  })
+  combo_rows <- Filter(function(x) x$size >= min_size, combo_rows)
+  if (length(combo_rows) == 0L) return(empty_res)
+
+  ord <- order(
+    vapply(combo_rows, `[[`, integer(1L), "size"),
+    vapply(combo_rows, `[[`, integer(1L), "degree"),
+    decreasing = TRUE
+  )
+  combo_rows <- utils::head(combo_rows[ord], max_combos)
+
+  combos_df <- data.frame(
+    combo_id = vapply(combo_rows, `[[`, character(1L), "combo_id"),
+    degree = vapply(combo_rows, `[[`, integer(1L), "degree"),
+    size = vapply(combo_rows, `[[`, integer(1L), "size"),
+    pct_union = round(100 * vapply(combo_rows, `[[`, integer(1L), "size") / total_u, 1),
+    stringsAsFactors = FALSE
+  )
+
+  genes_by_combo <- stats::setNames(
+    lapply(combo_rows, `[[`, "genes"),
+    combos_df$combo_id
+  )
+
+  sets_df <- data.frame(
+    set = set_names,
+    size = vapply(norm_sets, length, integer(1L)),
+    stringsAsFactors = FALSE
+  )
+  sets_df <- sets_df[order(sets_df$size, decreasing = TRUE), , drop = FALSE]
+
+  mat_list <- lapply(combo_rows, function(cr) {
+    data.frame(
+      combo_id = rep(cr$combo_id, length(set_names)),
+      set = set_names,
+      present = set_names %in% set_names[cr$idx],
+      stringsAsFactors = FALSE
+    )
+  })
+  matrix_df <- do.call(rbind, mat_list)
+  rownames(matrix_df) <- NULL
+
+  list(
+    sets_df = sets_df,
+    combos_df = combos_df,
+    matrix_df = matrix_df,
+    genes_by_combo = genes_by_combo,
+    total_unique = total_u
+  )
+}
+
+#' Interactive Plotly UpSet chart for Cross-Omics intersections (H-03)
+#'
+#' @param upset_res Output of `ts_upset_compute_intersections()`.
+#' @param palette_colors Character vector of palette hex colors.
+#' @param selected_combo Optional highlighted `combo_id`.
+#' @param title Plot title.
+#' @return A `plotly` htmlwidget.
+ts_upset_plot_plotly <- function(upset_res, palette_colors = NULL, selected_combo = NULL,
+                                 title = "Cross-Omics UpSet") {
+  cols <- as.character(palette_colors %||% c("#0072B2", "#D55E00", "#009E73"))
+  base_col <- cols[1L]
+  hi_col <- if (length(cols) >= 2L) cols[2L] else "#D55E00"
+
+  if (!is.list(upset_res) || is.null(upset_res$combos_df) || nrow(upset_res$combos_df) == 0L) {
+    return(
+      plotly::plot_ly() |>
+        plotly::layout(
+          title = list(text = title),
+          xaxis = list(visible = FALSE),
+          yaxis = list(visible = FALSE),
+          annotations = list(list(
+            text = "At least 2 non-empty omics gene sets are required for UpSet.",
+            xref = "paper", yref = "paper", x = 0.5, y = 0.5, showarrow = FALSE,
+            font = list(size = 13, color = "#64748b")
+          ))
+        )
+    )
+  }
+
+  cdf <- upset_res$combos_df
+  mdf <- upset_res$matrix_df
+  set_levels <- rev(upset_res$sets_df$set)
+  x_pos <- seq_len(nrow(cdf))
+  x_map <- stats::setNames(x_pos, cdf$combo_id)
+
+  bar_cols <- ifelse(!is.null(selected_combo) & cdf$combo_id == selected_combo, hi_col, base_col)
+  hover_txt <- vapply(seq_len(nrow(cdf)), function(i) {
+    cid <- cdf$combo_id[i]
+    g <- utils::head(upset_res$genes_by_combo[[cid]] %||% character(0), 8L)
+    paste0(
+      "<b>", cid, "</b><br>",
+      "Genes: ", cdf$size[i], " (", cdf$pct_union[i], "%)<br>",
+      "Sets: ", cdf$degree[i],
+      if (length(g) > 0L) paste0("<br>Top: ", paste(g, collapse = ", ")) else ""
+    )
+  }, character(1L))
+
+  p_top <- plotly::plot_ly(
+    x = x_pos,
+    y = cdf$size,
+    type = "bar",
+    source = "conc_upset",
+    customdata = cdf$combo_id,
+    marker = list(color = bar_cols),
+    text = cdf$size,
+    textposition = "outside",
+    hoverinfo = "text",
+    hovertext = hover_txt,
+    showlegend = FALSE
+  ) |>
+    plotly::layout(
+      yaxis = list(title = "Intersection size", rangemode = "tozero")
+    )
+
+  mdf$x <- unname(x_map[mdf$combo_id])
+  mdf$y <- match(mdf$set, set_levels)
+  off_df <- mdf[!mdf$present, , drop = FALSE]
+  on_df <- mdf[mdf$present, , drop = FALSE]
+
+  p_bot <- plotly::plot_ly(source = "conc_upset")
+  if (nrow(off_df) > 0L) {
+    p_bot <- p_bot |>
+      plotly::add_markers(
+        data = off_df, x = ~x, y = ~y,
+        marker = list(color = "#CBD5E1", size = 9),
+        hoverinfo = "skip", showlegend = FALSE
+      )
+  }
+  for (cid in cdf$combo_id) {
+    sub_on <- on_df[on_df$combo_id == cid, , drop = FALSE]
+    if (nrow(sub_on) >= 2L) {
+      seg_col <- if (!is.null(selected_combo) && identical(cid, selected_combo)) hi_col else "#1E293B"
+      p_bot <- p_bot |>
+        plotly::add_segments(
+          x = sub_on$x[1L], xend = sub_on$x[1L],
+          y = min(sub_on$y), yend = max(sub_on$y),
+          line = list(color = seg_col, width = 2.2),
+          hoverinfo = "skip", showlegend = FALSE
+        )
+    }
+  }
+  if (nrow(on_df) > 0L) {
+    on_cols <- ifelse(!is.null(selected_combo) & on_df$combo_id == selected_combo, hi_col, "#0F172A")
+    p_bot <- p_bot |>
+      plotly::add_markers(
+        data = on_df, x = ~x, y = ~y,
+        customdata = ~combo_id,
+        marker = list(color = on_cols, size = 11),
+        hoverinfo = "text",
+        text = ~paste0(combo_id, " (", set, ")"),
+        showlegend = FALSE
+      )
+  }
+  p_bot <- p_bot |>
+    plotly::layout(
+      yaxis = list(
+        title = "",
+        tickmode = "array",
+        tickvals = seq_along(set_levels),
+        ticktext = set_levels,
+        range = c(0.4, length(set_levels) + 0.6)
+      ),
+      xaxis = list(
+        title = "",
+        tickmode = "array",
+        tickvals = x_pos,
+        ticktext = rep("", length(x_pos)),
+        range = c(0.4, max(x_pos) + 0.6)
+      )
+    )
+
+  plotly::subplot(p_top, p_bot, nrows = 2L, heights = c(0.62, 0.38),
+                  shareX = TRUE, titleY = TRUE) |>
+    plotly::layout(
+      title = list(text = sprintf("%s (%d unique genes)", title, upset_res$total_unique %||% 0L)),
+      margin = list(t = 48, b = 16, l = 110, r = 16)
+    )
+}
+
+#' Static ggplot2 + patchwork UpSet plot for Cross-Omics intersections (H-03)
+#'
+#' @param upset_res Output of `ts_upset_compute_intersections()`.
+#' @param palette_colors Character vector of palette hex colors.
+#' @param title Plot title.
+#' @return A `ggplot` / `patchwork` object.
+ts_upset_plot_gg <- function(upset_res, palette_colors = NULL, title = "Cross-Omics UpSet") {
+  cols <- as.character(palette_colors %||% c("#0072B2", "#D55E00"))
+  base_col <- cols[1L]
+  if (!is.list(upset_res) || is.null(upset_res$combos_df) || nrow(upset_res$combos_df) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0.5, y = 0.5,
+                          label = "At least 2 non-empty omics gene sets required",
+                          size = 4, color = "grey45") +
+        ggplot2::labs(title = title) +
+        ggplot2::theme_void()
+    )
+  }
+
+  cdf <- upset_res$combos_df
+  cdf$combo_id <- factor(cdf$combo_id, levels = cdf$combo_id)
+  mdf <- upset_res$matrix_df
+  mdf$combo_id <- factor(mdf$combo_id, levels = levels(cdf$combo_id))
+  mdf$set <- factor(mdf$set, levels = rev(upset_res$sets_df$set))
+
+  p_top <- ggplot2::ggplot(cdf, ggplot2::aes(x = combo_id, y = size)) +
+    ggplot2::geom_col(fill = base_col, width = 0.68) +
+    ggplot2::geom_text(ggplot2::aes(label = size), vjust = -0.35, size = 3.2) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.14))) +
+    ggplot2::labs(title = sprintf("%s (%d genes)", title, upset_res$total_unique %||% 0L),
+                  x = NULL, y = "Intersection") +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(axis.text.x = ggplot2::element_blank(), axis.ticks.x = ggplot2::element_blank())
+
+  on_df <- mdf[mdf$present, , drop = FALSE]
+  off_df <- mdf[!mdf$present, , drop = FALSE]
+  seg_df <- do.call(rbind, lapply(split(on_df, on_df$combo_id), function(sub) {
+    if (nrow(sub) < 2L) return(NULL)
+    yv <- as.numeric(sub$set)
+    data.frame(combo_id = sub$combo_id[1L], ymin = min(yv), ymax = max(yv))
+  }))
+
+  p_bot <- ggplot2::ggplot() +
+    ggplot2::geom_point(data = off_df, ggplot2::aes(x = combo_id, y = set),
+                        color = "#CBD5E1", size = 2.8)
+  if (!is.null(seg_df) && nrow(seg_df) > 0L) {
+    p_bot <- p_bot +
+      ggplot2::geom_segment(data = seg_df,
+                            ggplot2::aes(x = combo_id, xend = combo_id, y = ymin, yend = ymax),
+                            linewidth = 0.9, color = "#1E293B")
+  }
+  p_bot <- p_bot +
+    ggplot2::geom_point(data = on_df, ggplot2::aes(x = combo_id, y = set),
+                        color = "#0F172A", size = 3.3) +
+    ggplot2::labs(x = NULL, y = NULL) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(axis.text.x = ggplot2::element_blank(), axis.ticks.x = ggplot2::element_blank(),
+                   panel.grid.major.x = ggplot2::element_blank())
+
+  patchwork::wrap_plots(p_top, p_bot, ncol = 1L, heights = c(0.62, 0.38))
+}

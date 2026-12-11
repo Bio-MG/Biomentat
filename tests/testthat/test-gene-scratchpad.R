@@ -203,3 +203,62 @@ test_that("P3.2 1-Click Publication Bundle exports offline HTML, vector SVG/PDF,
   expect_identical(prov$palette_name, "okabe_ito")
   expect_identical(as.integer(prov$n_sc_clusters), 2L)
 })
+
+test_that("H-03 ts_cross_omics_gene_sets and ts_upset_compute_intersections compute exact overlaps", {
+  bulk_df <- data.frame(
+    gene = c("CD3D", "CD8A", "MS4A1", "FOXP3"),
+    log2FoldChange = c(2.1, 1.5, -1.2, 0.2),
+    padj = c(0.001, 0.01, 0.02, 0.4),
+    stringsAsFactors = FALSE
+  )
+  sc_mk <- data.frame(
+    gene = c("cd3d", "cd8a", "NKG7"),
+    avg_log2FC = c(1.8, 1.2, 2.0),
+    p_val_adj = c(0.001, 0.01, 0.002),
+    stringsAsFactors = FALSE
+  )
+  sp_cache <- list(
+    svg = data.frame(gene = c("CD3D", "MS4A1", "COL1A1"), padj = c(0.01, 0.02, 0.001))
+  )
+
+  gs <- ts_cross_omics_gene_sets(
+    bulk_de = bulk_df,
+    sc_markers = sc_mk,
+    spatial_cache = sp_cache,
+    tf_genes = c("FOXP3", "CD3D"),
+    cart_genes = c("CD3D", "NKG7")
+  )
+  expect_true(all(c("Bulk DE", "SC Markers", "Spatial Niche", "TF / Regulons", "Study Cart") %in% names(gs$sets)))
+  expect_false("FOXP3" %in% gs$sets[["Bulk DE"]])
+
+  up <- ts_upset_compute_intersections(gs, max_combos = 20L)
+  expect_true(nrow(up$combos_df) >= 3L)
+  expect_equal(sum(up$combos_df$size), up$total_unique)
+  all5 <- "Bulk DE & SC Markers & Spatial Niche & TF / Regulons & Study Cart"
+  expect_true(all5 %in% up$combos_df$combo_id)
+  expect_identical(up$genes_by_combo[[all5]], "CD3D")
+
+  empty_up <- ts_upset_compute_intersections(list(`Only One` = c("A", "B")))
+  expect_equal(nrow(empty_up$combos_df), 0L)
+  expect_equal(empty_up$total_unique, 0L)
+})
+
+test_that("H-03 ts_upset_plot_plotly and ts_upset_plot_gg return valid plot objects", {
+  up <- ts_upset_compute_intersections(list(
+    `Bulk DE` = c("CD3D", "CD8A", "MS4A1"),
+    `SC Markers` = c("CD3D", "NKG7"),
+    `Spatial Niche` = c("CD3D", "MS4A1", "COL1A1")
+  ))
+  p_ly <- ts_upset_plot_plotly(up, palette_colors = c("#0072B2", "#D55E00"),
+                               selected_combo = up$combos_df$combo_id[1L])
+  expect_s3_class(p_ly, "plotly")
+
+  p_ly_empty <- ts_upset_plot_plotly(ts_upset_compute_intersections(list(A = "X")))
+  expect_s3_class(p_ly_empty, "plotly")
+
+  p_gg <- ts_upset_plot_gg(up)
+  expect_s3_class(p_gg, "ggplot")
+
+  p_gg_empty <- ts_upset_plot_gg(ts_upset_compute_intersections(list(A = "X")))
+  expect_s3_class(p_gg_empty, "ggplot")
+})

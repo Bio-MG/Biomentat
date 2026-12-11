@@ -4034,36 +4034,68 @@ server <- function(input, output, session) {
         tags$style(shiny::HTML(
           "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
-        div(
-          class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
-          div(
-            class = "col-md-3",
-            radioButtons(
-              "conc_mode", .tr("Mode de comparaison"),
-              choices = stats::setNames(c("gene", "signature"),
-                                        c(.tr("Gène unique"), .tr("Signature du Panier"))),
-              selected = if (length(pad$genes %||% character(0)) >= 2L) "gene" else "gene",
-              inline = TRUE
+        bslib::navset_card_pill(
+          id = "conc_modal_tabs",
+          bslib::nav_panel(
+            title = .tr("⚖️ Concordance SC ↔ Spatial ↔ Bulk"),
+            div(
+              class = "p-2",
+              div(
+                class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
+                div(
+                  class = "col-md-3",
+                  radioButtons(
+                    "conc_mode", .tr("Mode de comparaison"),
+                    choices = stats::setNames(c("gene", "signature"),
+                                              c(.tr("Gène unique"), .tr("Signature du Panier"))),
+                    selected = if (length(pad$genes %||% character(0)) >= 2L) "gene" else "gene",
+                    inline = TRUE
+                  )
+                ),
+                div(
+                  class = "col-md-5",
+                  selectizeInput(
+                    "conc_feature_select", .tr("Gène cible (ou signature)"),
+                    choices = cand, selected = default_gene,
+                    options = list(create = TRUE, placeholder = .tr("Saisir un symbole de gène..."))
+                  )
+                ),
+                div(
+                  class = "col-md-4",
+                  uiOutput("conc_metrics_strip")
+                )
+              ),
+              bslib::layout_columns(
+                col_widths = c(4, 4, 4),
+                div(class = "card border shadow-sm p-2", plotOutput("conc_plot_sc", height = "340px")),
+                div(class = "card border shadow-sm p-2", plotOutput("conc_plot_spatial", height = "340px")),
+                div(class = "card border shadow-sm p-2", plotOutput("conc_plot_bulk", height = "340px"))
+              )
             )
           ),
-          div(
-            class = "col-md-5",
-            selectizeInput(
-              "conc_feature_select", .tr("Gène cible (ou signature)"),
-              choices = cand, selected = default_gene,
-              options = list(create = TRUE, placeholder = .tr("Saisir un symbole de gène..."))
+          bslib::nav_panel(
+            title = .tr("🧩 UpSet Cross-Omics (Intersections)"),
+            div(
+              class = "p-2",
+              div(
+                class = "row g-2 align-items-end mb-2 pb-2 border-bottom",
+                div(
+                  class = "col-md-6",
+                  selectInput("conc_upset_combo_select", .tr("Intersection sélectionnée"),
+                              choices = character(0), width = "100%")
+                ),
+                div(
+                  class = "col-md-6 d-flex flex-wrap gap-2 justify-content-end",
+                  actionButton("conc_upset_pin_btn", .tr("📌 Épingler dans le Panier"),
+                               class = "btn-sm btn-primary"),
+                  downloadButton("conc_upset_csv_dl", .tr("Export CSV"),
+                                 class = "btn-sm btn-outline-secondary")
+                )
+              ),
+              plotly::plotlyOutput("conc_upset_plot", height = "420px"),
+              div(class = "mt-2 pt-2 border-top", uiOutput("conc_upset_genes_ui"))
             )
-          ),
-          div(
-            class = "col-md-4",
-            uiOutput("conc_metrics_strip")
           )
-        ),
-        bslib::layout_columns(
-          col_widths = c(4, 4, 4),
-          div(class = "card border shadow-sm p-2", plotOutput("conc_plot_sc", height = "340px")),
-          div(class = "card border shadow-sm p-2", plotOutput("conc_plot_spatial", height = "340px")),
-          div(class = "card border shadow-sm p-2", plotOutput("conc_plot_bulk", height = "340px"))
         )
       )
     ))
@@ -4180,6 +4212,138 @@ server <- function(input, output, session) {
         setwd(tmp_dir)
         utils::zip(zipfile = file, files = list.files(path = ".", recursive = TRUE))
       }
+    }
+  )
+
+  # ── v1.5 H-03 : Cross-Omics Interactive UpSet ──────────────────────────────
+  conc_upset_selected_rv <- reactiveVal(NULL)
+
+  conc_upset_res <- reactive({
+    bulk_de <- .resolve_bulk_de_df()
+    sc_mk <- if (!is.null(global_data$sc_shared)) global_data$sc_shared$markers_data else NULL
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    gs <- ts_cross_omics_gene_sets(
+      bulk_de = bulk_de,
+      sc_markers = sc_mk,
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      spatial_cache = global_data$spatial_results_cache,
+      cart_genes = pad$genes %||% character(0)
+    )
+    ts_upset_compute_intersections(gs, max_combos = 20L, min_size = 1L)
+  })
+
+  observe({
+    res <- conc_upset_res()
+    cdf <- res$combos_df
+    if (is.data.frame(cdf) && nrow(cdf) > 0L) {
+      ch <- stats::setNames(
+        cdf$combo_id,
+        sprintf("%s (%d)", cdf$combo_id, cdf$size)
+      )
+      cur <- isolate(conc_upset_selected_rv())
+      sel <- if (!is.null(cur) && cur %in% cdf$combo_id) cur else cdf$combo_id[1L]
+      conc_upset_selected_rv(sel)
+      updateSelectInput(session, "conc_upset_combo_select", choices = ch, selected = sel)
+    } else {
+      conc_upset_selected_rv(NULL)
+      updateSelectInput(session, "conc_upset_combo_select", choices = character(0), selected = "")
+    }
+  })
+
+  observeEvent(input$conc_upset_combo_select, {
+    sel <- as.character(input$conc_upset_combo_select %||% "")
+    if (nzchar(sel)) conc_upset_selected_rv(sel)
+  }, ignoreInit = TRUE)
+
+  observe({
+    ed <- tryCatch(plotly::event_data("plotly_click", source = "conc_upset"),
+                   error = function(e) NULL)
+    if (is.data.frame(ed) && nrow(ed) > 0L && "customdata" %in% colnames(ed)) {
+      cid <- as.character(ed$customdata[1L])
+      if (!is.na(cid) && nzchar(cid)) {
+        conc_upset_selected_rv(cid)
+        updateSelectInput(session, "conc_upset_combo_select", selected = cid)
+      }
+    }
+  })
+
+  output$conc_upset_plot <- plotly::renderPlotly({
+    res <- conc_upset_res()
+    pal <- .conc_palette_info()
+    ts_upset_plot_plotly(
+      res,
+      palette_colors = pal$colors,
+      selected_combo = conc_upset_selected_rv(),
+      title = "Cross-Omics UpSet"
+    )
+  })
+
+  output$conc_upset_genes_ui <- renderUI({
+    global_data$language
+    res <- conc_upset_res()
+    if (!is.list(res) || nrow(res$combos_df) == 0L) {
+      return(p(class = "small text-muted mb-0",
+               .tr("Au moins 2 ensembles omiques non vides sont requis pour calculer les intersections UpSet.")))
+    }
+    sel <- conc_upset_selected_rv() %||% res$combos_df$combo_id[1L]
+    genes <- res$genes_by_combo[[sel]] %||% character(0)
+    row_info <- res$combos_df[res$combos_df$combo_id == sel, , drop = FALSE]
+    pct_txt <- if (nrow(row_info) > 0L) sprintf("%.1f%%", row_info$pct_union[1L]) else ""
+    shown <- utils::head(genes, 200L)
+    div(
+      div(
+        class = "d-flex flex-wrap align-items-center gap-2 mb-2",
+        tags$span(class = "badge text-bg-primary", sel),
+        tags$span(class = "badge text-bg-light border",
+                  sprintf("%d (%s)", length(genes), pct_txt)),
+        tags$span(class = "small text-muted",
+                  .tr("Cliquez sur une barre UpSet ou choisissez une intersection pour inspecter les gènes communs."))
+      ),
+      div(
+        class = "d-flex flex-wrap gap-1",
+        style = "max-height: 110px; overflow-y: auto;",
+        lapply(shown, function(g) {
+          tags$span(class = "badge text-bg-secondary-subtle text-dark border", g)
+        })
+      )
+    )
+  })
+
+  observeEvent(input$conc_upset_pin_btn, {
+    res <- conc_upset_res()
+    sel <- conc_upset_selected_rv()
+    req(is.list(res), !is.null(sel), nzchar(sel))
+    genes <- res$genes_by_combo[[sel]] %||% character(0)
+    req(length(genes) > 0L)
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    global_data$gene_scratchpad <- ts_scratchpad_add_genes(pad, genes)
+    showNotification(
+      sprintf("%s: %s (%d)", .tr("📌 Épingler dans le Panier"), sel, length(genes)),
+      type = "message", duration = 3
+    )
+  })
+
+  output$conc_upset_csv_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_upset_intersections_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_upset_res())
+      if (!is.list(res) || nrow(res$combos_df) == 0L) {
+        utils::write.csv(data.frame(gene = character(0), combo_id = character(0), degree = integer(0)),
+                         file, row.names = FALSE)
+        return()
+      }
+      rows <- lapply(seq_len(nrow(res$combos_df)), function(i) {
+        cid <- res$combos_df$combo_id[i]
+        deg <- res$combos_df$degree[i]
+        g <- res$genes_by_combo[[cid]] %||% character(0)
+        if (length(g) == 0L) return(NULL)
+        data.frame(gene = g, combo_id = cid, degree = deg, stringsAsFactors = FALSE)
+      })
+      df_out <- do.call(rbind, Filter(Negate(is.null), rows))
+      utils::write.csv(df_out, file, row.names = FALSE)
     }
   )
 
