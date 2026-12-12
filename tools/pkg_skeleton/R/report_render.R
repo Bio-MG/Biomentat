@@ -159,13 +159,32 @@ build_consolidated_report_html <- function(report_input, validation) {
   }
   opts <- report_input$options
   ds <- report_input$dataset
+  is_en <- identical(tolower(as.character(opts$language %||% "fr")[1L]), "en")
+  L <- function(fr, en) if (is_en) en else fr
+  domain_labels_en <- c(
+    markers = "Differential markers",
+    pseudobulk = "Pseudobulk differential expression",
+    correlation = "Gene correlation",
+    pathways = "Pathways (ORA / GSEA)",
+    trajectory = "Trajectory (pseudotime)",
+    velocity = "RNA Velocity (import)",
+    communication = "Cell-cell communication (LIANA)",
+    da_design = "Differential abundance — design",
+    da_milo = "Differential abundance — Milo (neighborhoods)",
+    da_sccoda = "Differential abundance — scCODA (composition)",
+    da_cross = "Differential abundance — cross views",
+    bulk_multi_comparison = "Bulk multi-dataset comparison",
+    bulk = "Bulk RNA-seq (DE / Pathways / WGCNA / Survival)",
+    spatial = "Spatial Transcriptomics (QC / Domains / SVG / L-R)"
+  )
 
   # ── En-tête ─────────────────────────────────────────────────────────────────
   header <- tl(
     tg$h1(opts$title),
     if (nzchar(opts$subtitle)) tg$p(class = "subtitle", opts$subtitle) else NULL,
     tg$p(class = "subtitle", sprintf(
-      "Généré le %s · %d cellules × %d gènes · backend : %s",
+      L("Généré le %s · %d cellules × %d gènes · backend : %s",
+        "Generated on %s · %d cells × %d genes · backend: %s"),
       format(report_input$generated_at, "%Y-%m-%d %H:%M:%S"),
       ds$n_cells, ds$n_genes, ds$backend
     )),
@@ -176,29 +195,38 @@ build_consolidated_report_html <- function(report_input, validation) {
   idents_str <- if (is.data.frame(ds$identities) && nrow(ds$identities) > 0L)
     paste0(ds$identities[[1]], " (", ds$identities[[2]], ")", collapse = ", ") else ""
   dataset_section <- tl(
-    tg$h2("1. Jeu de données"),
-    .report_html_table(.report_kv_df(c(
-      n_cellules = ds$n_cells, n_genes = ds$n_genes,
-      assays = paste(ds$assays, collapse = "; "),
-      assay_defaut = ds$default_assay,
-      reductions = paste(ds$reductions, collapse = "; "),
-      identites = idents_str,
-      colonnes_metadata = paste(ds$metadata_columns, collapse = "; "),
-      backend = ds$backend
+    tg$h2(L("1. Jeu de données", "1. Dataset")),
+    .report_html_table(.report_kv_df(stats::setNames(
+      list(ds$n_cells, ds$n_genes,
+           paste(ds$assays, collapse = "; "),
+           ds$default_assay,
+           paste(ds$reductions, collapse = "; "),
+           idents_str,
+           paste(ds$metadata_columns, collapse = "; "),
+           ds$backend),
+      if (is_en) {
+        c("n_cells", "n_genes", "assays", "default_assay",
+          "reductions", "identities", "metadata_columns", "backend")
+      } else {
+        c("n_cellules", "n_genes", "assays", "assay_defaut",
+          "reductions", "identites", "colonnes_metadata", "backend")
+      }
     ))),
     tg$p(class = "note", sprintf(
-      "Empreinte objet (v2) : %s",
-      ds$fingerprint$fingerprint %||% "indisponible"
+      L("Empreinte objet (v2) : %s", "Object fingerprint (v2): %s"),
+      ds$fingerprint$fingerprint %||% L("indisponible", "unavailable")
     ))
   )
 
   # ── Pipeline ────────────────────────────────────────────────────────────────
   pipeline_section <- tl(
-    tg$h2("2. Pipeline"),
+    tg$h2(L("2. Pipeline", "2. Pipeline")),
     .report_html_table(report_input$pipeline$summary),
     if (isTRUE(report_input$pipeline$qc_present))
-      tg$p(class = "note", "Snapshot QC du panneau 1 présent dans l'état (restitué tel quel).")
-    else tg$p(class = "note", "Aucun snapshot QC disponible dans l'état.")
+      tg$p(class = "note", L("Snapshot QC du panneau 1 présent dans l'état (restitué tel quel).",
+                             "Panel 1 QC snapshot present in state (rendered as-is)."))
+    else tg$p(class = "note", L("Aucun snapshot QC disponible dans l'état.",
+                                "No QC snapshot available in state."))
   )
 
   # ── Analyses (une sous-section par domaine figé) ───────────────────────────
@@ -214,66 +242,83 @@ build_consolidated_report_html <- function(report_input, validation) {
     liana_note <- if (has_liana) {
       tg$p(
         class = "note",
-        paste0(
-          "Tableaux descriptifs uniquement : l'échantillon biologique est ",
-          "l'unité de réplication ; les cellules ne sont pas des réplicats. ",
-          "Aucun test entre conditions ni conclusion causale n'est effectué."
-        )
+        L(paste0(
+            "Tableaux descriptifs uniquement : l'échantillon biologique est ",
+            "l'unité de réplication ; les cellules ne sont pas des réplicats. ",
+            "Aucun test entre conditions ni conclusion causale n'est effectué."
+          ),
+          paste0(
+            "Descriptive tables only: the biological sample is the unit of ",
+            "replication; cells are not replicates. No cross-condition test ",
+            "or causal claim is performed."
+          ))
       )
     } else {
       NULL
     }
     liana_tables <- if (has_liana && isTRUE(report_input$options$include_tables)) {
       tl(
-        tg$h4("Manifeste des échantillons"),
+        tg$h4(L("Manifeste des échantillons", "Sample Manifest")),
         .report_html_table(communication$extras$sample_manifest),
-        tg$h4("Résumé descriptif des conditions"),
+        tg$h4(L("Résumé descriptif des conditions", "Descriptive Condition Summary")),
         .report_html_table(communication$extras$condition_summary),
-        tg$h4("Interactions canoniques par échantillon"),
+        tg$h4(L("Interactions canoniques par échantillon", "Canonical Interactions per Sample")),
         .report_html_table(communication$extras$by_sample)
       )
     } else {
       NULL
     }
+    sec_title <- if (is_en) {
+      domain_labels_en[[v$section]] %||% .report_domain_labels[[v$section]] %||% v$section
+    } else {
+      .report_domain_labels[[v$section]] %||% v$section
+    }
     tl(
-      tg$h3(.report_domain_labels[[v$section]] %||% v$section),
+      tg$h3(sec_title),
       .report_banner(v$state, v$label),
       if (length(v$identity_note)) tg$p(class = "note", v$identity_note) else NULL,
       tg$p(tg$strong("analysis_id : "), tg$span(class = "ids", ids)),
        if (isTRUE(report_input$options$include_tables))
-         .report_html_table(v$summary, caption = "Résumé descriptif (aucune re-analyse)")
+         .report_html_table(v$summary, caption = L("Résumé descriptif (aucune re-analyse)",
+                                                   "Descriptive summary (no re-analysis)"))
        else NULL,
        liana_note,
        liana_tables
     )
   })
-  analyses_section <- tl(tg$h2("3. Analyses"), analysis_blocks)
+  analyses_section <- tl(tg$h2(L("3. Analyses", "3. Analyses")), analysis_blocks)
 
   # ── Reproductibilité ────────────────────────────────────────────────────────
   prov <- report_input$provenance_df
   repro_section <- tl(
-    tg$h2("4. Reproductibilité"),
-    tg$h3("Manifeste de provenance consolidé"),
+    tg$h2(L("4. Reproductibilité", "4. Reproducibility")),
+    tg$h3(L("Manifeste de provenance consolidé", "Consolidated Provenance Manifest")),
     .report_html_table(prov,
                        max_rows = .ts_report_const("TS_REPORT_MAX_PROVENANCE_ROWS", 500L),
-                       caption = "Entrées PRODUITES à chaque étape d'analyse (règle 7) — consolidées ici, jamais reconstruites."),
-    tg$h3("Configuration (constantes TS_*)"),
+                       caption = L("Entrées PRODUITES à chaque étape d'analyse (règle 7) — consolidées ici, jamais reconstruites.",
+                                   "Entries PRODUCED at each analysis step (rule 7) — consolidated here, never reconstructed.")),
+    tg$h3(L("Configuration (constantes TS_*)", "Configuration (TS_* constants)")),
     .report_html_table(report_input$config_snapshot),
-    tg$h3("Versions logicielles clés"),
+    tg$h3(L("Versions logicielles clés", "Key Software Versions")),
     .report_html_table(report_input$session_info$key_packages),
-    tg$h3("Session R"),
+    tg$h3(L("Session R", "R Session")),
     tg$pre(report_input$session_info$full_text),
-    tg$h3("Limitations connues"),
+    tg$h3(L("Limitations connues", "Known Limitations")),
     tg$ul(
-      tg$li("Rapport compilé : aucune analyse n'est ré-exécutée ; les sections absentes sont signalées, jamais fabriquées."),
-      tg$li("Les visualisations sauvegardées ne sont pas embarquées dans cette version — le rapport par domaine (panneau 9) les restitue."),
-      tg$li("L'identité résultat ↔ objet courant est vérifiée uniquement pour les domaines à contrat (velocity, communication, DA) via l'empreinte v2."),
-      tg$li("Aucune donnée brute (matrices de comptage) n'est embarquée — seuls des résumés et des tables de résultats sont exportés.")
+      tg$li(L("Rapport compilé : aucune analyse n'est ré-exécutée ; les sections absentes sont signalées, jamais fabriquées.",
+              "Compiled report: no analysis is re-executed; absent sections are flagged, never fabricated.")),
+      tg$li(L("Les visualisations sauvegardées ne sont pas embarquées dans cette version — le rapport par domaine (panneau 9) les restitue.",
+              "Saved visualizations are not embedded in this version — the domain report (5a) renders them.")),
+      tg$li(L("L'identité résultat ↔ objet courant est vérifiée uniquement pour les domaines à contrat (velocity, communication, DA) via l'empreinte v2.",
+              "Result ↔ current object identity is verified only for contract domains (velocity, communication, DA) via v2 fingerprint.")),
+      tg$li(L("Aucune donnée brute (matrices de comptage) n'est embarquée — seuls des résumés et des tables de résultats sont exportés.",
+              "No raw data (count matrices) are embedded — only summaries and result tables are exported."))
     )
   )
 
   footer <- tg$div(class = "footer", sprintf(
-    "Rapport consolidé Biomentat (4F) · analysis_id : %s · version %s · compilateur d'état et de provenance — aucune analyse ré-exécutée.",
+    L("Rapport consolidé Biomentat (4F) · analysis_id : %s · version %s · compilateur d'état et de provenance — aucune analyse ré-exécutée.",
+      "Biomentat Consolidated Report (4F) · analysis_id: %s · version %s · state & provenance compiler — no analysis re-executed."),
     report_input$analysis_id, report_input$version
   ))
 
@@ -290,10 +335,11 @@ build_consolidated_report_html <- function(report_input, validation) {
 write_consolidated_report_html <- function(report_input, validation, path) {
   tg <- htmltools::tags
   content <- build_consolidated_report_html(report_input, validation)
+  is_en <- identical(tolower(as.character(report_input$options$language %||% "fr")[1L]), "en")
   doc <- tg$html(
     tg$head(
       tg$meta(charset = "utf-8"),
-      tg$title(report_input$options$title %||% "Rapport consolidé"),
+      tg$title(report_input$options$title %||% (if (is_en) "Consolidated Report" else "Rapport consolidé")),
       tg$style(htmltools::HTML(.report_css))
     ),
     tg$body(content)

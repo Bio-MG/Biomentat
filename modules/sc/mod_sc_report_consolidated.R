@@ -19,7 +19,7 @@ mod_sc_report_consolidated_ui <- function(id) {
     div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #18BC9C;",
         bsicons::bs_icon("clipboard-check"),
         i18n$t("Compile l'état canonique + la provenance en un rapport HTML autonome et un bundle d'export projet. Aucune analyse n'est ré-exécutée.")),
-    textInput(ns("rep_title"), i18n$t("Titre"), value = "Rapport consolidé du projet"),
+    textInput(ns("rep_title"), i18n$t("Titre"), value = .tr_plain("Rapport consolidé du projet")),
     textInput(ns("rep_subtitle"), i18n$t("Sous-titre (optionnel)")),
     textAreaInput(ns("rep_notes"), i18n$t("Notes"), rows = 3),
     checkboxInput(ns("rep_tables"), i18n$t("Inclure les tables de résumés"), value = TRUE),
@@ -99,15 +99,30 @@ mod_sc_report_consolidated_server <- function(id, global_data, shared_rv = NULL)
       tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key)
     }
 
+    observeEvent(global_data$language, {
+      cur <- isolate(input$rep_title) %||% ""
+      if (!nzchar(trimws(cur)) || cur %in% c("Rapport consolidé du projet", "Consolidated Project Report")) {
+        updateTextInput(session, "rep_title", label = .tr("Titre"), value = .tr("Rapport consolidé du projet"))
+      } else {
+        updateTextInput(session, "rep_title", label = .tr("Titre"))
+      }
+    }, ignoreInit = TRUE)
+
     # ── Collecte + validation (lecture seule de l'état — zéro calcul) ────────
     .collect_and_validate <- function() {
       obj <- global_data$sc_obj
       if (is.null(obj)) return(NULL)
+      lang <- isolate(global_data$language) %||% "fr"
+      raw_title <- input$rep_title %||% ""
+      rep_title <- if (!nzchar(trimws(raw_title)) ||
+                       (identical(lang, "en") && identical(raw_title, "Rapport consolidé du projet"))) {
+        .tr("Rapport consolidé du projet")
+      } else raw_title
       opts <- list(
-        title = input$rep_title %||% "Rapport consolidé du projet",
+        title = rep_title,
         subtitle = input$rep_subtitle %||% "",
         notes = input$rep_notes %||% "",
-        language = isolate(global_data$language) %||% "fr",
+        language = lang,
         include_tables = isTRUE(input$rep_tables)
       )
       ri <- collect_consolidated_report_input(obj, shared_rv, options = opts,

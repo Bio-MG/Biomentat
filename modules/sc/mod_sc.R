@@ -749,6 +749,7 @@ run_markers <- function(input, global_data, shared_rv, session) {
   "8b_communication"    = list(group = "grp_analyse",   acc = "acc_analyse",   tab = "tab_communication",    label_key = "3c. Communication (import)"),
   "4b_pseudobulk"       = list(group = "grp_abondance", acc = "acc_abondance", tab = "tab_pseudobulk",       label_key = "2a. Pseudobulk — agrégation des cellules par échantillon"),
   "8_da_merged"         = list(group = "grp_abondance", acc = "acc_abondance", tab = "tab_da_design",        label_key = "2b. Abondance différentielle — design, méthodes & vues croisées"),
+  "9_report"            = list(group = "grp_livrables", acc = "acc_livrables", tab = "tab_report_complete",  label_key = "5a. Rapport Complet"),
   "9b_report_consolide" = list(group = "grp_livrables", acc = "acc_livrables", tab = "tab_report_consolide", label_key = "5b. Rapport consolidé (4F)")
 )
 
@@ -1181,7 +1182,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
               value = "9_report",
               div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #2C3E50;",
                   i18n$t("Rapport autonome (QC, Réduction, Annotation, Marqueurs, Pathways, Trajectoire).")),
-              textInput(ns("report_title"), i18n$t("Titre"), value = "Analyse Single-Cell"),
+              textInput(ns("report_title"), i18n$t("Titre"), value = .tr_plain("Analyse Single-Cell")),
               textInput(ns("report_subtitle"), i18n$t("Sous-titre (optionnel)")),
               textAreaInput(ns("report_notes"), i18n$t("Notes"), rows = 3),
               checkboxGroupInput(ns("report_sections"), i18n$t("Sections"),
@@ -1302,6 +1303,9 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
         nav_panel(i18n$t("Résumé Pipeline"), value = "tab_summary",
           card(card_header(i18n$t("Résumé du Pipeline Single-Cell")),
                uiOutput(ns("pipeline_summary_panel")))),
+        nav_panel(i18n$t("5a. Rapport Complet"), value = "tab_report_complete",
+          card(card_header(i18n$t("5a. Rapport Complet")),
+               uiOutput(ns("report_complete_preview_ui")))),
         nav_panel(i18n$t("Rapport consolidé"), value = "tab_report_consolide", mod_sc_report_consolidated_output_ui(ns("report_consolide")))
       )
     )
@@ -1513,7 +1517,11 @@ mod_sc_server <- function(id, global_data) {
         choices = stats::setNames(c("html", "pdf", "both"),
           c(.tr("HTML interactif"), .tr("PDF statique"), .tr("Les deux (.zip)"))))
 
-      updateTextInput(session, "report_title", label = .tr("Titre"))
+      cur_title <- isolate(input$report_title) %||% ""
+      new_title <- if (!nzchar(trimws(cur_title)) || cur_title %in% c("Analyse Single-Cell", "Single-Cell Analysis")) {
+        .tr("Analyse Single-Cell")
+      } else cur_title
+      updateTextInput(session, "report_title", label = .tr("Titre"), value = new_title)
       updateTextInput(session, "report_subtitle", label = .tr("Sous-titre (optionnel)"))
       updateTextAreaInput(session, "report_notes", label = .tr("Notes"))
       updateCheckboxInput(session, "report_interactive",
@@ -2751,13 +2759,49 @@ mod_sc_server <- function(id, global_data) {
                    length(state_get(shared_rv, "report_viz_list") %||% list()))
     })
 
+    output$report_complete_preview_ui <- renderUI({
+      global_data$language
+      obj <- global_data$sc_obj
+      if (is.null(obj)) {
+        return(div(class = "alert alert-info m-3",
+                   .tr("Objet SC requis : importez et traitez un objet d'abord.")))
+      }
+      lang <- global_data$language %||% "fr"
+      secs <- input$report_sections %||% character(0)
+      n_viz <- length(state_get(shared_rv, "report_viz_list") %||% list())
+      fmt <- toupper(input$report_format %||% "html")
+      div(
+        class = "p-3",
+        div(class = "alert alert-light border-start border-4 border-primary mb-3",
+            tags$strong(.tr("5a. Rapport Complet")), " — ",
+            .tr("Rapport autonome (QC, Réduction, Annotation, Marqueurs, Pathways, Trajectoire).")),
+        tags$ul(
+          class = "list-group list-group-flush mb-3",
+          tags$li(class = "list-group-item d-flex justify-content-between",
+                  tags$span(.tr("Titre")), tags$strong(input$report_title %||% .tr("Analyse Single-Cell"))),
+          tags$li(class = "list-group-item d-flex justify-content-between",
+                  tags$span(.tr("Format")), tags$span(class = "badge text-bg-dark", fmt)),
+          tags$li(class = "list-group-item d-flex justify-content-between",
+                  tags$span(.tr("Langue")), tags$span(class = "badge text-bg-info", toupper(lang))),
+          tags$li(class = "list-group-item d-flex justify-content-between",
+                  tags$span(.tr("Sections")), tags$span(paste(secs, collapse = ", "))),
+          tags$li(class = "list-group-item d-flex justify-content-between",
+                  tags$span(.tr("Visualisations Sauvegardées")), tags$span(class = "badge text-bg-secondary", n_viz))
+        ),
+        p(class = "small text-muted mb-0",
+          sprintf("%s · %d × %d", .tr("Générer le Rapport"), nrow(obj), ncol(obj)))
+      )
+    })
+
     # =========================================================================
     # HTML / PDF REPORT
     # =========================================================================
     output$dl_report <- downloadHandler(
       filename = function() {
         ext <- switch(input$report_format, html="html", pdf="pdf", both="zip")
-        paste0("rapport_singlecell_", format(Sys.time(),"%Y%m%d_%H%M%S"), ".", ext)
+        lang <- isolate(global_data$language) %||% "fr"
+        prefix <- if (identical(lang, "en")) "report_singlecell_" else "rapport_singlecell_"
+        paste0(prefix, format(Sys.time(),"%Y%m%d_%H%M%S"), ".", ext)
       },
       content = function(file) {
         req(global_data$sc_obj)
@@ -2819,7 +2863,12 @@ mod_sc_server <- function(id, global_data) {
           sc_palette         = state_get(shared_rv, "sc_palette") %||% "default",
           sc_manual_colors   = state_get(shared_rv, "sc_manual_colors"),
           sc_manual_gradient = state_get(shared_rv, "sc_manual_gradient"),
-          report_title     = input$report_title    %||% "Analyse Single-Cell",
+          report_title     = {
+            rt <- input$report_title %||% ""
+            if (!nzchar(trimws(rt)) || (identical(lang, "en") && identical(rt, "Analyse Single-Cell"))) {
+              .tr("Analyse Single-Cell")
+            } else rt
+          },
           report_subtitle  = input$report_subtitle %||% "",
           report_notes     = input$report_notes    %||% "",
           interactive      = isTRUE(input$report_interactive) && input$report_format != "pdf",

@@ -288,3 +288,22 @@ test_that("the contract document stays in sync with the frozen surface", {
     expect_match(doc, paste0("`", st, "`"), fixed = TRUE)
   }
 })
+
+test_that("build_consolidated_report_html respects options$language = 'en' vs 'fr'", {
+  skip_if_not_installed("SeuratObject")
+  m <- Matrix::Matrix(rpois(20, 5), nrow = 4, ncol = 5, sparse = TRUE,
+                      dimnames = list(paste0("G", 1:4), paste0("C", 1:5)))
+  obj <- SeuratObject::CreateSeuratObject(counts = m)
+  ri_en <- collect_consolidated_report_input(obj, NULL, options = list(title = "Consolidated Project Report", language = "en"))
+  val_en <- validate_consolidated_report_input(ri_en)
+  html_en <- as.character(build_consolidated_report_html(ri_en, val_en))
+  expect_match(html_en, "1. Dataset", fixed = TRUE)
+  expect_match(html_en, "4. Reproducibility", fixed = TRUE)
+  expect_match(html_en, "Generated on ", fixed = TRUE)
+
+  ri_fr <- collect_consolidated_report_input(obj, NULL, options = list(title = "Rapport consolidé du projet", language = "fr"))
+  val_fr <- validate_consolidated_report_input(ri_fr)
+  html_fr <- as.character(build_consolidated_report_html(ri_fr, val_fr))
+  expect_match(html_fr, "1. Jeu de données", fixed = TRUE)
+  expect_match(html_fr, "4. Reproductibilité", fixed = TRUE)
+})

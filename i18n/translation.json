@@ -16536,6 +16536,38 @@
     {
       "fr": "Tester proportions (edgeR binQL)",
       "en": "Test proportions (edgeR binQL)"
+    },
+    {
+      "fr": "Rapport consolidé du projet",
+      "en": "Consolidated Project Report"
+    },
+    {
+      "fr": "QC — Contrôle Qualité",
+      "en": "QC — Quality Control"
+    },
+    {
+      "fr": "Manifeste des échantillons",
+      "en": "Sample Manifest"
+    },
+    {
+      "fr": "Récapitulatif par échantillon",
+      "en": "Per-Sample Summary"
+    },
+    {
+      "fr": "Réseau de Corrélation",
+      "en": "Correlation Network"
+    },
+    {
+      "fr": "Résumé descriptif des conditions",
+      "en": "Descriptive Condition Summary"
+    },
+    {
+      "fr": "Table des Corrélations",
+      "en": "Correlations Table"
+    },
+    {
+      "fr": "Inconnue (provenance absente ; traité comme exploratoire : ",
+      "en": "Unknown (provenance missing; treated as exploratory: "
     }
   ]
 }
