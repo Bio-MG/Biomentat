@@ -255,7 +255,7 @@ test_that("mod_bulk_de_engine pushes plot_theme choices and venn_contrasts place
 
   viz_src <- paste(readLines(file.path(root, "modules/bulk_de/mod_bulk_de_viz.R"),
                              warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  expect_match(viz_src, '\\.tr\\("Up-r\\\\u00e9gul\\\\u00e9"\\)', perl = TRUE)
+  expect_match(viz_src, '\\.tr\\("Aucun g\\\\u00e8ne dans ce sous-ensemble', perl = TRUE)
   expect_match(viz_src, 'sprintf\\(\\.tr\\("%d Up', perl = TRUE)
 })
 

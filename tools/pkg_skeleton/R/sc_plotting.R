@@ -802,7 +802,7 @@ sc_prop_de_plot <- function(res, fdr_thresh = 0.05, palette_colors = NULL) {
   if (!is.list(res) || !is.data.frame(res$table) || nrow(res$table) == 0L) {
     return(ggplot2::ggplot() +
              ggplot2::annotate("text", x = 0.5, y = 0.5, label = "Aucun résultat disponible", color = "grey45") +
-             ggplot2::theme_void())
+             ts_theme("void"))
   }
   df <- res$table
   df$direction <- ifelse(
@@ -835,7 +835,7 @@ sc_prop_de_plot <- function(res, fdr_thresh = 0.05, palette_colors = NULL) {
       subtitle = sprintf("%s · %d samples · FDR < %.2g", res$engine, res$n_samples, fdr_thresh),
       x = "log Odds Ratio (logOR)", y = NULL, color = "Status"
     ) +
-    ggplot2::theme_minimal(base_size = 11) +
+    ts_theme(TS_THEME_DEFAULT, base_size = 11) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
 }
 
