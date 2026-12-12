@@ -35,6 +35,8 @@ test_that("P1: the page parameter exists, defaults to Spécialisé, feeds global
                info = "D3: state assignment must use the debounced value `val`, not raw input")
   expect_false(grepl('global_data$workflow_display_mode <- input$workflow_display_mode', src, fixed = TRUE),
                info = "D3: raw input$workflow_display_mode must not bypass wf_mode_debounced()")
+  expect_match(src, 'shiny::freezeReactiveValue(input, "workflow_display_mode")', fixed = TRUE,
+               info = "P1.2: reverse observer must freeze input$workflow_display_mode before updateRadioButtons")
   expect_match(src, 'updateRadioButtons(session, "workflow_display_mode"', fixed = TRUE)
 })
 

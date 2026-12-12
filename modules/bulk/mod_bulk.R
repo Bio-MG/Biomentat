@@ -385,6 +385,7 @@ mod_bulk_server <- function(id, global_data) {
     }
 
     observeEvent(input$main_tabs, {
+      if (identical(input$main_tabs, shared_rv$main_tabs_current)) return(invisible(NULL))
       shared_rv$main_tabs_current <- input$main_tabs
       meta <- .bulk_tab_step_meta(input$main_tabs)
       if (!is.null(meta) && meta$panel %in% .step_order) {

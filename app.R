@@ -3858,6 +3858,7 @@ server <- function(input, output, session) {
   # (le rendu statique repart du défaut, l'état restauré peut différer).
   observeEvent(global_data$workflow_display_mode, {
     if (!identical(global_data$workflow_display_mode, input$workflow_display_mode)) {
+      shiny::freezeReactiveValue(input, "workflow_display_mode")
       updateRadioButtons(session, "workflow_display_mode",
                          selected = global_data$workflow_display_mode)
     }
