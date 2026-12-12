@@ -230,7 +230,7 @@ test_that("H-02 : sc_plot_raincloud() et build_sc_viz_plot(type = 'raincloud') a
   )
   rownames(mat) <- c("G1", "G2")
   colnames(mat) <- paste0("C", seq_len(30L))
-  obj <- SeuratObject::CreateSeuratObject(counts = mat)
+  obj <- SeuratObject::CreateSeuratObject(counts = Matrix::Matrix(mat, sparse = TRUE))
   obj$seurat_clusters <- factor(rep(c("0", "1", "2"), each = 10L))
   obj <- suppressWarnings(Seurat::NormalizeData(obj, verbose = FALSE))
 
@@ -306,4 +306,43 @@ test_that("H-09 : sc_prop_de_edger_binql() et sc_prop_de_plot() via edgeR::binQL
     ),
     class = "sc_prop_de_error"
   )
+})
+
+test_that("H-05 sc_plot_annotated_heatmap et build_sc_viz_plot heatmap_annotated fonctionnent", {
+  skip_if_not_installed("Seurat")
+  skip_if_not_installed("ComplexHeatmap")
+  skip_if_not_installed("circlize")
+
+  set.seed(123)
+  mat <- matrix(rpois(120, lambda = 4), nrow = 6, ncol = 20,
+                dimnames = list(paste0("G", 1:6), paste0("C", 1:20)))
+  obj <- SeuratObject::CreateSeuratObject(counts = Matrix::Matrix(mat, sparse = TRUE))
+  obj <- Seurat::NormalizeData(obj, verbose = FALSE)
+  obj$seurat_clusters <- factor(rep(c("0", "1"), each = 10))
+  obj$condition <- rep(c("Ctrl", "Treat"), 10)
+
+  ht <- sc_plot_annotated_heatmap(
+    obj,
+    features = paste0("G", 1:4),
+    sort_by = "seurat_clusters",
+    anno_vars = c("seurat_clusters", "condition"),
+    max_cells = 16L
+  )
+  expect_s4_class(ht, "Heatmap")
+
+  ht_drawn <- build_sc_viz_plot(
+    obj,
+    cfg = list(
+      type = "heatmap_annotated",
+      feat_sel = paste0("G", 1:4),
+      group_by = "seurat_clusters",
+      anno_hm_vars = c("seurat_clusters", "condition"),
+      anno_hm_max_cells = 16L,
+      anno_hm_cluster_rows = FALSE
+    ),
+    sc_palette = "default"
+  )
+  expect_s4_class(ht_drawn, "HeatmapList")
+
+  expect_error(sc_plot_annotated_heatmap(list()), class = "sc_plotting_error")
 })

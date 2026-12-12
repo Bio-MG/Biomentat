@@ -340,6 +340,23 @@ mod_sc_trajectory_output_ui <- function(id) {
         plotOutput(ns("gene_pseudotime_plot"), height = "450px"),
 
         downloadButton(ns("dl_genes_png"), i18n$t("Export Gènes/Pseudo"), class = "btn-sm btn-secondary w-100 mt-2")
+      ),
+      nav_panel(
+        i18n$t("Gènes DE sur Trajectoire (TrajDETest)"),
+        fluidRow(
+          column(4, uiOutput(ns("traj_de_var_ui"))),
+          column(3, numericInput(ns("traj_de_max_genes"), i18n$t("Gènes max à tester"),
+                                 value = 300, min = 50, max = 2000, step = 50)),
+          column(2, numericInput(ns("traj_de_fdr"), i18n$t("Seuil FDR"),
+                                 value = 0.05, min = 0.001, max = 0.25, step = 0.01)),
+          column(3, div(style = "margin-top:25px;",
+                        actionButton(ns("run_traj_de"), i18n$t("Calculer TrajDETest"),
+                                     class = "btn-primary btn-sm w-100")))
+        ),
+        uiOutput(ns("traj_de_summary")),
+        plotOutput(ns("traj_de_plot"), height = "380px"),
+        DT::DTOutput(ns("traj_de_table")),
+        downloadButton(ns("dl_traj_de_csv"), i18n$t("Export TrajDETest CSV"), class = "btn-sm btn-info mt-2")
       )
     )
   )
@@ -369,6 +386,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
 #     (pseudotime_matrix, curve_weights, lineages, curves, ...)
     # Feeds plot overlay/branching (method_type) and exports.
     traj_result    <- reactiveVal(NULL)
+    traj_de_res    <- reactiveVal(NULL)
 
     observeEvent(global_data$language, {
       updateSelectInput(session, "traj_method",
@@ -443,6 +461,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
     # ── Update choices after pipeline ──────────────────────────────────────
     cluster_cols_rv <- reactiveVal(c("seurat_clusters" = "seurat_clusters"))
     observeEvent(global_data$sc_obj, {
+      traj_de_res(NULL)
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
       meta <- obj@meta.data
@@ -1063,5 +1082,87 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
     ts_drive_publish_export(global_data, "sc_trajectory", function() {
       sc_trajectory_export_pseudotime_csv(shared_rv, global_data)
     })
+
+    # ── H-13: Seurat::TrajDETest() Trajectory DE ──────────────────────────────
+    output$traj_de_var_ui <- renderUI({
+      obj <- global_data$sc_obj
+      tr_res <- traj_result()
+      if (is.null(obj)) {
+        return(div(class = "text-muted small", .tr("Aucun objet Single-Cell chargé.")))
+      }
+      meta <- obj@meta.data
+      pt_cols <- names(meta)[grepl("^pseudotime", names(meta)) &
+                               vapply(meta, is.numeric, logical(1L))]
+      if (!length(pt_cols)) {
+        return(div(class = "text-muted small",
+                   .tr("Calculez d'abord une trajectoire (pseudotemps) pour lancer TrajDETest.")))
+      }
+      selectInput(ns("traj_de_var"), .tr("Variable de pseudotemps"),
+                  choices = stats::setNames(pt_cols, pt_cols),
+                  selected = pt_cols[1L])
+    })
+
+    observeEvent(input$run_traj_de, {
+      req(global_data$sc_obj)
+      pt_col <- input$traj_de_var %||% "pseudotime"
+      withProgress(message = .tr("Calcul TrajDETest (glmGamPoi)..."), value = 0.25, {
+        res <- tryCatch(
+          sc_run_traj_de_test(
+            global_data$sc_obj,
+            traj_var = pt_col,
+            max_genes = input$traj_de_max_genes %||% 300L,
+            fdr_thresh = input$traj_de_fdr %||% 0.05
+          ),
+          error = function(e) {
+            showNotification(paste(.tr("Erreur TrajDETest :"), conditionMessage(e)),
+                             type = "error", duration = 8)
+            NULL
+          }
+        )
+        incProgress(0.75)
+        if (!is.null(res)) {
+          traj_de_res(res)
+          showNotification(
+            sprintf("%s : %d / %d sig (FDR < %.2g)", res$engine, res$n_sig, res$n_tested, res$fdr_thresh),
+            type = "message", duration = 5
+          )
+        }
+      })
+    })
+
+    output$traj_de_summary <- renderUI({
+      res <- traj_de_res()
+      if (is.null(res)) return(NULL)
+      div(class = "alert alert-info py-2 px-3 small mb-2",
+          sprintf("%s · %s · %d cells · %d tested · %d significant (FDR < %.2g)",
+                  res$engine, res$traj_var, res$n_cells, res$n_tested, res$n_sig, res$fdr_thresh))
+    })
+
+    output$traj_de_plot <- renderPlot({
+      res <- traj_de_res()
+      req(res)
+      sc_plot_traj_de_volcano(res)
+    })
+
+    output$traj_de_table <- DT::renderDT({
+      res <- traj_de_res()
+      req(res, nrow(res$table) > 0L)
+      df <- res$table
+      num_cols <- intersect(c("beta_Traj", "p_Traj", "adj_pval", "avg_log2FC", "pct.1", "pct.2"), colnames(df))
+      dt <- DT::datatable(df, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
+      if (length(num_cols)) {
+        dt <- DT::formatSignif(dt, columns = num_cols, digits = 3)
+      }
+      dt
+    })
+
+    output$dl_traj_de_csv <- downloadHandler(
+      filename = function() paste0("traj_de_test_", Sys.Date(), ".csv"),
+      content = function(file) {
+        res <- traj_de_res()
+        req(res, is.data.frame(res$table))
+        utils::write.csv(res$table, file, row.names = FALSE)
+      }
+    )
   }) # /moduleServer
 }

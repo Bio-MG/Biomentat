@@ -16568,6 +16568,62 @@
     {
       "fr": "Inconnue (provenance absente ; traité comme exploratoire : ",
       "en": "Unknown (provenance missing; treated as exploratory: "
+    },
+    {
+      "fr": "Heatmap Annotée Multi-Pistes (Seurat 6)",
+      "en": "Multi-Track Annotated Heatmap (Seurat 6)"
+    },
+    {
+      "fr": "Heatmap Annotée Multi-Pistes",
+      "en": "Multi-Track Annotated Heatmap"
+    },
+    {
+      "fr": "Pistes d'annotation (métadonnées)",
+      "en": "Annotation Tracks (metadata)"
+    },
+    {
+      "fr": "Regrouper les gènes (clustering lignes)",
+      "en": "Cluster genes (row clustering)"
+    },
+    {
+      "fr": "Cellules max (Heatmap Annotée)",
+      "en": "Max cells (Annotated Heatmap)"
+    },
+    {
+      "fr": "Gènes DE sur Trajectoire (TrajDETest)",
+      "en": "Trajectory DE Genes (TrajDETest)"
+    },
+    {
+      "fr": "Gènes max à tester",
+      "en": "Max genes to test"
+    },
+    {
+      "fr": "Seuil FDR",
+      "en": "FDR threshold"
+    },
+    {
+      "fr": "Calculer TrajDETest",
+      "en": "Run TrajDETest"
+    },
+    {
+      "fr": "Export TrajDETest CSV",
+      "en": "Export TrajDETest CSV"
+    },
+    {
+      "fr": "Calculez d'abord une trajectoire (pseudotemps) pour lancer TrajDETest.",
+      "en": "Compute a trajectory (pseudotime) first to run TrajDETest."
+    },
+    {
+      "fr": "Variable de pseudotemps",
+      "en": "Pseudotime variable"
+    },
+    {
+      "fr": "Calcul TrajDETest (glmGamPoi)...",
+      "en": "Running TrajDETest (glmGamPoi)..."
+    },
+    {
+      "fr": "Erreur TrajDETest :",
+      "en": "TrajDETest error:"
     }
   ]
 }

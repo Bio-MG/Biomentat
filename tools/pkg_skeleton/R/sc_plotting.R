@@ -291,6 +291,21 @@ build_sc_viz_plot <- function(obj, cfg, sc_palette = "default", manual_colors = 
     ))
   }
 
+  # 12b. Heatmap Annotee Multi-Pistes (Seurat 6::PlotAnnotatedHeatmap, v1.5 H-05)
+  # Also returns a DRAWN ComplexHeatmap, routed via the static render path.
+  if (type == "heatmap_annotated") {
+    valid <- intersect(cfg$feat_sel %||% character(0), rownames(obj))
+    ht <- sc_plot_annotated_heatmap(
+      obj,
+      features     = valid,
+      sort_by      = grp,
+      anno_vars    = cfg$anno_hm_vars %||% grp,
+      max_cells    = cfg$anno_hm_max_cells %||% 1500L,
+      cluster_rows = isTRUE(cfg$anno_hm_cluster_rows)
+    )
+    return(ComplexHeatmap::draw(ht))
+  }
+
   # 13. Densite d'Expression 2D (Nebulosa-like) --------------------------------
   if (type == "density_2d") {
     gene <- cfg$density_gene
@@ -837,5 +852,120 @@ sc_prop_de_plot <- function(res, fdr_thresh = 0.05, palette_colors = NULL) {
     ) +
     ts_theme(TS_THEME_DEFAULT, base_size = 11) +
     ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
+}
+
+#' Multi-track annotated heatmap via Seurat 6.0.1::PlotAnnotatedHeatmap (v1.5 H-05)
+#'
+#' @param obj Seurat object.
+#' @param features Optional character vector of features (defaults to top 20 variable features).
+#' @param sort_by Metadata column used to order cells.
+#' @param anno_vars Metadata columns rendered as top annotation tracks.
+#' @param max_cells Maximum cells to render (stratified deterministic subsample if exceeded).
+#' @param cluster_rows Logical; whether to hierarchically cluster feature rows.
+#' @param hm_colors 3-color vector for low/mid/high expression gradient.
+#' @return A `ComplexHeatmap::Heatmap` object.
+sc_plot_annotated_heatmap <- function(obj, features = NULL, sort_by = NULL, anno_vars = NULL,
+                                      max_cells = 1500L, cluster_rows = FALSE,
+                                      hm_colors = c("#4575b4", "white", "#d73027")) {
+  if (is.null(obj) || !inherits(obj, "Seurat")) {
+    stop(errorCondition("Objet Seurat invalide pour sc_plot_annotated_heatmap().",
+                        class = "sc_plotting_error"))
+  }
+  if (!requireNamespace("ComplexHeatmap", quietly = TRUE) ||
+      !requireNamespace("circlize", quietly = TRUE)) {
+    stop(errorCondition("Packages 'ComplexHeatmap' et 'circlize' requis pour sc_plot_annotated_heatmap().",
+                        class = "sc_plotting_error"))
+  }
+  if (!"PlotAnnotatedHeatmap" %in% getNamespaceExports("Seurat")) {
+    stop(errorCondition("Seurat::PlotAnnotatedHeatmap() indisponible dans cette version de Seurat.",
+                        class = "sc_plotting_error"))
+  }
+
+  meta_cols <- colnames(obj@meta.data)
+  if (!length(meta_cols)) {
+    stop(errorCondition("Aucune colonne de métadonnées disponible pour ordonner la heatmap.",
+                        class = "sc_plotting_error"))
+  }
+  sort_col <- if (!is.null(sort_by) && length(sort_by) == 1L && sort_by %in% meta_cols) {
+    sort_by
+  } else if ("seurat_clusters" %in% meta_cols) {
+    "seurat_clusters"
+  } else {
+    meta_cols[1L]
+  }
+  anno_sel <- intersect(anno_vars %||% character(0), meta_cols)
+  anno_sel <- unique(c(sort_col, anno_sel))
+
+  feat_sel <- intersect(features %||% character(0), rownames(obj))
+  if (!length(feat_sel)) {
+    vf <- tryCatch(SeuratObject::VariableFeatures(obj), error = function(e) character(0))
+    feat_sel <- intersect(vf, rownames(obj))
+  }
+  if (!length(feat_sel)) {
+    feat_sel <- rownames(obj)
+  }
+  feat_sel <- utils::head(unique(feat_sel), 50L)
+  if (!length(feat_sel)) {
+    stop(errorCondition("Aucun gène disponible pour sc_plot_annotated_heatmap().",
+                        class = "sc_plotting_error"))
+  }
+
+  max_c <- suppressWarnings(as.integer(max_cells %||% 1500L))
+  if (length(max_c) != 1L || is.na(max_c)) max_c <- 1500L
+  max_c <- max(50L, min(5000L, max_c))
+
+  sub_obj <- obj
+  if (ncol(obj) > max_c) {
+    set.seed(42L)
+    grp_vals <- as.character(obj@meta.data[[sort_col]])
+    n_lv <- length(unique(grp_vals))
+    keep_idx <- if (n_lv > 1L && n_lv <= 40L) {
+      per_lvl <- max(1L, floor(max_c / n_lv))
+      unlist(lapply(split(seq_len(ncol(obj)), grp_vals), function(idx) {
+        if (length(idx) <= per_lvl) idx else sort(sample(idx, per_lvl))
+      }), use.names = FALSE)
+    } else {
+      sort(sample.int(ncol(obj), max_c))
+    }
+    keep_idx <- utils::head(unique(keep_idx), max_c)
+    sub_obj <- obj[, colnames(obj)[keep_idx]]
+  }
+
+  avail_layers <- tryCatch(SeuratObject::Layers(sub_obj), error = function(e) character(0))
+  use_layer <- "data"
+  hm_limit <- c(0, 1, 2)
+  if ("scale.data" %in% avail_layers) {
+    sd_rows <- tryCatch(rownames(SeuratObject::LayerData(sub_obj, layer = "scale.data")),
+                        error = function(e) character(0))
+    if (all(feat_sel %in% sd_rows)) {
+      use_layer <- "scale.data"
+      hm_limit <- c(-2, 0, 2)
+    }
+  }
+  if (!identical(use_layer, "scale.data")) {
+    use_layer <- if ("data" %in% avail_layers) "data" else avail_layers[1L]
+    mat_vals <- tryCatch(
+      as.numeric(SeuratObject::LayerData(sub_obj, layer = use_layer)[feat_sel, , drop = FALSE]),
+      error = function(e) numeric(0)
+    )
+    q50 <- suppressWarnings(stats::quantile(mat_vals, 0.5, na.rm = TRUE, names = FALSE))
+    q98 <- suppressWarnings(stats::quantile(mat_vals, 0.98, na.rm = TRUE, names = FALSE))
+    hm_mid <- if (is.finite(q50)) max(0.25, q50) else 1.0
+    hm_hi  <- if (is.finite(q98)) max(hm_mid + 0.5, q98) else hm_mid + 1.0
+    hm_limit <- c(0, hm_mid, hm_hi)
+  }
+
+  Seurat::PlotAnnotatedHeatmap(
+    object = sub_obj,
+    features = feat_sel,
+    sort.by = sort_col,
+    anno.var = anno_sel,
+    layer = use_layer,
+    hm.limit = hm_limit,
+    hm.colors = hm_colors,
+    cluster.rows = isTRUE(cluster_rows),
+    cluster.columns = FALSE,
+    show.column.names = FALSE
+  )
 }
 

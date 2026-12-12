@@ -188,3 +188,41 @@ test_that("plot_trajectory produit un ggplot sur un chemin nominal", {
   p <- plot_trajectory(emb, pseudotime = res$pseudotime)
   expect_s3_class(p, "ggplot")
 })
+
+test_that("H-13 sc_run_traj_de_test et sc_plot_traj_de_volcano fonctionnent", {
+  skip_if_not_installed("Seurat")
+  skip_if_not_installed("glmGamPoi")
+
+  set.seed(42)
+  n_cells <- 40L
+  pt <- seq(0, 1, length.out = n_cells)
+  cnt <- matrix(0L, nrow = 12L, ncol = n_cells,
+                dimnames = list(paste0("G", 1:12), paste0("Cell", seq_len(n_cells))))
+  for (g in 1:4) {
+    cnt[g, ] <- stats::rpois(n_cells, lambda = exp(0.6 + 2.2 * pt))
+  }
+  for (g in 5:12) {
+    cnt[g, ] <- stats::rpois(n_cells, lambda = 8)
+  }
+  obj <- SeuratObject::CreateSeuratObject(counts = Matrix::Matrix(cnt, sparse = TRUE))
+  obj <- Seurat::NormalizeData(obj, verbose = FALSE)
+  obj$pseudotime <- pt
+
+  res <- sc_run_traj_de_test(obj, traj_var = "pseudotime", features = rownames(obj),
+                             min_pct = 0.05, min_count = 5L)
+  expect_true(is.list(res))
+  expect_identical(res$engine, "Seurat::TrajDETest (glmGamPoi)")
+  expect_identical(res$n_cells, n_cells)
+  expect_true(is.data.frame(res$table))
+  expect_true(all(c("gene_ID", "beta_Traj", "p_Traj", "adj_pval", "avg_log2FC", "pct.1", "pct.2") %in% colnames(res$table)))
+  expect_gt(nrow(res$table), 0L)
+
+  p <- sc_plot_traj_de_volcano(res)
+  expect_s3_class(p, "ggplot")
+  expect_no_error(ggplot2::ggplot_build(p))
+
+  p_empty <- sc_plot_traj_de_volcano(list(table = data.frame()))
+  expect_s3_class(p_empty, "ggplot")
+
+  expect_error(sc_run_traj_de_test(obj, traj_var = "missing_pt"), class = "sc_trajectory_error")
+})

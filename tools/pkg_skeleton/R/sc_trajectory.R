@@ -529,3 +529,175 @@ plot_genes_vs_pseudotime <- function(seurat_obj, genes, smooth_method = "loess",
           strip.text = element_text(face = "bold"))
 
 }
+
+#' Differential expression along pseudotime via Seurat 6.0.1::TrajDETest (v1.5 H-13)
+#'
+#' @param obj Seurat object containing a numeric pseudotime column and `counts` layer.
+#' @param traj_var Name of the numeric metadata column holding pseudotime (default `"pseudotime"`).
+#' @param features Optional character vector of genes to test.
+#' @param max_genes Maximum number of genes to test when `features` is NULL.
+#' @param min_pct Minimum fraction of expressing cells (`min.pct` in `TrajDETest`).
+#' @param min_count Minimum count threshold (`min.count` in `TrajDETest`).
+#' @param fdr_thresh FDR significance threshold for summary counts.
+#' @return A list with `table`, `traj_var`, `n_cells`, `n_tested`, `n_sig`, `fdr_thresh`, `engine`.
+sc_run_traj_de_test <- function(obj, traj_var = "pseudotime", features = NULL,
+                                max_genes = 300L, min_pct = 0.1, min_count = 10L,
+                                fdr_thresh = 0.05) {
+  if (is.null(obj) || !inherits(obj, "Seurat")) {
+    stop(errorCondition("Objet Seurat invalide pour sc_run_traj_de_test().",
+                        class = "sc_trajectory_error"))
+  }
+  if (!is.character(traj_var) || length(traj_var) != 1L || !nzchar(traj_var) ||
+      !traj_var %in% colnames(obj@meta.data)) {
+    stop(errorCondition(sprintf("Colonne de pseudotemps introuvable : %s", as.character(traj_var)[1L]),
+                        class = "sc_trajectory_error"))
+  }
+  if (!requireNamespace("glmGamPoi", quietly = TRUE)) {
+    stop(errorCondition("Package 'glmGamPoi' requis pour Seurat::TrajDETest().",
+                        class = "sc_trajectory_error"))
+  }
+  if (!"TrajDETest" %in% getNamespaceExports("Seurat")) {
+    stop(errorCondition("Seurat::TrajDETest() indisponible dans cette version de Seurat.",
+                        class = "sc_trajectory_error"))
+  }
+
+  avail_layers <- tryCatch(SeuratObject::Layers(obj), error = function(e) character(0))
+  if (!"counts" %in% avail_layers) {
+    stop(errorCondition("Couche 'counts' requise dans l'objet Seurat pour TrajDETest().",
+                        class = "sc_trajectory_error"))
+  }
+  if (!"data" %in% avail_layers) {
+    obj <- Seurat::NormalizeData(obj, verbose = FALSE)
+  }
+
+  pt <- suppressWarnings(as.numeric(obj@meta.data[[traj_var]]))
+  valid_mask <- is.finite(pt)
+  valid_cells <- colnames(obj)[valid_mask]
+  if (length(valid_cells) < 20L || length(unique(pt[valid_mask])) < 5L) {
+    stop(errorCondition("Au moins 20 cellules avec >= 5 valeurs finies de pseudotemps sont requises.",
+                        class = "sc_trajectory_error"))
+  }
+
+  max_g <- suppressWarnings(as.integer(max_genes %||% 300L))
+  if (length(max_g) != 1L || is.na(max_g)) max_g <- 300L
+  max_g <- max(10L, min(2000L, max_g))
+
+  feat_sel <- intersect(features %||% character(0), rownames(obj))
+  if (!length(feat_sel)) {
+    vf <- tryCatch(SeuratObject::VariableFeatures(obj), error = function(e) character(0))
+    feat_sel <- utils::head(intersect(vf, rownames(obj)), max_g)
+  }
+  if (!length(feat_sel)) {
+    cnt_mat <- SeuratObject::LayerData(obj, layer = "counts")[, valid_cells, drop = FALSE]
+    det_rate <- Matrix::rowSums(cnt_mat > 0)
+    ord <- order(det_rate, decreasing = TRUE)
+    feat_sel <- utils::head(rownames(cnt_mat)[ord], max_g)
+  }
+  feat_sel <- utils::head(unique(feat_sel), max_g)
+  if (!length(feat_sel)) {
+    stop(errorCondition("Aucun gène valide à tester pour TrajDETest().",
+                        class = "sc_trajectory_error"))
+  }
+
+  res_df <- Seurat::TrajDETest(
+    object = obj,
+    layer = "counts",
+    traj.var = traj_var,
+    samples = valid_cells,
+    features = feat_sel,
+    min.pct = min_pct,
+    min.count = min_count,
+    verbose = FALSE
+  )
+
+  expected_cols <- c("gene_ID", "beta_Traj", "p_Traj", "adj_pval", "avg_log2FC", "pct.1", "pct.2")
+  if (is.null(res_df) || !is.data.frame(res_df) || nrow(res_df) == 0L) {
+    res_df <- stats::setNames(
+      data.frame(character(0), numeric(0), numeric(0), numeric(0), numeric(0), numeric(0), numeric(0),
+                 stringsAsFactors = FALSE),
+      expected_cols
+    )
+  } else {
+    res_df <- as.data.frame(res_df, stringsAsFactors = FALSE)
+    if (!"gene_ID" %in% colnames(res_df)) {
+      res_df$gene_ID <- rownames(res_df)
+    }
+    res_df <- res_df[, intersect(expected_cols, colnames(res_df)), drop = FALSE]
+    if ("p_Traj" %in% colnames(res_df)) {
+      res_df <- res_df[order(res_df$p_Traj, na.last = TRUE), , drop = FALSE]
+    }
+    rownames(res_df) <- NULL
+  }
+
+  n_sig <- if ("adj_pval" %in% colnames(res_df)) {
+    sum(!is.na(res_df$adj_pval) & res_df$adj_pval < fdr_thresh)
+  } else 0L
+
+  list(
+    table = res_df,
+    traj_var = traj_var,
+    n_cells = length(valid_cells),
+    n_tested = nrow(res_df),
+    n_sig = n_sig,
+    fdr_thresh = fdr_thresh,
+    engine = "Seurat::TrajDETest (glmGamPoi)"
+  )
+}
+
+#' Volcano plot for Seurat::TrajDETest() trajectory DE results (v1.5 H-13)
+#'
+#' @param res Output list from `sc_run_traj_de_test()`.
+#' @param top_n Maximum number of top significant genes to label.
+#' @return A `ggplot2` object.
+sc_plot_traj_de_volcano <- function(res, top_n = 12L) {
+  if (!is.list(res) || !is.data.frame(res$table) || nrow(res$table) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0.5, y = 0.5,
+                          label = "Aucun résultat TrajDETest disponible", color = "grey45") +
+        ts_theme("void")
+    )
+  }
+  df <- res$table
+  fdr_cut <- res$fdr_thresh %||% 0.05
+  df$neg_log10_p <- -log10(pmax(df$p_Traj, 1e-300))
+  df$status <- ifelse(
+    !is.na(df$adj_pval) & df$adj_pval < fdr_cut & df$beta_Traj > 0, "Up (FDR)",
+    ifelse(!is.na(df$adj_pval) & df$adj_pval < fdr_cut & df$beta_Traj < 0, "Down (FDR)", "NS")
+  )
+  pal <- c("Up (FDR)" = "#D55E00", "Down (FDR)" = "#0072B2", "NS" = "#94A3B8")
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$beta_Traj, y = .data$neg_log10_p, color = .data$status)) +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dashed", color = "#64748B", linewidth = 0.45) +
+    ggplot2::geom_point(alpha = 0.78, size = 2.0) +
+    ggplot2::scale_color_manual(values = pal, drop = FALSE) +
+    ggplot2::labs(
+      title = sprintf("Trajectory DE (%s) — %d / %d sig (FDR < %.2g)",
+                      res$traj_var %||% "pseudotime", res$n_sig %||% 0L, res$n_tested %||% nrow(df), fdr_cut),
+      subtitle = sprintf("%s · %d cells", res$engine %||% "Seurat::TrajDETest", res$n_cells %||% 0L),
+      x = "Trajectory coefficient (beta_Traj)",
+      y = "-log10(p_Traj)",
+      color = "Status"
+    ) +
+    ts_theme(TS_THEME_DEFAULT, base_size = 11) +
+    ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
+
+  sig_df <- df[df$status != "NS", , drop = FALSE]
+  if (nrow(sig_df) > 0L) {
+    lbl_df <- utils::head(sig_df[order(sig_df$p_Traj), , drop = FALSE], as.integer(top_n))
+    if (requireNamespace("ggrepel", quietly = TRUE)) {
+      p <- p + ggrepel::geom_text_repel(
+        data = lbl_df,
+        ggplot2::aes(label = .data$gene_ID),
+        size = 3.0, max.overlaps = 15, show.legend = FALSE
+      )
+    } else {
+      p <- p + ggplot2::geom_text(
+        data = lbl_df,
+        ggplot2::aes(label = .data$gene_ID),
+        size = 3.0, vjust = -0.5, show.legend = FALSE
+      )
+    }
+  }
+  p
+}

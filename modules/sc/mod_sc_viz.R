@@ -67,7 +67,9 @@ mod_sc_viz_ui <- function(id) {
                      .tr_plain("Raincloud + Wilcoxon (ggridges)"),
                      .tr_plain("Corrélation Gènes (Scatter Amélioré)"), .tr_plain("Matrice Corrélation"),
                      .tr_plain("Comparaison Multi-Échantillons"), .tr_plain("Volcano Plot"))),
-          setNames(c("heatmap", "heatmap_hier"), c(.tr_plain("Heatmap (DoHeatmap)"), .tr_plain("Heatmap Hiérarchique (ComplexHeatmap)"))),
+          setNames(c("heatmap", "heatmap_hier", "heatmap_annotated"),
+                   c(.tr_plain("Heatmap (DoHeatmap)"), .tr_plain("Heatmap Hiérarchique (ComplexHeatmap)"),
+                     .tr_plain("Heatmap Annotée Multi-Pistes (Seurat 6)"))),
           setNames(c("density_2d"), .tr_plain("Densité d'Expression 2D")),
           setNames(c("reduction_3d"), .tr_plain("Réduction 3D (interactif)"))
         ),
@@ -197,6 +199,17 @@ mod_sc_viz_ui <- function(id) {
           ),
           numericInput(ns("hier_k_row"), i18n$t("Découpage en k groupes de lignes (0 = aucun)"),
                        value = 0, min = 0, max = 20, step = 1))
+    ),
+
+    conditionalPanel(
+      condition = "input.viz_type == 'heatmap_annotated'", ns = ns,
+      div(style="background:#f8f9fa;padding:10px;border-radius:5px;margin-bottom:10px;",
+          h6(i18n$t("Heatmap Annotée Multi-Pistes"), style="font-weight:bold;"),
+          selectizeInput(ns("anno_hm_vars"), i18n$t("Pistes d'annotation (métadonnées)"),
+                         choices = NULL, multiple = TRUE, options = list(maxItems = 5)),
+          checkboxInput(ns("anno_hm_cluster_rows"), i18n$t("Regrouper les gènes (clustering lignes)"), value = FALSE),
+          numericInput(ns("anno_hm_max_cells"), i18n$t("Cellules max (Heatmap Annotée)"),
+                       value = 1500, min = 100, max = 5000, step = 100))
     ),
 
     conditionalPanel(
@@ -551,7 +564,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                        .tr("Raincloud + Wilcoxon (ggridges)"),
                        .tr("Corrélation Gènes (Scatter Amélioré)"), .tr("Matrice Corrélation"),
                        .tr("Comparaison Multi-Échantillons"), .tr("Volcano Plot"))),
-            setNames(c("heatmap", "heatmap_hier"), c(.tr("Heatmap (DoHeatmap)"), .tr("Heatmap Hiérarchique (ComplexHeatmap)"))),
+            setNames(c("heatmap", "heatmap_hier", "heatmap_annotated"),
+                     c(.tr("Heatmap (DoHeatmap)"), .tr("Heatmap Hiérarchique (ComplexHeatmap)"),
+                       .tr("Heatmap Annotée Multi-Pistes (Seurat 6)"))),
             setNames(c("density_2d"), .tr("Densité d'Expression 2D")),
             setNames(c("reduction_3d"), .tr("Réduction 3D (interactif)"))
           ),
@@ -649,7 +664,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"), raincloud = .tr("Profils"),
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
         multi_sample = .tr("Profils"), volcano = .tr("Profils"),
-        heatmap = .tr("Heatmap"), heatmap_hier = .tr("Heatmap"),
+        heatmap = .tr("Heatmap"), heatmap_hier = .tr("Heatmap"), heatmap_annotated = .tr("Heatmap"),
         density_2d = .tr("Densité 2D")
       )
       .viz_category_map[[type]] %||% "Exploration"
@@ -714,6 +729,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         hier_clust_distance    = input$hier_clust_distance,
         hier_clust_method      = input$hier_clust_method,
         hier_k_row             = input$hier_k_row,
+        anno_hm_vars           = input$anno_hm_vars,
+        anno_hm_cluster_rows   = input$anno_hm_cluster_rows,
+        anno_hm_max_cells      = input$anno_hm_max_cells,
         density_gene           = input$density_gene,
         density_reduction      = input$density_reduction,
         density_max_cells      = input$density_max_cells,
@@ -900,6 +918,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       sel_grp    <- if (!is.null(cur_grp) && cur_grp %in% valid_cols) cur_grp else
                     if (length(valid_cols)) valid_cols[1] else character(0)
       updateSelectInput(session, "group_by", choices=valid_cols, selected=sel_grp)
+      anno_def <- intersect(c("seurat_clusters", "orig.ident"), colnames(obj@meta.data))
+      if (!length(anno_def) && length(valid_cols)) anno_def <- valid_cols[1]
+      updateSelectizeInput(session, "anno_hm_vars",
+                           choices = colnames(obj@meta.data),
+                           selected = anno_def)
 
       # Gene pickers
       var_features <- tryCatch(VariableFeatures(obj), error=function(e) character(0))
@@ -1017,7 +1040,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
       r_mode <- active_scatter_renderer()
-      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d", "raincloud")) ||
+      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "raincloud")) ||
           identical(r_mode, "scattermore_ragg")) {
         plotOutput(ns("plot_static"), height="100%")
       } else if (identical(r_mode, "webgl2")) {
@@ -1129,7 +1152,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         current_plot(p)
         return(p)
       }
-      if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "density_2d", "raincloud")) return(NULL)
+      if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "raincloud")) return(NULL)
       if (identical(type, "raincloud")) {
         obj <- .preview_obj(obj, type, input$group_by %||% "seurat_clusters")
       }
@@ -1153,6 +1176,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                   hier_clust_distance=input$hier_clust_distance,
                   hier_clust_method=input$hier_clust_method,
                   hier_k_row=input$hier_k_row,
+                  anno_hm_vars=input$anno_hm_vars,
+                  anno_hm_cluster_rows=input$anno_hm_cluster_rows,
+                  anno_hm_max_cells=input$anno_hm_max_cells,
                   density_gene=input$density_gene, density_reduction=input$density_reduction,
                   density_max_cells=input$density_max_cells)
 
@@ -1162,7 +1188,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
           ggplot() + annotate("text",x=1,y=1,label=paste(.tr("Erreur:"), e$message)) + theme_void()
       )
       # ComplexHeatmap n'est pas un ggplot -- jamais dans current_plot() (ggsave sinon)
-      if (!identical(type, "heatmap_hier")) current_plot(p)
+      if (!type %in% c("heatmap_hier", "heatmap_annotated")) current_plot(p)
       p
     })
 
@@ -1172,7 +1198,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       obj  <- global_data$sc_obj
       type <- input$viz_type
 
-      if (type %in% c("heatmap","stacked_violin","heatmap_hier","density_2d","raincloud")) return(plotly_empty())
+      if (type %in% c("heatmap","stacked_violin","heatmap_hier","heatmap_annotated","density_2d","raincloud")) return(plotly_empty())
 
       # Deduplicated: reuse .current_cfg() (check_duplication guard, 15-line threshold)
       base_cfg <- .current_cfg()
@@ -1366,7 +1392,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                     format(n_cells, big.mark=" "))
           else "Export...",
           value = 0.3, {
-            if (identical(type, "heatmap_hier")) {
+            if (type %in% c("heatmap_hier", "heatmap_annotated")) {
               incProgress(0.3, detail = "Rendu de la heatmap...")
               # PLOT-S5 — device ouvert a la main (ComplexHeatmap n'est pas un
               # ggplot). `svg` rejoint `pdf` (vectoriel, dimensions en pouces) ;
@@ -1410,7 +1436,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(input$add_to_report, {
       req(global_data$sc_obj)
       cfg <- .current_cfg()
-      if (cfg$type %in% c("heatmap_hier", "reduction_3d")) {
+      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d")) {
         showNotification(
           "Ce type de visualisation n'est pas encore integrable au rapport HTML/PDF (live uniquement).",
           type = "warning", duration = 8)
