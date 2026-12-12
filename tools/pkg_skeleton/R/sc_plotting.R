@@ -317,6 +317,25 @@ build_sc_viz_plot <- function(obj, cfg, sc_palette = "default", manual_colors = 
                                          palette = sc_palette, manual_gradient = manual_gradient) + theme_fn)
   }
 
+  # 14. Densite KDE ponderee & Co-expression (H-04 : Nebulosa) -----------------
+  if (type == "nebulosa_kde") {
+    feats <- cfg$feat_sel %||% character(0)
+    if (length(feats) == 0L && nzchar(cfg$density_gene %||% "")) feats <- cfg$density_gene
+    red <- cfg$density_reduction %||% cfg$reduction %||% "umap"
+    return(sc_plot_nebulosa_density(
+      obj           = obj,
+      features      = feats,
+      reduction     = red,
+      joint         = isTRUE(cfg$nebulosa_joint %||% TRUE),
+      method        = cfg$nebulosa_method %||% "wkde",
+      adjust        = as.numeric(cfg$nebulosa_adjust %||% 1),
+      palette       = sc_palette,
+      manual_colors = manual_colors,
+      pt_size       = pt_size,
+      theme_fn      = theme_fn
+    ))
+  }
+
   stop(errorCondition(paste0("Type de visualisation non supporté: ", type), class = "sc_plotting_error"))
 }
 
@@ -967,5 +986,95 @@ sc_plot_annotated_heatmap <- function(obj, features = NULL, sort_by = NULL, anno
     cluster.columns = FALSE,
     show.column.names = FALSE
   )
+}
+
+# =============================================================================
+# H-04 : Nebulosa Weighted KDE & Joint Co-Expression
+# =============================================================================
+
+#' Plot weighted kernel density estimation (Nebulosa::plot_density)
+#'
+#' Computes 2D weighted KDE on a Seurat reduction for 1 to 4 features, with
+#' optional joint co-expression density when >= 2 features are provided.
+#'
+#' @param obj Seurat object with at least one dimensional reduction.
+#' @param features Character vector of gene symbols (1 to 4 features).
+#' @param reduction Reduction name (e.g. "umap", "tsne", "pca").
+#' @param joint Logical; if TRUE and >= 2 valid features, overlay joint density.
+#' @param method Character; "wkde" (weighted KDE) or "ks" (kernel smoothing).
+#' @param adjust Numeric bandwidth adjustment (> 0, default 1).
+#' @param palette Palette identifier passed to continuous scale or Nebulosa.
+#' @param manual_colors Optional manual colors vector.
+#' @param pt_size Numeric point size (default 1).
+#' @param theme_fn ggplot2 theme object (default `ts_theme()`).
+#' @return A `ggplot` or `patchwork` object.
+sc_plot_nebulosa_density <- function(obj,
+                                     features,
+                                     reduction = "umap",
+                                     joint = TRUE,
+                                     method = c("wkde", "ks"),
+                                     adjust = 1,
+                                     palette = "viridis",
+                                     manual_colors = NULL,
+                                     pt_size = 1,
+                                     theme_fn = ts_theme()) {
+  if (!requireNamespace("Nebulosa", quietly = TRUE)) {
+    stop(errorCondition("Package 'Nebulosa' requis pour la densité KDE pondérée.",
+                        class = "sc_plotting_error"))
+  }
+  if (!inherits(obj, "Seurat")) {
+    stop(errorCondition("Un objet Seurat valide est requis pour Nebulosa.",
+                        class = "sc_plotting_error"))
+  }
+
+  valid_feats <- utils::head(intersect(as.character(features %||% character(0)), rownames(obj)), 4L)
+  if (length(valid_feats) == 0L) {
+    stop(errorCondition("Sélectionnez au moins 1 gène valide pour la densité Nebulosa.",
+                        class = "sc_plotting_error"))
+  }
+
+  avail_reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) names(obj@reductions))
+  if (length(avail_reds) == 0L) {
+    stop(errorCondition("Aucune réduction dimensionnelle disponible sur l'objet Seurat.",
+                        class = "sc_plotting_error"))
+  }
+  red_use <- if (is.character(reduction) && length(reduction) == 1L && reduction %in% avail_reds) {
+    reduction
+  } else {
+    avail_reds[1L]
+  }
+
+  method <- match.arg(method)
+  adj_val <- suppressWarnings(as.numeric(adjust)[1L])
+  if (!is.finite(adj_val) || adj_val <= 0) adj_val <- 1
+  pt_val <- suppressWarnings(as.numeric(pt_size)[1L])
+  if (!is.finite(pt_val) || pt_val <= 0) pt_val <- 1
+
+  pal_arg <- if (is.character(palette) && palette %in% c("viridis", "magma", "plasma", "inferno", "cividis")) {
+    palette
+  } else {
+    "viridis"
+  }
+
+  p <- suppressWarnings(
+    Nebulosa::plot_density(
+      object    = obj,
+      features  = valid_feats,
+      reduction = red_use,
+      joint     = isTRUE(joint) && length(valid_feats) >= 2L,
+      combine   = TRUE,
+      method    = method,
+      adjust    = adj_val,
+      size      = pt_val,
+      pal       = pal_arg
+    )
+  )
+
+  if (inherits(p, "patchwork")) {
+    p <- suppressWarnings(p & theme_fn)
+  } else {
+    p <- suppressWarnings(p + theme_fn)
+  }
+  p
 }
 

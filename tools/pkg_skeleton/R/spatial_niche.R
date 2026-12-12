@@ -318,3 +318,164 @@ compute_spatial_niches_mrf <- function(coords,
     posterior_entropy = as.numeric(posterior_entropy)
   )
 }
+
+# =============================================================================
+# H-10 : hoodscanR Probabilistic Neighborhood Scanning & Co-Localization
+# =============================================================================
+
+#' Compute probabilistic spatial neighborhood metrics & niches via hoodscanR
+#'
+#' @param coords data.frame(id, x, y, ...) — spatial coordinates.
+#' @param group_labels Named character/factor vector (names = ids matching
+#'   `coords$id`), >= 10 cells and >= 2 distinct groups.
+#' @param k Integer, number of nearest neighbors for `hoodscanR::findNearCells`.
+#' @param n_clusters Integer, number of neighborhood clusters for `clustByHood`.
+#' @param tau Optional numeric bandwidth parameter for `hoodscanR::scanHoods`.
+#' @param log_file Optional path for `write_mirai_log()`.
+#' @return List with `assignments`, `prob_matrix`, `colocal_matrix`, `cluster_summary`.
+compute_spatial_hoodscan <- function(coords,
+                                     group_labels,
+                                     k = 30L,
+                                     n_clusters = 5L,
+                                     tau = NULL,
+                                     log_file = NULL) {
+  .log <- function(msg, step, total) {
+    if (!is.null(log_file)) write_mirai_log(log_file, msg, step, total)
+  }
+  if (!requireNamespace("hoodscanR", quietly = TRUE)) {
+    stop(errorCondition("Package 'hoodscanR' requis.", class = "spatial_niche_error"))
+  }
+
+  .log("Alignement des coordonnees / labels (hoodscanR)...", 1, 4)
+  group_labels <- group_labels[!is.na(group_labels) & nzchar(as.character(group_labels))]
+  common_ids <- intersect(coords$id, names(group_labels))
+  if (length(common_ids) < 10L) {
+    stop(errorCondition("Moins de 10 cellules communes pour hoodscanR.", class = "spatial_niche_error"))
+  }
+
+  cd <- coords[match(common_ids, coords$id), c("id", "x", "y"), drop = FALSE]
+  cd <- cd[stats::complete.cases(cd[, c("x", "y")]), , drop = FALSE]
+  grp <- as.character(group_labels[cd$id])
+  lv  <- sort(unique(grp))
+  if (length(lv) < 2L) {
+    stop(errorCondition("Au moins 2 groupes distincts sont requis pour hoodscanR.", class = "spatial_niche_error"))
+  }
+
+  n <- nrow(cd)
+  k_eff <- max(3L, min(as.integer(k), n - 1L))
+  n_clust_eff <- max(2L, min(as.integer(n_clusters), n - 1L))
+
+  pos_df <- data.frame(
+    cell_id = as.character(cd$id),
+    x = as.numeric(cd$x),
+    y = as.numeric(cd$y),
+    stringsAsFactors = FALSE
+  )
+  anno_df <- data.frame(
+    cell_id = as.character(cd$id),
+    cell_annotation = grp,
+    stringsAsFactors = FALSE
+  )
+
+  .log(sprintf("Scan probabiliste des %d voisins (hoodscanR)...", k_eff), 2, 4)
+  spe <- hoodscanR::readHoodData(cell_pos_dat = pos_df, cell_anno_dat = anno_df)
+  fnc <- hoodscanR::findNearCells(spe, k = k_eff, reportDist = TRUE)
+  pm <- if (is.null(tau) || !is.finite(as.numeric(tau))) {
+    hoodscanR::scanHoods(fnc[["distance"]])
+  } else {
+    hoodscanR::scanHoods(fnc[["distance"]], tau = as.numeric(tau))
+  }
+  pm_grp <- hoodscanR::mergeByGroup(pm, fnc[["cells"]])
+  spe <- hoodscanR::mergeHoodSpe(spe, pm_grp)
+
+  .log("Calcul d'entropie, perplexite et clustering de voisinage...", 3, 4)
+  pm_cols <- colnames(pm_grp)
+  spe <- hoodscanR::calcMetrics(spe, pm_cols = pm_cols)
+  spe <- hoodscanR::clustByHood(spe, pm_cols = pm_cols, k = n_clust_eff)
+
+  cd_out <- as.data.frame(SummarizedExperiment::colData(spe), stringsAsFactors = FALSE)
+  prob_mat <- as.matrix(cd_out[, pm_cols, drop = FALSE])
+  rownames(prob_mat) <- as.character(cd$id)
+
+  colocal_mat <- suppressWarnings(stats::cor(prob_mat, use = "pairwise.complete.obs"))
+  colocal_mat[is.na(colocal_mat)] <- 0
+  diag(colocal_mat) <- 1
+
+  hood_lbl <- paste0("H", as.character(cd_out$clusters))
+  assignments <- data.frame(
+    id = as.character(cd$id),
+    hood_cluster = hood_lbl,
+    entropy = as.numeric(cd_out$entropy),
+    perplexity = as.numeric(cd_out$perplexity),
+    cell_annotation = as.character(cd_out$cell_annotation),
+    row.names = NULL,
+    stringsAsFactors = FALSE
+  )
+
+  .log("Finalisation de la synthese par cluster...", 4, 4)
+  split_idx <- split(seq_len(nrow(assignments)), assignments$hood_cluster)
+  summary_rows <- lapply(names(split_idx), function(cl_nm) {
+    idx <- split_idx[[cl_nm]]
+    sub_df <- assignments[idx, , drop = FALSE]
+    tab_g <- sort(table(sub_df$cell_annotation), decreasing = TRUE)
+    data.frame(
+      hood_cluster = cl_nm,
+      n_cells = length(idx),
+      mean_entropy = round(mean(sub_df$entropy, na.rm = TRUE), 3),
+      mean_perplexity = round(mean(sub_df$perplexity, na.rm = TRUE), 3),
+      dominant_group = names(tab_g)[1L],
+      stringsAsFactors = FALSE
+    )
+  })
+  cluster_summary <- do.call(rbind, summary_rows)
+  cluster_summary <- cluster_summary[order(cluster_summary$hood_cluster), , drop = FALSE]
+  rownames(cluster_summary) <- NULL
+
+  list(
+    assignments = assignments,
+    prob_matrix = prob_mat,
+    colocal_matrix = colocal_mat,
+    cluster_summary = cluster_summary,
+    k = k_eff,
+    n_clusters = n_clust_eff
+  )
+}
+
+#' Plot hoodscanR co-localization correlation heatmap
+plot_spatial_hoodscan_colocal <- function(colocal_mat,
+                                          title = "Co-localisation probabiliste (hoodscanR)") {
+  if (!is.matrix(colocal_mat) || nrow(colocal_mat) < 2L) {
+    return(ggplot2::ggplot() + ggplot2::annotate("text", x = 1, y = 1, label = "Aucune matrice de co-localisation.") + ts_theme("minimal", 12))
+  }
+  df <- expand.grid(
+    group_x = rownames(colocal_mat),
+    group_y = colnames(colocal_mat),
+    stringsAsFactors = FALSE
+  )
+  df$corr <- as.numeric(colocal_mat)
+  df$group_x <- factor(df$group_x, levels = rownames(colocal_mat))
+  df$group_y <- factor(df$group_y, levels = rev(colnames(colocal_mat)))
+
+  ggplot2::ggplot(df, ggplot2::aes(x = group_x, y = group_y, fill = corr)) +
+    ggplot2::geom_tile(color = "white", linewidth = 0.4) +
+    ggplot2::geom_text(ggplot2::aes(label = sprintf("%.2f", corr)), size = 3.2) +
+    ggplot2::scale_fill_gradient2(low = "#2166AC", mid = "#F7F7F7", high = "#B2182B",
+                                  midpoint = 0, limits = c(-1, 1), name = "Corrélation") +
+    ts_theme("minimal", 12) +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 35, hjust = 1)) +
+    ggplot2::labs(x = NULL, y = NULL, title = title)
+}
+
+#' Plot hoodscanR neighborhood entropy distribution per cluster
+plot_spatial_hoodscan_entropy <- function(assignments,
+                                          title = "Entropie de voisinage (hoodscanR)") {
+  if (!is.data.frame(assignments) || nrow(assignments) == 0L || !"entropy" %in% colnames(assignments)) {
+    return(ggplot2::ggplot() + ggplot2::annotate("text", x = 1, y = 1, label = "Aucune donnée d'entropie.") + ts_theme("minimal", 12))
+  }
+  df <- assignments[is.finite(assignments$entropy), , drop = FALSE]
+  ggplot2::ggplot(df, ggplot2::aes(x = hood_cluster, y = entropy, fill = hood_cluster)) +
+    ggplot2::geom_violin(alpha = 0.65, trim = TRUE, show.legend = FALSE) +
+    ggplot2::geom_boxplot(width = 0.18, outlier.size = 0.6, fill = "white", alpha = 0.85, show.legend = FALSE) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(x = "Cluster de voisinage", y = "Entropie", title = title)
+}

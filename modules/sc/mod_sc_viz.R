@@ -70,7 +70,9 @@ mod_sc_viz_ui <- function(id) {
           setNames(c("heatmap", "heatmap_hier", "heatmap_annotated"),
                    c(.tr_plain("Heatmap (DoHeatmap)"), .tr_plain("Heatmap Hiérarchique (ComplexHeatmap)"),
                      .tr_plain("Heatmap Annotée Multi-Pistes (Seurat 6)"))),
-          setNames(c("density_2d"), .tr_plain("Densité d'Expression 2D")),
+          setNames(c("density_2d", "nebulosa_kde"),
+                   c(.tr_plain("Densité d'Expression 2D"),
+                     .tr_plain("Densité KDE & Co-expression (Nebulosa)"))),
           setNames(c("reduction_3d"), .tr_plain("Réduction 3D (interactif)"))
         ),
         c(.tr_plain("Réductions"), .tr_plain("Expression"), .tr_plain("Profils"), .tr_plain("Heatmap"), .tr_plain("Densité 2D"), .tr_plain("Visualisation 3D"))
@@ -224,6 +226,18 @@ mod_sc_viz_ui <- function(id) {
                        value = 50000, min = 1000, max = 200000, step = 1000),
           div(class="text-muted", style="font-size:0.72em;",
               i18n$t("Visualisation descriptive -- ne constitue pas une inference de lignage.")))
+    ),
+
+    conditionalPanel(
+      condition = "input.viz_type == 'nebulosa_kde'", ns = ns,
+      div(style="background:#f8f9fa;padding:10px;border-radius:5px;margin-bottom:10px;",
+          h6(i18n$t("Densité KDE pondérée (Nebulosa)"), style="font-weight:bold;"),
+          checkboxInput(ns("nebulosa_joint"), i18n$t("Co-expression conjointe (≥ 2 gènes)"), value = TRUE),
+          selectInput(ns("nebulosa_method"), i18n$t("Méthode KDE"),
+                      choices = c("Weighted KDE (wkde)" = "wkde", "Kernel Smoothing (ks)" = "ks"),
+                      selected = "wkde"),
+          sliderInput(ns("nebulosa_adjust"), i18n$t("Lissage de bande passante (adjust)"),
+                      min = 0.5, max = 2.0, value = 1.0, step = 0.1))
     ),
 
     conditionalPanel(
@@ -567,7 +581,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
             setNames(c("heatmap", "heatmap_hier", "heatmap_annotated"),
                      c(.tr("Heatmap (DoHeatmap)"), .tr("Heatmap Hiérarchique (ComplexHeatmap)"),
                        .tr("Heatmap Annotée Multi-Pistes (Seurat 6)"))),
-            setNames(c("density_2d"), .tr("Densité d'Expression 2D")),
+            setNames(c("density_2d", "nebulosa_kde"),
+                     c(.tr("Densité d'Expression 2D"),
+                       .tr("Densité KDE & Co-expression (Nebulosa)"))),
             setNames(c("reduction_3d"), .tr("Réduction 3D (interactif)"))
           ),
           c(.tr("Réductions"), .tr("Expression"), .tr("Profils"), .tr("Heatmap"), .tr("Densité 2D"), .tr("Visualisation 3D"))
@@ -665,7 +681,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
         multi_sample = .tr("Profils"), volcano = .tr("Profils"),
         heatmap = .tr("Heatmap"), heatmap_hier = .tr("Heatmap"), heatmap_annotated = .tr("Heatmap"),
-        density_2d = .tr("Densité 2D")
+        density_2d = .tr("Densité 2D"), nebulosa_kde = .tr("Nebulosa KDE")
       )
       .viz_category_map[[type]] %||% "Exploration"
     }
@@ -735,6 +751,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         density_gene           = input$density_gene,
         density_reduction      = input$density_reduction,
         density_max_cells      = input$density_max_cells,
+        nebulosa_joint         = input$nebulosa_joint,
+        nebulosa_method        = input$nebulosa_method,
+        nebulosa_adjust        = input$nebulosa_adjust,
         reduction_3d_pick      = input$reduction_3d_pick,
         reduction_3d_max_cells = input$reduction_3d_max_cells
       )
@@ -1040,7 +1059,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
       r_mode <- active_scatter_renderer()
-      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "raincloud")) ||
+      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "nebulosa_kde", "raincloud")) ||
           identical(r_mode, "scattermore_ragg")) {
         plotOutput(ns("plot_static"), height="100%")
       } else if (identical(r_mode, "webgl2")) {
@@ -1152,7 +1171,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         current_plot(p)
         return(p)
       }
-      if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "raincloud")) return(NULL)
+      if (!type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "nebulosa_kde", "raincloud")) return(NULL)
       if (identical(type, "raincloud")) {
         obj <- .preview_obj(obj, type, input$group_by %||% "seurat_clusters")
       }
@@ -1180,7 +1199,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                   anno_hm_cluster_rows=input$anno_hm_cluster_rows,
                   anno_hm_max_cells=input$anno_hm_max_cells,
                   density_gene=input$density_gene, density_reduction=input$density_reduction,
-                  density_max_cells=input$density_max_cells)
+                  density_max_cells=input$density_max_cells,
+                  nebulosa_joint=input$nebulosa_joint, nebulosa_method=input$nebulosa_method,
+                  nebulosa_adjust=input$nebulosa_adjust)
 
       p <- tryCatch(
         build_sc_viz_plot(obj, cfg, input$sc_palette, sc_manual_colors_vec(), sc_gradient_vec()),
@@ -1198,7 +1219,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       obj  <- global_data$sc_obj
       type <- input$viz_type
 
-      if (type %in% c("heatmap","stacked_violin","heatmap_hier","heatmap_annotated","density_2d","raincloud")) return(plotly_empty())
+      if (type %in% c("heatmap","stacked_violin","heatmap_hier","heatmap_annotated","density_2d","nebulosa_kde","raincloud")) return(plotly_empty())
 
       # Deduplicated: reuse .current_cfg() (check_duplication guard, 15-line threshold)
       base_cfg <- .current_cfg()

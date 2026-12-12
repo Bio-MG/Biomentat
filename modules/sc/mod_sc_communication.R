@@ -252,6 +252,7 @@ mod_sc_communication_output_ui <- function(id) {
       list(value = "ccc_tab_trajectoire", label = "Contexte trajectoire"),
       list(value = "ccc_tab_velocite", label = "Contexte vélocité"),
       list(value = "ccc_tab_perturbation", label = "Perturbation (in silico)"),
+      list(value = "ccc_tab_nichenet", label = "NicheNet (cibles)"),
       list(value = "ccc_tab_synthese", label = "Synthèse multi-modale")),
     "Traçabilité & qualité" = list(
       list(value = "ccc_tab_schema", label = "Schema source"),
@@ -453,6 +454,8 @@ mod_sc_communication_output_ui <- function(id) {
                 mod_sc_communication_velocity_ui(ns("velocity_ctx"))),
       nav_panel(i18n$t("Perturbation (in silico)"), value = "ccc_tab_perturbation",
                 mod_sc_communication_perturbation_ui(ns("perturbation"))),
+      nav_panel(i18n$t("NicheNet (cibles)"), value = "ccc_tab_nichenet",
+                mod_sc_communication_nichenet_ui(ns("nichenet"))),
       nav_panel(i18n$t("Synthèse multi-modale"), value = "ccc_tab_synthese",
                 div(class = "small text-muted border-start border-3 border-info ps-2 py-1 mb-2",
                     icon("layer-group"), " ",
@@ -662,6 +665,7 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
         list(value = "ccc_tab_trajectoire", label = "Contexte trajectoire"),
         list(value = "ccc_tab_velocite", label = "Contexte vélocité"),
         list(value = "ccc_tab_perturbation", label = "Perturbation (in silico)"),
+        list(value = "ccc_tab_nichenet", label = "NicheNet (cibles)"),
         list(value = "ccc_tab_synthese", label = "Synthèse multi-modale")),
       "Traçabilité & qualité" = list(
         list(value = "ccc_tab_schema", label = "Schema source"),
@@ -3110,6 +3114,7 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
     mod_sc_communication_trajectory_server("trajectory", comm_state, global_data, shared_rv)
     mod_sc_communication_velocity_server("velocity_ctx", comm_state, global_data, shared_rv)
     mod_sc_communication_perturbation_server("perturbation", comm_state, global_data, shared_rv)
+    mod_sc_communication_nichenet_server("nichenet", comm_state, global_data, shared_rv)
 
     # ── 5e pill : Synthèse multi-modale (consommateur pur) ───────────────────
     comm_synthesis <- reactive({

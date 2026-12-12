@@ -16624,6 +16624,170 @@
     {
       "fr": "Erreur TrajDETest :",
       "en": "TrajDETest error:"
+    },
+    {
+      "fr": "Densité KDE & Co-expression (Nebulosa)",
+      "en": "KDE Density & Co-expression (Nebulosa)"
+    },
+    {
+      "fr": "Densité KDE pondérée (Nebulosa)",
+      "en": "Weighted KDE Density (Nebulosa)"
+    },
+    {
+      "fr": "Co-expression conjointe (≥ 2 gènes)",
+      "en": "Joint co-expression (≥ 2 genes)"
+    },
+    {
+      "fr": "Méthode KDE",
+      "en": "KDE Method"
+    },
+    {
+      "fr": "Lissage de bande passante (adjust)",
+      "en": "Bandwidth smoothing (adjust)"
+    },
+    {
+      "fr": "Nebulosa KDE",
+      "en": "Nebulosa KDE"
+    },
+    {
+      "fr": "Voisinage probabiliste (hoodscanR)",
+      "en": "Probabilistic Neighborhood (hoodscanR)"
+    },
+    {
+      "fr": "Enrichissement probabiliste (hoodscanR)",
+      "en": "Probabilistic Enrichment (hoodscanR)"
+    },
+    {
+      "fr": "Analyser avec hoodscanR",
+      "en": "Analyze with hoodscanR"
+    },
+    {
+      "fr": "Projeter sur la carte (onglet 4)",
+      "en": "Project onto map (Tab 4)"
+    },
+    {
+      "fr": "Voisins spatiaux (k) — hoodscanR",
+      "en": "Spatial neighbors (k) — hoodscanR"
+    },
+    {
+      "fr": "Co-localisation probabiliste (hoodscanR)",
+      "en": "Probabilistic Co-localization (hoodscanR)"
+    },
+    {
+      "fr": "Entropie & perplexité de voisinage",
+      "en": "Neighborhood Entropy & Perplexity"
+    },
+    {
+      "fr": "Analyse hoodscanR terminée.",
+      "en": "hoodscanR analysis finished."
+    },
+    {
+      "fr": "Clusters hoodscanR projetés sur l'onglet 4 (Niche spatiale).",
+      "en": "hoodscanR clusters projected onto Tab 4 (Spatial Niche)."
+    },
+    {
+      "fr": "Erreur pendant hoodscanR — voir le log. Essayez 'Reinitialiser les daemons' puis relancez.",
+      "en": "Error during hoodscanR — see log. Try 'Reset daemons' and retry."
+    },
+    {
+      "fr": "Autocorrélation spatiale (Voyager)",
+      "en": "Spatial autocorrelation (Voyager)"
+    },
+    {
+      "fr": "Métrique spatiale (Voyager)",
+      "en": "Spatial metric (Voyager)"
+    },
+    {
+      "fr": "Gènes (vide = top 8 variables)",
+      "en": "Genes (empty = top 8 variable)"
+    },
+    {
+      "fr": "Voisins spatiaux (k) — Voyager",
+      "en": "Spatial neighbors (k) — Voyager"
+    },
+    {
+      "fr": "Calculer (Voyager)",
+      "en": "Compute (Voyager)"
+    },
+    {
+      "fr": "Analyse Voyager terminée.",
+      "en": "Voyager analysis completed."
+    },
+    {
+      "fr": "Erreur pendant Voyager — voir le log. Essayez 'Reinitialiser les daemons' puis relancez.",
+      "en": "Error during Voyager — see log. Try 'Reset daemons' and rerun."
+    },
+    {
+      "fr": "NicheNet (cibles)",
+      "en": "NicheNet (targets)"
+    },
+    {
+      "fr": "NicheNet (H-12) : estime l'activite des ligands emetteurs sur les genes cibles d'une population receptrice. Mode local-first par defaut, ou matrice officielle Zenodo (.rds) optionnelle.",
+      "en": "NicheNet (H-12): estimates sender ligand activity on receiver target genes. Local-first mode by default, or optional official Zenodo (.rds) matrix."
+    },
+    {
+      "fr": "Colonne de populations",
+      "en": "Population column"
+    },
+    {
+      "fr": "Populations emettrices (senders)",
+      "en": "Sender populations"
+    },
+    {
+      "fr": "Population receptrice (receiver)",
+      "en": "Receiver population"
+    },
+    {
+      "fr": "Top ligands",
+      "en": "Top ligands"
+    },
+    {
+      "fr": "Genes cibles (optionnel, separes par virgule ; vide = marqueurs receiver)",
+      "en": "Target genes (optional, comma-separated; empty = receiver markers)"
+    },
+    {
+      "fr": "Matrice NicheNet Zenodo (.rds, optionnel)",
+      "en": "NicheNet Zenodo matrix (.rds, optional)"
+    },
+    {
+      "fr": "Calculer l'activite NicheNet",
+      "en": "Compute NicheNet activity"
+    },
+    {
+      "fr": "Exporter NicheNet (CSV)",
+      "en": "Export NicheNet (CSV)"
+    },
+    {
+      "fr": "Matrice NicheNet personnalisee chargee.",
+      "en": "Custom NicheNet matrix loaded."
+    },
+    {
+      "fr": "Fichier RDS NicheNet invalide (matrice numerique attendue).",
+      "en": "Invalid NicheNet RDS file (numeric matrix expected)."
+    },
+    {
+      "fr": "Analyse NicheNet terminee.",
+      "en": "NicheNet analysis completed."
+    },
+    {
+      "fr": "Selectionnez sender/receiver et lancez NicheNet.",
+      "en": "Select sender/receiver and run NicheNet."
+    },
+    {
+      "fr": "Prior",
+      "en": "Prior"
+    },
+    {
+      "fr": "Geneset",
+      "en": "Geneset"
+    },
+    {
+      "fr": "Background",
+      "en": "Background"
+    },
+    {
+      "fr": "Ligands",
+      "en": "Ligands"
     }
   ]
 }

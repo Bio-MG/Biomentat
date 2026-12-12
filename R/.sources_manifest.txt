@@ -135,6 +135,7 @@ modules/sc/mod_sc_communication_spatial.R
 modules/sc/mod_sc_communication_trajectory.R
 modules/sc/mod_sc_communication_velocity.R
 modules/sc/mod_sc_communication_perturbation.R
+modules/sc/mod_sc_communication_nichenet.R
 modules/sc/mod_sc_da_design.R
 modules/sc/mod_sc_da_milo.R
 modules/sc/mod_sc_da_sccoda.R
@@ -193,3 +194,5 @@ modules/spatial/mod_spatial.R
 modules/session/mod_session_checkpoint.R
 modules/session/mod_tour.R
 modules/session/mod_bio_ai.R
+modules/session/mod_cross_omics_hub.R
+modules/session/mod_study_cart.R

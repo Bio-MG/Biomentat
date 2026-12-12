@@ -346,3 +346,29 @@ test_that("H-05 sc_plot_annotated_heatmap et build_sc_viz_plot heatmap_annotated
 
   expect_error(sc_plot_annotated_heatmap(list()), class = "sc_plotting_error")
 })
+
+test_that("H-04 sc_plot_nebulosa_density et build_sc_viz_plot nebulosa_kde fonctionnent", {
+  skip_if_not_installed("Nebulosa")
+  skip_if_not_installed("SeuratObject")
+
+  pbmc <- SeuratObject::pbmc_small
+  p1 <- sc_plot_nebulosa_density(pbmc, features = "MS4A1", reduction = "tsne", method = "wkde")
+  expect_true(inherits(p1, "ggplot"))
+
+  p2 <- build_sc_viz_plot(
+    pbmc,
+    cfg = list(
+      type = "nebulosa_kde",
+      feat_sel = c("MS4A1", "CD79A"),
+      reduction = "tsne",
+      nebulosa_joint = TRUE,
+      nebulosa_method = "wkde",
+      nebulosa_adjust = 1.0
+    ),
+    sc_palette = "viridis"
+  )
+  expect_true(inherits(p2, "ggplot") || inherits(p2, "patchwork"))
+
+  expect_error(sc_plot_nebulosa_density(pbmc, features = "NO_SUCH_GENE"), class = "sc_plotting_error")
+  expect_error(sc_plot_nebulosa_density(list(), features = "MS4A1"), class = "sc_plotting_error")
+})

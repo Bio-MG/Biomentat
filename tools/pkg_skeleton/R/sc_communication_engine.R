@@ -2671,3 +2671,279 @@ build_liana_collection_table <- function(collection) {
   rownames(output) <- NULL
   output
 }
+
+# =============================================================================
+# H-12 : NicheNet Ligand-Target Activity (local-first prior + Zenodo RDS hook)
+# =============================================================================
+
+#' Build a local-first ligand-target regulatory potential matrix
+#'
+#' Computes non-negative co-expression weights between receiver background genes
+#' and expressed sender ligands so nichenetr::predict_ligand_activities() runs
+#' offline when no external Zenodo ligand_target_matrix.rds is provided.
+#'
+#' @param seurat_obj A Seurat object.
+#' @param potential_ligands Character vector of candidate ligand genes.
+#' @param receiver_cells Character vector of receiver cell barcodes.
+#' @param background_genes Character vector of expressed receiver genes.
+#' @return Numeric matrix (targets x ligands) with values in [0, 1].
+build_local_ligand_target_prior <- function(seurat_obj,
+                                            potential_ligands,
+                                            receiver_cells,
+                                            background_genes) {
+  lyr <- if ("data" %in% SeuratObject::Layers(seurat_obj)) "data" else SeuratObject::Layers(seurat_obj)[1L]
+  mat <- SeuratObject::LayerData(seurat_obj, layer = lyr)
+  ligs <- intersect(as.character(potential_ligands), rownames(mat))
+  targs <- intersect(as.character(background_genes), rownames(mat))
+  if (length(ligs) == 0L || length(targs) == 0L) {
+    stop(errorCondition("Aucun ligand ou gene cible exprime pour construire le prior local NicheNet.",
+                        class = "nichenet_engine_error"))
+  }
+  cells <- intersect(as.character(receiver_cells), colnames(mat))
+  if (length(cells) < 5L) cells <- colnames(mat)
+
+  x_targs <- t(as.matrix(mat[targs, cells, drop = FALSE]))
+  x_ligs  <- t(as.matrix(mat[ligs, cells, drop = FALSE]))
+  sd_t <- apply(x_targs, 2L, stats::sd, na.rm = TRUE)
+  sd_l <- apply(x_ligs, 2L, stats::sd, na.rm = TRUE)
+  keep_t <- is.finite(sd_t) & sd_t > 0
+  keep_l <- is.finite(sd_l) & sd_l > 0
+  if (!any(keep_t) || !any(keep_l)) {
+    out <- matrix(0.05, nrow = length(targs), ncol = length(ligs),
+                  dimnames = list(targs, ligs))
+    return(out)
+  }
+  cor_mat <- suppressWarnings(stats::cor(x_targs[, keep_t, drop = FALSE],
+                                         x_ligs[, keep_l, drop = FALSE],
+                                         use = "pairwise.complete.obs"))
+  cor_mat[!is.finite(cor_mat)] <- 0
+  cor_mat <- pmax(0, pmin(1, cor_mat))
+  out <- matrix(0, nrow = length(targs), ncol = length(ligs),
+                dimnames = list(targs, ligs))
+  out[names(keep_t)[keep_t], names(keep_l)[keep_l]] <- cor_mat
+  out
+}
+
+#' Predict NicheNet ligand activities and downstream target links
+#'
+#' @param seurat_obj A Seurat object.
+#' @param group_col Metadata column name defining cell populations.
+#' @param sender_groups Character vector of sender population names.
+#' @param receiver_group Single character string naming the receiver population.
+#' @param geneset Optional character vector of receiver target genes (if NULL,
+#'   derived from top upregulated markers of `receiver_group`).
+#' @param ligand_target_matrix Optional pre-loaded NicheNet prior matrix
+#'   (targets x ligands). If NULL, checks local Zenodo cache, then falls back
+#'   to build_local_ligand_target_prior().
+#' @param potential_ligands Optional character vector of candidate ligands.
+#' @param top_ligands Integer, number of top active ligands to retain.
+#' @param top_targets_per_ligand Integer, max targets per ligand.
+#' @param min_pct Numeric, minimum fraction of cells expressing a gene.
+#' @return List with `ligand_activities`, `ligand_target_links`, `vis_matrix`,
+#'   `prior_source`, `sender_groups`, `receiver_group`, `n_geneset`,
+#'   `n_background`, and `n_ligands`.
+compute_nichenet_ligand_activity <- function(seurat_obj,
+                                             group_col,
+                                             sender_groups,
+                                             receiver_group,
+                                             geneset = NULL,
+                                             ligand_target_matrix = NULL,
+                                             potential_ligands = NULL,
+                                             top_ligands = 15L,
+                                             top_targets_per_ligand = 10L,
+                                             min_pct = 0.05) {
+  if (!requireNamespace("nichenetr", quietly = TRUE)) {
+    stop(errorCondition("Le package 'nichenetr' est requis pour H-12.",
+                        class = "nichenet_engine_error"))
+  }
+  if (is.null(seurat_obj) || !inherits(seurat_obj, "Seurat")) {
+    stop(errorCondition("Objet Seurat invalide.", class = "nichenet_engine_error"))
+  }
+  meta <- seurat_obj@meta.data
+  if (!group_col %in% colnames(meta)) {
+    stop(errorCondition(sprintf("Colonne '%s' absente des metadonnees.", group_col),
+                        class = "nichenet_engine_error"))
+  }
+  grp <- as.character(meta[[group_col]])
+  receiver_cells <- rownames(meta)[!is.na(grp) & grp == as.character(receiver_group)[1L]]
+  sender_cells <- rownames(meta)[!is.na(grp) & grp %in% as.character(sender_groups)]
+  if (length(receiver_cells) < 3L || length(sender_cells) < 3L) {
+    stop(errorCondition("Groupes sender/receiver trop petits (< 3 cellules).",
+                        class = "nichenet_engine_error"))
+  }
+
+  lyr <- if ("data" %in% SeuratObject::Layers(seurat_obj)) "data" else SeuratObject::Layers(seurat_obj)[1L]
+  mat <- SeuratObject::LayerData(seurat_obj, layer = lyr)
+  pct_rec <- Matrix::rowMeans(mat[, receiver_cells, drop = FALSE] > 0)
+  pct_snd <- Matrix::rowMeans(mat[, sender_cells, drop = FALSE] > 0)
+  background_genes <- names(pct_rec)[pct_rec >= min_pct]
+  expressed_sender <- names(pct_snd)[pct_snd >= min_pct]
+  if (length(background_genes) < 10L) background_genes <- rownames(mat)
+  if (length(expressed_sender) < 5L) expressed_sender <- rownames(mat)
+
+  if (is.null(geneset) || length(geneset) == 0L) {
+    other_cells <- setdiff(colnames(mat), receiver_cells)
+    if (length(other_cells) >= 3L) {
+      m_rec <- Matrix::rowMeans(mat[background_genes, receiver_cells, drop = FALSE])
+      m_oth <- Matrix::rowMeans(mat[background_genes, other_cells, drop = FALSE])
+      diff_v <- sort(m_rec - m_oth, decreasing = TRUE)
+      geneset <- names(utils::head(diff_v[diff_v > 0], 50L))
+    }
+    if (length(geneset) < 5L) {
+      geneset <- utils::head(background_genes, min(30L, length(background_genes)))
+    }
+  } else {
+    geneset <- intersect(unique(as.character(geneset)), rownames(mat))
+  }
+  if (length(geneset) < 3L) {
+    stop(errorCondition("Geneset cible trop petit (< 3 genes).", class = "nichenet_engine_error"))
+  }
+
+  prior_source <- "custom_rds"
+  if (is.null(ligand_target_matrix)) {
+    cache_rds <- file.path(tools::R_user_dir("Biomentat", "cache"), "nichenetr", "ligand_target_matrix.rds")
+    if (file.exists(cache_rds)) {
+      ligand_target_matrix <- readRDS(cache_rds)
+      prior_source <- "zenodo_cache"
+    } else {
+      pot_cand <- if (!is.null(potential_ligands)) {
+        intersect(as.character(potential_ligands), expressed_sender)
+      } else {
+        utils::head(expressed_sender, min(40L, length(expressed_sender)))
+      }
+      ligand_target_matrix <- build_local_ligand_target_prior(
+        seurat_obj = seurat_obj,
+        potential_ligands = pot_cand,
+        receiver_cells = receiver_cells,
+        background_genes = background_genes
+      )
+      prior_source <- "local_prior"
+    }
+  }
+
+  pot_ligs <- if (!is.null(potential_ligands)) {
+    intersect(as.character(potential_ligands), intersect(colnames(ligand_target_matrix), expressed_sender))
+  } else {
+    intersect(colnames(ligand_target_matrix), expressed_sender)
+  }
+  bg_use <- intersect(background_genes, rownames(ligand_target_matrix))
+  gs_use <- intersect(geneset, bg_use)
+  if (length(pot_ligs) == 0L || length(gs_use) < 2L || length(bg_use) <= length(gs_use)) {
+    stop(errorCondition("Chevauchement insuffisant entre geneset, background et matrice NicheNet.",
+                        class = "nichenet_engine_error"))
+  }
+
+  act <- nichenetr::predict_ligand_activities(
+    geneset = gs_use,
+    background_expressed_genes = bg_use,
+    ligand_target_matrix = ligand_target_matrix,
+    potential_ligands = pot_ligs
+  )
+  act_df <- as.data.frame(act, stringsAsFactors = FALSE)
+  if ("aupr_corrected" %in% colnames(act_df)) {
+    act_df <- act_df[order(-act_df$aupr_corrected), , drop = FALSE]
+  }
+  rownames(act_df) <- NULL
+
+  best_ligs <- utils::head(act_df$test_ligand, as.integer(top_ligands %||% 15L))
+  links_list <- lapply(best_ligs, function(lg) {
+    tryCatch(
+      nichenetr::get_weighted_ligand_target_links(
+        ligand = lg,
+        geneset = gs_use,
+        ligand_target_matrix = ligand_target_matrix,
+        n = as.integer(top_targets_per_ligand %||% 10L)
+      ),
+      error = function(e) NULL
+    )
+  })
+  links_df <- do.call(rbind, Filter(Negate(is.null), links_list))
+  if (is.null(links_df) || nrow(links_df) == 0L) {
+    links_df <- data.frame(ligand = character(0), target = character(0),
+                           weight = numeric(0), stringsAsFactors = FALSE)
+    vis_mat <- matrix(numeric(0), nrow = 0L, ncol = 0L)
+  } else {
+    links_df <- as.data.frame(links_df, stringsAsFactors = FALSE)
+    vis_mat <- tryCatch(
+      nichenetr::prepare_ligand_target_visualization(
+        ligand_target_df = links_df,
+        ligand_target_matrix = ligand_target_matrix,
+        cutoff = 0
+      ),
+      error = function(e) {
+        as.matrix(stats::xtabs(weight ~ target + ligand, data = links_df))
+      }
+    )
+  }
+
+  list(
+    ligand_activities = act_df,
+    ligand_target_links = links_df,
+    vis_matrix = vis_mat,
+    prior_source = prior_source,
+    sender_groups = as.character(sender_groups),
+    receiver_group = as.character(receiver_group)[1L],
+    n_geneset = length(gs_use),
+    n_background = length(bg_use),
+    n_ligands = length(pot_ligs)
+  )
+}
+
+#' Plot top active NicheNet ligands
+#'
+#' @param res Result from compute_nichenet_ligand_activity().
+#' @param top_n Integer number of ligands to display.
+#' @return A ggplot object.
+plot_nichenet_ligand_activity <- function(res, top_n = 15L) {
+  df <- res$ligand_activities
+  if (is.null(df) || nrow(df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = "NicheNet — aucun ligand"))
+  }
+  df <- utils::head(df, as.integer(top_n))
+  score_col <- if ("aupr_corrected" %in% colnames(df)) "aupr_corrected" else "aupr"
+  df$test_ligand <- factor(df$test_ligand, levels = rev(df$test_ligand))
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$test_ligand, y = .data[[score_col]], fill = .data$pearson)) +
+    ggplot2::geom_col(width = 0.72) +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_gradient2(low = "#2C7BB6", mid = "#E5E7EB", high = "#D7191C", midpoint = 0) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = NULL,
+      y = score_col,
+      fill = "Pearson",
+      title = sprintf("NicheNet — Ligands actifs -> %s (%s)", res$receiver_group, res$prior_source)
+    )
+}
+
+#' Plot NicheNet ligand-to-target regulatory potential heatmap
+#'
+#' @param res Result from compute_nichenet_ligand_activity().
+#' @param top_ligands Max ligands to show.
+#' @param top_targets Max targets to show.
+#' @return A ggplot object.
+plot_nichenet_ligand_target_heatmap <- function(res, top_ligands = 12L, top_targets = 20L) {
+  links <- res$ligand_target_links
+  if (is.null(links) || nrow(links) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = "NicheNet — aucun lien ligand -> cible"))
+  }
+  ligs <- utils::head(unique(links$ligand), as.integer(top_ligands))
+  sub <- links[links$ligand %in% ligs, , drop = FALSE]
+  targs <- utils::head(unique(sub$target[order(-sub$weight)]), as.integer(top_targets))
+  sub <- sub[sub$target %in% targs, , drop = FALSE]
+  sub$ligand <- factor(sub$ligand, levels = ligs)
+  sub$target <- factor(sub$target, levels = rev(targs))
+  ggplot2::ggplot(sub, ggplot2::aes(x = .data$ligand, y = .data$target, fill = .data$weight)) +
+    ggplot2::geom_tile(color = "white", linewidth = 0.25) +
+    ggplot2::scale_fill_gradient(low = "#F3F4F6", high = "#1D4ED8") +
+    ts_theme("minimal", 11) +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)) +
+    ggplot2::labs(
+      x = "Ligand",
+      y = "Target",
+      fill = "Potential",
+      title = sprintf("NicheNet — Ligand -> Target (%s)", res$receiver_group)
+    )
+}
+

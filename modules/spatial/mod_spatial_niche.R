@@ -133,7 +133,39 @@ mod_spatial_niche_controls_ui <- function(id) {
       ),
       bslib::input_task_button(ns("btn_ripley"), i18n$t("Calculer Ripley's K"),
                                 icon = icon("chart-line")),
-      verbatimTextOutput(ns("ripley_progress_text"), placeholder = TRUE)
+      verbatimTextOutput(ns("ripley_progress_text"), placeholder = TRUE),
+
+      hr(),
+      h6(i18n$t("Voisinage probabiliste (hoodscanR)"), style = "font-weight:bold;"),
+      uiOutput(ns("group_by_hood_ui")),
+      numericInput(ns("k_hoodscan"), i18n$t("Voisins spatiaux (k) — hoodscanR"), 30, min = 5, max = 200, step = 5),
+      numericInput(ns("n_clusters_hoodscan"), i18n$t("Nombre de clusters (k)"), 5, min = 2, max = 20, step = 1),
+      bslib::input_task_button(ns("btn_hoodscan"), i18n$t("Analyser avec hoodscanR"),
+                                icon = icon("braille")),
+      div(class = "mt-2",
+          actionButton(ns("btn_hoodscan_push_viz"), i18n$t("Projeter sur la carte (onglet 4)"),
+                       icon = icon("map-pin"), class = "btn-sm btn-outline-primary w-100")),
+      verbatimTextOutput(ns("hoodscan_progress_text"), placeholder = TRUE),
+
+      hr(),
+      h6(i18n$t("Autocorrélation spatiale (Voyager)"), style = "font-weight:bold;"),
+      selectInput(
+        ns("voyager_method"),
+        i18n$t("Métrique spatiale (Voyager)"),
+        choices = c(
+          "Moran's I (global)" = "moran",
+          "Local Moran / LISA" = "localmoran",
+          "Geary's C" = "geary",
+          "Lee's L (bivarié)" = "lee"
+        ),
+        selected = "moran"
+      ),
+      selectizeInput(ns("voyager_features"), i18n$t("Gènes (vide = top 8 variables)"),
+                     choices = character(0), multiple = TRUE, width = "100%"),
+      numericInput(ns("k_voyager"), i18n$t("Voisins spatiaux (k) — Voyager"), 15, min = 4, max = 100, step = 1),
+      bslib::input_task_button(ns("btn_voyager"), i18n$t("Calculer (Voyager)"),
+                               icon = icon("wave-square")),
+      verbatimTextOutput(ns("voyager_progress_text"), placeholder = TRUE)
   )
 }
 
@@ -170,6 +202,28 @@ mod_spatial_niche_ui <- function(id) {
                       i18n$t("Ligne + points = K(r) observe pour le label cible (couleur = significativite). Bande grise = enveloppe a 95% sous etiquetage aleatoire. Au-dessus = agregation spatiale ; en-dessous = dispersion.")),
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("ripley_plot"), height = "500px")))
+                )),
+
+      nav_panel(i18n$t("Voisinage probabiliste (hoodscanR)"),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "d-flex justify-content-end mb-2",
+                      downloadButton(ns("dl_hoodscan_csv"), i18n$t("Exporter CSV"), class = "btn-sm btn-outline-secondary")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("hoodscan_colocal_plot"), height = "460px"))),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("hoodscan_entropy_plot"), height = "340px"))),
+                  DT::DTOutput(ns("hoodscan_table"))
+                )),
+
+      nav_panel(i18n$t("Autocorrélation spatiale (Voyager)"),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "d-flex justify-content-end mb-2",
+                      downloadButton(ns("dl_voyager_csv"), i18n$t("Exporter CSV"), class = "btn-sm btn-outline-secondary")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("voyager_plot"), height = "460px"))),
+                  DT::DTOutput(ns("voyager_table"))
                 ))
     )
 }
@@ -207,6 +261,16 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
                          label = .tr("Max elements consideres (RAM)"))
       updateNumericInput(session, "max_target_ripley",
                          label = .tr("Max points cible testes"))
+      updateNumericInput(session, "k_hoodscan",
+                         label = .tr("Voisins spatiaux (k) — hoodscanR"))
+      updateNumericInput(session, "n_clusters_hoodscan",
+                         label = .tr("Nombre de clusters (k)"))
+      updateSelectInput(session, "voyager_method",
+                        label = .tr("Métrique spatiale (Voyager)"))
+      updateSelectizeInput(session, "voyager_features",
+                           label = .tr("Gènes (vide = top 8 variables)"))
+      updateNumericInput(session, "k_voyager",
+                         label = .tr("Voisins spatiaux (k) — Voyager"))
     }, ignoreInit = TRUE)
 
     log_file <- spatial_log_path(session, "niche")
@@ -565,5 +629,227 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         ggplot2::labs(x = .tr("Rayon r"), y = "K(r)", color = .tr("Significativite"), title = title_txt,
                       subtitle = .tr("Bande grise = enveloppe 95% (etiquetage aleatoire)"))
     })
+
+    # ── H-10 : hoodscanR Probabilistic Neighborhood Scanning ─────────────────
+    output$group_by_hood_ui <- renderUI({
+      global_data$language
+      choices <- .group_choices()
+      if (length(choices) == 0) {
+        return(div(class = "alert alert-warning", style = "font-size:0.8rem;",
+                    .tr("Calculez d'abord un clustering, une deconvolution ou des niches pour disposer d'un regroupement categoriel.")))
+      }
+      selectInput(ns("group_by_hood"), .tr("Regroupement"), choices = choices)
+    })
+
+    hoodscan_log_file <- spatial_log_path(session, "hoodscan")
+    hoodscan_tracker  <- create_reactive_tracker(session, hoodscan_log_file)
+
+    hoodscan_task <- ExtendedTask$new(function(coords, group_labels, k, n_clusters, log_file) {
+      mirai::mirai(
+        {
+          compute_spatial_hoodscan(
+            coords = coords,
+            group_labels = group_labels,
+            k = k,
+            n_clusters = n_clusters,
+            log_file = log_file
+          )
+        },
+        coords = coords, group_labels = group_labels,
+        k = k, n_clusters = n_clusters, log_file = log_file,
+        .timeout = MIRAI_TASK_TIMEOUT_MS
+      )
+    })
+    bslib::bind_task_button(hoodscan_task, "btn_hoodscan")
+
+    observeEvent(input$btn_hoodscan, {
+      req(global_data$spatial_obj$coords, input$group_by_hood)
+      group_labels <- .resolve_group_labels(input$group_by_hood)
+      req(group_labels)
+      reset_log(hoodscan_log_file)
+      hoodscan_task$invoke(
+        coords = global_data$spatial_obj$coords,
+        group_labels = group_labels,
+        k = as.integer(input$k_hoodscan %||% 30L),
+        n_clusters = as.integer(input$n_clusters_hoodscan %||% 5L),
+        log_file = hoodscan_log_file
+      )
+    })
+
+    observeEvent(hoodscan_task$status(), {
+      if (hoodscan_task$status() == "success") {
+        shared_rv$hoodscan_result <- hoodscan_task$result()
+        showNotification(.tr("Analyse hoodscanR terminée."), type = "message", duration = 4)
+      } else if (hoodscan_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(hoodscan_task)
+        showNotification(
+          .tr("Erreur pendant hoodscanR — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
+          type = "error", duration = 10)
+      }
+    })
+
+    observeEvent(input$btn_hoodscan_push_viz, {
+      res <- shared_rv$hoodscan_result
+      req(res, is.data.frame(res$assignments), nrow(res$assignments) > 0L)
+      shared_rv$niche_labels <- stats::setNames(res$assignments$hood_cluster, res$assignments$id)
+      showNotification(.tr("Clusters hoodscanR projetés sur l'onglet 4 (Niche spatiale)."),
+                       type = "message", duration = 4)
+    })
+
+    output$hoodscan_progress_text <- renderText({
+      global_data$language
+      lines <- hoodscan_tracker()
+      if (length(lines) == 0) return(.tr("En attente..."))
+      paste(lines, collapse = "\n")
+    })
+
+    output$hoodscan_colocal_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$hoodscan_result)
+      plot_spatial_hoodscan_colocal(
+        shared_rv$hoodscan_result$colocal_matrix,
+        title = .tr("Co-localisation probabiliste (hoodscanR)")
+      )
+    })
+
+    output$hoodscan_entropy_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$hoodscan_result)
+      plot_spatial_hoodscan_entropy(
+        shared_rv$hoodscan_result$assignments,
+        title = .tr("Entropie & perplexité de voisinage")
+      )
+    })
+
+    output$hoodscan_table <- DT::renderDT({
+      req(shared_rv$hoodscan_result)
+      DT::datatable(shared_rv$hoodscan_result$cluster_summary,
+                    rownames = FALSE, options = list(pageLength = 10, dom = "tip"))
+    })
+
+    output$dl_hoodscan_csv <- downloadHandler(
+      filename = function() sprintf("hoodscanr_assignments_%s.csv", format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        req(shared_rv$hoodscan_result)
+        utils::write.csv(shared_rv$hoodscan_result$assignments, file, row.names = FALSE)
+      }
+    )
+
+    # ── H-11 : Voyager Spatial Autocorrelation ──────────────────────────────
+    observe({
+      sk <- global_data$spatial_obj$sketch
+      genes <- if (!is.null(sk)) rownames(sk) else character(0)
+      updateSelectizeInput(session, "voyager_features", choices = utils::head(genes, 500L), server = TRUE)
+    })
+
+    voyager_log_file <- spatial_log_path(session, "voyager")
+    voyager_tracker  <- create_reactive_tracker(session, voyager_log_file)
+
+    voyager_task <- ExtendedTask$new(function(coords, expr_mat, features, k_neighbors, method, log_file) {
+      mirai::mirai(
+        {
+          compute_spatial_voyager_autocorr(
+            coords = coords,
+            expr_mat = expr_mat,
+            features = features,
+            k_neighbors = k_neighbors,
+            method = method,
+            log_file = log_file
+          )
+        },
+        coords = coords, expr_mat = expr_mat, features = features,
+        k_neighbors = k_neighbors, method = method, log_file = log_file,
+        .timeout = MIRAI_TASK_TIMEOUT_MS
+      )
+    })
+    bslib::bind_task_button(voyager_task, "btn_voyager")
+
+    observeEvent(input$btn_voyager, {
+      req(global_data$spatial_obj$coords, global_data$spatial_obj$sketch)
+      sk <- global_data$spatial_obj$sketch
+      lyr <- if ("data" %in% SeuratObject::Layers(sk)) "data" else SeuratObject::Layers(sk)[1L]
+      mat_full <- SeuratObject::LayerData(sk, layer = lyr)
+      feats <- input$voyager_features
+      if (is.null(feats) || length(feats) == 0L) {
+        varg <- tryCatch(SeuratObject::VariableFeatures(sk), error = function(e) character(0))
+        if (length(varg) >= 2L) {
+          feats <- utils::head(intersect(varg, rownames(mat_full)), 8L)
+        } else {
+          cand <- utils::head(rownames(mat_full), 150L)
+          vars <- apply(as.matrix(mat_full[cand, , drop = FALSE]), 1L, stats::var, na.rm = TRUE)
+          feats <- names(utils::head(sort(vars[is.finite(vars) & vars > 0], decreasing = TRUE), 8L))
+        }
+      }
+      req(length(feats) > 0L)
+      sub_mat <- as.matrix(mat_full[intersect(feats, rownames(mat_full)), , drop = FALSE])
+      reset_log(voyager_log_file)
+      voyager_task$invoke(
+        coords = global_data$spatial_obj$coords,
+        expr_mat = sub_mat,
+        features = rownames(sub_mat),
+        k_neighbors = as.integer(input$k_voyager %||% 15L),
+        method = input$voyager_method %||% "moran",
+        log_file = voyager_log_file
+      )
+    })
+
+    observeEvent(voyager_task$status(), {
+      if (voyager_task$status() == "success") {
+        shared_rv$voyager_result <- voyager_task$result()
+        showNotification(.tr("Analyse Voyager terminée."), type = "message", duration = 4)
+      } else if (voyager_task$status() == "error") {
+        if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(voyager_task)
+        showNotification(
+          .tr("Erreur pendant Voyager — voir le log. Essayez 'Reinitialiser les daemons' puis relancez."),
+          type = "error", duration = 10)
+      }
+    })
+
+    output$voyager_progress_text <- renderText({
+      global_data$language
+      lines <- voyager_tracker()
+      if (length(lines) == 0) return(.tr("En attente..."))
+      paste(lines, collapse = "\n")
+    })
+
+    output$voyager_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$voyager_result)
+      res <- shared_rv$voyager_result
+      if (identical(res$method, "localmoran")) {
+        plot_spatial_voyager_local(res)
+      } else {
+        plot_spatial_voyager_global(res)
+      }
+    })
+
+    output$voyager_table <- DT::renderDT({
+      req(shared_rv$voyager_result)
+      res <- shared_rv$voyager_result
+      df <- if (identical(res$method, "lee") && nrow(res$lee_df) > 0L) {
+        res$lee_df
+      } else {
+        res$global_stats
+      }
+      DT::datatable(df, rownames = FALSE, options = list(pageLength = 10, dom = "tip"))
+    })
+
+    output$dl_voyager_csv <- downloadHandler(
+      filename = function() sprintf("voyager_%s_%s.csv",
+                                    shared_rv$voyager_result$method %||% "stats",
+                                    format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        req(shared_rv$voyager_result)
+        res <- shared_rv$voyager_result
+        df <- if (identical(res$method, "localmoran") && nrow(res$local_df) > 0L) {
+          res$local_df
+        } else if (identical(res$method, "lee") && nrow(res$lee_df) > 0L) {
+          res$lee_df
+        } else {
+          res$global_stats
+        }
+        utils::write.csv(df, file, row.names = FALSE)
+      }
+    )
   })
 }

@@ -373,3 +373,236 @@ spatial_lr_score <- function(coords, expr_mat, lr_pairs, k_neighbors = 30,
   
   list(pair_scores = pair_df, spot_scores = spot_df, skipped = skipped)
 }
+
+# =============================================================================
+# H-11 : Voyager Spatial Autocorrelation (Moran's I, Geary's C, Local Moran, Lee's L)
+# =============================================================================
+
+#' Compute spatial autocorrelation metrics via Voyager / SpatialFeatureExperiment
+#'
+#' Builds a SpatialFeatureExperiment with a k-NN spatial graph and runs
+#' Voyager::runUnivariate() (moran, geary, localmoran) or
+#' Voyager::calculateBivariate() (lee). Returns plain R data.frames safe for
+#' mirai IPC.
+#'
+#' @param coords data.frame(id, x, y, ...).
+#' @param expr_mat Numeric/sparse matrix (genes x spots) with rownames/colnames.
+#' @param features Character vector of gene names to analyze.
+#' @param k_neighbors Integer k-NN size (default 15L).
+#' @param method One of "moran", "geary", "localmoran", "lee".
+#' @param feature2 Optional second gene (for method = "lee"); if NULL, all pairs
+#'   among `features` are evaluated.
+#' @param log_file Optional path for write_mirai_log().
+#' @return List with `method`, `k_neighbors`, `n_spots`, `features`,
+#'   `global_stats`, `local_df`, and `lee_df`.
+compute_spatial_voyager_autocorr <- function(coords,
+                                             expr_mat,
+                                             features,
+                                             k_neighbors = 15L,
+                                             method = c("moran", "geary", "localmoran", "lee"),
+                                             feature2 = NULL,
+                                             log_file = NULL) {
+  method <- match.arg(method)
+  .log <- function(msg, step, total) {
+    if (!is.null(log_file) && exists("write_mirai_log", mode = "function")) {
+      write_mirai_log(log_file, msg, step, total)
+    }
+  }
+  if (!requireNamespace("Voyager", quietly = TRUE) ||
+      !requireNamespace("SpatialFeatureExperiment", quietly = TRUE)) {
+    stop(errorCondition(
+      "Packages 'Voyager' et 'SpatialFeatureExperiment' requis.",
+      class = "spatial_stats_error"
+    ))
+  }
+  if (is.null(coords) || !is.data.frame(coords) || nrow(coords) < 10L) {
+    stop(errorCondition("Coordonnees spatiales invalides (< 10 spots).", class = "spatial_stats_error"))
+  }
+  if (is.null(expr_mat) || is.null(rownames(expr_mat)) || is.null(colnames(expr_mat))) {
+    stop(errorCondition("Matrice d'expression spatiale invalide.", class = "spatial_stats_error"))
+  }
+
+  .log("Alignement coordonnees / expression...", 1, 4)
+  common_ids <- intersect(as.character(coords$id), colnames(expr_mat))
+  if (length(common_ids) < 10L) {
+    stop(errorCondition("Moins de 10 spots communs entre coordonnees et matrice.", class = "spatial_stats_error"))
+  }
+  cd <- coords[match(common_ids, as.character(coords$id)), c("id", "x", "y"), drop = FALSE]
+  cd <- cd[stats::complete.cases(cd[, c("x", "y")]), , drop = FALSE]
+  n <- nrow(cd)
+  if (n < 10L) {
+    stop(errorCondition("Moins de 10 spots avec coordonnees finies.", class = "spatial_stats_error"))
+  }
+
+  req_feats <- unique(c(as.character(features), if (!is.null(feature2)) as.character(feature2)))
+  req_feats <- intersect(req_feats[!is.na(req_feats) & nzchar(req_feats)], rownames(expr_mat))
+  if (length(req_feats) == 0L) {
+    stop(errorCondition("Aucun gene valide trouve dans la matrice d'expression.", class = "spatial_stats_error"))
+  }
+
+  sub_mat <- as.matrix(expr_mat[req_feats, as.character(cd$id), drop = FALSE])
+  vars <- apply(sub_mat, 1L, stats::var, na.rm = TRUE)
+  valid_feats <- names(vars)[is.finite(vars) & vars > 0]
+  if (length(valid_feats) == 0L) {
+    stop(errorCondition("Les genes selectionnes ont une variance nulle.", class = "spatial_stats_error"))
+  }
+  sub_mat <- sub_mat[valid_feats, , drop = FALSE]
+
+  k_eff <- max(2L, min(as.integer(k_neighbors %||% 15L), n - 1L))
+  .log(sprintf("Construction graphe SFE (k=%d, %d genes)...", k_eff, length(valid_feats)), 2, 4)
+  sfe <- SpatialFeatureExperiment::SpatialFeatureExperiment(
+    assays = list(logcounts = sub_mat),
+    spatialCoords = as.matrix(cd[, c("x", "y"), drop = FALSE])
+  )
+  SpatialFeatureExperiment::colGraph(sfe, "knn") <- SpatialFeatureExperiment::findSpatialNeighbors(
+    sfe, method = "knearneigh", k = k_eff, style = "W"
+  )
+
+  global_stats <- data.frame(feature = character(0), metric = character(0),
+                             value = numeric(0), stringsAsFactors = FALSE)
+  local_df <- data.frame(id = character(0), x = numeric(0), y = numeric(0),
+                         feature = character(0), local_i = numeric(0),
+                         z_score = numeric(0), p_value = numeric(0),
+                         quadrant = character(0), stringsAsFactors = FALSE)
+  lee_df <- data.frame(feature1 = character(0), feature2 = character(0),
+                       lee_L = numeric(0), stringsAsFactors = FALSE)
+
+  .log(sprintf("Calcul Voyager (%s)...", method), 3, 4)
+  if (method %in% c("moran", "geary")) {
+    sfe <- Voyager::runUnivariate(sfe, features = valid_feats, colGraphName = "knn",
+                                  type = method, exprs_values = "logcounts")
+    rd <- as.data.frame(SummarizedExperiment::rowData(sfe))
+    val_col <- grep(paste0("^", method), colnames(rd), value = TRUE)[1L]
+    vals <- if (!is.na(val_col)) as.numeric(rd[valid_feats, val_col]) else rep(NA_real_, length(valid_feats))
+    global_stats <- data.frame(
+      feature = valid_feats,
+      metric = rep(if (identical(method, "moran")) "Moran's I" else "Geary's C", length(valid_feats)),
+      value = vals,
+      stringsAsFactors = FALSE
+    )
+    ord <- if (identical(method, "moran")) order(-global_stats$value) else order(global_stats$value)
+    global_stats <- global_stats[ord, , drop = FALSE]
+    rownames(global_stats) <- NULL
+  } else if (identical(method, "localmoran")) {
+    sfe <- Voyager::runUnivariate(sfe, features = valid_feats, colGraphName = "knn",
+                                  type = "localmoran", exprs_values = "logcounts")
+    local_list <- lapply(valid_feats, function(f) {
+      lr <- as.data.frame(SpatialFeatureExperiment::localResult(sfe, type = "localmoran", feature = f))
+      pval <- as.numeric(lr[["Pr(z != E(Ii))"]] %||% rep(1, nrow(lr)))
+      quad_raw <- as.character(lr$pysal %||% lr$mean %||% rep("NS", nrow(lr)))
+      quad <- ifelse(!is.na(pval) & pval < 0.05, quad_raw, "NS")
+      data.frame(
+        id = as.character(cd$id),
+        x = as.numeric(cd$x),
+        y = as.numeric(cd$y),
+        feature = f,
+        local_i = as.numeric(lr$Ii),
+        z_score = as.numeric(lr$Z.Ii),
+        p_value = pval,
+        quadrant = quad,
+        stringsAsFactors = FALSE
+      )
+    })
+    local_df <- do.call(rbind, local_list)
+    rownames(local_df) <- NULL
+    global_stats <- stats::aggregate(local_i ~ feature, data = local_df, FUN = mean, na.rm = TRUE)
+    colnames(global_stats) <- c("feature", "value")
+    global_stats$metric <- "Mean Local Moran's I"
+    global_stats <- global_stats[order(-global_stats$value), c("feature", "metric", "value"), drop = FALSE]
+    rownames(global_stats) <- NULL
+  } else if (identical(method, "lee")) {
+    if (length(valid_feats) < 2L) {
+      stop(errorCondition("Lee's L (bivarie) requiert au moins 2 genes valides.", class = "spatial_stats_error"))
+    }
+    pairs <- if (!is.null(feature2) && feature2 %in% valid_feats) {
+      f1s <- setdiff(valid_feats, feature2)
+      if (length(f1s) == 0L) f1s <- valid_feats[1L]
+      lapply(f1s, function(f1) c(f1, feature2))
+    } else {
+      utils::combn(valid_feats, 2L, simplify = FALSE)
+    }
+    lee_rows <- lapply(pairs, function(pr) {
+      val <- Voyager::calculateBivariate(sfe, feature1 = pr[1L], feature2 = pr[2L],
+                                         colGraphName = "knn", type = "lee",
+                                         exprs_values = "logcounts")
+      data.frame(feature1 = pr[1L], feature2 = pr[2L],
+                 lee_L = as.numeric(val)[1L], stringsAsFactors = FALSE)
+    })
+    lee_df <- do.call(rbind, lee_rows)
+    lee_df <- lee_df[order(-abs(lee_df$lee_L)), , drop = FALSE]
+    rownames(lee_df) <- NULL
+    global_stats <- data.frame(
+      feature = paste(lee_df$feature1, lee_df$feature2, sep = " ~ "),
+      metric = "Lee's L",
+      value = lee_df$lee_L,
+      stringsAsFactors = FALSE
+    )
+  }
+
+  .log("Termine.", 4, 4)
+  list(
+    method = method,
+    k_neighbors = k_eff,
+    n_spots = n,
+    features = valid_feats,
+    global_stats = global_stats,
+    local_df = local_df,
+    lee_df = lee_df
+  )
+}
+
+#' Plot global Voyager spatial autocorrelation barplot (Moran / Geary / Lee)
+#'
+#' @param res Result from compute_spatial_voyager_autocorr().
+#' @param top_n Maximum features/pairs to show.
+#' @param title Optional plot title.
+#' @return A ggplot object.
+plot_spatial_voyager_global <- function(res, top_n = 20L, title = NULL) {
+  df <- res$global_stats
+  if (is.null(df) || nrow(df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "Voyager — aucune donnee"))
+  }
+  df <- utils::head(df, as.integer(top_n))
+  df$feature <- factor(df$feature, levels = rev(df$feature))
+  metric_lbl <- unique(df$metric)[1L] %||% "Score"
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$feature, y = .data$value, fill = .data$value)) +
+    ggplot2::geom_col(width = 0.72) +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_gradient2(low = "#2C7BB6", mid = "#E5E7EB", high = "#D7191C",
+                                  midpoint = if (identical(res$method, "geary")) 1 else 0) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = NULL,
+      y = metric_lbl,
+      fill = metric_lbl,
+      title = title %||% sprintf("Voyager — %s (k = %d, n = %d)",
+                                 metric_lbl, res$k_neighbors, res$n_spots)
+    )
+}
+
+#' Plot Local Moran's I / LISA quadrants in spatial coordinates
+#'
+#' @param res Result from compute_spatial_voyager_autocorr(method = "localmoran").
+#' @param feature Optional feature name to plot (defaults to first feature).
+#' @param title Optional plot title.
+#' @return A ggplot object.
+plot_spatial_voyager_local <- function(res, feature = NULL, title = NULL) {
+  df <- res$local_df
+  if (is.null(df) || nrow(df) == 0L) {
+    return(plot_spatial_voyager_global(res, title = title))
+  }
+  feat <- feature %||% df$feature[1L]
+  sub <- df[df$feature == feat, , drop = FALSE]
+  pal <- c("High-High" = "#D7191C", "Low-Low" = "#2C7BB6",
+           "High-Low" = "#FDAE61", "Low-High" = "#ABD9E9", "NS" = "#D1D5DB")
+  ggplot2::ggplot(sub, ggplot2::aes(x = .data$x, y = .data$y, color = .data$quadrant)) +
+    ggplot2::geom_point(size = 1.8, alpha = 0.9) +
+    ggplot2::scale_color_manual(values = pal, drop = FALSE) +
+    ggplot2::coord_fixed() +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = "x", y = "y", color = "LISA (p < 0.05)",
+      title = title %||% sprintf("Voyager Local Moran (LISA) — %s", feat)
+    )
+}

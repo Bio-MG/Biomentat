@@ -1,0 +1,519 @@
+# ==============================================================================
+# modules/session/mod_cross_omics_hub.R
+# Track 2b Slice 1 — Extracted from app.R server():
+#   - v1.4 P2.3 : Guided Analysis Tree modal
+#   - v1.4 P3.1 & P3.2 : Cross-Omics Concordance View + 1-Click Publication Bundle
+#   - v1.5 H-03 : Cross-Omics Interactive UpSet
+#   - v1.5 H-01 : Cross-Omics Alluvial Flow (Bulk -> SC -> Spatial)
+# ==============================================================================
+
+register_cross_omics_hub_server <- function(input, output, session, global_data,
+                                            .tr, pip_manual_colors_rv,
+                                            resolve_bulk_de_df) {
+  # ── v1.4 P2.3 : Guided Analysis Tree (modal fill-safe) ───────────────────
+  observeEvent(input$open_guided_tree_btn, {
+    has_sc <- !is.null(global_data$sc_obj)
+    has_sp <- !is.null(global_data$spatial_obj)
+    has_bk <- !is.null(global_data$bulk_obj)
+    has_rf <- !is.null(global_data$spatial_reference)
+    atlas <- ts_guided_analysis_atlas(
+      has_sc = has_sc, has_spatial = has_sp, has_bulk = has_bk, has_ref = has_rf
+    )
+    status_pill <- function(lbl, ok) {
+      tags$span(
+        class = paste("badge rounded-pill", if (ok) "text-bg-success" else "text-bg-secondary"),
+        paste0(lbl, ": ", if (ok) .tr("Actif") else .tr("Non chargé"))
+      )
+    }
+    cards <- lapply(atlas, function(item) {
+      dest_tab <- if (isTRUE(item$ready)) item$target_tab else item$import_tab
+      btn_lbl <- if (isTRUE(item$ready)) .tr("Ouvrir →") else .tr("Importer →")
+      btn_cls <- if (isTRUE(item$ready)) "btn btn-sm btn-primary" else "btn btn-sm btn-outline-secondary"
+      badge_el <- if (isTRUE(item$ready)) {
+        tags$span(class = "badge text-bg-success", .tr("Prêt"))
+      } else {
+        tags$span(class = "badge text-bg-light border text-muted", .tr(item$req_label_key))
+      }
+      div(
+        class = "card border shadow-sm",
+        div(
+          class = "card-body p-3 d-flex flex-column justify-content-between gap-2",
+          div(
+            div(class = "d-flex justify-content-between align-items-start gap-2 mb-1",
+                tags$span(class = "badge text-bg-info-subtle text-dark", item$domain),
+                badge_el),
+            h6(class = "fw-bold mb-1", .tr(item$title_key)),
+            p(class = "small text-muted mb-0", .tr(item$desc_key))
+          ),
+          div(
+            class = "d-flex justify-content-end",
+            tags$button(
+              type = "button",
+              class = btn_cls,
+              onclick = sprintf("if(window.Shiny){Shiny.setInputValue('guided_jump_tab', %s, {priority:'event'});}",
+                                jsonlite::toJSON(dest_tab, auto_unbox = TRUE)),
+              btn_lbl
+            )
+          )
+        )
+      )
+    })
+    showModal(modalDialog(
+      title = .tr("🧭 Guide d'analyse & Arbre de décision"),
+      size = "xl",
+      easyClose = TRUE,
+      footer = modalButton(.tr("Fermer")),
+      div(
+        class = "p-2",
+        div(
+          class = "d-flex flex-wrap gap-2 mb-3 pb-2 border-bottom",
+          status_pill("Single-Cell", has_sc),
+          status_pill("Spatial", has_sp),
+          status_pill("Bulk RNA", has_bk),
+          status_pill(.tr("Réf SC partagée"), has_rf)
+        ),
+        div(
+          class = "d-grid gap-3",
+          style = "grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));",
+          cards
+        )
+      )
+    ))
+  })
+
+  observeEvent(input$guided_jump_tab, {
+    tab <- as.character(input$guided_jump_tab %||% "")
+    req(nzchar(tab))
+    removeModal()
+    if (identical(tab, "modal_concordance")) {
+      .open_concordance_modal()
+    } else {
+      bslib::nav_select("main_nav", tab, session = session)
+    }
+  }, ignoreInit = TRUE)
+
+  # ── v1.4 P3.1 & P3.2 : Cross-Omics Concordance View + 1-Click Publication Bundle ──
+  .conc_palette_info <- reactive({
+    pal <- global_data$global_palette %||% input$global_palette_select %||% "default"
+    cols <- if (identical(pal, "manual")) {
+      pip_manual_colors_rv()
+    } else if (exists("sc_discrete_colors", mode = "function")) {
+      sc_discrete_colors(seq_len(8L), palette = pal)
+    } else {
+      c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#999999")
+    }
+    list(name = as.character(pal)[1L], colors = as.character(cols))
+  })
+
+  .conc_candidate_genes <- function() {
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    cand <- pad$genes %||% character(0)
+    if (!is.null(global_data$sc_obj)) {
+      sc_g <- tryCatch(utils::head(rownames(global_data$sc_obj), 20L), error = function(e) character(0))
+      cand <- c(cand, sc_g)
+    }
+    if (is.list(global_data$spatial_obj)) {
+      sp_o <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
+      sp_g <- tryCatch(utils::head(rownames(sp_o), 20L), error = function(e) character(0))
+      cand <- c(cand, sp_g)
+    }
+    ts_scratchpad_normalize_genes(cand)
+  }
+
+  .open_concordance_modal <- function() {
+    cand <- .conc_candidate_genes()
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    default_gene <- if (length(cand) > 0L) cand[1L] else ""
+    pal_info <- isolate(.conc_palette_info())
+    showModal(modalDialog(
+      title = div(
+        class = "d-flex flex-wrap justify-content-between align-items-center gap-2 w-100",
+        span(.tr("🔬 Vue Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)")),
+        div(
+          class = "d-flex align-items-center gap-2",
+          tags$span(class = "badge text-bg-light border",
+                    sprintf("%s: %s", .tr("Palette active"), pal_info$name)),
+          downloadButton("conc_pub_bundle_dl", .tr("📦 Bundle Publication 1-clic (.zip)"),
+                         class = "btn-success btn-sm")
+        )
+      ),
+      size = "xl",
+      easyClose = TRUE,
+      footer = modalButton(.tr("Fermer")),
+      div(
+        class = "p-1",
+        tags$style(shiny::HTML(
+          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img { max-width: 100% !important; height: auto !important; display: block; }"
+        )),
+        bslib::navset_card_pill(
+          id = "conc_modal_tabs",
+          bslib::nav_panel(
+            title = .tr("⚖️ Concordance SC ↔ Spatial ↔ Bulk"),
+            div(
+              class = "p-2",
+              div(
+                class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
+                div(
+                  class = "col-md-3",
+                  radioButtons(
+                    "conc_mode", .tr("Mode de comparaison"),
+                    choices = stats::setNames(c("gene", "signature"),
+                                              c(.tr("Gène unique"), .tr("Signature du Panier"))),
+                    selected = if (length(pad$genes %||% character(0)) >= 2L) "gene" else "gene",
+                    inline = TRUE
+                  )
+                ),
+                div(
+                  class = "col-md-5",
+                  selectizeInput(
+                    "conc_feature_select", .tr("Gène cible (ou signature)"),
+                    choices = cand, selected = default_gene,
+                    options = list(create = TRUE, placeholder = .tr("Saisir un symbole de gène..."))
+                  )
+                ),
+                div(
+                  class = "col-md-4",
+                  uiOutput("conc_metrics_strip")
+                )
+              ),
+              bslib::layout_columns(
+                col_widths = c(4, 4, 4),
+                div(class = "card border shadow-sm p-2", plotOutput("conc_plot_sc", height = "340px")),
+                div(class = "card border shadow-sm p-2", plotOutput("conc_plot_spatial", height = "340px")),
+                div(class = "card border shadow-sm p-2", plotOutput("conc_plot_bulk", height = "340px"))
+              )
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("🧩 UpSet Cross-Omics (Intersections)"),
+            div(
+              class = "p-2",
+              div(
+                class = "row g-2 align-items-end mb-2 pb-2 border-bottom",
+                div(
+                  class = "col-md-6",
+                  selectInput("conc_upset_combo_select", .tr("Intersection sélectionnée"),
+                              choices = character(0), width = "100%")
+                ),
+                div(
+                  class = "col-md-6 d-flex flex-wrap gap-2 justify-content-end",
+                  actionButton("conc_upset_pin_btn", .tr("📌 Épingler dans le Panier"),
+                               class = "btn-sm btn-primary"),
+                  downloadButton("conc_upset_csv_dl", .tr("Export CSV"),
+                                 class = "btn-sm btn-outline-secondary")
+                )
+              ),
+              plotly::plotlyOutput("conc_upset_plot", height = "420px"),
+              div(class = "mt-2 pt-2 border-top", uiOutput("conc_upset_genes_ui"))
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("🌊 Alluvial Bulk → SC → Spatial"),
+            div(
+              class = "p-2",
+              div(
+                class = "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom",
+                radioButtons(
+                  "conc_alluvial_scope", .tr("Portée des gènes"),
+                  choices = stats::setNames(
+                    c("auto", "cart"),
+                    c(.tr("Top gènes cross-omics"), .tr("Gènes du Panier"))
+                  ),
+                  selected = "auto",
+                  inline = TRUE
+                ),
+                downloadButton("conc_alluvial_csv_dl", .tr("Export CSV"),
+                               class = "btn-sm btn-outline-secondary")
+              ),
+              plotOutput("conc_alluvial_plot", height = "430px")
+            )
+          )
+        )
+      )
+    ))
+  }
+
+  observeEvent(input$open_concordance_btn, {
+    .open_concordance_modal()
+  }, ignoreInit = TRUE)
+
+  conc_active_query <- reactive({
+    mode <- input$conc_mode %||% "gene"
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    if (identical(mode, "signature")) {
+      g <- pad$genes %||% character(0)
+      if (length(g) == 0L) g <- ts_scratchpad_normalize_genes(input$conc_feature_select %||% character(0))
+      lbl <- if (length(pad$signatures %||% character(0)) > 0L) {
+        pad$signatures[1L]
+      } else {
+        sprintf("Study Cart (%d genes)", length(g))
+      }
+      list(label = lbl, genes = g)
+    } else {
+      sel <- trimws(as.character(input$conc_feature_select %||% ""))
+      if (!nzchar(sel)) {
+        cand <- .conc_candidate_genes()
+        sel <- if (length(cand) > 0L) cand[1L] else ""
+      }
+      list(label = if (nzchar(sel)) sel else "Feature", genes = if (nzchar(sel)) sel else character(0))
+    }
+  })
+
+  conc_data_bundle <- reactive({
+    q <- conc_active_query()
+    bulk_de <- resolve_bulk_de_df()
+    bulk_surv <- if (is.list(global_data$bulk_obj)) global_data$bulk_obj$survival else NULL
+    list(
+      label = q$label,
+      genes = q$genes,
+      sc = ts_concordance_sc_data(global_data$sc_obj, q$genes),
+      spatial = ts_concordance_spatial_data(global_data$spatial_obj, q$genes),
+      bulk = ts_concordance_bulk_data(bulk_de, bulk_surv, q$genes)
+    )
+  })
+
+  output$conc_metrics_strip <- renderUI({
+    global_data$language
+    d <- conc_data_bundle()
+    sc_txt <- if (nrow(d$sc) > 0L) sprintf("SC max %.2f", max(d$sc$mean_expr, na.rm = TRUE)) else "SC —"
+    sp_txt <- if (nrow(d$spatial) > 0L) {
+      sprintf("Spatial %.2f (%.0f%%+)", attr(d$spatial, "mean_expr") %||% 0, attr(d$spatial, "pct_pos") %||% 0)
+    } else "Spatial —"
+    bk_lfc <- if (nrow(d$bulk) > 0L && any(!is.na(d$bulk$log2fc))) {
+      sprintf("Bulk log2FC %.2f", stats::na.omit(d$bulk$log2fc)[1L])
+    } else if (nrow(d$bulk) > 0L && any(!is.na(d$bulk$cox_hr))) {
+      sprintf("Bulk HR %.2f", stats::na.omit(d$bulk$cox_hr)[1L])
+    } else "Bulk —"
+    div(
+      class = "d-flex flex-wrap gap-1 justify-content-end",
+      tags$span(class = "badge text-bg-primary-subtle text-dark border", sc_txt),
+      tags$span(class = "badge text-bg-success-subtle text-dark border", sp_txt),
+      tags$span(class = "badge text-bg-warning-subtle text-dark border", bk_lfc)
+    )
+  })
+
+  output$conc_plot_sc <- renderPlot({
+    d <- conc_data_bundle()
+    pal <- .conc_palette_info()
+    ts_concordance_plot_sc(d$sc, d$label, pal$colors)
+  })
+
+  output$conc_plot_spatial <- renderPlot({
+    d <- conc_data_bundle()
+    pal <- .conc_palette_info()
+    ts_concordance_plot_spatial(d$spatial, d$label, pal$colors)
+  })
+
+  output$conc_plot_bulk <- renderPlot({
+    d <- conc_data_bundle()
+    pal <- .conc_palette_info()
+    ts_concordance_plot_bulk(d$bulk, d$label, pal$colors)
+  })
+
+  output$conc_pub_bundle_dl <- downloadHandler(
+    filename = function() {
+      lbl <- gsub("[^A-Za-z0-9_-]+", "_", isolate(conc_active_query()$label %||% "study"))
+      sprintf("biomentat_publication_bundle_%s_%s.zip", lbl, format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      d <- isolate(conc_data_bundle())
+      pal <- isolate(.conc_palette_info())
+      tmp_dir <- tempfile("biomentat_pub_bundle_")
+      on.exit(unlink(tmp_dir, recursive = TRUE, force = TRUE), add = TRUE)
+      ts_build_publication_bundle(
+        bundle_dir = tmp_dir,
+        feature_label = d$label,
+        genes = d$genes,
+        sc_df = d$sc,
+        sp_df = d$spatial,
+        bulk_df = d$bulk,
+        palette_name = pal$name,
+        palette_colors = pal$colors,
+        provenance = list(
+          has_sc = !is.null(global_data$sc_obj),
+          has_spatial = !is.null(global_data$spatial_obj),
+          has_bulk = !is.null(global_data$bulk_obj)
+        )
+      )
+      files_to_zip <- list.files(tmp_dir, full.names = TRUE)
+      if (requireNamespace("zip", quietly = TRUE)) {
+        zip::zipr(zipfile = file, files = files_to_zip)
+      } else {
+        utils::zip(zipfile = file, files = files_to_zip, flags = "-j")
+      }
+    }
+  )
+
+  # ── v1.5 H-03 : Cross-Omics Interactive UpSet ──────────────────────────────
+  conc_upset_selected_rv <- reactiveVal(NULL)
+
+  conc_upset_res <- reactive({
+    bulk_de <- resolve_bulk_de_df()
+    sc_mk <- if (!is.null(global_data$sc_shared)) global_data$sc_shared$markers_data else NULL
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    gs <- ts_cross_omics_gene_sets(
+      bulk_de = bulk_de,
+      sc_markers = sc_mk,
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      spatial_cache = global_data$spatial_results_cache,
+      cart_genes = pad$genes %||% character(0)
+    )
+    ts_upset_compute_intersections(gs, max_combos = 20L, min_size = 1L)
+  })
+
+  observe({
+    res <- conc_upset_res()
+    cdf <- res$combos_df
+    if (is.data.frame(cdf) && nrow(cdf) > 0L) {
+      ch <- stats::setNames(
+        cdf$combo_id,
+        sprintf("%s (%d)", cdf$combo_id, cdf$size)
+      )
+      cur <- isolate(conc_upset_selected_rv())
+      sel <- if (!is.null(cur) && cur %in% cdf$combo_id) cur else cdf$combo_id[1L]
+      conc_upset_selected_rv(sel)
+      updateSelectInput(session, "conc_upset_combo_select", choices = ch, selected = sel)
+    } else {
+      conc_upset_selected_rv(NULL)
+      updateSelectInput(session, "conc_upset_combo_select", choices = character(0), selected = "")
+    }
+  })
+
+  observeEvent(input$conc_upset_combo_select, {
+    sel <- as.character(input$conc_upset_combo_select %||% "")
+    if (nzchar(sel)) conc_upset_selected_rv(sel)
+  }, ignoreInit = TRUE)
+
+  observe({
+    ed <- tryCatch(plotly::event_data("plotly_click", source = "conc_upset"),
+                   error = function(e) NULL)
+    if (is.data.frame(ed) && nrow(ed) > 0L && "customdata" %in% colnames(ed)) {
+      cid <- as.character(ed$customdata[1L])
+      if (!is.na(cid) && nzchar(cid)) {
+        conc_upset_selected_rv(cid)
+        updateSelectInput(session, "conc_upset_combo_select", selected = cid)
+      }
+    }
+  })
+
+  output$conc_upset_plot <- plotly::renderPlotly({
+    res <- conc_upset_res()
+    pal <- .conc_palette_info()
+    ts_upset_plot_plotly(
+      res,
+      palette_colors = pal$colors,
+      selected_combo = conc_upset_selected_rv(),
+      title = "Cross-Omics UpSet"
+    )
+  })
+
+  output$conc_upset_genes_ui <- renderUI({
+    global_data$language
+    res <- conc_upset_res()
+    if (!is.list(res) || nrow(res$combos_df) == 0L) {
+      return(p(class = "small text-muted mb-0",
+               .tr("Au moins 2 ensembles omiques non vides sont requis pour calculer les intersections UpSet.")))
+    }
+    sel <- conc_upset_selected_rv() %||% res$combos_df$combo_id[1L]
+    genes <- res$genes_by_combo[[sel]] %||% character(0)
+    row_info <- res$combos_df[res$combos_df$combo_id == sel, , drop = FALSE]
+    pct_txt <- if (nrow(row_info) > 0L) sprintf("%.1f%%", row_info$pct_union[1L]) else ""
+    shown <- utils::head(genes, 200L)
+    div(
+      div(
+        class = "d-flex flex-wrap align-items-center gap-2 mb-2",
+        tags$span(class = "badge text-bg-primary", sel),
+        tags$span(class = "badge text-bg-light border",
+                  sprintf("%d (%s)", length(genes), pct_txt)),
+        tags$span(class = "small text-muted",
+                  .tr("Cliquez sur une barre UpSet ou choisissez une intersection pour inspecter les gènes communs."))
+      ),
+      div(
+        class = "d-flex flex-wrap gap-1",
+        style = "max-height: 110px; overflow-y: auto;",
+        lapply(shown, function(g) {
+          tags$span(class = "badge text-bg-secondary-subtle text-dark border", g)
+        })
+      )
+    )
+  })
+
+  observeEvent(input$conc_upset_pin_btn, {
+    res <- conc_upset_res()
+    sel <- conc_upset_selected_rv()
+    req(is.list(res), !is.null(sel), nzchar(sel))
+    genes <- res$genes_by_combo[[sel]] %||% character(0)
+    req(length(genes) > 0L)
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    global_data$gene_scratchpad <- ts_scratchpad_add_genes(pad, genes)
+    showNotification(
+      sprintf("%s: %s (%d)", .tr("📌 Épingler dans le Panier"), sel, length(genes)),
+      type = "message", duration = 3
+    )
+  })
+
+  output$conc_upset_csv_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_upset_intersections_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_upset_res())
+      if (!is.list(res) || nrow(res$combos_df) == 0L) {
+        utils::write.csv(data.frame(gene = character(0), combo_id = character(0), degree = integer(0)),
+                         file, row.names = FALSE)
+        return()
+      }
+      rows <- lapply(seq_len(nrow(res$combos_df)), function(i) {
+        cid <- res$combos_df$combo_id[i]
+        deg <- res$combos_df$degree[i]
+        g <- res$genes_by_combo[[cid]] %||% character(0)
+        if (length(g) == 0L) return(NULL)
+        data.frame(gene = g, combo_id = cid, degree = deg, stringsAsFactors = FALSE)
+      })
+      df_out <- do.call(rbind, Filter(Negate(is.null), rows))
+      utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
+
+  # ── v1.5 H-01 : Cross-Omics Alluvial Flow (Bulk -> SC -> Spatial) ────────────
+  conc_alluvial_data <- reactive({
+    scope <- input$conc_alluvial_scope %||% "auto"
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    target_genes <- if (identical(scope, "cart")) pad$genes %||% character(0) else NULL
+    bulk_de <- resolve_bulk_de_df()
+    ts_cross_omics_alluvial_data(
+      bulk_de = bulk_de,
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      genes = target_genes,
+      max_genes = 250L,
+      max_strata = 6L
+    )
+  })
+
+  output$conc_alluvial_plot <- renderPlot({
+    res <- conc_alluvial_data()
+    pal <- .conc_palette_info()
+    ts_cross_omics_alluvial_plot(
+      res,
+      palette_colors = pal$colors,
+      title = "Cross-Omics Alluvial Flow"
+    )
+  }, res = 110)
+
+  output$conc_alluvial_csv_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_alluvial_flows_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_alluvial_data())
+      tbl <- if (is.list(res) && is.data.frame(res$gene_table)) res$gene_table else data.frame(gene = character(0))
+      utils::write.csv(tbl, file, row.names = FALSE)
+    }
+  )
+
+  invisible(list(
+    open_concordance_modal = .open_concordance_modal
+  ))
+}
