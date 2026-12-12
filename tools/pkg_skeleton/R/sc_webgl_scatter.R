@@ -17,16 +17,15 @@
 #' @param x_col X column name (default `"x"`).
 #' @param y_col Y column name (default `"y"`).
 #' @param color_col Optional numeric or factor/character column for coloring.
-#' @return list(payload_b64, raw_bytes, n_cells, vmin, vmax, byte_length)
-ts_encode_scatter_binary <- function(coords_df, x_col = "x", y_col = "y",
-                                     color_col = NULL) {
+#' @keywords internal
+.ts_validate_scatter_coords <- function(coords_df, x_col, y_col, color_col = NULL,
+                                        empty_msg = "Aucun point fini.") {
   if (!is.data.frame(coords_df) || nrow(coords_df) == 0L) {
     stop(errorCondition("coords_df doit etre un data.frame non vide.", class = "sc_webgl_error"))
   }
   if (!all(c(x_col, y_col) %in% colnames(coords_df))) {
     stop(errorCondition("Colonnes x_col / y_col introuvables dans coords_df.", class = "sc_webgl_error"))
   }
-
   xv <- as.numeric(coords_df[[x_col]])
   yv <- as.numeric(coords_df[[y_col]])
   if (!is.null(color_col) && color_col %in% colnames(coords_df)) {
@@ -35,13 +34,21 @@ ts_encode_scatter_binary <- function(coords_df, x_col = "x", y_col = "y",
   } else {
     cv <- rep(0.5, nrow(coords_df))
   }
-
   ok <- is.finite(xv) & is.finite(yv) & is.finite(cv)
   xv <- xv[ok]; yv <- yv[ok]; cv <- cv[ok]
   n <- length(xv)
   if (n == 0L) {
-    stop(errorCondition("Aucun point fini a encoder.", class = "sc_webgl_error"))
+    stop(errorCondition(empty_msg, class = "sc_webgl_error"))
   }
+  list(xv = xv, yv = yv, cv = cv, n = n)
+}
+
+#' @return list(payload_b64, raw_bytes, n_cells, vmin, vmax, byte_length)
+ts_encode_scatter_binary <- function(coords_df, x_col = "x", y_col = "y",
+                                     color_col = NULL) {
+  v <- .ts_validate_scatter_coords(coords_df, x_col, y_col, color_col,
+                                   empty_msg = "Aucun point fini a encoder.")
+  xv <- v$xv; yv <- v$yv; cv <- v$cv; n <- v$n
 
   vmin <- min(cv)
   vmax <- max(cv)
@@ -133,26 +140,9 @@ ts_build_scatter_quadtree <- function(coords_df, x_col = "x", y_col = "y",
                                       color_col = NULL, max_depth = 6L,
                                       leaf_capacity = 256L,
                                       overview_budget = 25000L) {
-  if (!is.data.frame(coords_df) || nrow(coords_df) == 0L) {
-    stop(errorCondition("coords_df doit etre un data.frame non vide.", class = "sc_webgl_error"))
-  }
-  if (!all(c(x_col, y_col) %in% colnames(coords_df))) {
-    stop(errorCondition("Colonnes x_col / y_col introuvables dans coords_df.", class = "sc_webgl_error"))
-  }
-  xv <- as.numeric(coords_df[[x_col]])
-  yv <- as.numeric(coords_df[[y_col]])
-  if (!is.null(color_col) && color_col %in% colnames(coords_df)) {
-    cv_raw <- coords_df[[color_col]]
-    cv <- if (is.numeric(cv_raw)) as.numeric(cv_raw) else as.numeric(as.factor(cv_raw))
-  } else {
-    cv <- rep(0.5, nrow(coords_df))
-  }
-  ok <- is.finite(xv) & is.finite(yv) & is.finite(cv)
-  xv <- xv[ok]; yv <- yv[ok]; cv <- cv[ok]
-  n <- length(xv)
-  if (n == 0L) {
-    stop(errorCondition("Aucun point fini pour construire le Quadtree.", class = "sc_webgl_error"))
-  }
+  v <- .ts_validate_scatter_coords(coords_df, x_col, y_col, color_col,
+                                   empty_msg = "Aucun point fini pour construire le Quadtree.")
+  xv <- v$xv; yv <- v$yv; cv <- v$cv; n <- v$n
 
   max_depth <- max(1L, as.integer(max_depth))
   leaf_capacity <- max(16L, as.integer(leaf_capacity))
