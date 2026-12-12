@@ -2,8 +2,6 @@
 
 A modular, **local-first** R/Shiny platform for guided exploration and analysis of bulk RNA-seq, single-cell RNA-seq, and spatial transcriptomics data.
 
-> ℹ️ **Formerly "Cerberus"** (October–November 2026) — renamed on 2026-11-05. Not to be confused with [`mortazavilab/cerberus`](https://github.com/mortazavilab/cerberus) (a Python/Streamlit tool for long-read transcript model comparison), which is unrelated to this project.
-
 [![R](https://img.shields.io/badge/language-R-blue.svg)](https://www.r-project.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
@@ -44,8 +42,6 @@ A modular, **local-first** R/Shiny platform for guided exploration and analysis 
 
 **Status:** `V1.x` (after the `V1.1.0-rc` wave) — local transcriptomics platform covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, with advanced analyses available depending on installed dependencies: RNA velocity, cell–cell communication (import CellChat/CellPhoneDB/LIANA **or native in-app engines**), Milo/scCODA differential abundance, spatial deconvolution, the Bulk V2 wave (pathway scores, WGCNA, survival, profile clustering, dose-response, PCSF network), multi-dataset management, and reproducible reports. V1.1 was a UX/UI wave (mutualized 1-click auto pipeline, panel grouping, Spatial container) — **zero scientific behavior change**; V1.x milestones are additive, contract-frozen features. The app window itself displays **"Biomentat v1.0"** (sidebar footer); the detailed development status in this document remains `V1.x`.
 > Some advanced analyses rely on optional dependencies, GitHub packages, or a dedicated Python environment. Check the Installation section before running a workflow.
-
-> ℹ️ **Formerly "Cerberus"** (October–November 2026) — renamed on 2026-11-05. Not to be confused with [`mortazavilab/cerberus`](https://github.com/mortazavilab/cerberus) (a Python/Streamlit tool for long-read transcript model comparison), unrelated to this project.
 
 ## Why Biomentat?
 
