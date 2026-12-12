@@ -30,8 +30,11 @@ test_that("P1: the page parameter exists, defaults to Spécialisé, feeds global
                info = "global_data must be initialised to Spécialisé")
   expect_match(src, 'wf_mode_version = 0L', fixed = TRUE,
                info = "the version counter must exist BEFORE the module servers")
-  # Both directions wired: radio -> global_data, and restored session -> radio.
-  expect_match(src, 'global_data$workflow_display_mode <- input$workflow_display_mode', fixed = TRUE)
+  # Both directions wired: debounced radio -> global_data, and restored session -> radio.
+  expect_match(src, 'global_data$workflow_display_mode <- val', fixed = TRUE,
+               info = "D3: state assignment must use the debounced value `val`, not raw input")
+  expect_false(grepl('global_data$workflow_display_mode <- input$workflow_display_mode', src, fixed = TRUE),
+               info = "D3: raw input$workflow_display_mode must not bypass wf_mode_debounced()")
   expect_match(src, 'updateRadioButtons(session, "workflow_display_mode"', fixed = TRUE)
 })
 

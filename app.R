@@ -3849,7 +3849,7 @@ server <- function(input, output, session) {
   observeEvent(wf_mode_debounced(), {
     val <- wf_mode_debounced()
     changed <- !identical(global_data$workflow_display_mode, val)
-    global_data$workflow_display_mode <- input$workflow_display_mode
+    global_data$workflow_display_mode <- val
     if (changed || isTRUE((global_data$wf_mode_version %||% 0L) == 0L)) {
       global_data$wf_mode_version <- (global_data$wf_mode_version %||% 0L) + 1L
     }
