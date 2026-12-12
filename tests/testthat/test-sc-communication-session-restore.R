@@ -51,6 +51,8 @@ assign("mod_sc_communication_velocity_server",
        function(...) invisible(NULL), envir = globalenv())
 assign("mod_sc_communication_perturbation_server",
        function(...) invisible(NULL), envir = globalenv())
+assign("mod_sc_communication_nichenet_server",
+       function(...) invisible(NULL), envir = globalenv())
 
 # ── Shims : MockShinySession n'implémente pas showNotification etc. ─────────
 assign("showNotification", function(ui, type = "default", duration = 5, ...)

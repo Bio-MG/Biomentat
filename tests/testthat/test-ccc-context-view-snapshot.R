@@ -46,6 +46,7 @@ source_project_file("modules/sc/mod_sc_communication_trajectory.R")
 # contrairement au harnais lane 3 (shims no-op), ce lot teste aussi les
 # ré-applications de restauration, donc les serveurs réels sont requis.
 source_project_file("modules/sc/mod_sc_communication_perturbation.R")
+source_project_file("modules/sc/mod_sc_communication_nichenet.R")
 
 suppressPackageStartupMessages({
   library(shiny)

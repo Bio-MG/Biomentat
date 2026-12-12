@@ -48,6 +48,8 @@ assign("mod_sc_communication_velocity_server",
        function(...) invisible(NULL), envir = globalenv())
 assign("mod_sc_communication_perturbation_server",
        function(...) invisible(NULL), envir = globalenv())
+assign("mod_sc_communication_nichenet_server",
+       function(...) invisible(NULL), envir = globalenv())
 
 # ── Shims : avales les calls UI non implémentés par MockShinySession ────────
 # + CAPTURE des updateSelectInput (choices réellement envoyés par le serveur).

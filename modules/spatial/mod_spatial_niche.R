@@ -723,8 +723,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
 
     output$hoodscan_table <- DT::renderDT({
       req(shared_rv$hoodscan_result)
-      DT::datatable(shared_rv$hoodscan_result$cluster_summary,
-                    rownames = FALSE, options = list(pageLength = 10, dom = "tip"))
+      ts_datatable(shared_rv$hoodscan_result$cluster_summary, page_length = 10L)
     })
 
     output$dl_hoodscan_csv <- downloadHandler(
@@ -831,7 +830,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       } else {
         res$global_stats
       }
-      DT::datatable(df, rownames = FALSE, options = list(pageLength = 10, dom = "tip"))
+      ts_datatable(df, page_length = 10L)
     })
 
     output$dl_voyager_csv <- downloadHandler(

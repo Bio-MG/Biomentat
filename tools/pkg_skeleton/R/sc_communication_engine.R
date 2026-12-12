@@ -2676,6 +2676,17 @@ build_liana_collection_table <- function(collection) {
 # H-12 : NicheNet Ligand-Target Activity (local-first prior + Zenodo RDS hook)
 # =============================================================================
 
+#' Surface publique NicheNet (H-12) dans sc_communication_engine.R
+nichenet_engine_public_api <- function() {
+  c(
+    "build_local_ligand_target_prior",
+    "compute_nichenet_ligand_activity",
+    "nichenet_engine_public_api",
+    "plot_nichenet_ligand_activity",
+    "plot_nichenet_ligand_target_heatmap"
+  )
+}
+
 #' Build a local-first ligand-target regulatory potential matrix
 #'
 #' Computes non-negative co-expression weights between receiver background genes

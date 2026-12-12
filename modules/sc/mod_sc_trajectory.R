@@ -1149,7 +1149,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       req(res, nrow(res$table) > 0L)
       df <- res$table
       num_cols <- intersect(c("beta_Traj", "p_Traj", "adj_pval", "avg_log2FC", "pct.1", "pct.2"), colnames(df))
-      dt <- DT::datatable(df, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
+      dt <- ts_datatable(df, page_length = 10L, scroll_x = TRUE)
       if (length(num_cols)) {
         dt <- DT::formatSignif(dt, columns = num_cols, digits = 3)
       }

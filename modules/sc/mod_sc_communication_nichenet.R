@@ -157,8 +157,7 @@ mod_sc_communication_nichenet_server <- function(id, comm_state, global_data, sh
     output$nn_table <- DT::renderDataTable({
       .nn_tab_guard()
       req(nn_res())
-      DT::datatable(nn_res()$ligand_activities, rownames = FALSE,
-                    options = list(pageLength = 10, dom = "tip"))
+      ts_datatable(nn_res()$ligand_activities, page_length = 10L)
     })
 
     output$dl_nn_csv <- downloadHandler(

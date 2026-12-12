@@ -65,6 +65,7 @@ test_that("mod_sc_communication server computes condition diff from registry res
                  "mod_sc_communication_trajectory.R",
                  "mod_sc_communication_velocity.R",
                  "mod_sc_communication_perturbation.R",
+                 "mod_sc_communication_nichenet.R",
                  "mod_sc_communication.R")) {
     sys.source(file.path(.mscd_root, "modules", "sc", subf), envir = mod_env)
   }

@@ -93,7 +93,7 @@ test_that("strict freeze pins in mod_sc_communication.R are preserved", {
   twins <- lapply(hits, function(h) eval(h[[3]], envir = new.env(parent = baseenv())))
   expect_identical(twins[[1]], twins[[2]])
   vals <- unlist(lapply(twins[[1]], function(g) vapply(g, function(p) p$value, character(1))))
-  expect_identical(length(vals), 16L)
+  expect_identical(length(vals), 17L)
 })
 
 test_that("mod_sc_communication server renders alluvial and L-R verification plots via W2.2 gems", {

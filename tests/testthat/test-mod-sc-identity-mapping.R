@@ -54,6 +54,8 @@ assign("mod_sc_communication_velocity_server",
        function(...) invisible(NULL), envir = globalenv())
 assign("mod_sc_communication_perturbation_server",
        function(...) invisible(NULL), envir = globalenv())
+assign("mod_sc_communication_nichenet_server",
+       function(...) invisible(NULL), envir = globalenv())
 
 .MSCC_FILE <- "modules/sc/mod_sc_communication.R"
 
