@@ -190,7 +190,7 @@ test_that("P3.2 1-Click Publication Bundle exports offline HTML, vector SVG/PDF,
   expect_true(file.exists(file.path(tmp_dir, "tables", "concordance_sc.csv")))
 
   html_txt <- paste(readLines(res$html_path, warn = FALSE), collapse = "\n")
-  expect_true(grepl("Biomentat v1.4", html_txt, fixed = TRUE))
+  expect_true(grepl("Biomentat v1.5", html_txt, fixed = TRUE))
   expect_true(grepl("data:image/png;base64,", html_txt, fixed = TRUE))
   expect_true(grepl("okabe_ito", html_txt, fixed = TRUE))
 

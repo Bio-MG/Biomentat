@@ -749,8 +749,8 @@ run_markers <- function(input, global_data, shared_rv, session) {
   "8b_communication"    = list(group = "grp_analyse",   acc = "acc_analyse",   tab = "tab_communication",    label_key = "3c. Communication (import)"),
   "4b_pseudobulk"       = list(group = "grp_abondance", acc = "acc_abondance", tab = "tab_pseudobulk",       label_key = "2a. Pseudobulk — agrégation des cellules par échantillon"),
   "8_da_merged"         = list(group = "grp_abondance", acc = "acc_abondance", tab = "tab_da_design",        label_key = "2b. Abondance différentielle — design, méthodes & vues croisées"),
-  "9_report"            = list(group = "grp_livrables", acc = "acc_livrables", tab = "tab_report_complete",  label_key = "5a. Rapport Complet"),
-  "9b_report_consolide" = list(group = "grp_livrables", acc = "acc_livrables", tab = "tab_report_consolide", label_key = "5b. Rapport consolidé (4F)")
+  "9_report"            = list(group = "grp_livrables", acc = "acc_livrables", tab = "tab_report_complete",  label_key = "Rapport Complet"),
+  "9b_report_consolide" = list(group = "grp_livrables", acc = "acc_livrables", tab = "tab_report_consolide", label_key = "Rapport consolidé")
 )
 
 .SC_STEP_ORDER <- names(.SC_STEP_TAB_MAP)
@@ -1178,7 +1178,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
             accordion_panel(
               # P2-ÉTAPE 2 : étapes livrables renumérotées 5a/5b (menu
               # « 5 · Contrôle & Rapports ») ; values/pins INTACTS.
-              i18n$t("5a. Rapport Complet"), icon = icon("file-export"),
+              i18n$t("Rapport Complet"), icon = icon("file-export"),
               value = "9_report",
               div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #2C3E50;",
                   i18n$t("Rapport autonome (QC, Réduction, Annotation, Marqueurs, Pathways, Trajectoire).")),
@@ -1223,7 +1223,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
             # Stage 17 (4F) : rapport consolide — compile l'etat canonique + la
             # provenance (aucune re-execution d'analyse ; le panneau 9 historique
             # reste le rapport Rmd par domaine, inchangé).
-            accordion_panel(i18n$t("5b. Rapport consolidé (4F)"), icon = icon("clipboard-check"),
+            accordion_panel(i18n$t("Rapport consolidé"), icon = icon("clipboard-check"),
                             value = "9b_report_consolide",
                             mod_sc_report_consolidated_ui(ns("report_consolide")))
           ))
@@ -1303,8 +1303,8 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
         nav_panel(i18n$t("Résumé Pipeline"), value = "tab_summary",
           card(card_header(i18n$t("Résumé du Pipeline Single-Cell")),
                uiOutput(ns("pipeline_summary_panel")))),
-        nav_panel(i18n$t("5a. Rapport Complet"), value = "tab_report_complete",
-          card(card_header(i18n$t("5a. Rapport Complet")),
+        nav_panel(i18n$t("Rapport Complet"), value = "tab_report_complete",
+          card(card_header(i18n$t("Rapport Complet")),
                uiOutput(ns("report_complete_preview_ui")))),
         nav_panel(i18n$t("Rapport consolidé"), value = "tab_report_consolide", mod_sc_report_consolidated_output_ui(ns("report_consolide")))
       )
@@ -2773,7 +2773,7 @@ mod_sc_server <- function(id, global_data) {
       div(
         class = "p-3",
         div(class = "alert alert-light border-start border-4 border-primary mb-3",
-            tags$strong(.tr("5a. Rapport Complet")), " — ",
+            tags$strong(.tr("Rapport Complet")), " — ",
             .tr("Rapport autonome (QC, Réduction, Annotation, Marqueurs, Pathways, Trajectoire).")),
         tags$ul(
           class = "list-group list-group-flush mb-3",

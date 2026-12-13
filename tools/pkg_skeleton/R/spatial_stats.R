@@ -337,10 +337,10 @@ spatial_lr_score <- function(coords, expr_mat, lr_pairs, k_neighbors = 30,
   nbr_mat <- as.matrix(W %*% own_mat); dimnames(nbr_mat) <- dimnames(own_mat)
   
   .log(sprintf("Score par paire (%d paires)...", nrow(lr_pairs)), 3, 5)
-  score_mat <- vapply(seq_len(nrow(lr_pairs)), function(i) {
-    L <- lr_pairs$ligand[i]; R <- lr_pairs$receptor[i]
-    (own_mat[, L] * nbr_mat[, R] + own_mat[, R] * nbr_mat[, L]) / 2
-  }, numeric(n))
+  lig_idx <- match(lr_pairs$ligand, genes_needed)
+  rec_idx <- match(lr_pairs$receptor, genes_needed)
+  score_mat <- (own_mat[, lig_idx, drop = FALSE] * nbr_mat[, rec_idx, drop = FALSE] +
+                own_mat[, rec_idx, drop = FALSE] * nbr_mat[, lig_idx, drop = FALSE]) / 2
   colnames(score_mat) <- paste(lr_pairs$ligand, lr_pairs$receptor, sep = "-")
   mean_score <- colMeans(score_mat)
   
@@ -348,14 +348,18 @@ spatial_lr_score <- function(coords, expr_mat, lr_pairs, k_neighbors = 30,
   if (n_perm > 0) {
     .log(sprintf("Permutations (n=%d) pour la significativite...", n_perm), 4, 5)
     perm_means <- matrix(NA_real_, nrow = n_perm, ncol = ncol(score_mat))
+    hb_step <- max(1L, as.integer(floor(n_perm / 10L)))
     for (p in seq_len(n_perm)) {
       perm_idx <- sample(n)
       own_p <- own_mat[perm_idx, , drop = FALSE]
       nbr_p <- as.matrix(W %*% own_p)
-      perm_means[p, ] <- vapply(seq_len(nrow(lr_pairs)), function(i) {
-        L <- lr_pairs$ligand[i]; R <- lr_pairs$receptor[i]
-        mean((own_p[, L] * nbr_p[, R] + own_p[, R] * nbr_p[, L]) / 2)
-      }, numeric(1))
+      perm_means[p, ] <- colMeans(
+        (own_p[, lig_idx, drop = FALSE] * nbr_p[, rec_idx, drop = FALSE] +
+         own_p[, rec_idx, drop = FALSE] * nbr_p[, lig_idx, drop = FALSE]) / 2
+      )
+      if ((p %% hb_step) == 0L || p == n_perm) {
+        .log(sprintf("Permutations : %d/%d (%d%% — actif)", p, n_perm, as.integer(round(100 * p / n_perm))), 4, 5)
+      }
     }
     pm <- colMeans(perm_means); psd <- apply(perm_means, 2, stats::sd)
     psd[psd == 0 | !is.finite(psd)] <- NA_real_

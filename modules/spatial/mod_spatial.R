@@ -235,12 +235,13 @@ mod_spatial_ui <- function(id) {
         accordion_panel(uiOutput(ns("step_title_niche"), inline = TRUE),
                         icon = icon("diagram-project"),
                         value = "panel_niche",
-                        mod_spatial_niche_controls_ui(ns("niche"))),
-
-        accordion_panel(uiOutput(ns("step_title_lr"), inline = TRUE),
-                        icon = icon("dna"),
-                        value = "panel_lr",
-                        mod_spatial_lr_controls_ui(ns("lr"))),
+                        navset_pill(
+                          id = ns("niche_lr_controls_tabs"),
+                          nav_panel(i18n$t("Niches & stats"), value = "niche",
+                                    mod_spatial_niche_controls_ui(ns("niche"))),
+                          nav_panel(i18n$t("Ligand-Récepteur (CellChatDB)"), value = "lr",
+                                    mod_spatial_lr_controls_ui(ns("lr")))
+                        )),
 
         accordion_panel(uiOutput(ns("step_title_export"), inline = TRUE),
                         icon = icon("file-export"),
@@ -289,13 +290,15 @@ mod_spatial_ui <- function(id) {
                 value = "results_multi",
                 mod_spatial_multi_ui(ns("multi"))),
 
-      nav_panel(i18n$t("6. Niches spatiales — micro-environnements cellulaires"), icon = icon("diagram-project"),
+      nav_panel(i18n$t("6. Niches & Ligand-Récepteur"), icon = icon("diagram-project"),
                 value = "results_niche",
-                mod_spatial_niche_ui(ns("niche"))),
-
-      nav_panel(i18n$t("6b. Ligand-Récepteur (CellTalkDB-lite)"), icon = icon("dna"),
-                value = "results_lr",
-                mod_spatial_lr_ui(ns("lr"))),
+                navset_pill(
+                  id = ns("niche_lr_tabs"),
+                  nav_panel(i18n$t("Niches & stats"), value = "niche",
+                            mod_spatial_niche_ui(ns("niche"))),
+                  nav_panel(i18n$t("Ligand-Récepteur (CellChatDB)"), value = "lr",
+                            mod_spatial_lr_ui(ns("lr")))
+                )),
 
       nav_panel(i18n$t("7. Export & Rapport"), icon = icon("file-export"),
                 value = "results_export_report",
@@ -572,13 +575,13 @@ mod_spatial_server <- function(id, global_data) {
       panel_pipeline = "results_pipeline", panel_qc      = "results_qc",
       panel_cluster  = "results_cluster",  panel_deconv  = "results_deconv",
       panel_viz      = "results_viz",      panel_multi   = "results_multi",
-      panel_niche    = "results_niche",    panel_lr      = "results_lr",
+      panel_niche    = "results_niche",
       panel_export   = "results_export_report"
     )
     .step_tab <- c(
       panel_pipeline = "pipeline", panel_qc = "qc",       panel_cluster = "cluster",
       panel_deconv   = "deconv",   panel_viz = "viz",     panel_multi   = "multi",
-      panel_niche    = "niche",    panel_lr = "lr",       panel_export = "export_report"
+      panel_niche    = "niche",    panel_export = "export_report"
     )
     .step_labels <- c(
       panel_pipeline = "0. Pipeline auto",
@@ -587,8 +590,7 @@ mod_spatial_server <- function(id, global_data) {
       panel_deconv   = "3. Deconvolution",
       panel_viz      = "4. Visualisation",
       panel_multi    = "5. Multi-échantillons",
-      panel_niche    = "6. Niches spatiales — micro-environnements cellulaires",
-      panel_lr       = "6b. Ligand-Récepteur (CellTalkDB-lite)",
+      panel_niche    = "6. Niches & Ligand-Récepteur",
       panel_export   = "7. Export & Rapport"
     )
     .step_order <- names(.step_results)
@@ -637,9 +639,8 @@ mod_spatial_server <- function(id, global_data) {
     output$step_title_viz     <- renderUI({ .render_step_title("panel_viz") })
     output$step_title_multi   <- renderUI({ .render_step_title("panel_multi") })
     output$step_title_niche   <- renderUI({ .render_step_title("panel_niche") })
-    output$step_title_lr      <- renderUI({ .render_step_title("panel_lr") })
     output$step_title_export  <- renderUI({ .render_step_title("panel_export") })
-    for (.st_nm in paste0("step_title_", c("qc", "cluster", "deconv", "viz", "multi", "niche", "lr", "export"))) {
+    for (.st_nm in paste0("step_title_", c("qc", "cluster", "deconv", "viz", "multi", "niche", "export"))) {
       outputOptions(output, .st_nm, suspendWhenHidden = FALSE)
     }
 
@@ -721,6 +722,20 @@ mod_spatial_server <- function(id, global_data) {
       open_now <- isolate(input$steps)
       acc_sync <- !(identical(utils::tail(open_now %||% character(0), 1), panel))
       .activate_spatial_step(panel, sync_accordion = acc_sync, sync_results = FALSE)
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$niche_lr_controls_tabs, {
+      sub_tab <- input$niche_lr_controls_tabs
+      if (!is.null(sub_tab) && !identical(sub_tab, isolate(input$niche_lr_tabs))) {
+        try(nav_select(id = "niche_lr_tabs", selected = sub_tab, session = session), silent = TRUE)
+      }
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$niche_lr_tabs, {
+      sub_tab <- input$niche_lr_tabs
+      if (!is.null(sub_tab) && !identical(sub_tab, isolate(input$niche_lr_controls_tabs))) {
+        try(nav_select(id = "niche_lr_controls_tabs", selected = sub_tab, session = session), silent = TRUE)
+      }
     }, ignoreInit = TRUE)
 
     observeEvent(input$export_report_controls_tabs, {

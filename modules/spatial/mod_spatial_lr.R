@@ -363,18 +363,35 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
       df_plot <- merge(coords[, c("id", "x", "y"), drop = FALSE],
                        sp[, c("id", pair), drop = FALSE], by = "id")
       colnames(df_plot)[4] <- "lr_score"
+      df_plot$x <- suppressWarnings(as.numeric(df_plot$x))
+      df_plot$y <- suppressWarnings(as.numeric(df_plot$y))
+      df_plot$lr_score <- suppressWarnings(as.numeric(df_plot$lr_score))
+      df_plot <- df_plot[is.finite(df_plot$x) & is.finite(df_plot$y) & is.finite(df_plot$lr_score), , drop = FALSE]
+      if (nrow(df_plot) == 0L) {
+        return(ggplot2::ggplot() +
+                 ggplot2::annotate("text", x = 0.5, y = 0.5,
+                                   label = .tr("Aucun spot valide pour cette paire L-R."), color = "grey45") +
+                 ts_theme("void"))
+      }
+
+      ps <- shared_rv$lr_result$pair_scores
+      row_p <- if (!is.null(ps) && nrow(ps) > 0L) ps[ps$pair_name == pair, , drop = FALSE] else NULL
+      sub_txt <- if (!is.null(row_p) && nrow(row_p) >= 1L) {
+        sprintf("mean=%.3f | z=%.2f | p=%.3g (%s)",
+                row_p$mean_score[1L], row_p$z_score[1L], row_p$p_value[1L], row_p$signif[1L])
+      } else {
+        NULL
+      }
+
       p <- ggplot2::ggplot(df_plot, ggplot2::aes(x = x, y = y, color = lr_score)) +
-        ggplot2::geom_point(size = 1.8, alpha = 0.9) +
+        ggplot2::geom_point(size = 2.2, alpha = 0.9) +
         ggplot2::coord_fixed() +
         ts_theme("minimal", 12) +
         ggplot2::labs(title = paste0(.tr("Score spatial L-R"), " : ", pair),
+                      subtitle = sub_txt,
                       color = .tr("Score L-R"), x = "X", y = "Y")
-      if (exists("sc_continuous_colors", mode = "function")) {
-        cols <- sc_continuous_colors(
-          palette = shared_rv$color_palette %||% "default",
-          manual_grad = shared_rv$manual_grad
-        )
-        p <- p + ggplot2::scale_color_gradientn(colours = cols)
+      if (exists("spatial_continuous_scale", mode = "function")) {
+        p <- p + spatial_continuous_scale(shared_rv, aesthetic = "color")
       }
       p
     })

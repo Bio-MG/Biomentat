@@ -196,3 +196,5 @@ modules/session/mod_tour.R
 modules/session/mod_bio_ai.R
 modules/session/mod_cross_omics_hub.R
 modules/session/mod_study_cart.R
+modules/session/mod_palette_pip.R
+modules/session/mod_help_guide.R

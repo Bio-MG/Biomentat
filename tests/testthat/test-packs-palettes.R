@@ -168,8 +168,9 @@ test_that("boot + les trois sélecteurs référencés portent les palettes de pa
     expect_match(src, "packs_palette_choices(", fixed = TRUE,
                  info = paste(m, "— choix de packs absents du sélecteur"))
   }
-  expect_match(app_src, "spatial-viz-color_palette", fixed = TRUE,
-               info = "app.R PiP global palette must also sync spatial-viz-color_palette")
+  pip_src <- .src("modules/session/mod_palette_pip.R")
+  expect_match(paste(app_src, pip_src, sep = "\n"), "spatial-viz-color_palette", fixed = TRUE,
+               info = "app.R / mod_palette_pip.R PiP global palette must also sync spatial-viz-color_palette")
 })
 
 test_that("Curated scientific palettes (nejm, lancet, aaas, jama, jco, plasma, cividis) resolve across SC, Bulk, and Spatial", {
@@ -225,7 +226,13 @@ test_that("External palette importer parses Coolors/hex/JSON, resolves RColorBre
   expect_identical(parsed_manifest$id, "coolors_test")
   expect_identical(parsed_manifest$palettes$TealCoral, p_cool$Imported)
 
-  app_src <- paste(readLines(file.path(ts_project_root(), "app.R"), warn = FALSE), collapse = "\n")
+  app_src <- paste(
+    c(
+      readLines(file.path(ts_project_root(), "app.R"), warn = FALSE),
+      readLines(file.path(ts_project_root(), "modules/session/mod_palette_pip.R"), warn = FALSE)
+    ),
+    collapse = "\n"
+  )
   expect_match(app_src, "pip_import_palette_btn", fixed = TRUE)
   expect_match(app_src, "ts_catalogue_palette_choices", fixed = TRUE)
   expect_match(app_src, "spatial_shared_rv", fixed = TRUE)

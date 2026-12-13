@@ -331,6 +331,7 @@ build_sc_viz_plot <- function(obj, cfg, sc_palette = "default", manual_colors = 
       adjust        = as.numeric(cfg$nebulosa_adjust %||% 1),
       palette       = sc_palette,
       manual_colors = manual_colors,
+      manual_gradient = manual_gradient,
       pt_size       = pt_size,
       theme_fn      = theme_fn
     ))
@@ -1005,6 +1006,7 @@ sc_plot_annotated_heatmap <- function(obj, features = NULL, sort_by = NULL, anno
 #' @param adjust Numeric bandwidth adjustment (> 0, default 1).
 #' @param palette Palette identifier passed to continuous scale or Nebulosa.
 #' @param manual_colors Optional manual colors vector.
+#' @param manual_gradient Optional list(low, mid, high) for manual continuous palette.
 #' @param pt_size Numeric point size (default 1).
 #' @param theme_fn ggplot2 theme object (default `ts_theme()`).
 #' @return A `ggplot` or `patchwork` object.
@@ -1016,6 +1018,7 @@ sc_plot_nebulosa_density <- function(obj,
                                      adjust = 1,
                                      palette = "viridis",
                                      manual_colors = NULL,
+                                     manual_gradient = NULL,
                                      pt_size = 1,
                                      theme_fn = ts_theme()) {
   if (!requireNamespace("Nebulosa", quietly = TRUE)) {
@@ -1070,9 +1073,17 @@ sc_plot_nebulosa_density <- function(obj,
     )
   )
 
+  cont_scale <- if (exists("sc_continuous_scale", mode = "function")) {
+    sc_continuous_scale(palette = palette %||% "default", aesthetic = "color", gradient = manual_gradient)
+  } else {
+    NULL
+  }
+
   if (inherits(p, "patchwork")) {
+    if (!is.null(cont_scale)) p <- suppressWarnings(p & cont_scale)
     p <- suppressWarnings(p & theme_fn)
   } else {
+    if (!is.null(cont_scale)) p <- suppressWarnings(p + cont_scale)
     p <- suppressWarnings(p + theme_fn)
   }
   p

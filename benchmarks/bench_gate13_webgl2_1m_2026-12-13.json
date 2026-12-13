@@ -1,0 +1,18 @@
+{
+  "gate": "Gate #13",
+  "timestamp": "2026-12-13T17:49:56.151Z",
+  "n_points": 1000000,
+  "payload_bytes": 12000016,
+  "r_encode_base64_ms": 190,
+  "js_parse_upload_first_draw_ms": 95.3,
+  "rendered_cells": 1000000,
+  "webgl2_renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "pan_zoom_60frames_ms": 633.77,
+  "pan_zoom_fps": 94.67,
+  "min_frame_ms": 4.47,
+  "median_frame_ms": 10.2,
+  "p95_frame_ms": 10.9,
+  "raw_gpu_60draws_ms": 0.1,
+  "raw_gpu_fps": 600000,
+  "status": "PASS"
+}

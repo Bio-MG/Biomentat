@@ -932,7 +932,7 @@ ts_publication_repro_script <- function(feature_label, genes, palette_name = "de
   ts_now <- provenance$generated_at %||% format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
   paste(c(
     "# =============================================================================",
-    "# Biomentat v1.4 — Reproducible Cross-Omics Publication Script",
+    "# Biomentat v1.5 — Reproducible Cross-Omics Publication Script",
     paste0("# Generated: ", ts_now),
     paste0("# Feature / Signature: ", feature_label),
     paste0("# Active PiP Palette: ", palette_name),
@@ -1038,7 +1038,7 @@ ts_build_publication_bundle <- function(bundle_dir,
 
   now_iso <- format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z")
   prov <- utils::modifyList(list(
-    platform = "Biomentat v1.4",
+    platform = "Biomentat v1.5",
     generated_at = now_iso,
     feature_label = as.character(feature_label)[1L],
     genes = as.character(ts_scratchpad_normalize_genes(genes)),
@@ -1077,7 +1077,7 @@ ts_build_publication_bundle <- function(bundle_dir,
     'pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow-x:auto;font-size:0.82rem;}',
     '.pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:0.78rem;margin-right:6px;}',
     '</style></head><body>',
-    '<h1>Biomentat v1.4 — Cross-Omics Publication Bundle</h1>',
+    '<h1>Biomentat v1.5 — Cross-Omics Publication Bundle</h1>',
     '<div class="meta"><span class="pill">', esc(feature_label), '</span>',
     '<span class="pill">Palette: ', esc(palette_name), '</span>',
     '<span class="pill">Generated: ', esc(now_iso), '</span></div>',

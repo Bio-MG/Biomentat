@@ -369,6 +369,15 @@ test_that("H-04 sc_plot_nebulosa_density et build_sc_viz_plot nebulosa_kde fonct
   )
   expect_true(inherits(p2, "ggplot") || inherits(p2, "patchwork"))
 
+  p3 <- sc_plot_nebulosa_density(
+    pbmc,
+    features = c("MS4A1", "CD79A"),
+    reduction = "tsne",
+    palette = "manual",
+    manual_gradient = list(low = "#30123B", mid = "#62FC6B", high = "#7A0403")
+  )
+  expect_true(inherits(p3, "patchwork") || inherits(p3, "ggplot"))
+
   expect_error(sc_plot_nebulosa_density(pbmc, features = "NO_SUCH_GENE"), class = "sc_plotting_error")
   expect_error(sc_plot_nebulosa_density(list(), features = "MS4A1"), class = "sc_plotting_error")
 })

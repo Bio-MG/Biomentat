@@ -16788,6 +16788,26 @@
     {
       "fr": "Ligands",
       "en": "Ligands"
+    },
+    {
+      "fr": "6. Niches & Ligand-Récepteur",
+      "en": "6. Niches & Ligand-Receptor"
+    },
+    {
+      "fr": "Niches & stats",
+      "en": "Niches & Stats"
+    },
+    {
+      "fr": "Ligand-Récepteur (CellChatDB)",
+      "en": "Ligand-Receptor (CellChatDB)"
+    },
+    {
+      "fr": "Rapport Complet",
+      "en": "Complete Report"
+    },
+    {
+      "fr": "Aucun spot valide pour cette paire L-R.",
+      "en": "No valid spots for this L-R pair."
     }
   ]
 }

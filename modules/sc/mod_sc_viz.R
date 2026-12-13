@@ -48,17 +48,17 @@ mod_sc_viz_ui <- function(id) {
   tagList(
     shiny::singleton(tags$head(tags$script(src = "js/biomentat_webgl2_scatter.js"))),
 
-    div(class = "alert alert-light", style = "font-size:0.78em;border-left:3px solid #2C3E50;",
-        bsicons::bs_icon("diagram-3"), tags$strong(" Bloc 1 — Exploration Core"),
-        i18n$t(" : réductions, expression, profils, heatmaps, densité 2D, 3D.")),
-
     # Step 5 (UI reorg, Phase 1): grouped <optgroup> choices instead of a flat
     # list -- purely presentational (native <select> optgroup rendering),
     # input$viz_type keeps its EXACT contract (same values, same server-side
     # switches downstream) -- zero reactivity change.
-    selectInput(
-      ns("viz_type"), i18n$t("Style de Visualisation"),
-      choices = setNames(
+    div(
+      class = "p-2 mb-2 rounded",
+      style = "background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #0d6efd;",
+      selectInput(
+        ns("viz_type"),
+        tagList(bsicons::bs_icon("sliders"), " ", i18n$t("Style de Visualisation")),
+        choices = setNames(
         list(
           setNames(c("dim"), .tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
           setNames(c("feature", "dot"), c(.tr_plain("Feature Plot (Expression sur Réduction)"), .tr_plain("DotPlot"))),
@@ -77,6 +77,7 @@ mod_sc_viz_ui <- function(id) {
         ),
         c(.tr_plain("Réductions"), .tr_plain("Expression"), .tr_plain("Profils"), .tr_plain("Heatmap"), .tr_plain("Densité 2D"), .tr_plain("Visualisation 3D"))
       )
+    )
     ),
 
     # Conditional: DimPlot reduction picker
@@ -692,7 +693,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       cat_label <- .viz_category_label(input$viz_type)
       div(class = "text-muted", style = "font-size:0.75em;margin-bottom:4px;",
           bsicons::bs_icon("diagram-3"),
-          sprintf(" Bloc 1 — Exploration Core / %s", cat_label))
+          sprintf(" %s", cat_label))
     })
 
     # ── CCC_NAV_DRAWER clôture C6 (2026-11-12) : résumé d'état du tiroir ──────
