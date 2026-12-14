@@ -85,3 +85,24 @@ test_that("register_palette_pip_server initializes reactiveVals and syncs target
     }
   )
 })
+
+test_that("palette_pip_ui renders floating PiP card with expected IDs and JS hooks (Slice 4)", {
+  root <- ts_project_root()
+  env <- new.env(parent = globalenv())
+  for (dep in c("defaults.R", "palettes.R", "packs.R")) {
+    sys.source(file.path(root, "tools", "pkg_skeleton", "R", dep), envir = env)
+  }
+  sys.source(file.path(root, "modules", "session", "mod_palette_pip.R"), envir = env)
+  expect_true(exists("palette_pip_ui", envir = env, mode = "function"))
+
+  ui_tag <- env$palette_pip_ui(list(t = identity), identity)
+  expect_s3_class(ui_tag, "shiny.tag")
+  html <- as.character(ui_tag)
+  expect_match(html, 'id="global_palette_pip"', fixed = TRUE)
+  expect_match(html, 'id="global_palette_select"', fixed = TRUE)
+  expect_match(html, 'id="pip_chroma_wheel"', fixed = TRUE)
+  expect_match(html, "__tsPopoutPalette", fixed = TRUE)
+
+  app_src <- paste(readLines(file.path(root, "app.R"), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_match(app_src, "palette_pip_ui(i18n, .tr_plain)", fixed = TRUE)
+})

@@ -4,6 +4,575 @@
 #   - PiP Global Palette, hex/gradient/roles editor, pack import & plot params
 # ==============================================================================
 
+palette_pip_ui <- function(i18n, .tr_plain) {
+  div(
+    id = "global_palette_pip",
+    class = "card shadow-lg border-primary",
+    style = "display:none; position:fixed; bottom:18px; right:18px; width:355px; max-height:82vh; overflow:hidden; z-index:1045;",
+    div(
+      id = "global_palette_pip_header",
+      class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
+      style = "cursor:move; user-select:none; position:sticky; top:0; z-index:5;",
+      span(class = "small fw-bold", i18n$t("🎨 Palette de couleurs partagée")),
+      div(
+        class = "d-flex align-items-center gap-1",
+        tags$button(
+          type = "button",
+          id = "pip_minimize_btn",
+          class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
+          style = "font-size:0.95rem;line-height:1;",
+          title = "Réduire dans le dock",
+          onclick = "if(window.__tsDock){window.__tsDock.minimize('global_palette_pip','ts_dock_pill_palette');}",
+          "—"
+        ),
+        tags$button(
+          type = "button",
+          class = "btn-close btn-close-white btn-sm",
+          `aria-label` = "Close",
+          onclick = "document.getElementById('global_palette_pip').style.display='none'; var dp=document.getElementById('ts_dock_pill_palette'); if(dp){dp.classList.add('d-none');dp.classList.remove('d-inline-flex');}"
+        )
+      )
+    ),
+    div(
+      class = "card-body p-3",
+      style = "max-height:calc(82vh - 42px); overflow-y:auto;",
+      div(
+        class = "nav nav-pills nav-fill gap-1 mb-2 small",
+        role = "tablist",
+        tags$button(type = "button", class = "nav-link active py-1 px-2 pip-tab-btn", `data-target` = "pip_tab_palettes", i18n$t("🎨 Palettes")),
+        tags$button(type = "button", class = "nav-link py-1 px-2 pip-tab-btn", `data-target` = "pip_tab_import", i18n$t("📥 Importer")),
+        tags$button(type = "button", class = "nav-link py-1 px-2 pip-tab-btn", `data-target` = "pip_tab_plots", i18n$t("⚙️ Plots"))
+      ),
+      div(
+        id = "pip_tab_palettes",
+        class = "pip-tab-pane",
+        p(class = "small text-muted mb-2",
+          i18n$t("Applique une palette cohérente aux graphiques Single-Cell (Visualisation, Gene Correlation, Annotation, Trajectoire, Pathways) et Bulk/Spatial.")),
+        selectInput("global_palette_select", i18n$t("Palette active"),
+                    choices = ts_palette_choices(.tr_plain, include_manual = TRUE),
+                    selected = "default", width = "100%"),
+        uiOutput("global_palette_swatches"),
+        div(
+          id = "pip_cvd_bar",
+          class = "mt-2",
+          div(
+            class = "btn-group btn-group-sm w-100",
+            role = "group",
+            tags$button(type = "button", class = "btn btn-outline-secondary active py-0 px-1 pip-cvd-btn", `data-cvd` = "normal", style = "font-size:0.7rem;", "Normal"),
+            tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "deutan", style = "font-size:0.7rem;", "Deutan"),
+            tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "protan", style = "font-size:0.7rem;", "Protan"),
+            tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "tritan", style = "font-size:0.7rem;", "Tritan"),
+            tags$button(type = "button", class = "btn btn-outline-secondary py-0 px-1 pip-cvd-btn", `data-cvd` = "gray",   style = "font-size:0.7rem;", "Gray")
+          ),
+          div(id = "pip_cvd_warn", class = "text-warning mt-1", style = "font-size:0.72rem;display:none;")
+        ),
+        div(
+          class = "d-flex gap-1 mt-2",
+          actionButton("pip_reverse_btn", i18n$t("⇄ Inverser"), class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
+          actionButton("pip_shuffle_btn", i18n$t("🔀 Mélanger"), class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.75rem;"),
+          tags$button(
+            type = "button",
+            id = "pip_copy_r_btn",
+            class = "btn btn-outline-secondary btn-sm flex-fill py-0",
+            style = "font-size:0.75rem;",
+            onclick = "if(window.__tsCopyPaletteR){window.__tsCopyPaletteR(this);}",
+            i18n$t("📋 Copier R")
+          )
+        ),
+        div(
+          id = "pip_custom_editor_box",
+          class = "border rounded p-2 mt-2 bg-body-tertiary",
+          div(
+            class = "d-flex justify-content-between align-items-center mb-1",
+            span(class = "small fw-bold", i18n$t("Couleurs personnalisées (hex)")),
+            div(
+              class = "btn-group btn-group-sm",
+              actionButton("pip_add_color", "+", class = "btn btn-outline-secondary btn-xs"),
+              actionButton("pip_rem_color", "-", class = "btn btn-outline-secondary btn-xs")
+            )
+          ),
+          div(
+            class = "text-center mb-2",
+            tags$canvas(
+              id = "pip_chroma_wheel",
+              width = "140",
+              height = "140",
+              style = "border-radius:50%;cursor:crosshair;border:1px solid rgba(0,0,0,0.15);"
+            ),
+            div(class = "text-muted", style = "font-size:0.7rem;",
+                i18n$t("Cliquez sur la roue pour ajouter une couleur"))
+          ),
+          uiOutput("pip_manual_hex_ui"),
+          div(
+            class = "mt-2 pt-2 border-top",
+            span(class = "small fw-semibold d-block mb-1", i18n$t("Gradient continu (Bas → Milieu → Haut)")),
+            uiOutput("pip_manual_grad_ui")
+          ),
+          div(
+            class = "mt-2 pt-2 border-top",
+            span(class = "small fw-semibold d-block mb-1", i18n$t("Couleurs sémantiques (+ / - / NS)")),
+            uiOutput("pip_manual_roles_ui")
+          ),
+          div(
+            class = "d-flex gap-1 mt-2 pt-2 border-top align-items-center",
+            div(class = "flex-fill",
+                textInput("pip_save_pal_name", NULL,
+                          placeholder = .tr_plain("Nom de la palette..."), width = "100%")),
+            actionButton("pip_save_pal_btn", "💾",
+                         title = i18n$t("Sauvegarder cette palette"),
+                         class = "btn btn-outline-primary btn-sm",
+                         style = "height:31px;margin-bottom:15px;")
+          )
+        ),
+        actionButton("apply_global_palette", i18n$t("Appliquer"), class = "btn-primary btn-sm w-100 mt-2")
+      ),
+      div(
+        id = "pip_tab_import",
+        class = "pip-tab-pane",
+        style = "display:none;",
+        radioButtons(
+          "pip_import_mode", NULL,
+          choices = stats::setNames(
+            c("hex", "catalogue", "file", "image"),
+            c(.tr_plain("Hex / R / Coolors / GitHub URL"),
+              .tr_plain("Catalogue (RColorBrewer / HCL / paletteer)"),
+              .tr_plain("Fichier (.json / .txt / .csv)"),
+              .tr_plain("Image / Capture (Ctrl+V)"))
+          ),
+          selected = "hex"
+        ),
+        conditionalPanel(
+          condition = "input.pip_import_mode == 'hex'",
+          textAreaInput("pip_hex_input", NULL, rows = 3, width = "100%",
+                        placeholder = '## [1] "#cd3122" "#f4c623" ... or https://coolors.co/... or https://github.com/...')
+        ),
+        conditionalPanel(
+          condition = "input.pip_import_mode == 'catalogue'",
+          selectInput("pip_catalogue_choice", NULL,
+                      choices = ts_catalogue_palette_choices(.tr_plain),
+                      width = "100%")
+        ),
+        conditionalPanel(
+          condition = "input.pip_import_mode == 'file'",
+          fileInput("pip_import_file", NULL, accept = c(".json", ".txt", ".csv", ".R"), width = "100%")
+        ),
+        conditionalPanel(
+          condition = "input.pip_import_mode == 'image'",
+          div(
+            id = "pip_img_dropzone",
+            tabindex = "0",
+            class = "border border-dashed rounded p-2 text-center bg-body-tertiary mb-2",
+            style = "cursor:pointer; font-size:0.78rem;",
+            i18n$t("Collez une capture (Ctrl+V) ou choisissez une image"),
+            tags$input(id = "pip_img_file", type = "file", accept = "image/*", class = "form-control form-control-sm mt-1")
+          ),
+          div(
+            class = "d-flex align-items-center gap-2 mb-2 small",
+            span("K :"),
+            tags$input(id = "pip_img_k", type = "range", min = "4", max = "12", value = "7", class = "form-range flex-fill"),
+            span(id = "pip_img_k_val", "7")
+          ),
+          div(id = "pip_img_preview_swatches", class = "d-flex flex-wrap gap-1 mb-2")
+        ),
+        textInput("pip_import_name", NULL, width = "100%",
+                  placeholder = .tr_plain("Nom de la palette (optionnel)")),
+        actionButton("pip_import_palette_btn", i18n$t("Importer & Appliquer"),
+                     class = "btn-primary btn-sm w-100")
+      ),
+      div(
+        id = "pip_tab_plots",
+        class = "pip-tab-pane",
+        style = "display:none;",
+        div(
+          class = "d-flex gap-1 mb-2",
+          tags$button(type = "button", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.72rem;",
+                      onclick = "if(window.__tsPlotPreset){window.__tsPlotPreset('bw',9,'right');}", "Nature 9pt"),
+          tags$button(type = "button", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.72rem;",
+                      onclick = "if(window.__tsPlotPreset){window.__tsPlotPreset('classic',11,'right');}", "Cell 11pt"),
+          tags$button(type = "button", class = "btn btn-outline-secondary btn-sm flex-fill py-0", style = "font-size:0.72rem;",
+                      onclick = "if(window.__tsPlotPreset){window.__tsPlotPreset('minimal',16,'bottom');}", "Slide 16pt")
+        ),
+        selectInput("global_plot_theme", i18n$t("Thème ggplot"),
+                    choices = c("minimal", "classic", "bw", "light", "void"),
+                    selected = "minimal", width = "100%"),
+        sliderInput("global_plot_base_size", i18n$t("Taille police"),
+                    min = 9, max = 18, value = 12, step = 1, width = "100%"),
+        selectInput("global_plot_legend_pos", i18n$t("Position légende"),
+                    choices = c("right", "bottom", "top", "none"),
+                    selected = "right", width = "100%"),
+        actionButton("apply_global_plot_params", i18n$t("Appliquer aux graphiques"),
+                     class = "btn-primary btn-sm w-100 mt-1")
+      ),
+      tags$script(HTML("
+        (function(){
+          var pip = document.getElementById('global_palette_pip');
+          if (!pip) return;
+          pip.querySelectorAll('.pip-tab-btn').forEach(function(btn){
+            btn.addEventListener('click', function(){
+              pip.querySelectorAll('.pip-tab-btn').forEach(function(b){ b.classList.remove('active'); });
+              pip.querySelectorAll('.pip-tab-pane').forEach(function(p){ p.style.display = 'none'; });
+              btn.classList.add('active');
+              var tgt = document.getElementById(btn.getAttribute('data-target'));
+              if (tgt) tgt.style.display = 'block';
+            });
+          });
+          window.__tsPopoutPalette = async function() {
+            if (!('documentPictureInPicture' in window)) {
+              alert('Document Picture-in-Picture requires Chrome/Edge 116+.');
+              return;
+            }
+            try {
+              var pipWin = await window.documentPictureInPicture.requestWindow({ width: 380, height: 560 });
+              document.querySelectorAll('link[rel=\"stylesheet\"], style').forEach(function(node){
+                pipWin.document.head.appendChild(node.cloneNode(true));
+              });
+              var parentNode = pip.parentNode;
+              pip.style.position = 'static';
+              pip.style.width = '100%';
+              pip.style.maxHeight = 'none';
+              pip.style.display = 'block';
+              pipWin.document.body.style.margin = '0';
+              pipWin.document.body.appendChild(pip);
+              pipWin.addEventListener('pagehide', function(){
+                pip.style.position = 'fixed';
+                pip.style.bottom = '18px';
+                pip.style.right = '18px';
+                pip.style.width = '355px';
+                pip.style.maxHeight = '82vh';
+                if (parentNode) parentNode.appendChild(pip);
+              });
+            } catch(e) { console.warn('PiP popout failed:', e); }
+          };
+          window.__tsDock = {
+            minimize: function(panelId, pillId) {
+              var p = document.getElementById(panelId), dp = document.getElementById(pillId);
+              if (p) p.style.display = 'none';
+              if (dp) { dp.classList.remove('d-none'); dp.classList.add('d-inline-flex'); }
+              try { localStorage.setItem('ts_dock_' + panelId, 'docked'); } catch(e){}
+              if (window.__tsSyncDockDots) window.__tsSyncDockDots();
+            },
+            restore: function(panelId, pillId) {
+              var p = document.getElementById(panelId), dp = document.getElementById(pillId);
+              if (p) {
+                p.style.display = 'block';
+                var bd = p.querySelector('.card-body');
+                if (bd) bd.style.display = 'block';
+              }
+              if (dp) { dp.classList.add('d-none'); dp.classList.remove('d-inline-flex'); }
+              try { localStorage.setItem('ts_dock_' + panelId, 'open'); } catch(e){}
+            },
+            toggleShade: function(panelId) {
+              var p = document.getElementById(panelId);
+              if (!p) return;
+              var bd = p.querySelector('.card-body');
+              var btn = p.querySelector('.ts-shade-btn') || p.querySelector('#pip_shade_btn');
+              if (!bd) return;
+              var hidden = (bd.style.display === 'none');
+              bd.style.display = hidden ? 'block' : 'none';
+              if (btn) btn.textContent = hidden ? '▾' : '▸';
+            }
+          };
+          window.__tsSyncDockDots = function() {
+            var dots = document.getElementById('ts_dock_dots_palette');
+            var sw = document.getElementById('global_palette_swatches');
+            if (!dots || !sw) return;
+            var spans = sw.querySelectorAll('span');
+            dots.innerHTML = '';
+            for (var i = 0; i < Math.min(5, spans.length); i++) {
+              var c = spans[i].getAttribute('data-orig-bg') || spans[i].style.backgroundColor;
+              var d = document.createElement('span');
+              d.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;border:1px solid rgba(255,255,255,0.65);background:' + c + ';';
+              dots.appendChild(d);
+            }
+          };
+          var _cvdMats = {
+            normal: [1,0,0, 0,1,0, 0,0,1],
+            deutan: [0.625,0.375,0, 0.70,0.30,0, 0,0.30,0.70],
+            protan: [0.567,0.433,0, 0.558,0.442,0, 0,0.242,0.758],
+            tritan: [0.95,0.05,0, 0,0.433,0.567, 0,0.475,0.525],
+            gray:   [0.299,0.587,0.114, 0.299,0.587,0.114, 0.299,0.587,0.114]
+          };
+          function _parseRgb(s) {
+            if (!s) return [128,128,128];
+            if (s.charAt(0) === '#') {
+              return [parseInt(s.slice(1,3),16), parseInt(s.slice(3,5),16), parseInt(s.slice(5,7),16)];
+            }
+            var m = s.match(/\\d+/g);
+            return m ? [parseInt(m[0],10), parseInt(m[1],10), parseInt(m[2],10)] : [128,128,128];
+          }
+          window.__tsApplyCvd = function(mode) {
+            var sw = document.getElementById('global_palette_swatches');
+            var warn = document.getElementById('pip_cvd_warn');
+            if (!sw) return;
+            var m = _cvdMats[mode] || _cvdMats.normal;
+            var spans = sw.querySelectorAll('span');
+            var rgbs = [];
+            spans.forEach(function(sp){
+              var orig = sp.getAttribute('data-orig-bg');
+              if (!orig) { orig = sp.style.backgroundColor || sp.getAttribute('title') || '#888888'; sp.setAttribute('data-orig-bg', orig); }
+              var c = _parseRgb(orig);
+              var r = Math.min(255, Math.max(0, Math.round(m[0]*c[0] + m[1]*c[1] + m[2]*c[2])));
+              var g = Math.min(255, Math.max(0, Math.round(m[3]*c[0] + m[4]*c[1] + m[5]*c[2])));
+              var b = Math.min(255, Math.max(0, Math.round(m[6]*c[0] + m[7]*c[1] + m[8]*c[2])));
+              sp.style.backgroundColor = 'rgb(' + r + ',' + g + ',' + b + ')';
+              rgbs.push([r,g,b]);
+            });
+            if (warn) {
+              var minD = 999;
+              for (var i = 0; i < rgbs.length; i++) {
+                for (var j = i + 1; j < rgbs.length; j++) {
+                  var dr = rgbs[i][0]-rgbs[j][0], dg = rgbs[i][1]-rgbs[j][1], db = rgbs[i][2]-rgbs[j][2];
+                  var dist = Math.sqrt(dr*dr + dg*dg + db*db);
+                  if (dist < minD) minD = dist;
+                }
+              }
+              if (mode !== 'normal' && rgbs.length >= 2 && minD < 32) {
+                warn.textContent = '⚠ Contraste faible sous ' + mode + ' (Δ=' + Math.round(minD) + ')';
+                warn.style.display = 'block';
+              } else {
+                warn.style.display = 'none';
+              }
+            }
+          };
+          pip.querySelectorAll('.pip-cvd-btn').forEach(function(btn){
+            btn.addEventListener('click', function(){
+              pip.querySelectorAll('.pip-cvd-btn').forEach(function(b){ b.classList.remove('active'); });
+              btn.classList.add('active');
+              window.__tsApplyCvd(btn.getAttribute('data-cvd'));
+            });
+          });
+          window.__tsCopyPaletteR = function(btn) {
+            var sw = document.getElementById('global_palette_swatches');
+            if (!sw) return;
+            var cols = Array.from(sw.querySelectorAll('span')).map(function(s){
+              return '\"' + (s.getAttribute('title') || '#888888') + '\"';
+            });
+            var txt = 'c(' + cols.join(', ') + ')';
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(txt).catch(function(){});
+            }
+            var old = btn.textContent;
+            btn.textContent = '✓ Copié !';
+            setTimeout(function(){ btn.textContent = old; }, 1400);
+          };
+          window.__tsPlotPreset = function(th, sz, leg) {
+            if (window.Shiny && Shiny.setInputValue) {
+              Shiny.setInputValue('global_plot_theme', th);
+              Shiny.setInputValue('global_plot_base_size', sz);
+              Shiny.setInputValue('global_plot_legend_pos', leg);
+            }
+            var thEl = document.getElementById('global_plot_theme'); if (thEl) thEl.value = th;
+            var lgEl = document.getElementById('global_plot_legend_pos'); if (lgEl) lgEl.value = leg;
+            setTimeout(function(){
+              var applyBtn = document.getElementById('apply_global_plot_params');
+              if (applyBtn) applyBtn.click();
+            }, 80);
+          };
+          function _extractKMeans(imgEl, k) {
+            var cvs = document.createElement('canvas');
+            var w = 72, h = Math.max(1, Math.round(72 * (imgEl.height / Math.max(1, imgEl.width))));
+            cvs.width = w; cvs.height = h;
+            var ctx = cvs.getContext('2d');
+            ctx.drawImage(imgEl, 0, 0, w, h);
+            var data = ctx.getImageData(0, 0, w, h).data;
+            var pts = [];
+            for (var i = 0; i < data.length; i += 4) {
+              if (data[i+3] < 128) continue;
+              var r = data[i], g = data[i+1], b = data[i+2];
+              if ((r > 242 && g > 242 && b > 242) || (r < 14 && g < 14 && b < 14)) continue;
+              pts.push([r, g, b]);
+            }
+            if (!pts.length) return [];
+            var cents = [], step = Math.max(1, Math.floor(pts.length / k));
+            for (var c = 0; c < k; c++) cents.push(pts[(c * step) % pts.length].slice());
+            for (var it = 0; it < 8; it++) {
+              var sums = cents.map(function(){ return [0,0,0,0]; });
+              for (var p = 0; p < pts.length; p++) {
+                var best = 0, bd = 1e9;
+                for (var c = 0; c < cents.length; c++) {
+                  var dr = pts[p][0]-cents[c][0], dg = pts[p][1]-cents[c][1], db = pts[p][2]-cents[c][2];
+                  var d = dr*dr + dg*dg + db*db;
+                  if (d < bd) { bd = d; best = c; }
+                }
+                sums[best][0] += pts[p][0]; sums[best][1] += pts[p][1]; sums[best][2] += pts[p][2]; sums[best][3]++;
+              }
+              for (var c = 0; c < cents.length; c++) {
+                if (sums[c][3] > 0) cents[c] = [sums[c][0]/sums[c][3], sums[c][1]/sums[c][3], sums[c][2]/sums[c][3]];
+              }
+            }
+            return cents.map(function(c){
+              return '#' + c.map(function(v){ return ('0' + Math.round(v).toString(16)).slice(-2); }).join('');
+            });
+          }
+          var _lastImg = null;
+          function _runImgExtract() {
+            if (!_lastImg) return;
+            var kEl = document.getElementById('pip_img_k');
+            var k = kEl ? parseInt(kEl.value, 10) : 7;
+            var hexes = _extractKMeans(_lastImg, k);
+            var pv = document.getElementById('pip_img_preview_swatches');
+            if (pv) {
+              pv.innerHTML = hexes.map(function(h){
+                return '<span title=\"'+h+'\" style=\"display:inline-block;width:20px;height:20px;border-radius:4px;border:1px solid rgba(0,0,0,0.2);background:'+h+';\"></span>';
+              }).join('');
+            }
+            if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue('pip_extracted_hex', hexes.join(','));
+          }
+          var imgFile = document.getElementById('pip_img_file');
+          var imgK = document.getElementById('pip_img_k');
+          var dropz = document.getElementById('pip_img_dropzone');
+          if (imgK) imgK.addEventListener('input', function(){
+            var kv = document.getElementById('pip_img_k_val'); if (kv) kv.textContent = imgK.value;
+            _runImgExtract();
+          });
+          function _loadImgFile(f) {
+            if (!f) return;
+            var rd = new FileReader();
+            rd.onload = function(ev){
+              var im = new Image();
+              im.onload = function(){ _lastImg = im; _runImgExtract(); };
+              im.src = ev.target.result;
+            };
+            rd.readAsDataURL(f);
+          }
+          if (imgFile) imgFile.addEventListener('change', function(e){ _loadImgFile(e.target.files[0]); });
+          if (dropz) dropz.addEventListener('paste', function(e){
+            var items = (e.clipboardData || {}).items || [];
+            for (var i = 0; i < items.length; i++) {
+              if (items[i].type && items[i].type.indexOf('image') === 0) {
+                _loadImgFile(items[i].getAsFile()); break;
+              }
+            }
+          });
+          var swObs = new MutationObserver(function(){
+            var activeCvd = pip.querySelector('.pip-cvd-btn.active');
+            if (activeCvd) window.__tsApplyCvd(activeCvd.getAttribute('data-cvd'));
+            if (window.__tsSyncDockDots) window.__tsSyncDockDots();
+          });
+          var swEl = document.getElementById('global_palette_swatches');
+          if (swEl) swObs.observe(swEl, { childList: true, subtree: true });
+        })();
+      "))
+    ),
+    tags$script(HTML("
+      (function(){
+        var el = document.getElementById('global_palette_pip');
+        var hdr = document.getElementById('global_palette_pip_header');
+        if (!el || !hdr) return;
+        var dx = 0, dy = 0, sx = 0, sy = 0;
+        hdr.onmousedown = function(e) {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          sx = e.clientX; sy = e.clientY;
+          document.onmouseup = function() { document.onmouseup = null; document.onmousemove = null; };
+          document.onmousemove = function(ev) {
+            dx = sx - ev.clientX; dy = sy - ev.clientY;
+            sx = ev.clientX; sy = ev.clientY;
+            el.style.right = 'auto'; el.style.bottom = 'auto';
+            el.style.top = Math.max(8, el.offsetTop - dy) + 'px';
+            el.style.left = Math.max(8, el.offsetLeft - dx) + 'px';
+          };
+        };
+        var cvs = document.getElementById('pip_chroma_wheel');
+        if (cvs && cvs.getContext) {
+          var ctx = cvs.getContext('2d');
+          var r = cvs.width / 2;
+          var cx = r, cy = r;
+          var img = ctx.createImageData(cvs.width, cvs.height);
+          for (var y = 0; y < cvs.height; y++) {
+            for (var x = 0; x < cvs.width; x++) {
+              var dx0 = x - cx, dy0 = y - cy;
+              var dist = Math.sqrt(dx0*dx0 + dy0*dy0);
+              var idx = (y * cvs.width + x) * 4;
+              if (dist <= r) {
+                var hue = (Math.atan2(dy0, dx0) * 180 / Math.PI + 360) % 360;
+                var sat = dist / r;
+                var c = sat, h6 = hue / 60, xval = c * (1 - Math.abs(h6 % 2 - 1));
+                var r1=0, g1=0, b1=0;
+                if (h6 < 1) { r1=c; g1=xval; }
+                else if (h6 < 2) { r1=xval; g1=c; }
+                else if (h6 < 3) { g1=c; b1=xval; }
+                else if (h6 < 4) { g1=xval; b1=c; }
+                else if (h6 < 5) { r1=xval; b1=c; }
+                else { r1=c; b1=xval; }
+                var m = 1 - c;
+                img.data[idx] = Math.round((r1+m)*255);
+                img.data[idx+1] = Math.round((g1+m)*255);
+                img.data[idx+2] = Math.round((b1+m)*255);
+                img.data[idx+3] = 255;
+              }
+            }
+          }
+          ctx.putImageData(img, 0, 0);
+          cvs.addEventListener('click', function(ev) {
+            var rect = cvs.getBoundingClientRect();
+            var px = Math.floor(ev.clientX - rect.left);
+            var py = Math.floor(ev.clientY - rect.top);
+            var d = ctx.getImageData(px, py, 1, 1).data;
+            if (d[3] === 0) return;
+            var hex = '#' + [d[0], d[1], d[2]].map(function(v){
+              var s = v.toString(16).toUpperCase();
+              return s.length < 2 ? '0' + s : s;
+            }).join('');
+            if (window.Shiny) Shiny.setInputValue('pip_wheel_hex', hex, {priority: 'event'});
+          });
+        }
+        if (window.Shiny && !window.__tsPipSyncReg) {
+          window.__tsPipSyncReg = true;
+          Shiny.addCustomMessageHandler('ts_pip_sync_inputs', function(msg) {
+            if (!msg || !window.Shiny) return;
+            var normHex = function(h) {
+              if (!h || typeof h !== 'string') return h;
+              return /^#[0-9A-Fa-f]{8}$/.test(h) ? h.slice(0, 7).toUpperCase() : h.toUpperCase();
+            };
+            if (Array.isArray(msg.hex)) {
+              msg.hex.forEach(function(hx, idx) {
+                var nh = normHex(hx);
+                var hid = 'pip_hex_' + (idx + 1);
+                var p = document.getElementById(hid + '_picker');
+                var t = document.getElementById(hid);
+                if (p) p.value = nh;
+                if (t) t.value = nh;
+                Shiny.setInputValue(hid, nh, {priority: 'event'});
+              });
+            }
+            if (msg.grad) {
+              ['low', 'mid', 'high'].forEach(function(k) {
+                if (msg.grad[k]) {
+                  var nh = normHex(msg.grad[k]);
+                  var gid = 'pip_grad_' + k;
+                  var p = document.getElementById(gid + '_picker');
+                  var t = document.getElementById(gid + '_txt');
+                  if (p) p.value = nh;
+                  if (t) t.value = nh;
+                  Shiny.setInputValue(gid, nh, {priority: 'event'});
+                  var scId = 'sc-viz-sc_grad_' + k;
+                  var el = document.getElementById(scId);
+                  if (el) el.value = nh;
+                  Shiny.setInputValue(scId, nh, {priority: 'event'});
+                }
+              });
+            }
+            if (msg.roles) {
+              ['up', 'down', 'ns'].forEach(function(k) {
+                if (msg.roles[k]) {
+                  var nh = normHex(msg.roles[k]);
+                  var rid = 'pip_role_' + k;
+                  var p = document.getElementById(rid + '_picker');
+                  var t = document.getElementById(rid + '_txt');
+                  if (p) p.value = nh;
+                  if (t) t.value = nh;
+                  Shiny.setInputValue(rid, nh, {priority: 'event'});
+                }
+              });
+            }
+          });
+        }
+      })();
+    "))
+  )
+}
+
 register_palette_pip_server <- function(input, output, session, global_data,
                                         .tr, .tr_plain = .tr) {
   pip_manual_colors_rv <- reactiveVal(c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00"))

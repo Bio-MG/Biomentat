@@ -4,6 +4,128 @@
 #   - BH-28 / P2.1 : Cross-Omics Study Cart observers & badge sync
 # ==============================================================================
 
+study_cart_pip_ui <- function(i18n, .tr_plain) {
+  div(
+    id = "global_scratchpad_pip",
+    class = "card shadow-lg border-info",
+    style = "display:none; position:fixed; bottom:18px; right:18px; width:345px; max-height:78vh; overflow-y:auto; z-index:1045;",
+    div(
+      id = "global_scratchpad_pip_header",
+      class = "card-header bg-info text-white d-flex justify-content-between align-items-center py-2 px-3",
+      style = "cursor:move; user-select:none;",
+      span(class = "small fw-bold", i18n$t("🧬 Panier d'étude Cross-Omics")),
+      div(
+        class = "d-flex align-items-center gap-1",
+        tags$button(
+          type = "button",
+          id = "scratchpad_shade_btn",
+          class = "btn btn-link text-white p-0 px-1 text-decoration-none ts-shade-btn",
+          style = "font-size:0.85rem;line-height:1;",
+          title = "Replier / Déplier (Window-shade)",
+          onclick = "if(window.__tsDock){window.__tsDock.toggleShade('global_scratchpad_pip');}",
+          "▾"
+        ),
+        tags$button(
+          type = "button",
+          id = "scratchpad_minimize_btn",
+          class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
+          style = "font-size:0.95rem;line-height:1;",
+          title = "Réduire dans le dock",
+          onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
+          "—"
+        ),
+        tags$button(
+          type = "button",
+          class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
+          style = "font-size:1.1rem;line-height:1;",
+          `aria-label` = "Close",
+          onclick = "if(window.__tsDock){window.__tsDock.minimize('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
+          "×"
+        )
+      )
+    ),
+    div(
+      class = "card-body p-3",
+      p(class = "small text-muted mb-2",
+        i18n$t("Panier transversal partagé entre Bulk DE, Single-Cell et Spatial.")),
+      uiOutput("scratchpad_status_ui"),
+      div(
+        class = "mt-2",
+        textAreaInput(
+          "scratchpad_paste_input",
+          NULL,
+          rows = 2,
+          width = "100%",
+          placeholder = .tr_plain("Coller gènes (ex: TP53, CD4, PTPRC ou c(...))")
+        )
+      ),
+      div(
+        class = "d-flex gap-1 mt-1",
+        actionButton("scratchpad_add_btn", i18n$t("➕ Ajouter"), class = "btn-info btn-sm flex-fill fw-semibold"),
+        tags$button(
+          type = "button",
+          id = "scratchpad_copy_r_btn",
+          class = "btn btn-outline-secondary btn-sm flex-fill",
+          onclick = "if(window.__tsCopyScratchpadR){window.__tsCopyScratchpadR(this);}",
+          "📋 Copier R"
+        ),
+        actionButton("scratchpad_clear_btn", i18n$t("🗑️ Vider"), class = "btn-outline-danger btn-sm")
+      ),
+      div(
+        class = "d-flex flex-wrap gap-1 mt-2 pt-2 border-top",
+        actionButton("cart_pin_sc_cluster", i18n$t("+ Clusters SC"), class = "btn-outline-info btn-xs flex-fill", style = "font-size:0.72rem;"),
+        actionButton("cart_pin_spatial_roi", i18n$t("+ ROIs Spatial"), class = "btn-outline-success btn-xs flex-fill", style = "font-size:0.72rem;"),
+        actionButton("cart_pin_bulk_sig", i18n$t("+ Signature DE"), class = "btn-outline-warning btn-xs flex-fill", style = "font-size:0.72rem;")
+      )
+    ),
+    tags$script(HTML("
+      (function(){
+        var el = document.getElementById('global_scratchpad_pip');
+        var hdr = document.getElementById('global_scratchpad_pip_header');
+        if (!el || !hdr) return;
+        hdr.addEventListener('dblclick', function(e){
+          if (!e.target.closest('button') && window.__tsDock) window.__tsDock.toggleShade('global_scratchpad_pip');
+        });
+        var dx = 0, dy = 0, sx = 0, sy = 0;
+        hdr.onmousedown = function(e) {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          sx = e.clientX; sy = e.clientY;
+          document.onmouseup = function() { document.onmouseup = null; document.onmousemove = null; };
+          document.onmousemove = function(ev) {
+            dx = sx - ev.clientX; dy = sy - ev.clientY;
+            sx = ev.clientX; sy = ev.clientY;
+            el.style.right = 'auto'; el.style.bottom = 'auto';
+            el.style.top = Math.max(8, el.offsetTop - dy) + 'px';
+            el.style.left = Math.max(8, el.offsetLeft - dx) + 'px';
+          };
+        };
+        window.__tsCopyScratchpadR = function(btn) {
+          var box = document.getElementById('scratchpad_status_ui');
+          var rTxt = box ? (box.querySelector('[data-r-vec]') || {}).getAttribute('data-r-vec') : null;
+          var txt = rTxt || 'character(0)';
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).catch(function(){});
+          }
+          var old = btn.textContent;
+          btn.textContent = '✓ Copié !';
+          setTimeout(function(){ btn.textContent = old; }, 1400);
+        };
+        if (window.Shiny && Shiny.addCustomMessageHandler) {
+          Shiny.addCustomMessageHandler('ts_scratchpad_badge', function(msg) {
+            var txt = (msg && typeof msg.count !== 'undefined') ? String(msg.count) : '0';
+            var b = document.getElementById('ts_dock_count_scratchpad');
+            if (b) b.textContent = txt;
+            document.querySelectorAll('.ts-study-cart-badge').forEach(function(el) {
+              el.textContent = txt;
+            });
+          });
+        }
+      })();
+    "))
+  )
+}
+
 ts_resolve_bulk_de_df <- function(global_data) {
   de <- global_data$bulk_de_results %||%
     (if (is.list(global_data$bulk_obj)) global_data$bulk_obj$de_results %||% global_data$bulk_obj$de_table else NULL)

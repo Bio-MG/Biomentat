@@ -4,7 +4,7 @@
 
 test_that("app.R persists and restores bulk_results and extended SC shared fields without S4 DESeqDataSet", {
   root <- if (file.exists("app.R")) "." else "../.."
-  src <- paste(readLines(file.path(root, "app.R"), warn = FALSE), collapse = "\n")
+  src <- paste(readLines(file.path(root, "modules", "session", "mod_session_io.R"), warn = FALSE), collapse = "\n")
 
   expect_match(src, "bulk_results = bulk_results_snap", fixed = TRUE)
   expect_match(src, "bulk_restore = bulk_res", fixed = TRUE)

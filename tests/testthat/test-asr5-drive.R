@@ -777,7 +777,10 @@ test_that("T5 panel: the activity event carries checkpoint, the whitelisted view
   # (c) app.R rend le champ sur la ligne d'activité (ligne secondaire, style
   #     existant) — pin lexical, ancre unique, fenêtre ±30 lignes (motif T8
   #     test-asr-wiring.R).
-  app_lines <- readLines(file.path(ts_project_root(), "app.R"), warn = FALSE)
+  app_lines <- c(
+    readLines(file.path(ts_project_root(), "app.R"), warn = FALSE),
+    readLines(file.path(ts_project_root(), "modules", "session", "mod_drive_control.R"), warn = FALSE)
+  )
   anchor <- grep("output\\$drive_activity_line <- shiny::renderUI", app_lines)
   expect_identical(length(anchor), 1L,
                 info = "l'ancre output$drive_activity_line <- shiny::renderUI doit rester unique")

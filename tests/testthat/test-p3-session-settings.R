@@ -65,9 +65,11 @@ test_that("P3: purge is the INVERSE of load — explicit, settings-preserving, s
   expect_equal(lengths(regmatches(src, gregexpr("\\.ts_purge_loaded_data\\(", src))), 2L,
                info = "exactly 2 CALL sites (confirm_reset + purge_data_confirm); the definition uses '<- function' and does not match this pattern")
   # NO auto-purge on load: the load_session_file observer must not call the purger.
-  i_obs <- gregexpr("observeEvent(input$load_session_file", src, fixed = TRUE)[[1]]
+  io_src <- paste(readLines(file.path(ts_project_root(), "modules", "session", "mod_session_io.R"),
+                            warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  i_obs <- gregexpr("observeEvent(input$load_session_file", io_src, fixed = TRUE)[[1]]
   expect_true(i_obs[1] > 0, info = "the load_session_file observer must exist")
-  load_obs <- substr(src, i_obs[1], min(i_obs[1] + 3000L, nchar(src)))
+  load_obs <- substr(io_src, i_obs[1], min(i_obs[1] + 3000L, nchar(io_src)))
   expect_false(grepl(".ts_purge_loaded_data", load_obs, fixed = TRUE),
                info = "loading a session must NEVER auto-purge (multi-load A-then-B preserved)")
   expect_true(grepl("observeEvent(input$purge_data_btn", src, fixed = TRUE) &&

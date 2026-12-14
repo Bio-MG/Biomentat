@@ -68,7 +68,7 @@ test_that("p4.1b : le bump SANS sc_shared reste un no-op sûr (boot pré-init)",
 # ══════════════════════════════════════════════════════════════════════════════
 
 test_that("p4.1b : le snapshot embarque le panier (save_session_btn)", {
-  src <- .read_app("app.R")
+  src <- .read_app("modules/session/mod_session_io.R")
   expect_match(src, "report_viz_list             = shared$report_viz_list,",
                fixed = TRUE,
                info = "le panier de viz n'est pas capturé dans le bloc results")
@@ -79,7 +79,7 @@ test_that("p4.1b : le snapshot embarque le panier (save_session_btn)", {
 })
 
 test_that("p4.1b : la restauration ré-applique le panier INCONDITIONNELLEMENT", {
-  src <- .read_app("app.R")
+  src <- .read_app("modules/session/mod_session_io.R")
   # Le payload pending porte le champ (même absent du snapshot — NULL).
   expect_match(src, "report_viz_list = res$report_viz_list,",
                fixed = TRUE,

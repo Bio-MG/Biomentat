@@ -37,3 +37,20 @@ test_that("ts_resolve_bulk_de_df resolves direct or shared_rv contrasts", {
   gd <- list(bulk_shared_rv = list(active_contrast = "C2", contrasts = list(C1 = df1, C2 = df2)))
   expect_identical(env$ts_resolve_bulk_de_df(gd), df2)
 })
+
+test_that("study_cart_pip_ui renders floating Study Cart card with expected IDs (Slice 4)", {
+  root <- ts_project_root()
+  env <- new.env(parent = globalenv())
+  sys.source(file.path(root, "modules", "session", "mod_study_cart.R"), envir = env)
+  expect_true(exists("study_cart_pip_ui", envir = env, mode = "function"))
+
+  ui_tag <- env$study_cart_pip_ui(list(t = identity), identity)
+  expect_s3_class(ui_tag, "shiny.tag")
+  html <- as.character(ui_tag)
+  expect_match(html, 'id="global_scratchpad_pip"', fixed = TRUE)
+  expect_match(html, 'id="scratchpad_paste_input"', fixed = TRUE)
+  expect_match(html, "ts_scratchpad_badge", fixed = TRUE)
+
+  app_src <- paste(readLines(file.path(root, "app.R"), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_match(app_src, "study_cart_pip_ui(i18n, .tr_plain)", fixed = TRUE)
+})

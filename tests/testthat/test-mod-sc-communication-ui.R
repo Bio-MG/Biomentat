@@ -507,8 +507,10 @@ test_that("P0.4 k1 complétion : les DT des sous-modules passent en non-fill nat
 # test-sc-communication-session-restore.R.
 # =============================================================================
 test_that("lane3 : le snapshot app.R embarque les résultats d'analyse", {
-  src <- paste(readLines(file.path(ts_project_root(), "app.R"),
-                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  src <- paste(c(
+    readLines(file.path(ts_project_root(), "app.R"), warn = FALSE, encoding = "UTF-8"),
+    readLines(file.path(ts_project_root(), "modules", "session", "mod_session_io.R"), warn = FALSE, encoding = "UTF-8")
+  ), collapse = "\n")
   expect_match(src, "results = if (!is.null(shared)) list(", fixed = TRUE,
                info = "sous-liste results absente du snapshot")
   for (f in c("velocity_result", "communication_result", "communication_collection",

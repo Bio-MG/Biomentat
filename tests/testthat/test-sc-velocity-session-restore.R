@@ -151,8 +151,10 @@ test_that("lane3b : payload invalide ignoré proprement", {
 # Contrats source : le pending payload d'app.R, la publication panneau et les
 # purges cohérentes.
 test_that("lane3b contrats source (app.R + mod_sc_velocity.R)", {
-  src_app <- paste(readLines(file.path(ts_project_root(), "app.R"),
-                             warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  src_app <- paste(c(
+    readLines(file.path(ts_project_root(), "app.R"), warn = FALSE, encoding = "UTF-8"),
+    readLines(file.path(ts_project_root(), "modules", "session", "mod_session_io.R"), warn = FALSE, encoding = "UTF-8")
+  ), collapse = "\n")
   expect_match(src_app, "global_data$session_results_pending <- list(", fixed = TRUE,
                info = "pending payload absent du chargement")
   expect_match(src_app, "observeEvent(global_data$session_results_pending, {",
