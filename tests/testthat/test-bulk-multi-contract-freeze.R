@@ -185,9 +185,10 @@ test_that("capacity threshold is declared in config and consumed with fallback",
 # ── Ancres app.R (contrat §6/§7) ───────────────────────────────────────────
 test_that("app.R anchors: init, session snapshot, restore fallback, reset", {
   app <- .ts_read("app.R")
+  sio <- .ts_read("modules/session/mod_session_io.R")
   expect_match(app, "bulk_datasets = list(),", fixed = TRUE)
-  expect_match(app, "bulk_datasets = global_data$bulk_datasets,", fixed = TRUE)
-  expect_match(app, "global_data$bulk_datasets <- snapshot$bulk_datasets %||% list()",
+  expect_match(sio, "bulk_datasets = global_data$bulk_datasets,", fixed = TRUE)
+  expect_match(sio, "global_data$bulk_datasets <- snapshot$bulk_datasets %||% list()",
                fixed = TRUE)
   expect_match(app, "global_data$bulk_datasets <- list()", fixed = TRUE)
   expect_match(app, 'source("tools/pkg_skeleton/R/bulk_multi.R")', fixed = TRUE)

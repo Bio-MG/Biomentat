@@ -621,7 +621,7 @@ test_that("the app-side effects seam HAS an export branch, and it is not the reg
   # `effects` closure lives inside `app.R`'s server and is not reachable as a value.
   # A test cannot call it offline; it CAN assert that the mode is handled before the
   # registry fallback that silently returned `FALSE`.
-  app_src <- paste(readLines(file.path(ts_project_root(), "app.R"), warn = FALSE),
+  app_src <- paste(readLines(file.path(ts_project_root(), "modules", "session", "mod_drive_control.R"), warn = FALSE),
                    collapse = "\n")
   # A generous window, and deliberately so: an earlier version allowed 400
   # characters between the `import` branch and the `export` branch, which was true

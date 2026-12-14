@@ -168,11 +168,12 @@ test_that("mod_sc.R wires the datasets panel (UI + server, additive)", {
 # ── Ancres app.R (contrat §6/§7) ───────────────────────────────────────────
 test_that("app.R anchors: source, init, snapshot, restore, reset", {
   app <- .ts_read("app.R")
+  sio <- .ts_read("modules/session/mod_session_io.R")
   expect_match(app, 'source("tools/pkg_skeleton/R/sc_multi.R")', fixed = TRUE)
   expect_match(app, 'source("modules/sc/mod_sc_datasets.R")', fixed = TRUE)
   expect_match(app, "sc_datasets = list(),", fixed = TRUE)
-  expect_match(app, "sc_datasets = global_data$sc_datasets,", fixed = TRUE)
-  expect_match(app, "global_data$sc_datasets <- snapshot$sc_datasets %||% list()",
+  expect_match(sio, "sc_datasets = global_data$sc_datasets,", fixed = TRUE)
+  expect_match(sio, "global_data$sc_datasets <- snapshot$sc_datasets %||% list()",
                fixed = TRUE)
   expect_match(app, "global_data$sc_datasets <- list()", fixed = TRUE)
 })

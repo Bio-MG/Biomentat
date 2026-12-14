@@ -134,11 +134,12 @@ test_that("compare engine reuses existing helpers, never re-implements", {
 # ── Ancres app.R (contrat §10.4) ───────────────────────────────────────────
 test_that("app.R anchors: source, session snapshot, restore, reset", {
   app <- .ts_read("app.R")
+  sio <- .ts_read("modules/session/mod_session_io.R")
   expect_match(app, 'source("tools/pkg_skeleton/R/bulk_multi_compare.R")', fixed = TRUE)
   expect_match(app, 'source("modules/bulk/mod_bulk_multi.R")', fixed = TRUE)
-  expect_match(app, "bulk_multi_comparison = global_data$bulk_multi_comparison,",
+  expect_match(sio, "bulk_multi_comparison = global_data$bulk_multi_comparison,",
                fixed = TRUE)
-  expect_match(app, "global_data$bulk_multi_comparison <- snapshot$bulk_multi_comparison %||% NULL",
+  expect_match(sio, "global_data$bulk_multi_comparison <- snapshot$bulk_multi_comparison %||% NULL",
                fixed = TRUE)
   expect_match(app, "global_data$bulk_multi_comparison <- NULL", fixed = TRUE)
 })
