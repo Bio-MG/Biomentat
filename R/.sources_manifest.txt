@@ -17,6 +17,7 @@ tools/pkg_skeleton/R/cross_omics_bridge.R
 tools/pkg_skeleton/R/spatial_voltron_protigy.R
 tools/pkg_skeleton/R/sc_webgl_scatter.R
 tools/pkg_skeleton/R/sc_gpu_worker.R
+tools/pkg_skeleton/R/sc_zarr_anndata_store.R
 tools/pkg_skeleton/R/error_log.R
 tools/pkg_skeleton/R/caching.R
 tools/pkg_skeleton/R/pathway_helpers.R

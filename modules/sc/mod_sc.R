@@ -1218,7 +1218,18 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                   i18n$t(" Script R reproductible (.zip) + objet Seurat traité.")),
               downloadButton(ns("dl_sc_r_script"), i18n$t("🧾 Export Script R (.zip)"),
                              class = "btn-outline-secondary w-100"),
-              div(class = "small text-muted mt-1", textOutput(ns("report_status")))
+              div(class = "small text-muted mt-1", textOutput(ns("report_status"))),
+              hr(),
+              div(class = "alert alert-light", style = "font-size:0.82em;border-left:3px solid #2980B9;",
+                  bsicons::bs_icon("archive"),
+                  i18n$t(" Store d'échange S3 (AnnData .h5ad / Zarr / Parquet).")),
+              selectInput(ns("sc_s3_format"), i18n$t("Format d'échange (S3)"),
+                          choices = c("AnnData + Zarr + Parquet" = "both",
+                                      "AnnData (.h5ad) + Parquet" = "h5ad",
+                                      "Chunked Zarr (.zarr) + Parquet" = "zarr"),
+                          selected = "both"),
+              downloadButton(ns("dl_sc_s3_store"), i18n$t("📦 Export AnnData / Zarr (.zip)"),
+                             class = "btn-outline-primary w-100 mt-1")
             ),
             # Stage 17 (4F) : rapport consolide — compile l'etat canonique + la
             # provenance (aucune re-execution d'analyse ; le panneau 9 historique
@@ -2919,6 +2930,34 @@ mod_sc_server <- function(id, global_data) {
         saveRDS(obj, rds_path)
         zip::zip(file, files=c(script_path, rds_path), mode="cherry-pick")
         showNotification("\u2713 Script R généré.", type="message", duration=4)
+      }
+    )
+
+    # =========================================================================
+    # S3 ANNDATA / ZARR / PARQUET INTERCHANGE EXPORT
+    # =========================================================================
+    output$dl_sc_s3_store <- downloadHandler(
+      filename = function() paste0("biomentat_s3_store_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
+      content = function(file) {
+        req(global_data$sc_obj)
+        obj <- global_data$sc_obj
+        fmt <- input$sc_s3_format %||% "both"
+        stage_dir <- tempfile("sc_s3_stage_")
+        on.exit(unlink(stage_dir, recursive = TRUE), add = TRUE)
+        withProgress(message = .tr_plain("Export S3 AnnData / Zarr..."), value = 0.4, {
+          res <- tryCatch(
+            ts_export_s3_store(obj, out_dir = stage_dir, format = fmt, include_parquet = TRUE),
+            error = function(e) e
+          )
+          if (inherits(res, "error")) {
+            showNotification(paste0("\u2717 ", .tr("Échec export S3 : "), conditionMessage(res)),
+                             type = "error", duration = 8)
+            stop(conditionMessage(res), call. = FALSE)
+          }
+          stage_items <- list.files(stage_dir, full.names = TRUE)
+          zip::zipr(file, files = stage_items)
+          showNotification(paste0("\u2713 ", .tr("Store S3 exporté.")), type = "message", duration = 4)
+        })
       }
     )
 

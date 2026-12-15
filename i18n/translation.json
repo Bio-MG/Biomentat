@@ -16808,6 +16808,30 @@
     {
       "fr": "Aucun spot valide pour cette paire L-R.",
       "en": "No valid spots for this L-R pair."
+    },
+    {
+      "fr": " Store d'échange S3 (AnnData .h5ad / Zarr / Parquet).",
+      "en": " S3 interchange store (AnnData .h5ad / Zarr / Parquet)."
+    },
+    {
+      "fr": "Format d'échange (S3)",
+      "en": "Interchange Format (S3)"
+    },
+    {
+      "fr": "📦 Export AnnData / Zarr (.zip)",
+      "en": "📦 Export AnnData / Zarr (.zip)"
+    },
+    {
+      "fr": "Export S3 AnnData / Zarr...",
+      "en": "Exporting S3 AnnData / Zarr..."
+    },
+    {
+      "fr": "Échec export S3 : ",
+      "en": "S3 export failed: "
+    },
+    {
+      "fr": "Store S3 exporté.",
+      "en": "S3 store exported."
     }
   ]
 }
