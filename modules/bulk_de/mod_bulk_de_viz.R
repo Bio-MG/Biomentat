@@ -200,7 +200,7 @@
 
   output$volcano_container <- renderUI({
     if (isTRUE(input$volcano_interactive)) plotlyOutput(ns("plot_volcano_ly"), height = "650px")
-    else plotOutput(ns("plot_volcano"), height = "650px")
+    else plotOutput(ns("plot_volcano"), height = "650px", click = ns("volcano_click"))
   })
 
   output$plot_volcano_ly <- renderPlotly({
@@ -221,6 +221,7 @@
 
     plot_ly(
       data = res, x = ~log2FoldChange, y = ~-log10(padj + 1e-300),
+      source = ns("volcano_ly"), customdata = ~gene,
       type = "scatter", mode = "markers",
       marker = list(color = ~color_map[status], size = 6, opacity = 0.75, line = list(width = 0)),
       hovertext = ~hover,
@@ -255,6 +256,161 @@
                                              dpi = 300,
                                              format = input$volcano_export_fmt %||% "png")
   )
+
+  # ── F-02 : Curtain-Style Volcano -> Replicate Distribution Drilldown ─────
+  drilldown_gene <- reactiveVal(NULL)
+
+  observeEvent(active_de_results(), {
+    df <- active_de_results()
+    if (is.null(df) || nrow(df) == 0L || !"gene" %in% names(df)) return()
+    ord <- if ("padj" %in% names(df)) order(df$padj, na.last = TRUE) else seq_len(nrow(df))
+    genes <- unique(as.character(df$gene[ord]))
+    genes <- genes[!is.na(genes) & nzchar(genes)]
+    cur <- isolate(drilldown_gene())
+    sel <- if (!is.null(cur) && cur %in% genes) cur else ""
+    updateSelectizeInput(session, "volcano_drilldown_gene",
+                         choices = c("", genes), selected = sel, server = TRUE)
+  }, ignoreNULL = FALSE)
+
+  observeEvent(input$volcano_click, {
+    req(active_de_results(), input$volcano_click)
+    df <- active_de_results()
+    df <- df[!is.na(df$padj) & !is.na(df$log2FoldChange), , drop = FALSE]
+    if (nrow(df) == 0L) return()
+    df$neg_log10_padj <- -log10(pmax(df$padj, 1e-300))
+    hit <- shiny::nearPoints(df, input$volcano_click,
+                             xvar = "log2FoldChange", yvar = "neg_log10_padj",
+                             threshold = 15, maxpoints = 1L)
+    if (nrow(hit) >= 1L && nzchar(hit$gene[1L] %||% "")) {
+      g <- as.character(hit$gene[1L])
+      drilldown_gene(g)
+      updateSelectizeInput(session, "volcano_drilldown_gene", selected = g)
+    }
+  })
+
+  observe({
+    req(isTRUE(input$volcano_interactive))
+    ev <- tryCatch(plotly::event_data("plotly_click", source = ns("volcano_ly")),
+                   error = function(e) NULL)
+    if (!is.null(ev) && nrow(ev) >= 1L && "customdata" %in% names(ev)) {
+      g <- as.character(ev$customdata[1L])
+      if (!is.na(g) && nzchar(g)) {
+        drilldown_gene(g)
+        updateSelectizeInput(session, "volcano_drilldown_gene", selected = g)
+      }
+    }
+  })
+
+  observeEvent(input$volcano_drilldown_gene, {
+    g <- trimws(as.character(input$volcano_drilldown_gene %||% ""))
+    if (nzchar(g)) drilldown_gene(g)
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$volcano_drilldown_close, {
+    drilldown_gene(NULL)
+    updateSelectizeInput(session, "volcano_drilldown_gene", selected = "")
+  })
+
+  observeEvent(input$volcano_drilldown_pin, {
+    g <- drilldown_gene()
+    req(g, nzchar(g))
+    global_data$gene_scratchpad <- ts_scratchpad_add(
+      global_data$gene_scratchpad, g,
+      source = "bulk_volcano_drilldown", label = shared_rv$active_contrast %||% "DE"
+    )
+    showNotification(
+      sprintf("%s %s -> %s (%d)", "\U0001f4cc", g, .tr("Panier"),
+              length(global_data$gene_scratchpad$genes)),
+      type = "message", duration = 3
+    )
+  })
+
+  output$plot_volcano_drilldown <- renderPlot({
+    global_data$language
+    g <- drilldown_gene()
+    req(g, nzchar(g))
+    df <- active_de_results()
+    de_row <- if (!is.null(df) && "gene" %in% names(df)) {
+      df[df$gene == g, , drop = FALSE][1L, , drop = FALSE]
+    } else NULL
+    vst_mat <- shared_rv$vst_mat
+    meta    <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
+    grp_col <- shared_rv$active_condition_col
+    plot_volcano_replicate_drilldown(
+      vst_mat      = vst_mat,
+      metadata     = meta,
+      gene         = g,
+      group_col    = grp_col,
+      de_row       = de_row,
+      theme_choice = input$plot_theme %||% TS_THEME_DEFAULT,
+      base_size    = input$base_size %||% TS_BASE_SIZE_DEFAULT,
+      tr           = .tr_fn(global_data)
+    )
+  })
+
+  output$volcano_drilldown_card <- renderUI({
+    global_data$language
+    g <- drilldown_gene()
+    if (is.null(g) || !nzchar(g)) return(NULL)
+    df <- active_de_results()
+    de_row <- if (!is.null(df) && "gene" %in% names(df)) df[df$gene == g, , drop = FALSE] else NULL
+    lfc <- if (!is.null(de_row) && nrow(de_row) >= 1L) de_row$log2FoldChange[1L] else NA_real_
+    padj_v <- if (!is.null(de_row) && nrow(de_row) >= 1L) de_row$padj[1L] else NA_real_
+    lfc_th <- input$lfc_thresh %||% 1
+    p_th   <- input$padj_thresh %||% 0.05
+    status_lbl <- if (!is.na(padj_v) && !is.na(lfc) && padj_v < p_th && lfc > lfc_th) {
+      "Up"
+    } else if (!is.na(padj_v) && !is.na(lfc) && padj_v < p_th && lfc < -lfc_th) {
+      "Down"
+    } else "NS"
+    badge_cls <- switch(status_lbl, Up = "bg-danger", Down = "bg-primary", "bg-secondary")
+
+    stats <- summarize_volcano_replicate_stats(
+      shared_rv$vst_mat,
+      if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL,
+      g,
+      group_col = shared_rv$active_condition_col
+    )
+    summary_badges <- if (!is.null(stats) && nrow(stats$summary_df) > 0L) {
+      div(
+        class = "d-flex flex-wrap gap-2 mt-2",
+        lapply(seq_len(nrow(stats$summary_df)), function(i) {
+          r <- stats$summary_df[i, ]
+          tags$span(
+            class = "badge bg-light text-dark border",
+            sprintf("%s: n=%d | %.2f ± %.2f", r$group, r$n, r$mean, r$sd)
+          )
+        })
+      )
+    } else NULL
+
+    div(
+      id = ns("volcano_drilldown_card_box"),
+      class = "card border-info mt-3 mb-2 shadow-sm",
+      div(
+        class = "card-header d-flex justify-content-between align-items-center py-2 bg-light",
+        div(
+          class = "d-flex align-items-center gap-2 flex-wrap",
+          tags$strong(g),
+          tags$span(class = paste("badge", badge_cls), status_lbl),
+          if (!is.na(lfc)) tags$span(class = "small text-muted", sprintf("log2FC: %.2f", lfc)),
+          if (!is.na(padj_v)) tags$span(class = "small text-muted", sprintf("padj: %.2e", padj_v))
+        ),
+        div(
+          class = "d-flex align-items-center gap-1",
+          actionButton(ns("volcano_drilldown_pin"), paste0("\U0001f4cc ", .tr("Panier")),
+                       class = "btn-xs btn-outline-primary"),
+          actionButton(ns("volcano_drilldown_close"), "\u2715",
+                       class = "btn-xs btn-outline-secondary")
+        )
+      ),
+      div(
+        class = "card-body p-2",
+        plotOutput(ns("plot_volcano_drilldown"), height = "300px"),
+        summary_badges
+      )
+    )
+  })
 
   # =========================================================================
   # MA-PLOT — static (export) + optional interactive (plotly, native tooltip)

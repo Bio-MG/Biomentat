@@ -186,8 +186,15 @@ mod_bulk_de_volcano_ui <- function(id) {
     card_body(
       fillable = FALSE,
       uiOutput(ns("sync_warning_banner")),
-      checkboxInput(ns("volcano_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE),
+      fluidRow(
+        column(5, checkboxInput(ns("volcano_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE)),
+        column(7, selectizeInput(ns("volcano_drilldown_gene"),
+                                 i18n$t("Inspecter un gène (clic ou recherche)"),
+                                 choices = NULL,
+                                 options = list(placeholder = .tr_plain("Cliquer un point ou choisir un gène..."))))
+      ),
       uiOutput(ns("volcano_container")),
+      uiOutput(ns("volcano_drilldown_card")),
       fluidRow(
         column(6, selectInput(ns("volcano_export_fmt"), i18n$t("Format export"),
                               choices = ts_export_format_choices_ui())),

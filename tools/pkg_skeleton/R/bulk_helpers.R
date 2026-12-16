@@ -1557,7 +1557,9 @@ plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_la
   stat_subtitle <- sprintf(paste0(eng_fmt, " (padj<%.2g, |log2FC|>%.2g)"),
                            n_up, n_down, n_tot, padj_thresh, lfc_thresh)
 
-  p <- ggplot(res_df, aes(x = log2FoldChange, y = -log10(padj), color = status)) +
+  res_df$neg_log10_padj <- -log10(pmax(res_df$padj, 1e-300))
+
+  p <- ggplot(res_df, aes(x = log2FoldChange, y = neg_log10_padj, color = status)) +
     geom_point(alpha = 0.7, size = 1.6) +
     scale_color_manual(values = c(Up = up_color, Down = down_color, NS = ns_color)) +
     geom_vline(xintercept = c(-lfc_thresh, lfc_thresh), linetype = "dashed", color = "grey40") +
@@ -1585,6 +1587,154 @@ plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_la
     theme(plot.title = element_text(face = "bold", size = 14),
           plot.subtitle = element_text(size = 10, color = "grey35"))
 
+}
+
+#' Summarize per-replicate VST expression for a clicked/selected Volcano gene (F-02)
+#'
+#' @param vst_mat Numeric matrix of normalized/VST expression (genes x samples).
+#' @param metadata data.frame of sample metadata (rownames or sample column matching colnames(vst_mat)).
+#' @param gene Character scalar gene symbol/ID present in rownames(vst_mat).
+#' @param group_col Optional metadata column name for grouping replicates.
+#' @return A list(gene, group_col, samples_df, summary_df) or NULL if inputs cannot be aligned.
+summarize_volcano_replicate_stats <- function(vst_mat, metadata, gene, group_col = NULL) {
+  if (is.null(vst_mat) || is.null(metadata) || !is.character(gene) || length(gene) != 1L || !nzchar(gene)) {
+    return(NULL)
+  }
+  rn <- rownames(vst_mat)
+  cn <- colnames(vst_mat)
+  if (is.null(rn) || is.null(cn) || !(gene %in% rn)) return(NULL)
+
+  meta <- as.data.frame(metadata, stringsAsFactors = FALSE)
+  if (is.null(rownames(meta)) || !any(rownames(meta) %in% cn)) {
+    id_col <- intersect(c("sample", "Sample", "sample_id", "SampleID", "ID"), colnames(meta))[1L]
+    if (!is.na(id_col)) rownames(meta) <- as.character(meta[[id_col]])
+  }
+  common_samples <- intersect(cn, rownames(meta))
+  if (length(common_samples) == 0L) return(NULL)
+
+  if (is.null(group_col) || !nzchar(group_col) || !(group_col %in% colnames(meta))) {
+    cand_cols <- setdiff(colnames(meta), c("sample", "Sample", "sample_id", "SampleID", "ID"))
+    group_col <- NULL
+    for (col in cand_cols) {
+      vals <- meta[common_samples, col]
+      if (!is.numeric(vals) || length(unique(vals)) <= 8L) {
+        group_col <- col
+        break
+      }
+    }
+    if (is.null(group_col)) return(NULL)
+  }
+
+  expr_vals <- as.numeric(vst_mat[gene, common_samples])
+  grp_vals  <- as.character(meta[common_samples, group_col])
+  keep <- !is.na(expr_vals) & !is.na(grp_vals) & nzchar(grp_vals)
+  if (!any(keep)) return(NULL)
+
+  samples_df <- data.frame(
+    sample = common_samples[keep],
+    group  = factor(grp_vals[keep], levels = unique(grp_vals[keep])),
+    expr   = expr_vals[keep],
+    stringsAsFactors = FALSE
+  )
+
+  grps <- levels(samples_df$group)
+  summary_df <- do.call(rbind, lapply(grps, function(g) {
+    v <- samples_df$expr[samples_df$group == g]
+    data.frame(
+      group  = g,
+      n      = length(v),
+      mean   = mean(v, na.rm = TRUE),
+      sd     = if (length(v) > 1L) stats::sd(v, na.rm = TRUE) else 0,
+      median = stats::median(v, na.rm = TRUE),
+      stringsAsFactors = FALSE
+    )
+  }))
+
+  list(
+    gene       = gene,
+    group_col  = group_col,
+    samples_df = samples_df,
+    summary_df = summary_df
+  )
+}
+
+#' Plot per-replicate distribution drilldown for a Volcano gene (F-02)
+#'
+#' @param vst_mat Numeric matrix of normalized/VST expression.
+#' @param metadata Sample metadata data.frame.
+#' @param gene Gene symbol/ID to inspect.
+#' @param group_col Optional grouping column name.
+#' @param de_row Optional 1-row DE data.frame for subtitle stats (log2FoldChange, padj, baseMean).
+#' @param palette Optional named or unnamed vector of group colors.
+#' @param theme_choice Biomentat theme identifier passed to ts_theme().
+#' @param base_size Base font size passed to ts_theme().
+#' @param tr Optional translation function.
+#' @return A ggplot object.
+plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col = NULL,
+                                             de_row = NULL, palette = NULL,
+                                             theme_choice = TS_THEME_DEFAULT,
+                                             base_size = TS_BASE_SIZE_DEFAULT,
+                                             tr = NULL) {
+  tr <- tr %||% function(x) x
+  stats <- summarize_volcano_replicate_stats(vst_mat, metadata, gene, group_col = group_col)
+  if (is.null(stats)) {
+    return(
+      ggplot() +
+        annotate("text", x = 0.5, y = 0.5,
+                 label = tr("Expression par réplicat indisponible pour ce gène"),
+                 size = 4, color = "grey45") +
+        ts_theme(theme_choice, base_size) +
+        theme(axis.title = element_blank(), axis.text = element_blank(),
+              axis.ticks = element_blank(), panel.grid = element_blank())
+    )
+  }
+
+  df <- stats$samples_df
+  n_grp <- nlevels(df$group)
+  cols <- if (!is.null(palette) && length(palette) >= n_grp) {
+    palette[seq_len(n_grp)]
+  } else {
+    .ts_expand_pal(c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9"), n_grp)
+  }
+
+  sub_parts <- character(0)
+  if (!is.null(de_row) && is.data.frame(de_row) && nrow(de_row) >= 1L) {
+    if ("log2FoldChange" %in% names(de_row) && !is.na(de_row$log2FoldChange[1L])) {
+      sub_parts <- c(sub_parts, sprintf("log2FC = %.2f", de_row$log2FoldChange[1L]))
+    }
+    if ("padj" %in% names(de_row) && !is.na(de_row$padj[1L])) {
+      sub_parts <- c(sub_parts, sprintf("padj = %.2e", de_row$padj[1L]))
+    }
+    if ("baseMean" %in% names(de_row) && !is.na(de_row$baseMean[1L])) {
+      sub_parts <- c(sub_parts, sprintf("baseMean = %.1f", de_row$baseMean[1L]))
+    }
+  }
+  subtitle_txt <- if (length(sub_parts) > 0L) paste(sub_parts, collapse = " · ") else stats$group_col
+
+  p <- ggplot(df, aes(x = group, y = expr, fill = group, color = group))
+  if (all(stats$summary_df$n >= 3L)) {
+    p <- p + geom_violin(alpha = 0.22, trim = FALSE, width = 0.72, color = NA)
+  }
+  p <- p +
+    geom_boxplot(width = 0.22, alpha = 0.35, outlier.shape = NA, linewidth = 0.45) +
+    geom_jitter(width = 0.12, size = 2.5, alpha = 0.9) +
+    scale_fill_manual(values = cols) +
+    scale_color_manual(values = cols) +
+    labs(
+      title    = sprintf("%s — %s", stats$gene, tr("Distribution par réplicat")),
+      subtitle = subtitle_txt,
+      x        = stats$group_col,
+      y        = tr("Expression normalisée (VST)")
+    ) +
+    ts_theme(theme_choice, base_size) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(face = "bold", size = base_size + 1),
+      plot.subtitle   = element_text(size = max(9, base_size - 2), color = "grey35"),
+      axis.text.x     = element_text(angle = if (n_grp > 4L) 25 else 0,
+                                     hjust = if (n_grp > 4L) 1 else 0.5)
+    )
+  p
 }
 
 

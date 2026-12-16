@@ -285,8 +285,10 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           "sc_gpu_worker.R", "sc_qc_report.R",
                           "sc_webgl_scatter.R", "spatial_voltron_protigy.R",
                           # BH-28 (2026-12-08) : Global Gene Scratchpad.
-                          "gene_scratchpad.R")),
-                   info = "le perimetre du paquet doit etre exactement 113 fichiers R/")
+                          "gene_scratchpad.R",
+                          # S3 (2026-12-15, 842b29d) : Chunked Zarr/AnnData/Parquet store.
+                          "sc_zarr_anndata_store.R")),
+                   info = "le perimetre du paquet doit etre exactement 114 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

@@ -16832,6 +16832,30 @@
     {
       "fr": "Store S3 exporté.",
       "en": "S3 store exported."
+    },
+    {
+      "fr": "Inspecter un gène (clic ou recherche)",
+      "en": "Inspect a gene (click or search)"
+    },
+    {
+      "fr": "Cliquer un point ou choisir un gène...",
+      "en": "Click a dot or pick a gene..."
+    },
+    {
+      "fr": "Distribution par réplicat",
+      "en": "Per-replicate distribution"
+    },
+    {
+      "fr": "Expression normalisée (VST)",
+      "en": "Normalized expression (VST)"
+    },
+    {
+      "fr": "Expression par réplicat indisponible pour ce gène",
+      "en": "Per-replicate expression unavailable for this gene"
+    },
+    {
+      "fr": "Panier",
+      "en": "Cart"
     }
   ]
 }
