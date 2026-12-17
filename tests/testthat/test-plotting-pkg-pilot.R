@@ -287,8 +287,14 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # BH-28 (2026-12-08) : Global Gene Scratchpad.
                           "gene_scratchpad.R",
                           # S3 (2026-12-15, 842b29d) : Chunked Zarr/AnnData/Parquet store.
-                          "sc_zarr_anndata_store.R")),
-                   info = "le perimetre du paquet doit etre exactement 114 fichiers R/")
+                          "sc_zarr_anndata_store.R",
+                          # F-04 (2026-12-16) : SpacePhenotyper & spaTransfer NMF.
+                          "spatial_phenotype_transfer.R",
+                          # F-05 / F-06 / F-10 (2026-12-16) : Marsilea, Dual Lasso+Bins, Repro R Drawer.
+                          "spatial_bin_lasso.R",
+                          "cross_omics_marsilea_heatmap.R",
+                          "reproducible_code_drawer.R")),
+                   info = "le perimetre du paquet doit etre exactement 118 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

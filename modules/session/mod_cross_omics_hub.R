@@ -143,7 +143,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       div(
         class = "p-1",
         tags$style(shiny::HTML(
-          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img { max-width: 100% !important; height: auto !important; display: block; }"
+          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
         bslib::navset_card_pill(
           id = "conc_modal_tabs",
@@ -226,6 +226,75 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                                class = "btn-sm btn-outline-secondary")
               ),
               plotOutput("conc_alluvial_plot", height = "430px")
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("🧱 Heatmap Composable (Marsilea)"),
+            value = "marsilea",
+            div(
+              class = "p-2",
+              div(
+                class = "row g-2 align-items-end mb-2 pb-2 border-bottom",
+                div(
+                  class = "col-md-3",
+                  radioButtons(
+                    "conc_marsilea_scope", .tr("Portée des gènes"),
+                    choices = stats::setNames(
+                      c("auto", "cart"),
+                      c(.tr("Top gènes cross-omics"), .tr("Gènes du Panier"))
+                    ),
+                    selected = "auto",
+                    inline = TRUE
+                  )
+                ),
+                div(
+                  class = "col-md-3",
+                  sliderInput("conc_marsilea_max_genes", .tr("Nombre max de gènes"),
+                              min = 8, max = 45, value = 20, step = 1)
+                ),
+                div(
+                  class = "col-md-4",
+                  checkboxGroupInput(
+                    "conc_marsilea_tracks", .tr("Pistes composables (Marsilea)"),
+                    choices = stats::setNames(
+                      c("bulk_lfc", "bulk_padj", "sc_pct", "spatial_mean"),
+                      c("Bulk log2FC", "-log10(padj)", "SC %Expr", "Spatial Mean")
+                    ),
+                    selected = c("bulk_lfc", "sc_pct", "spatial_mean"),
+                    inline = TRUE
+                  )
+                ),
+                div(
+                  class = "col-md-2 d-flex flex-column gap-1 align-items-end",
+                  checkboxInput("conc_marsilea_cluster_rows", .tr("Clustering lignes"), value = TRUE),
+                  downloadButton("conc_marsilea_csv_dl", .tr("Export CSV"),
+                                 class = "btn-sm btn-outline-secondary")
+                )
+              ),
+              uiOutput("conc_marsilea_status_ui"),
+              plotOutput("conc_marsilea_plot", height = "480px")
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("🧾 Code R & Provenance (Live)"),
+            value = "repro_code",
+            div(
+              class = "p-2",
+              uiOutput("conc_provenance_badges"),
+              div(
+                class = "d-flex flex-wrap gap-2 mb-2 pb-2 border-bottom",
+                tags$button(
+                  type = "button",
+                  class = "btn btn-sm btn-outline-primary",
+                  onclick = "var el=document.getElementById('conc_repro_code_pre'); if(el && navigator.clipboard){navigator.clipboard.writeText(el.innerText);}",
+                  .tr("📋 Copier le script R")
+                ),
+                downloadButton("conc_repro_script_dl", .tr("📥 Télécharger script (.R)"),
+                               class = "btn-sm btn-primary"),
+                downloadButton("conc_provenance_json_dl", .tr("📄 Provenance (.json)"),
+                               class = "btn-sm btn-outline-secondary")
+              ),
+              uiOutput("conc_repro_code_ui")
             )
           )
         )
@@ -510,6 +579,129 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       res <- isolate(conc_alluvial_data())
       tbl <- if (is.list(res) && is.data.frame(res$gene_table)) res$gene_table else data.frame(gene = character(0))
       utils::write.csv(tbl, file, row.names = FALSE)
+    }
+  )
+
+  # ── v1.6 F-05 : Composable Marsilea Multi-Omics Heatmap ───────────────────
+  conc_marsilea_bundle <- reactive({
+    scope <- input$conc_marsilea_scope %||% "auto"
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    target_genes <- if (identical(scope, "cart")) pad$genes %||% character(0) else NULL
+    max_g <- suppressWarnings(as.integer(input$conc_marsilea_max_genes %||% 20L))
+    if (!is.finite(max_g)) max_g <- 20L
+    bulk_de <- resolve_bulk_de_df()
+    bulk_vst <- global_data$bulk_vst %||% NULL
+    build_cross_omics_marsilea_matrix(
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      bulk_de_df = bulk_de,
+      bulk_vst = bulk_vst,
+      genes = target_genes,
+      max_genes = max_g
+    )
+  })
+
+  output$conc_marsilea_status_ui <- renderUI({
+    global_data$language
+    b <- conc_marsilea_bundle()
+    if (is.null(b)) {
+      return(div(class = "alert alert-light border small mb-2",
+                 .tr("Chargez au moins une modalité (Bulk DE, Single-Cell ou Spatial) pour générer la heatmap composable Marsilea.")))
+    }
+    div(
+      class = "d-flex flex-wrap gap-2 mb-2",
+      tags$span(class = "badge text-bg-primary",
+                sprintf("%d gènes × %d colonnes", b$n_genes, b$n_cols)),
+      tags$span(class = "badge text-bg-light border",
+                paste(b$modalities_used, collapse = " · "))
+    )
+  })
+
+  output$conc_marsilea_plot <- renderPlot({
+    b <- conc_marsilea_bundle()
+    if (is.null(b)) {
+      plot.new()
+      text(0.5, 0.5, .tr("Aucune donnée multi-omique disponible pour la heatmap Marsilea."), cex = 1.05)
+      return(invisible(NULL))
+    }
+    pal <- .conc_palette_info()
+    ht <- plot_cross_omics_marsilea_heatmap(
+      bundle = b,
+      tracks = input$conc_marsilea_tracks %||% c("bulk_lfc", "sc_pct", "spatial_mean"),
+      cluster_rows = isTRUE(input$conc_marsilea_cluster_rows),
+      split_by_modality = TRUE,
+      palette = pal$name,
+      title = sprintf("Marsilea Cross-Omics (%d × %d)", b$n_genes, b$n_cols)
+    )
+    req(!is.null(ht))
+    ComplexHeatmap::draw(ht, merge_legend = TRUE)
+  }, res = 110)
+
+  output$conc_marsilea_csv_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_marsilea_matrix_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      b <- isolate(conc_marsilea_bundle())
+      if (is.null(b)) {
+        utils::write.csv(data.frame(gene = character(0)), file, row.names = FALSE)
+        return()
+      }
+      df_out <- cbind(b$row_tracks, as.data.frame(b$mat))
+      utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
+
+  # ── v1.6 F-10 : Live Reproducible R Code & Provenance Drawer ──────────────
+  output$conc_provenance_badges <- renderUI({
+    global_data$language
+    prov <- ts_collect_session_provenance(global_data)
+    m_pill <- function(lbl, m) {
+      ok <- isTRUE(m$loaded)
+      tags$span(
+        class = paste("badge rounded-pill", if (ok) "text-bg-success" else "text-bg-secondary"),
+        if (ok) sprintf("%s: %s × %s", lbl, m$n_features, m$n_obs) else sprintf("%s: Off", lbl)
+      )
+    }
+    div(
+      class = "d-flex flex-wrap gap-2 mb-2",
+      m_pill("Single-Cell", prov$modalities$single_cell),
+      m_pill("Spatial", prov$modalities$spatial),
+      m_pill("Bulk RNA", prov$modalities$bulk_rna),
+      tags$span(class = "badge text-bg-light border",
+                sprintf("%s: %s", .tr("Palette active"), prov$active_palette)),
+      tags$span(class = "badge text-bg-info-subtle text-dark border",
+                sprintf("Cart: %d genes", length(prov$study_cart$genes)))
+    )
+  })
+
+  output$conc_repro_code_ui <- renderUI({
+    script_txt <- ts_generate_live_r_script(global_data)
+    tags$pre(
+      id = "conc_repro_code_pre",
+      class = "p-3 bg-dark text-light rounded border small",
+      style = "max-height: 400px; overflow: auto; font-family: monospace; white-space: pre;",
+      tags$code(script_txt)
+    )
+  })
+
+  output$conc_repro_script_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_reproducible_session_%s.R", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      txt <- isolate(ts_generate_live_r_script(global_data))
+      writeLines(txt, file, useBytes = TRUE)
+    }
+  )
+
+  output$conc_provenance_json_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_provenance_%s.json", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      prov <- isolate(ts_collect_session_provenance(global_data))
+      writeLines(jsonlite::toJSON(prov, auto_unbox = TRUE, pretty = TRUE), file, useBytes = TRUE)
     }
   )
 

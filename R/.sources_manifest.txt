@@ -96,6 +96,10 @@ tools/pkg_skeleton/R/spatial_io.R
 tools/pkg_skeleton/R/spatial_multi.R
 tools/pkg_skeleton/R/spatial_reference.R
 tools/pkg_skeleton/R/spatial_niche.R
+tools/pkg_skeleton/R/spatial_phenotype_transfer.R
+tools/pkg_skeleton/R/spatial_bin_lasso.R
+tools/pkg_skeleton/R/cross_omics_marsilea_heatmap.R
+tools/pkg_skeleton/R/reproducible_code_drawer.R
 tools/pkg_skeleton/R/spatial_stats.R
 tools/pkg_skeleton/R/spatial_deconv_prep.R
 tools/pkg_skeleton/R/spatial_deconv_tasks.R
@@ -183,6 +187,7 @@ modules/spatial/mod_spatial_viz.R
 modules/spatial/mod_spatial_multi.R
 modules/spatial/mod_spatial_niche.R
 modules/spatial/mod_spatial_lr.R
+modules/spatial/mod_spatial_transfer.R
 modules/spatial/deconv/mod_spatial_deconv_ui.R
 modules/spatial/deconv/mod_spatial_deconv_reference.R
 modules/spatial/deconv/mod_spatial_deconv_refviz.R

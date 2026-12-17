@@ -16856,6 +16856,206 @@
     {
       "fr": "Panier",
       "en": "Cart"
+    },
+    {
+      "fr": "Transfert Phénotype / NMF",
+      "en": "Phenotype / NMF Transfer"
+    },
+    {
+      "fr": "Transférez des signatures Bulk (DE/Cox) ou des facteurs latents NMF (Single-Cell/Bulk) sur les spots spatiaux.",
+      "en": "Transfer Bulk signatures (DE/Cox) or NMF latent factors (Single-Cell/Bulk) onto spatial spots."
+    },
+    {
+      "fr": "Mode de transfert",
+      "en": "Transfer mode"
+    },
+    {
+      "fr": "Source de la signature",
+      "en": "Signature source"
+    },
+    {
+      "fr": "Méthode de score",
+      "en": "Scoring method"
+    },
+    {
+      "fr": "Gènes : poids (ex. TP53:1.8, MYC:-1.2)",
+      "en": "Genes: weight (e.g. TP53:1.8, MYC:-1.2)"
+    },
+    {
+      "fr": "Transférer le phénotype",
+      "en": "Transfer phenotype"
+    },
+    {
+      "fr": "Matrice de référence",
+      "en": "Reference matrix"
+    },
+    {
+      "fr": "Facteurs NMF (k)",
+      "en": "NMF factors (k)"
+    },
+    {
+      "fr": "Gènes variables max",
+      "en": "Max variable genes"
+    },
+    {
+      "fr": "Projeter les facteurs NMF",
+      "en": "Project NMF factors"
+    },
+    {
+      "fr": "SpacePhenotyper (Bulk -> Spatial)",
+      "en": "SpacePhenotyper (Bulk -> Spatial)"
+    },
+    {
+      "fr": "Carte spatiale du score phénotypique",
+      "en": "Spatial phenotype score map"
+    },
+    {
+      "fr": "Distribution par niche / risque",
+      "en": "Distribution by niche / risk"
+    },
+    {
+      "fr": "Contribution des gènes de la signature",
+      "en": "Signature gene contributions"
+    },
+    {
+      "fr": "Épingler Top 10 au Panier",
+      "en": "Pin Top 10 to Cart"
+    },
+    {
+      "fr": "spaTransfer (NMF Latent Factors)",
+      "en": "spaTransfer (NMF Latent Factors)"
+    },
+    {
+      "fr": "Projection spatiale des facteurs NMF",
+      "en": "Spatial NMF factor projection"
+    },
+    {
+      "fr": "Résumé des facteurs NMF",
+      "en": "NMF factor summary"
+    },
+    {
+      "fr": "Épingler Top gènes NMF",
+      "en": "Pin Top NMF genes"
+    },
+    {
+      "fr": "Aucune signature disponible pour cette source. Lancez d'abord Bulk DE/Cox ou saisissez une signature personnalisée.",
+      "en": "No signature available for this source. Run Bulk DE/Cox first or enter a custom signature."
+    },
+    {
+      "fr": "Transfert SpacePhenotyper terminé",
+      "en": "SpacePhenotyper transfer completed"
+    },
+    {
+      "fr": "gènes utilisés",
+      "en": "genes used"
+    },
+    {
+      "fr": "Matrice de référence indisponible pour cette source.",
+      "en": "Reference matrix unavailable for this source."
+    },
+    {
+      "fr": "Projection spaTransfer NMF terminée",
+      "en": "spaTransfer NMF projection completed"
+    },
+    {
+      "fr": "Sélectionnez une source de signature et cliquez sur « Transférer le phénotype ».",
+      "en": "Select a signature source and click 'Transfer phenotype'."
+    },
+    {
+      "fr": "Appariement insensible à la casse",
+      "en": "Case-insensitive matching"
+    },
+    {
+      "fr": "SpacePhenotyper — Score phénotypique spatial",
+      "en": "SpacePhenotyper — Spatial phenotype score"
+    },
+    {
+      "fr": "Choisissez une matrice de référence et cliquez sur « Projeter les facteurs NMF ».",
+      "en": "Choose a reference matrix and click 'Project NMF factors'."
+    },
+    {
+      "fr": "gènes partagés",
+      "en": "shared genes"
+    },
+    {
+      "fr": "Facteur affiché",
+      "en": "Displayed factor"
+    },
+    {
+      "fr": "spaTransfer NMF — Carte spatiale des facteurs",
+      "en": "spaTransfer NMF — Spatial factor map"
+    },
+    {
+      "fr": "🧱 Heatmap Composable (Marsilea)",
+      "en": "🧱 Composable Heatmap (Marsilea)"
+    },
+    {
+      "fr": "Pistes composables (Marsilea)",
+      "en": "Composable Tracks (Marsilea)"
+    },
+    {
+      "fr": "Clustering lignes",
+      "en": "Cluster rows"
+    },
+    {
+      "fr": "Chargez au moins une modalité (Bulk DE, Single-Cell ou Spatial) pour générer la heatmap composable Marsilea.",
+      "en": "Load at least one modality (Bulk DE, Single-Cell or Spatial) to generate the composable Marsilea heatmap."
+    },
+    {
+      "fr": "Aucune donnée multi-omique disponible pour la heatmap Marsilea.",
+      "en": "No multi-omics data available for the Marsilea heatmap."
+    },
+    {
+      "fr": "🧾 Code R & Provenance (Live)",
+      "en": "🧾 Live R Code & Provenance"
+    },
+    {
+      "fr": "📋 Copier le script R",
+      "en": "📋 Copy R Script"
+    },
+    {
+      "fr": "📥 Télécharger script (.R)",
+      "en": "📥 Download Script (.R)"
+    },
+    {
+      "fr": "📄 Provenance (.json)",
+      "en": "📄 Provenance (.json)"
+    },
+    {
+      "fr": "Résolution spatiale (bins)",
+      "en": "Spatial Resolution (bins)"
+    },
+    {
+      "fr": "Mode Dual Lasso",
+      "en": "Dual Lasso Mode"
+    },
+    {
+      "fr": "Remplacer",
+      "en": "Replace"
+    },
+    {
+      "fr": "Intersection (Spatial ∩ UMAP)",
+      "en": "Intersection (Spatial ∩ UMAP)"
+    },
+    {
+      "fr": "Union (Spatial ∪ UMAP)",
+      "en": "Union (Spatial ∪ UMAP)"
+    },
+    {
+      "fr": "📌 Épingler ROI au Panier",
+      "en": "📌 Pin ROI to Cart"
+    },
+    {
+      "fr": "Aucune sélection à épingler. Utilisez le lasso.",
+      "en": "No selection to pin. Use the lasso first."
+    },
+    {
+      "fr": "Natif (spots)",
+      "en": "Native (spots)"
+    },
+    {
+      "fr": "Bins",
+      "en": "Bins"
     }
   ]
 }

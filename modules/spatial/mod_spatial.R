@@ -240,7 +240,9 @@ mod_spatial_ui <- function(id) {
                           nav_panel(i18n$t("Niches & stats"), value = "niche",
                                     mod_spatial_niche_controls_ui(ns("niche"))),
                           nav_panel(i18n$t("Ligand-Récepteur (CellChatDB)"), value = "lr",
-                                    mod_spatial_lr_controls_ui(ns("lr")))
+                                    mod_spatial_lr_controls_ui(ns("lr"))),
+                          nav_panel(i18n$t("Transfert Phénotype / NMF"), value = "transfer",
+                                    mod_spatial_transfer_controls_ui(ns("transfer")))
                         )),
 
         accordion_panel(uiOutput(ns("step_title_export"), inline = TRUE),
@@ -297,7 +299,9 @@ mod_spatial_ui <- function(id) {
                   nav_panel(i18n$t("Niches & stats"), value = "niche",
                             mod_spatial_niche_ui(ns("niche"))),
                   nav_panel(i18n$t("Ligand-Récepteur (CellChatDB)"), value = "lr",
-                            mod_spatial_lr_ui(ns("lr")))
+                            mod_spatial_lr_ui(ns("lr"))),
+                  nav_panel(i18n$t("Transfert Phénotype / NMF"), value = "transfer",
+                            mod_spatial_transfer_ui(ns("transfer")))
                 )),
 
       nav_panel(i18n$t("7. Export & Rapport"), icon = icon("file-export"),
@@ -566,6 +570,7 @@ mod_spatial_server <- function(id, global_data) {
     mod_spatial_multi_server("multi", global_data, shared_rv)
     mod_spatial_niche_server("niche", global_data, shared_rv)
     mod_spatial_lr_server("lr", global_data, shared_rv)
+    mod_spatial_transfer_server("transfer", global_data, shared_rv)
     mod_spatial_pipeline_server("pipeline", global_data, shared_rv)
     mod_spatial_export_server("export", global_data, shared_rv)
     mod_spatial_report_server("report", global_data, shared_rv)

@@ -369,6 +369,31 @@ mod_spatial_viz_ui <- function(id) {
             )
           ),
           div(
+            style = "min-width: 165px;",
+            selectInput(
+              ns("combined_bin_size"),
+              i18n$t("Résolution spatiale (bins)"),
+              choices = c("Natif (spots)" = "0", "8 µm" = "8", "16 µm" = "16", "32 µm" = "32"),
+              selected = "0",
+              width = "165px"
+            )
+          ),
+          div(
+            style = "min-width: 210px;",
+            selectInput(
+              ns("combined_lasso_mode"),
+              i18n$t("Mode Dual Lasso"),
+              choices = stats::setNames(
+                c("replace", "intersect", "union"),
+                c(.tr_plain("Remplacer"),
+                  .tr_plain("Intersection (Spatial ∩ UMAP)"),
+                  .tr_plain("Union (Spatial ∪ UMAP)"))
+              ),
+              selected = "replace",
+              width = "210px"
+            )
+          ),
+          div(
             style = "min-width: 220px;",
             actionButton(
               ns("btn_clear_selection"),
@@ -383,8 +408,17 @@ mod_spatial_viz_ui <- function(id) {
               i18n$t("\U0001f50d Isoler cette s\u00e9lection (ROI)"),
               class = "btn btn-primary"
             )
+          ),
+          div(
+            style = "min-width: 210px;",
+            actionButton(
+              ns("btn_pin_roi_cart"),
+              i18n$t("📌 Épingler ROI au Panier"),
+              class = "btn btn-outline-primary"
+            )
           )
         ),
+        uiOutput(ns("combined_bin_summary_ui")),
         layout_columns(
           col_widths = c(6, 6),
           fill = FALSE,
@@ -2291,6 +2325,20 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       unique(as.character(ev$key[!is.na(ev$key)]))
     }
     
+    spatial_lasso_ids_rv <- reactiveVal(character(0))
+    umap_lasso_ids_rv <- reactiveVal(character(0))
+    last_lasso_source_rv <- reactiveVal("spatial")
+
+    combined_spatial_binned_df <- reactive({
+      df <- combined_spatial_df()
+      req(nrow(df) > 0L)
+      bs <- suppressWarnings(as.numeric(input$combined_bin_size %||% 0)[1L])
+      if (!is.finite(bs) || bs <= 0) {
+        return(spatial_aggregate_bins(df, bin_size_um = 0))
+      }
+      spatial_aggregate_bins(df, bin_size_um = bs, value_col = "value")
+    })
+
     observeEvent(
       suppressWarnings(plotly::event_data(
         event = "plotly_selected",
@@ -2301,8 +2349,19 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       {
         req(output$combined_spatial_plot)
 
-        ids <- selected_event_ids(ns("combined_spatial_src"))
-        if (length(ids) > 0L) linked_selection(ids)
+        raw_ids <- selected_event_ids(ns("combined_spatial_src"))
+        if (length(raw_ids) > 0L) {
+          ids <- spatial_expand_bin_selection(raw_ids, combined_spatial_binned_df())
+          spatial_lasso_ids_rv(ids)
+          last_lasso_source_rv("spatial")
+          comb <- spatial_combine_dual_lasso(
+            spatial_ids = ids,
+            umap_ids = umap_lasso_ids_rv(),
+            mode = input$combined_lasso_mode %||% "replace",
+            last_source = "spatial"
+          )
+          linked_selection(comb)
+        }
       },
       ignoreInit = TRUE
     )
@@ -2318,15 +2377,41 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         req(output$combined_umap_plot)
 
         ids <- selected_event_ids(ns("combined_umap_src"))
-        if (length(ids) > 0L) linked_selection(ids)
+        if (length(ids) > 0L) {
+          umap_lasso_ids_rv(ids)
+          last_lasso_source_rv("umap")
+          comb <- spatial_combine_dual_lasso(
+            spatial_ids = spatial_lasso_ids_rv(),
+            umap_ids = ids,
+            mode = input$combined_lasso_mode %||% "replace",
+            last_source = "umap"
+          )
+          linked_selection(comb)
+        }
       },
       ignoreInit = TRUE
     )
+
+    observeEvent(input$combined_lasso_mode, {
+      sp_ids <- spatial_lasso_ids_rv()
+      um_ids <- umap_lasso_ids_rv()
+      if (length(sp_ids) > 0L || length(um_ids) > 0L) {
+        comb <- spatial_combine_dual_lasso(
+          spatial_ids = sp_ids,
+          umap_ids = um_ids,
+          mode = input$combined_lasso_mode %||% "replace",
+          last_source = last_lasso_source_rv()
+        )
+        linked_selection(comb)
+      }
+    }, ignoreInit = TRUE)
     
     observeEvent(input$highlight_clusters, {
       selected_clusters <- as.character(input$highlight_clusters %||% character(0))
       
       if (length(selected_clusters) == 0L) {
+        spatial_lasso_ids_rv(character(0))
+        umap_lasso_ids_rv(character(0))
         linked_selection(character(0))
         return()
       }
@@ -2341,12 +2426,51 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     }, ignoreInit = TRUE)
     
     observeEvent(input$btn_clear_selection, {
+      spatial_lasso_ids_rv(character(0))
+      umap_lasso_ids_rv(character(0))
       linked_selection(character(0))
       updateSelectizeInput(
         session,
         "highlight_clusters",
         selected = character(0),
         server = FALSE
+      )
+    })
+
+    observeEvent(input$btn_pin_roi_cart, {
+      hl <- highlighted_ids()
+      if (length(hl) == 0L) {
+        showNotification(.tr("Aucune sélection à épingler. Utilisez le lasso."), type = "warning")
+        return()
+      }
+      roi_lbl <- sprintf("ROI_%d_spots", length(hl))
+      pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+      global_data$gene_scratchpad <- ts_cart_add_item(pad, "rois", roi_lbl)
+      showNotification(sprintf("%s: %s", .tr("📌 Épingler ROI au Panier"), roi_lbl),
+                       type = "message", duration = 3)
+    })
+
+    output$combined_bin_summary_ui <- renderUI({
+      global_data$language
+      bdf <- combined_spatial_binned_df()
+      raw_df <- combined_spatial_df()
+      req(nrow(raw_df) > 0L)
+      bs <- suppressWarnings(as.numeric(input$combined_bin_size %||% 0)[1L])
+      res_lbl <- if (!is.finite(bs) || bs <= 0) .tr("Natif (spots)") else sprintf("%g \u00b5m", bs)
+      hl <- highlighted_ids()
+      sm <- spatial_summarize_lasso_selection(raw_df, hl)
+      div(
+        class = "d-flex flex-wrap gap-2 align-items-center mb-2",
+        tags$span(class = "badge text-bg-light border",
+                  sprintf("%s: %s (%d -> %d)", .tr("Bins"), res_lbl, nrow(raw_df), nrow(bdf))),
+        tags$span(class = "badge text-bg-light border",
+                  sprintf("%s: %s", .tr("Mode Dual Lasso"), input$combined_lasso_mode %||% "replace")),
+        if (sm$n_selected > 0L) {
+          tags$span(class = "badge text-bg-primary",
+                    sprintf("%d / %d spots (%.1f%%)%s",
+                            sm$n_selected, sm$n_total, sm$pct_tissue,
+                            if (!is.na(sm$top_cluster)) sprintf(" · Top: %s (%.0f%%)", sm$top_cluster, sm$top_cluster_pct) else ""))
+        }
       )
     })
     
@@ -2413,13 +2537,22 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     # Vue combinée : spatial
     # --------------------------------------------------------------------------
     output$combined_spatial_plot <- plotly::renderPlotly({
-      df <- combined_spatial_df()
+      df <- combined_spatial_binned_df()
       req(nrow(df) > 0L)
       
       df$y_display <- -df$y
       df$colour <- color_values(df)
       
-      alpha_vec <- apply_highlight_alpha(df)
+      hl <- highlighted_ids()
+      alpha_vec <- if (length(hl) == 0L) {
+        rep(0.85, nrow(df))
+      } else if ("member_ids" %in% colnames(df)) {
+        vapply(df$member_ids, function(mids) {
+          if (any(mids %in% hl)) 0.95 else 0.08
+        }, numeric(1))
+      } else {
+        ifelse(df$id %in% hl, 0.95, 0.08)
+      }
       
       add_alpha <- function(hex_col, alpha) {
         hex_col <- ifelse(is.na(hex_col) | !nzchar(hex_col), "#CCCCCC", hex_col)
@@ -2435,6 +2568,13 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       }
       
       df$colour <- add_alpha(df$colour, alpha_vec)
+      pt_base <- suppressWarnings(as.numeric(input$pt_radius %||% 6)[1L])
+      if (!is.finite(pt_base) || pt_base <= 0) pt_base <- 6
+      df$marker_size <- if ("n_spots" %in% colnames(df) && any(df$n_spots > 1L)) {
+        pmin(22, pt_base * sqrt(pmax(1, df$n_spots)))
+      } else {
+        rep(pt_base, nrow(df))
+      }
       
       hist_ov <- histology_overlay_plotly()
       show_hist <- !is.null(hist_ov) &&
@@ -2470,7 +2610,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         mode = "markers",
         marker = list(
           color = ~colour,
-          size = input$pt_radius,
+          size = ~marker_size,
           opacity = 1
         ),
         text = ~paste0(
