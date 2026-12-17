@@ -236,8 +236,9 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # S3 (2026-12-14) : re-basage 203 -> 204 (+1 : tools/pkg_skeleton/R/sc_zarr_anndata_store.R).
   # F-04 (2026-12-16) : re-basage 204 -> 206 (+2 : spatial_phenotype_transfer.R, mod_spatial_transfer.R).
   # F-03/F-08/F-13 (2026-12-17) : re-basage 209 -> 212 (+3 : plotomics_widgets.R, multiomics_enrichment.R, sc_scrapper_fast.R).
+  # F-12 (2026-12-17) : re-basage 214 -> 215 (+1 : brand_ggiraph.R).
   expect_identical(
-    length(.app_explicit(.app_src)), 214L,
+    length(.app_explicit(.app_src)), 215L,
     info = paste("app.R doit porter exactement 198 source() explicites",
                  "(194 anterieurs + 1 v1.3 mod_spatial_lr.R)",
                  "-- le compte observe differe")

@@ -369,8 +369,9 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
       req(res)
       ts_datatable(
         res$gene_contributions,
+        page_length = 10L,
         rownames = FALSE,
-        options = list(pageLength = 10, scrollX = TRUE)
+        scroll_x = TRUE
       )
     })
 
@@ -438,8 +439,9 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
       req(res)
       ts_datatable(
         res$factor_summary,
+        page_length = 10L,
         rownames = FALSE,
-        options = list(pageLength = 10, scrollX = TRUE)
+        scroll_x = TRUE
       )
     })
 

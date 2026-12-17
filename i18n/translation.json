@@ -17116,6 +17116,10 @@
     {
       "fr": "colonnes",
       "en": "columns"
+    },
+    {
+      "fr": "SVG interactif (ggiraph + brand.yml)",
+      "en": "Interactive SVG (ggiraph + brand.yml)"
     }
   ]
 }

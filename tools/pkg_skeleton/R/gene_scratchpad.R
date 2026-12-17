@@ -1066,16 +1066,18 @@ ts_build_publication_bundle <- function(bundle_dir,
     body <- if (nzchar(uri)) sprintf('<img src="%s" alt="%s" />', uri, esc(title)) else '<p class="muted">Figure saved in figures/</p>'
     sprintf('<div class="card"><h3>%s</h3>%s</div>', esc(title), body)
   }
+  brand_css <- if (exists("ts_brand_css_block", mode = "function")) ts_brand_css_block() else ""
   html_doc <- paste0(
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>',
     '<title>Biomentat Publication Bundle — ', esc(feature_label), '</title>',
-    '<style>body{font-family:system-ui,-apple-system,sans-serif;margin:24px;color:#0f172a;background:#f8fafc;}',
-    'h1{margin:0 0 6px;font-size:1.5rem;} .meta{color:#475569;font-size:0.9rem;margin-bottom:18px;}',
+    '<style>', brand_css,
+    'body{font-family:system-ui,-apple-system,sans-serif;margin:24px;color:var(--bm-brand-fg,#0f172a);background:#f8fafc;}',
+    'h1{margin:0 0 6px;font-size:1.5rem;color:var(--bm-brand-primary,#0f4c81);} .meta{color:var(--bm-brand-muted,#475569);font-size:0.9rem;margin-bottom:18px;}',
     '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:20px;}',
     '.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,0.04);}',
     '.card h3{margin:0 0 10px;font-size:1rem;} .card img{width:100%;height:auto;border-radius:6px;}',
     'pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow-x:auto;font-size:0.82rem;}',
-    '.pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#e0f2fe;color:#0369a1;font-size:0.78rem;margin-right:6px;}',
+    '.pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#e0f2fe;color:var(--bm-brand-primary,#0369a1);font-size:0.78rem;margin-right:6px;}',
     '</style></head><body>',
     '<h1>Biomentat v1.5 — Cross-Omics Publication Bundle</h1>',
     '<div class="meta"><span class="pill">', esc(feature_label), '</span>',

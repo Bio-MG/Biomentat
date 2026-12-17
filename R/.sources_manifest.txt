@@ -105,6 +105,7 @@ tools/pkg_skeleton/R/multiomics_enrichment.R
 tools/pkg_skeleton/R/sc_scrapper_fast.R
 tools/pkg_skeleton/R/sc_duckdb_query.R
 tools/pkg_skeleton/R/mcp_typed_otel.R
+tools/pkg_skeleton/R/brand_ggiraph.R
 tools/pkg_skeleton/R/spatial_stats.R
 tools/pkg_skeleton/R/spatial_deconv_prep.R
 tools/pkg_skeleton/R/spatial_deconv_tasks.R

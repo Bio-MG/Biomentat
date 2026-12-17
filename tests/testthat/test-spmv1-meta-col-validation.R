@@ -392,8 +392,8 @@ test_that("T6 SPMV-1 pins d'arbre : app.R source, test-app-sourcing 163->164, ma
   # RE-BASAGE 171 -> 175 (2026-11-20, W2.3/P2.4 : mod_dataset_dirs_options + spatial_roi_de/banksy/milo)
   # RE-BASAGE 182 -> 185 (2026-12-02, W8.2b/W8.2c : bio_ai_assistant.R + workflow_plan.R)
   # RE-BASAGE 186 -> 190 (2026-12-07, v1.3 BK-80/82/84/86) + BH-28 -> 194 (2026-12-08) + v1.3 -> 195 (2026-12-10) + v1.5.1 -> 198 (2026-12-13) + Track 2b -> 203 (2026-12-14) + S3 -> 204 (2026-12-14)
-  expect_true(grepl("214L", pins_src, fixed = TRUE),
-              info = "test-app-sourcing.R doit porter le compte 214L (F-07/F-11)")
+  expect_true(grepl("215L", pins_src, fixed = TRUE),
+              info = "test-app-sourcing.R doit porter le compte 215L (F-12)")
 
   # (c) Manifeste des sources contient le chemin (Rscript tools/sources_manifest.R --build).
   man <- file.path(ts_project_root(), "R", ".sources_manifest.txt")

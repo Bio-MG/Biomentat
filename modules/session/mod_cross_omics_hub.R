@@ -335,14 +335,15 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                               min = 10L, max = 40L, value = 20L, step = 5L)
                 ),
                 div(
-                  class = "col-md-4 d-flex gap-2 justify-content-end",
+                  class = "col-md-4 d-flex flex-wrap gap-2 justify-content-end align-items-center",
+                  checkboxInput("conc_me_interactive_svg", .tr("SVG interactif (ggiraph + brand.yml)"), value = FALSE),
                   actionButton("conc_me_pin_top", .tr("📌 Épingler Top 10 au Study Cart"),
                                class = "btn-sm btn-outline-primary"),
                   downloadButton("conc_me_dl_csv", .tr("CSV"), class = "btn-sm btn-outline-secondary")
                 )
               ),
               uiOutput("conc_me_summary_ui"),
-              plotOutput("conc_me_plot", height = "380px"),
+              uiOutput("conc_me_plot_ui"),
               div(class = "mt-2", DT::DTOutput("conc_me_table"))
             )
           )
@@ -790,6 +791,28 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     )
   })
 
+  output$conc_me_plot_ui <- renderUI({
+    if (isTRUE(input$conc_me_interactive_svg) &&
+        exists("ts_ggiraph_available", mode = "function") &&
+        ts_ggiraph_available()) {
+      ggiraph::girafeOutput("conc_me_plot_girafe", height = "400px")
+    } else {
+      plotOutput("conc_me_plot", height = "380px")
+    }
+  })
+
+  if (requireNamespace("ggiraph", quietly = TRUE)) {
+    output$conc_me_plot_girafe <- ggiraph::renderGirafe({
+      res <- conc_me_res()
+      pal <- isolate(.conc_palette_info()$colors)
+      ts_girafe_consensus_plot(
+        res,
+        top_n = input$conc_me_top_n %||% 20L,
+        palette = pal[seq_len(min(2L, length(pal)))]
+      )
+    })
+  }
+
   output$conc_me_plot <- renderPlot({
     res <- conc_me_res()
     pal <- isolate(.conc_palette_info()$colors)
@@ -803,7 +826,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
   output$conc_me_table <- DT::renderDT({
     res <- conc_me_res()
     df <- utils::head(res$table, 100L)
-    ts_datatable(df, rownames = FALSE, options = list(pageLength = 8L, scrollX = TRUE, dom = "ftp"))
+    ts_datatable(df, page_length = 8L, rownames = FALSE, scroll_x = TRUE, dom = "ftp", buttons = FALSE)
   })
 
   observeEvent(input$conc_me_pin_top, {
