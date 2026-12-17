@@ -41,7 +41,7 @@ test_that("local MCP keeps the TWELVE declared tools and resolves only the Spati
   # transcripto_drive_datasets, est PASSIF LECTURE SEULE et SANS session
   # (listing du répertoire de datasets) — pas une surface de module.
   # Re-basage 13 -> 16 (W8 audit/CMAP 7aa020d).
-  expect_length(tools, 16L)
+  expect_length(tools, 18L)
   expect_setequal(vapply(tools, function(x) x$name, character(1)), c(
     "transcripto_drive_status", "transcripto_drive_read_result",
     "transcripto_drive_snapshot", "transcripto_drive_set_inputs",
@@ -50,7 +50,8 @@ test_that("local MCP keeps the TWELVE declared tools and resolves only the Spati
     "transcripto_drive_import", "transcripto_drive_read",
     "transcripto_drive_state", "transcripto_drive_datasets",
     "transcripto_drive_abort_inflight", "transcripto_drive_read_audit",
-    "transcripto_drive_export_audit", "transcripto_analyze_cmap"
+    "transcripto_drive_export_audit", "transcripto_analyze_cmap",
+    "transcripto_capabilities", "transcripto_query_s3_store"
   ))
   expect_length(e$.ts_mcp_run_problems(), 0L)
   expect_identical(e$TS_MCP_RUN_ACTIONS, "run_pipeline")

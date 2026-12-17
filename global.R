@@ -207,8 +207,6 @@ deferred_packages <- c(
 )
 
 optional_packages <- c(
-  "leaflet.extras2",
-  "leiden",
   "topicmodels",
   "slam",
   "schard"

@@ -163,7 +163,10 @@ mod_sc_markers_ui <- function(id) {
     fluidRow(
       column(6,
         selectInput(ns("marker_test"), i18n$t("Test"),
-                    choices  = c("Wilcoxon" = "wilcox", "t-test" = "t", "LRT" = "LR"),
+                    choices  = c("Wilcoxon" = "wilcox",
+                                 "scrapper C++ (rapide)" = "scrapper",
+                                 "t-test" = "t",
+                                 "LRT" = "LR"),
                     selected = "wilcox")
       ),
       column(6,
@@ -338,7 +341,18 @@ mod_sc_markers_server <- function(id, global_data, shared_rv) {
         }
 
         p$set(0.6, .tr("FindAllMarkers..."))
-        markers <- if (exists("sc_fast_find_all_markers", mode = "function")) {
+        markers <- if (identical(input$marker_test, "scrapper") &&
+                       exists("ts_sc_scrapper_markers", mode = "function") &&
+                       ts_scrapper_available()) {
+          ts_sc_scrapper_markers(
+            obj_use,
+            group_col = grp_col,
+            min_pct = input$marker_min_pct,
+            logfc_threshold = input$marker_logfc,
+            only_pos = TRUE,
+            num_threads = 2L
+          )
+        } else if (exists("sc_fast_find_all_markers", mode = "function")) {
           sc_fast_find_all_markers(
             obj_use,
             test.use      = input$marker_test,

@@ -274,8 +274,11 @@ ts_inspect_s3_store <- function(path) {
 #' @param path Path to an S3 store directory, `.zarr` directory, or `.h5ad` file.
 #' @param what One of `"obs"`, `"embedding"`, `"gene"`.
 #' @param name Reduction name (for `"embedding"`) or gene symbol (for `"gene"`).
+#' @param columns Optional character vector of `obs` columns to project.
+#' @param limit Optional positive integer row limit for `obs`.
 #' @return Data frame (`obs`), numeric matrix (`embedding`), or named numeric vector (`gene`).
-ts_read_s3_slice <- function(path, what = c("obs", "embedding", "gene"), name = NULL) {
+ts_read_s3_slice <- function(path, what = c("obs", "embedding", "gene"), name = NULL,
+                             columns = NULL, limit = NULL) {
   what <- match.arg(what)
   resolved <- .ts_s3_resolve_target(path)
   if (!isTRUE(resolved$ok)) {
@@ -284,15 +287,30 @@ ts_read_s3_slice <- function(path, what = c("obs", "embedding", "gene"), name = 
   target <- resolved$zarr_path %||% resolved$h5ad_path
 
   if (identical(what, "obs")) {
+    if (!is.null(resolved$obs_parquet) && (!is.null(columns) || !is.null(limit)) &&
+        exists("ts_duckdb_available", mode = "function") && ts_duckdb_available()) {
+      req_cols <- if (!is.null(columns)) unique(c("cell_id", as.character(columns))) else NULL
+      df <- ts_duckdb_query_parquet(resolved$obs_parquet, columns = req_cols, limit = limit)
+      if ("cell_id" %in% colnames(df)) {
+        rownames(df) <- df$cell_id
+        if (is.null(columns) || !("cell_id" %in% columns)) df$cell_id <- NULL
+      }
+      return(df)
+    }
     if (!is.null(resolved$obs_parquet) && requireNamespace("arrow", quietly = TRUE)) {
       df <- as.data.frame(arrow::read_parquet(resolved$obs_parquet), stringsAsFactors = FALSE)
       if ("cell_id" %in% colnames(df)) {
         rownames(df) <- df$cell_id
         df$cell_id <- NULL
       }
+      if (!is.null(columns)) df <- df[, intersect(columns, colnames(df)), drop = FALSE]
+      if (!is.null(limit)) df <- df[seq_len(min(nrow(df), as.integer(limit[1L]))), , drop = FALSE]
       return(df)
     }
-    return(anndataR::read_elem(target, "obs"))
+    df <- anndataR::read_elem(target, "obs")
+    if (!is.null(columns) && is.data.frame(df)) df <- df[, intersect(columns, colnames(df)), drop = FALSE]
+    if (!is.null(limit) && is.data.frame(df)) df <- df[seq_len(min(nrow(df), as.integer(limit[1L]))), , drop = FALSE]
+    return(df)
   }
 
   if (is.null(name) || !is.character(name) || length(name) != 1L || !nzchar(name)) {

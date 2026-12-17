@@ -29,11 +29,11 @@
   e
 }
 
-test_that("BK-12 semantic registry registers all 16 tools cleanly", {
+test_that("BK-12 semantic registry registers all 18 tools cleanly", {
   e <- .mcp_sem_env()
   expect_identical(e$.ts_mcp_semantic_problems(), character(0L))
   tools <- e$.ts_tools()
-  expect_length(tools, 16L)
+  expect_length(tools, 18L)
   for (tl in tools) {
     expect_true("annotations" %in% names(tl))
     expect_true("x_semantic" %in% names(tl))
@@ -82,13 +82,14 @@ test_that("BK-12 .ts_register_tool enforces schema, handler, and readOnlyHint in
 test_that("BK-12 .ts_resolve_semantic_tools filters by read_only, category, modality, and intent", {
   e <- .mcp_sem_env()
   ro <- e$.ts_resolve_semantic_tools(read_only = TRUE)
-  expect_length(ro, 7L)
+  expect_length(ro, 9L)
   ro_names <- vapply(ro, function(x) x$name, character(1L))
   expect_setequal(ro_names, c(
     "transcripto_drive_status", "transcripto_drive_read_result",
     "transcripto_drive_snapshot", "transcripto_drive_state",
     "transcripto_drive_datasets", "transcripto_drive_read_audit",
-    "transcripto_analyze_cmap"
+    "transcripto_analyze_cmap", "transcripto_capabilities",
+    "transcripto_query_s3_store"
   ))
 
   exec_tools <- e$.ts_resolve_semantic_tools(category = "execution")

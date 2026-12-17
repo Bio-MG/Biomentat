@@ -17056,6 +17056,66 @@
     {
       "fr": "Bins",
       "en": "Bins"
+    },
+    {
+      "fr": "Canvas GPU (plotomics)",
+      "en": "GPU Canvas (plotomics)"
+    },
+    {
+      "fr": "🧬 Meta-Enrichment (enrichit)",
+      "en": "🧬 Meta-Enrichment (enrichit)"
+    },
+    {
+      "fr": "Type de signal",
+      "en": "Signal type"
+    },
+    {
+      "fr": "Score signé",
+      "en": "Signed score"
+    },
+    {
+      "fr": "Conflits",
+      "en": "Conflicts"
+    },
+    {
+      "fr": "Top gènes",
+      "en": "Top genes"
+    },
+    {
+      "fr": "📌 Épingler Top 10 au Study Cart",
+      "en": "📌 Pin Top 10 to Study Cart"
+    },
+    {
+      "fr": "Modalités",
+      "en": "Modalities"
+    },
+    {
+      "fr": "concordants",
+      "en": "concordant"
+    },
+    {
+      "fr": "📌 %d gènes épinglés au Study Cart.",
+      "en": "📌 %d genes pinned to Study Cart."
+    },
+    {
+      "fr": "scrapper C++ (rapide)",
+      "en": "scrapper C++ (fast)"
+    },
+    {
+      "fr": "⚡ Aperçu DuckDB (disque)",
+      "en": "⚡ DuckDB Preview (disk)"
+    },
+    {
+      "fr": "DuckDB ou arrow indisponible.",
+      "en": "DuckDB or arrow unavailable."
+    },
+    {
+      "fr": "Aperçu DuckDB indisponible.",
+      "en": "DuckDB preview unavailable."
+    },
+    {
+      "fr": "colonnes",
+      "en": "columns"
     }
   ]
 }

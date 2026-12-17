@@ -1641,16 +1641,6 @@ mod_import_sc_server <- function(id, global_data) {
                   log(paste("  ⚠ zellkonverter h5ad :", em))
                   NULL })
         }
-        if (requireNamespace("sceasy", quietly=TRUE)) {
-          tryCatch({ tmp_rds <- tempfile(fileext=".rds")
-                sceasy::convertFormat(path, from="anndata", to="seurat", outFile=tmp_rds)
-                return(readRDS(tmp_rds)) },
-                error = function(e) {
-                  em <- .sc_utf8(conditionMessage(e))
-                  h5ad_errs <<- c(h5ad_errs, paste0("sceasy : ", em))
-                  log(paste("  ⚠ sceasy h5ad :", em))
-                  NULL })
-        }
         if (requireNamespace("hdf5r", quietly=TRUE)) {
           tryCatch({
             mat <- .read_legacy_h5ad_hdf5r(path)
@@ -1668,7 +1658,7 @@ mod_import_sc_server <- function(id, global_data) {
           if (length(h5ad_errs)) paste0(
             " Causes rencontrées (dans l'ordre) : ", paste(h5ad_errs, collapse = " | "),
             " — résolvez la cause la plus profonde ou convertissez le fichier en .h5/.rds.")
-          else " Installez BPCells, zellkonverter ou sceasy."),
+          else " Installez BPCells, anndataR ou zellkonverter."),
           class = "sc_import_error"))
       }
 

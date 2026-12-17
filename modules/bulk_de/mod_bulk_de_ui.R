@@ -187,8 +187,9 @@ mod_bulk_de_volcano_ui <- function(id) {
       fillable = FALSE,
       uiOutput(ns("sync_warning_banner")),
       fluidRow(
-        column(5, checkboxInput(ns("volcano_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE)),
-        column(7, selectizeInput(ns("volcano_drilldown_gene"),
+        column(4, checkboxInput(ns("volcano_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour d\u00e9tails g\u00e8ne)"), value = FALSE)),
+        column(3, checkboxInput(ns("volcano_gpu_canvas"), i18n$t("Canvas GPU (plotomics)"), value = FALSE)),
+        column(5, selectizeInput(ns("volcano_drilldown_gene"),
                                  i18n$t("Inspecter un gène (clic ou recherche)"),
                                  choices = NULL,
                                  options = list(placeholder = .tr_plain("Cliquer un point ou choisir un gène..."))))

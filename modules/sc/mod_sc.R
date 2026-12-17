@@ -1229,7 +1229,10 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                                       "Chunked Zarr (.zarr) + Parquet" = "zarr"),
                           selected = "both"),
               downloadButton(ns("dl_sc_s3_store"), i18n$t("📦 Export AnnData / Zarr (.zip)"),
-                             class = "btn-outline-primary w-100 mt-1")
+                             class = "btn-outline-primary w-100 mt-1"),
+              actionButton(ns("btn_sc_s3_duckdb_check"), i18n$t("⚡ Aperçu DuckDB (disque)"),
+                           class = "btn-outline-info btn-sm w-100 mt-1"),
+              uiOutput(ns("sc_s3_duckdb_preview_ui"))
             ),
             # Stage 17 (4F) : rapport consolide — compile l'etat canonique + la
             # provenance (aucune re-execution d'analyse ; le panneau 9 historique
@@ -2960,6 +2963,48 @@ mod_sc_server <- function(id, global_data) {
         })
       }
     )
+
+    # =========================================================================
+    # F-07 : DUCKDB 2.0.1 DISK-BACKED PARQUET SQL PREVIEW
+    # =========================================================================
+    sc_s3_duckdb_rv <- reactiveVal(NULL)
+    observeEvent(input$btn_sc_s3_duckdb_check, {
+      req(global_data$sc_obj)
+      obj <- global_data$sc_obj
+      if (!requireNamespace("arrow", quietly = TRUE) ||
+          !exists("ts_duckdb_summarize_obs", mode = "function")) {
+        sc_s3_duckdb_rv(list(ok = FALSE, error = .tr("DuckDB ou arrow indisponible.")))
+        return()
+      }
+      tmp_pq <- tempfile(fileext = ".parquet")
+      on.exit(unlink(tmp_pq), add = TRUE)
+      meta_df <- .ts_s3_sanitize_df(obj@meta.data)
+      obs_df <- cbind(data.frame(cell_id = rownames(obj@meta.data), stringsAsFactors = FALSE), meta_df)
+      arrow::write_parquet(obs_df, tmp_pq)
+      res <- tryCatch(ts_duckdb_summarize_obs(tmp_pq), error = function(e) list(ok = FALSE, error = conditionMessage(e)))
+      sc_s3_duckdb_rv(res)
+    }, ignoreInit = TRUE)
+
+    output$sc_s3_duckdb_preview_ui <- renderUI({
+      res <- sc_s3_duckdb_rv()
+      if (is.null(res)) return(NULL)
+      if (!isTRUE(res$ok)) {
+        return(div(class = "alert alert-warning mt-2 mb-0 py-1 px-2 small",
+                   res$error %||% .tr("Aperçu DuckDB indisponible.")))
+      }
+      top_txt <- ""
+      if (is.data.frame(res$group_counts) && nrow(res$group_counts) > 0L) {
+        top_rows <- utils::head(res$group_counts, 4L)
+        top_txt <- paste(sprintf("%s (%s)", top_rows$group_value, top_rows$n_cells), collapse = ", ")
+      }
+      div(class = "alert alert-info mt-2 mb-0 py-1 px-2", style = "font-size:0.78em;",
+          div(tags$strong(sprintf("DuckDB %s (%s)", res$duckdb_version %||% "2.0.1", res$backend)),
+              sprintf(" · %s %s · %d %s",
+                      format(res$n_cells, big.mark = " "), .tr("cellules"),
+                      length(res$columns), .tr("colonnes"))),
+          if (nzchar(top_txt)) div(class = "text-muted mt-1",
+                                   paste0(res$group_col %||% "group", ": ", top_txt)))
+    })
 
   }) # /moduleServer
 }

@@ -143,7 +143,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       div(
         class = "p-1",
         tags$style(shiny::HTML(
-          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img { max-width: 100% !important; height: auto !important; display: block; }"
+          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img, #conc_me_plot img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
         bslib::navset_card_pill(
           id = "conc_modal_tabs",
@@ -295,6 +295,55 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                                class = "btn-sm btn-outline-secondary")
               ),
               uiOutput("conc_repro_code_ui")
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("🧬 Meta-Enrichment (enrichit)"),
+            value = "meta_enrich",
+            div(
+              class = "p-2",
+              div(
+                class = "row g-2 align-items-end mb-2 pb-2 border-bottom",
+                div(
+                  class = "col-md-2",
+                  selectInput(
+                    "conc_me_input", .tr("Type de signal"),
+                    choices = stats::setNames(c("signed_score", "pvalue"),
+                                              c(.tr("Score signé"), "P-value")),
+                    selected = "signed_score"
+                  )
+                ),
+                div(
+                  class = "col-md-2",
+                  selectInput(
+                    "conc_me_method", .tr("Méthode"),
+                    choices = c("mean", "max_abs", "fisher", "stouffer"),
+                    selected = "mean"
+                  )
+                ),
+                div(
+                  class = "col-md-2",
+                  selectInput(
+                    "conc_me_conflict", .tr("Conflits"),
+                    choices = c("keep_all", "penalty", "strict"),
+                    selected = "keep_all"
+                  )
+                ),
+                div(
+                  class = "col-md-2",
+                  sliderInput("conc_me_top_n", .tr("Top gènes"),
+                              min = 10L, max = 40L, value = 20L, step = 5L)
+                ),
+                div(
+                  class = "col-md-4 d-flex gap-2 justify-content-end",
+                  actionButton("conc_me_pin_top", .tr("📌 Épingler Top 10 au Study Cart"),
+                               class = "btn-sm btn-outline-primary"),
+                  downloadButton("conc_me_dl_csv", .tr("CSV"), class = "btn-sm btn-outline-secondary")
+                )
+              ),
+              uiOutput("conc_me_summary_ui"),
+              plotOutput("conc_me_plot", height = "380px"),
+              div(class = "mt-2", DT::DTOutput("conc_me_table"))
             )
           )
         )
@@ -702,6 +751,80 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     content = function(file) {
       prov <- isolate(ts_collect_session_provenance(global_data))
       writeLines(jsonlite::toJSON(prov, auto_unbox = TRUE, pretty = TRUE), file, useBytes = TRUE)
+    }
+  )
+
+  # ── v1.6 F-08 : Multi-Omics Meta-Enrichment (enrichit) ────────────────────
+  conc_me_res <- reactive({
+    input_mode <- input$conc_me_input %||% "signed_score"
+    method <- input$conc_me_method %||% "mean"
+    conflict <- input$conc_me_conflict %||% "keep_all"
+    bulk_de <- resolve_bulk_de_df()
+    sc_mk <- if (is.list(global_data$sc_results)) global_data$sc_results$markers else NULL
+    sigs <- ts_multiomics_extract_signals(
+      bulk_de = bulk_de,
+      sc_markers = sc_mk,
+      spatial_obj = global_data$spatial_obj,
+      input_mode = input_mode
+    )
+    ts_multiomics_aggregate_omics(
+      sigs,
+      method = method,
+      input_mode = input_mode,
+      conflict_policy = conflict
+    )
+  })
+
+  output$conc_me_summary_ui <- renderUI({
+    res <- conc_me_res()
+    df <- res$table
+    n_conc <- if (nrow(df) > 0L) sum(df$concordant, na.rm = TRUE) else 0L
+    div(
+      class = "d-flex flex-wrap gap-2 mb-2",
+      tags$span(class = "badge text-bg-primary",
+                sprintf("%s: %s", .tr("Modalités"), paste(res$modalities, collapse = " + "))),
+      tags$span(class = "badge text-bg-light border",
+                sprintf("%s: %s", .tr("Méthode"), res$method)),
+      tags$span(class = "badge text-bg-success",
+                sprintf("%d %s / %d", n_conc, .tr("concordants"), nrow(df)))
+    )
+  })
+
+  output$conc_me_plot <- renderPlot({
+    res <- conc_me_res()
+    pal <- isolate(.conc_palette_info()$colors)
+    ts_multiomics_plot_consensus(
+      res,
+      top_n = input$conc_me_top_n %||% 20L,
+      palette = pal[seq_len(min(2L, length(pal)))]
+    )
+  }, res = 110)
+
+  output$conc_me_table <- DT::renderDT({
+    res <- conc_me_res()
+    df <- utils::head(res$table, 100L)
+    ts_datatable(df, rownames = FALSE, options = list(pageLength = 8L, scrollX = TRUE, dom = "ftp"))
+  })
+
+  observeEvent(input$conc_me_pin_top, {
+    res <- isolate(conc_me_res())
+    top_genes <- utils::head(res$table$gene, 10L)
+    req(length(top_genes) > 0L)
+    pad <- global_data$gene_scratchpad %||% ts_scratchpad_new()
+    global_data$gene_scratchpad <- ts_scratchpad_add(pad, top_genes)
+    showNotification(
+      sprintf(.tr("📌 %d gènes épinglés au Study Cart."), length(top_genes)),
+      type = "message"
+    )
+  }, ignoreInit = TRUE)
+
+  output$conc_me_dl_csv <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_meta_enrichment_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_me_res())
+      utils::write.csv(res$table, file, row.names = FALSE)
     }
   )
 

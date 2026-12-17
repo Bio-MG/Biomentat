@@ -293,8 +293,15 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # F-05 / F-06 / F-10 (2026-12-16) : Marsilea, Dual Lasso+Bins, Repro R Drawer.
                           "spatial_bin_lasso.R",
                           "cross_omics_marsilea_heatmap.R",
-                          "reproducible_code_drawer.R")),
-                   info = "le perimetre du paquet doit etre exactement 118 fichiers R/")
+                          "reproducible_code_drawer.R",
+                          # F-03 / F-08 / F-13 (2026-12-17) : plotomics, enrichit, scrapper.
+                          "plotomics_widgets.R",
+                          "multiomics_enrichment.R",
+                          "sc_scrapper_fast.R",
+                          # F-07 / F-11 (2026-12-17) : DuckDB 2.0.1, typed MCP + OTel 0.3.0.
+                          "sc_duckdb_query.R",
+                          "mcp_typed_otel.R")),
+                   info = "le perimetre du paquet doit etre exactement 123 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

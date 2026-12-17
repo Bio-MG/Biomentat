@@ -367,7 +367,7 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
     output$tbl_pheno_genes <- DT::renderDT({
       res <- pheno_rv()
       req(res)
-      DT::datatable(
+      ts_datatable(
         res$gene_contributions,
         rownames = FALSE,
         options = list(pageLength = 10, scrollX = TRUE)
@@ -436,7 +436,7 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
     output$tbl_nmf_factors <- DT::renderDT({
       res <- nmf_rv()
       req(res)
-      DT::datatable(
+      ts_datatable(
         res$factor_summary,
         rownames = FALSE,
         options = list(pageLength = 10, scrollX = TRUE)

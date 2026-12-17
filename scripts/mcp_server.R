@@ -107,6 +107,8 @@ if ("--check" %in% .args) {
   .ts_stderr("  project_root : ", .project_root)
   .ts_stderr("  renv_libs    : ", if (length(.renv_libs)) paste(.renv_libs, collapse = ", ") else "(none)")
   .ts_stderr("  jsonlite     : ", if (.ts_have_jsonlite) as.character(utils::packageVersion("jsonlite")) else "MISSING")
+  .ts_stderr("  otel         : ", if (requireNamespace("otel", quietly = TRUE)) as.character(utils::packageVersion("otel")) else "MISSING")
+  .ts_stderr("  duckdb       : ", if (requireNamespace("duckdb", quietly = TRUE)) as.character(utils::packageVersion("duckdb")) else "MISSING")
   .ts_stderr("  transport    : stdio (no network port)")
   .ts_stderr("  tools        : transcripto_drive_status, transcripto_drive_read_result (read-only)")
   .ts_stderr("                 transcripto_drive_state (M2: passive, read-only)")
@@ -120,6 +122,7 @@ if ("--check" %in% .args) {
   .ts_stderr("                 transcripto_drive_export (S2/S2b: the artefact of ONE declared route)")
   .ts_stderr("                 transcripto_drive_read (R1: bounded read of the CURRENT export verdict)")
   .ts_stderr("                 transcripto_drive_abort_inflight (W6.3: deadlock recovery, clears scenario.json)")
+  .ts_stderr("                 transcripto_capabilities, transcripto_query_s3_store (F-11 typed, read-only)")
   .ts_stderr("  dependencies : mcptools/btw/ellmer NOT required")
   # The tool-schema and reader checks need the drive files SOURCED, so they run
   # in a SECOND phase further down (section 1b). Everything above is
@@ -163,6 +166,10 @@ if (!.ts_have_jsonlite) {
 .ts_bulk_sig_path <- file.path(.project_root, "tools", "pkg_skeleton", "R", "bulk_signatures.R")
 if (file.exists(.ts_bulk_sig_path)) {
   .ts_source_quiet(.ts_bulk_sig_path)
+}
+for (.f11_dep in c("capability_registry.R", "sc_zarr_anndata_store.R", "sc_duckdb_query.R", "mcp_typed_otel.R")) {
+  .f11_p <- file.path(.project_root, "tools", "pkg_skeleton", "R", .f11_dep)
+  if (file.exists(.f11_p)) .ts_source_quiet(.f11_p)
 }
 ts_drive_boot(.project_root)
 
@@ -736,6 +743,50 @@ ts_drive_boot(.project_root)
   text <- sprintf("CMap connectivity scored %d up / %d down genes against %d perturbagens",
                   length(up_genes), length(down_genes), length(unique(pack$perturbagen)))
   .ts_tool_ok(payload, text)
+}
+
+.ts_tool_capabilities <- function(domain = "all", n_genes = NULL, n_cells = NULL) {
+  if (!exists("ts_mcp_capability_catalog", mode = "function")) {
+    return(.ts_tool_err("CAPABILITY_UNAVAILABLE", "mcp_typed_otel.R is not loaded."))
+  }
+  res <- tryCatch(
+    ts_mcp_capability_catalog(domain = domain, n_genes = n_genes, n_cells = n_cells),
+    error = function(e) list(ok = FALSE, error = conditionMessage(e))
+  )
+  if (!isTRUE(res$ok)) {
+    return(.ts_tool_err("CAPABILITY_ERROR", res$error %||% "Capability lookup failed."))
+  }
+  text <- sprintf("Biomentat capabilities (%s): %d entries (otel=%s, duckdb=%s)",
+                  res$domain, res$n_capabilities,
+                  if (isTRUE(res$otel_available)) "yes" else "no",
+                  if (isTRUE(res$duckdb_available)) "yes" else "no")
+  .ts_tool_ok(res, text)
+}
+
+.ts_tool_query_s3_store <- function(path, columns = NULL, filter_col = NULL,
+                                    filter_values = NULL, group_by = NULL, limit = 100L) {
+  if (!exists("ts_duckdb_query_s3_obs", mode = "function")) {
+    return(.ts_tool_err("S3_QUERY_UNAVAILABLE", "sc_duckdb_query.R is not loaded."))
+  }
+  cols_chr <- if (!is.null(columns)) as.character(unlist(columns)) else NULL
+  fvals_chr <- if (!is.null(filter_values)) as.character(unlist(filter_values)) else NULL
+  res <- tryCatch(
+    ts_duckdb_query_s3_obs(
+      store_path = path,
+      columns = cols_chr,
+      filter_col = filter_col,
+      filter_values = fvals_chr,
+      group_by = group_by,
+      limit = as.integer(limit %||% 100L)
+    ),
+    error = function(e) list(ok = FALSE, error = conditionMessage(e))
+  )
+  if (!isTRUE(res$ok)) {
+    return(.ts_tool_err("S3_QUERY_ERROR", res$error %||% "S3 query failed."))
+  }
+  text <- sprintf("S3 store obs query (%s): %d rows x %d columns",
+                  res$backend, res$n_rows, length(res$columns))
+  .ts_tool_ok(res, text)
 }
 
 # --- 7a2. PoC datasets (P2, 2026-11-03) — the SECOND passive tool ------------
@@ -4619,6 +4670,74 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
     )
   )
 
+  # 17. transcripto_capabilities (F-11 typed capability & RAM discovery)
+  .ts_register_tool(
+    name = "transcripto_capabilities",
+    description = paste0(
+      "Return the declarative Biomentat capability registry filtered by domain ",
+      "with optional matrix RAM estimation. READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        domain = list(type = "string", enum = c("all", "bulk", "sc", "spatial", "core")),
+        n_genes = list(type = "integer", minimum = 1L, maximum = 1000000L),
+        n_cells = list(type = "integer", minimum = 1L, maximum = 10000000L)
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_capabilities,
+    annotations = list(
+      title = "Discover Capabilities & Estimate RAM",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("bulk", "sc", "spatial", "session"),
+      intents = c("discover_capabilities", "estimate_ram"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
+  # 18. transcripto_query_s3_store (F-07/F-11 typed DuckDB Parquet S3 store query)
+  .ts_register_tool(
+    name = "transcripto_query_s3_store",
+    description = paste0(
+      "Query obs metadata from an S3 store (.parquet, .zarr, or .h5ad) using DuckDB ",
+      "column pruning and SQL pushdown. READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        path = list(type = "string"),
+        columns = list(type = "array", items = list(type = "string")),
+        filter_col = list(type = "string"),
+        filter_values = list(type = "array", items = list(type = "string")),
+        group_by = list(type = "string"),
+        limit = list(type = "integer", minimum = 1L, maximum = 500L)
+      ),
+      required = list("path"),
+      additionalProperties = FALSE),
+    handler = .ts_tool_query_s3_store,
+    annotations = list(
+      title = "Query S3 Store Metadata (DuckDB)",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("sc", "spatial"),
+      intents = c("inspect_s3_store", "query_parquet_disk"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
   invisible(.ts_tool_order)
 }
 
@@ -4656,8 +4775,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
 #' Audit semantic tool registry completeness and consistency
 .ts_mcp_semantic_problems <- function() {
   problems <- character(0L)
-  if (length(.ts_tool_order) != 16L) {
-    problems <- c(problems, sprintf("expected 16 registered tools, got %d", length(.ts_tool_order)))
+  if (length(.ts_tool_order) != 18L) {
+    problems <- c(problems, sprintf("expected 18 registered tools, got %d", length(.ts_tool_order)))
   }
   for (nm in .ts_tool_order) {
     if (!exists(nm, envir = .ts_tool_registry, inherits = FALSE)) {
@@ -4830,6 +4949,21 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
     params <- req$params
     nm <- if (is.list(params)) .as_chr(params$name) else NA_character_
     if (is.na(nm)) return(.ts_error(id, -32602, "Invalid params: 'name' must be one string."))
+    if (exists("ts_otel_with_span", mode = "function")) {
+      return(ts_otel_with_span(
+        paste0("mcp.tool.", nm),
+        attributes = list(mcp.tool = nm),
+        .ts_dispatch_tool_call(id, params, nm)
+      ))
+    }
+    return(.ts_dispatch_tool_call(id, params, nm))
+  }
+
+  if (!has_id) return(NULL)
+  .ts_error(id, -32601, sprintf("Method not found: %s", method))
+}
+
+.ts_dispatch_tool_call <- function(id, params, nm) {
     if (identical(nm, "transcripto_drive_status")) return(.ts_result(id, .ts_tool_status()))
     if (identical(nm, "transcripto_drive_state")) return(.ts_result(id, .ts_tool_state()))
     if (identical(nm, "transcripto_drive_datasets")) {
@@ -5165,11 +5299,32 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         top_n = args$top_n %||% 10L
       )))
     }
+    if (nm %in% c("transcripto_capabilities", "transcripto_query_s3_store")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      spec <- get(nm, envir = .ts_tool_registry, inherits = FALSE)
+      if (exists("ts_mcp_validate_typed_args", mode = "function")) {
+        chk <- ts_mcp_validate_typed_args(args, spec$inputSchema)
+        if (!isTRUE(chk$ok)) {
+          return(.ts_error(id, -32602, sprintf("Invalid params: %s", paste(chk$errors, collapse = " "))))
+        }
+      }
+      if (identical(nm, "transcripto_capabilities")) {
+        return(.ts_result(id, .ts_tool_capabilities(
+          domain = args$domain %||% "all",
+          n_genes = args$n_genes,
+          n_cells = args$n_cells
+        )))
+      }
+      return(.ts_result(id, .ts_tool_query_s3_store(
+        path = args$path,
+        columns = args$columns,
+        filter_col = args$filter_col,
+        filter_values = args$filter_values,
+        group_by = args$group_by,
+        limit = args$limit %||% 100L
+      )))
+    }
     return(.ts_error(id, -32602, sprintf("Unknown tool: %s", nm)))
-  }
-
-  if (!has_id) return(NULL)
-  .ts_error(id, -32601, sprintf("Method not found: %s", method))
 }
 
 # --- 9. Main loop -----------------------------------------------------------
@@ -5307,5 +5462,5 @@ if ("--check" %in% .args) {
        save = "no")
 }
 
-.ts_stderr("mcp_server: serving 16 tools (8 read-only + drive control + audit export + CMap) (stdio, NDJSON, native JSON-RPC)")
+.ts_stderr("mcp_server: serving 18 tools (10 read-only + drive control + audit export + CMap + F-11 typed) (stdio, NDJSON, native JSON-RPC)")
 .ts_serve()

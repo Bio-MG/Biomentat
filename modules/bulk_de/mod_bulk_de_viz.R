@@ -199,9 +199,29 @@
   output$plot_volcano <- renderPlot({ volcano_plot() })
 
   output$volcano_container <- renderUI({
-    if (isTRUE(input$volcano_interactive)) plotlyOutput(ns("plot_volcano_ly"), height = "650px")
-    else plotOutput(ns("plot_volcano"), height = "650px", click = ns("volcano_click"))
+    if (isTRUE(input$volcano_gpu_canvas) &&
+        exists("ts_plotomics_available", mode = "function") &&
+        ts_plotomics_available()) {
+      plotomics::volcanoOutput(ns("plot_volcano_gpu"), height = "650px")
+    } else if (isTRUE(input$volcano_interactive)) {
+      plotlyOutput(ns("plot_volcano_ly"), height = "650px")
+    } else {
+      plotOutput(ns("plot_volcano"), height = "650px", click = ns("volcano_click"))
+    }
   })
+
+  if (requireNamespace("plotomics", quietly = TRUE)) {
+    output$plot_volcano_gpu <- plotomics::renderVolcano({
+      req(isTRUE(input$volcano_gpu_canvas), active_de_results())
+      ts_plotomics_volcano(
+        active_de_results(),
+        lfc_thresh = input$lfc_thresh %||% 1,
+        padj_thresh = input$padj_thresh %||% 0.05,
+        label_top_n = 12L,
+        height = 650L
+      )
+    })
+  }
 
   output$plot_volcano_ly <- renderPlotly({
     req(active_de_results())
