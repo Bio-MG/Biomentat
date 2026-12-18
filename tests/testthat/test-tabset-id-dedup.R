@@ -1,14 +1,8 @@
 test_that(".ts_deduplicate_tabset_ids resolves colliding tabsetid without breaking outer/inner links", {
   root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/", mustWork = TRUE)
-  app_lines <- readLines(file.path(root, "app.R"), encoding = "UTF-8", warn = FALSE)
-  start_idx <- grep("^\\.ts_deduplicate_tabset_ids\\s*<-\\s*function", app_lines)[1]
-  expect_false(is.na(start_idx))
-  end_idx <- grep("^ui_static\\s*<-\\s*\\.ts_deduplicate_tabset_ids", app_lines)[1]
-  expect_false(is.na(end_idx))
-
   env <- new.env(parent = globalenv())
   env$`%||%` <- function(x, y) if (is.null(x)) y else x
-  eval(parse(text = app_lines[start_idx:(end_idx - 1L)]), envir = env)
+  source(file.path(root, "modules", "session", "mod_tabset_dedup.R"), local = env)
   dedup <- env$.ts_deduplicate_tabset_ids
   expect_true(is.function(dedup))
 

@@ -214,3 +214,4 @@ modules/session/mod_help_guide.R
 modules/session/mod_status_ram.R
 modules/session/mod_drive_control.R
 modules/session/mod_session_io.R
+modules/session/mod_tabset_dedup.R

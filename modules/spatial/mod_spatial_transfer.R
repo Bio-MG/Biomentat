@@ -371,7 +371,8 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
         res$gene_contributions,
         page_length = 10L,
         rownames = FALSE,
-        scroll_x = TRUE
+        scroll_x = TRUE,
+        filter = "none"
       )
     })
 
@@ -441,7 +442,8 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
         res$factor_summary,
         page_length = 10L,
         rownames = FALSE,
-        scroll_x = TRUE
+        scroll_x = TRUE,
+        filter = "none"
       )
     })
 

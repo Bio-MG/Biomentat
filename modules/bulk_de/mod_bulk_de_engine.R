@@ -138,6 +138,10 @@
   .default_de_engine <- function(eng, bulk_obj) {
     if (length(eng) == 0L) return(character(0))
     if (identical(bulk_obj$data_type, "generic_omics") || isFALSE(bulk_obj$is_count_matrix)) {
+      mod <- tolower(as.character(bulk_obj$omics_modality %||% bulk_obj$modality %||% ""))
+      if (mod %in% c("lipidomics", "metabolomics") && "generic_omics" %in% eng) {
+        return("generic_omics")
+      }
       if (anyNA(bulk_obj$counts) && "mnar" %in% eng) return("mnar")
       if ("generic_omics" %in% eng) return("generic_omics")
     }

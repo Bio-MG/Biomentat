@@ -192,3 +192,34 @@ test_that("PTM-to-protein normalization and MNAR missingness plot work", {
   expect_true(is.data.frame(de_mnar$table))
   expect_equal(nrow(de_mnar$table), 3L)
 })
+
+test_that("default DE engine selects generic_omics for lipidomics/metabolomics even with sparse NAs", {
+  eng_path <- testthat::test_path("..", "..", "modules", "bulk_de", "mod_bulk_de_engine.R")
+  lines <- readLines(eng_path, warn = FALSE, encoding = "UTF-8")
+  start_idx <- grep("\\.default_de_engine <- function", lines)[1L]
+  expect_false(is.na(start_idx))
+  end_idx <- start_idx + which(grepl("^  \\}", lines[start_idx:length(lines)]))[1L] - 1L
+  env <- new.env(parent = baseenv())
+  env$`%||%` <- function(x, y) if (is.null(x)) y else x
+  eval(parse(text = lines[start_idx:end_idx]), envir = env)
+
+  eng <- c("deseq2", "edger", "limma", "dream", "mnar", "generic_omics")
+  mat_na <- matrix(c(10, NA, 12, 13), nrow = 2L)
+
+  expect_equal(
+    env$.default_de_engine(eng, list(data_type = "generic_omics", omics_modality = "lipidomics", counts = mat_na)),
+    "generic_omics"
+  )
+  expect_equal(
+    env$.default_de_engine(eng, list(data_type = "generic_omics", omics_modality = "metabolomics", counts = mat_na)),
+    "generic_omics"
+  )
+  expect_equal(
+    env$.default_de_engine(eng, list(data_type = "generic_omics", omics_modality = "proteomics", counts = mat_na)),
+    "mnar"
+  )
+  expect_equal(
+    env$.default_de_engine(eng, list(data_type = "rnaseq", counts = matrix(1:4, nrow = 2L))),
+    "deseq2"
+  )
+})
