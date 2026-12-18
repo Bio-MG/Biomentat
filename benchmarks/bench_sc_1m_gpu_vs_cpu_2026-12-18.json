@@ -1,0 +1,79 @@
+{
+  "benchmark": "U1_1M_Cell_Compute_GPU_vs_CPU",
+  "date": "2026-12-18T15:02:58+0100",
+  "cpu_bpcells_baseline": {
+    "source": "benchmarks/bench_sc_1m_2026-12-07.json",
+    "data_source": "real_disk_bpcells_10x_1m",
+    "n_cells": 1017275,
+    "n_genes": 35635,
+    "n_hvgs": 2000,
+    "n_pcs": 30,
+    "peak_rss_mb": 2158.79,
+    "timings_s": {
+      "write_open": 40.61,
+      "gene_major_build": 43.64,
+      "gene_major_lookup": 1.14,
+      "norm_hvg": 42.36,
+      "bpcells_svds_pca30": 480.61,
+      "scattermore_ragg_png": 2.59,
+      "total": 619.85
+    },
+    "note": "Pure-R on-disk BPCells::svds() PCA30 + scattermore PNG (excludes kNN/clustering)"
+  },
+  "gpu_rtx5070ti_cuda": {
+    "contract": "biomentat-gpu-worker/v1",
+    "backend": "pytorch_cuda",
+    "data_source": "synthetic_poisson_on_gpu",
+    "device": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_total_mb": 16303,
+    "n_cells": 1000000,
+    "n_hvgs": 2000,
+    "n_pcs": 30,
+    "n_clusters": 8,
+    "peak_vram_mb": 9155.88,
+    "timings_s": {
+      "upload": 0.3971,
+      "norm_scale": 0.2252,
+      "pca": 0.5193,
+      "knn_cluster": 35.5704,
+      "embed_2d": 0.0114,
+      "total": 36.7239
+    },
+    "note": "Synthetic Poisson generated directly in GPU VRAM; includes 1M norm/scale + PCA30 + exact chunked kNN(k=15) + spherical k-means + 2D force-refined embedding"
+  },
+  "gpu_rtx5070ti_cuda_real_nvme": {
+    "contract": "biomentat-gpu-worker/v1",
+    "backend": "pytorch_cuda",
+    "data_source": "real_nvme_bin_to_gpu",
+    "device": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_total_mb": 16303,
+    "n_cells": 1000000,
+    "n_hvgs": 2000,
+    "n_pcs": 30,
+    "n_clusters": 8,
+    "bin_size_bytes": 8000000000,
+    "peak_vram_mb": 8591.86,
+    "timings_s": {
+      "nvme_read": 3.4711,
+      "pcie_h2d_upload": 1.7774,
+      "upload": 5.2485,
+      "norm_scale": 0.2338,
+      "pca": 0.542,
+      "knn_cluster": 35.8242,
+      "embed_2d": 0.0117,
+      "total": 41.8606
+    },
+    "note": "Real 8.0 GB (1M x 2000 float32) NVMe binary read + PCIe H2D upload + 1M norm/scale + PCA30 + exact chunked kNN(k=15) + spherical k-means + 2D force-refined embedding"
+  },
+  "speedup": {
+    "synthetic_poisson_on_gpu": {
+      "pca30_gpu_vs_bpcells_svds": 925.5,
+      "total_gpu_full_vs_cpu_pca": 16.88
+    },
+    "real_nvme_bin_to_gpu": {
+      "pca30_gpu_vs_bpcells_svds": 886.73,
+      "total_gpu_full_vs_cpu_pca": 14.81
+    }
+  },
+  "verdict": "PASS"
+}

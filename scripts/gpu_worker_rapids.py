@@ -36,7 +36,7 @@ def probe_env():
     }
 
 
-def run_torch_cuda_pipeline(manifest, n_pcs=30, k_neighbors=15, n_clusters=8):
+def run_torch_cuda_pipeline(manifest, n_pcs=30, k_neighbors=15, n_clusters=8, summary_only=False):
     import numpy as np
     import torch
 
@@ -51,22 +51,43 @@ def run_torch_cuda_pipeline(manifest, n_pcs=30, k_neighbors=15, n_clusters=8):
 
     t0 = time.perf_counter()
     hvg_bin = manifest.get("hvg_bin_path")
+    t_nvme_read = 0.0
+    t_h2d_upload = 0.0
     if hvg_bin and os.path.exists(hvg_bin):
+        data_source = "real_nvme_bin_to_gpu"
+        t_io0 = time.perf_counter()
         arr = np.fromfile(hvg_bin, dtype=np.float32).reshape((n_cells, n_hvgs))
-        x = torch.from_numpy(arr).to(device=device, dtype=torch.float32)
-    else:
-        gen = torch.Generator(device="cuda").manual_seed(42)
-        x = torch.poisson(torch.full((n_cells, n_hvgs), 0.35, device=device, dtype=torch.float32), generator=gen)
-    torch.cuda.synchronize()
-    t_upload = time.perf_counter() - t0
+        t_nvme_read = time.perf_counter() - t_io0
 
-    # 1. Normalize + log1p + z-score on GPU
+        t_h2d0 = time.perf_counter()
+        x = torch.from_numpy(arr).to(device=device, dtype=torch.float32)
+        del arr
+        torch.cuda.synchronize()
+        t_h2d_upload = time.perf_counter() - t_h2d0
+        t_upload = t_nvme_read + t_h2d_upload
+    else:
+        data_source = "synthetic_poisson_on_gpu"
+        gen = torch.Generator(device="cuda").manual_seed(42)
+        x = torch.empty((n_cells, n_hvgs), device=device, dtype=torch.float32)
+        gen_chunk = 100000
+        for start in range(0, n_cells, gen_chunk):
+            end = min(start + gen_chunk, n_cells)
+            x[start:end] = torch.poisson(
+                torch.full((end - start, n_hvgs), 0.35, device=device, dtype=torch.float32),
+                generator=gen,
+            )
+        torch.cuda.synchronize()
+        t_upload = time.perf_counter() - t0
+
+    # 1. Normalize + log1p + z-score in-place on GPU (VRAM-safe at 1M+ cells)
     t0 = time.perf_counter()
-    row_sums = x.sum(dim=1, keepdim=True).clamp(min=1.0)
-    x = torch.log1p(x * (1e4 / row_sums))
+    row_sums = x.sum(dim=1, keepdim=True).clamp_(min=1.0)
+    x.mul_(1e4 / row_sums)
+    x.log1p_()
     mean = x.mean(dim=0, keepdim=True)
-    std = x.std(dim=0, keepdim=True).clamp(min=1e-6)
-    x = (x - mean) / std
+    std = x.std(dim=0, keepdim=True).clamp_(min=1e-6)
+    x.sub_(mean)
+    x.div_(std)
     torch.cuda.synchronize()
     t_norm = time.perf_counter() - t0
 
@@ -85,7 +106,7 @@ def run_torch_cuda_pipeline(manifest, n_pcs=30, k_neighbors=15, n_clusters=8):
     pca_norm = torch.nn.functional.normalize(pca, p=2, dim=1)
     k_eff = min(int(k_neighbors), n_cells - 1)
     knn_idx = torch.empty((n_cells, k_eff), device=device, dtype=torch.int64)
-    block = 2048
+    block = 512 if n_cells >= 500000 else 2048
     for start in range(0, n_cells, block):
         end = min(start + block, n_cells)
         sim = pca_norm[start:end] @ pca_norm.T
@@ -122,27 +143,37 @@ def run_torch_cuda_pipeline(manifest, n_pcs=30, k_neighbors=15, n_clusters=8):
     peak_vram_mb = round(torch.cuda.max_memory_allocated(device) / (1024 ** 2), 2)
     t_total = time.perf_counter() - t_total0
 
-    return {
+    timings = {
+        "upload": round(t_upload, 4),
+        "norm_scale": round(t_norm, 4),
+        "pca": round(t_pca, 4),
+        "knn_cluster": round(t_cluster, 4),
+        "embed_2d": round(t_umap, 4),
+        "total": round(t_total, 4),
+    }
+    if data_source == "real_nvme_bin_to_gpu":
+        timings["nvme_read"] = round(t_nvme_read, 4)
+        timings["pcie_h2d_upload"] = round(t_h2d_upload, 4)
+
+    out = {
         "contract": manifest.get("contract", "biomentat-gpu-worker/v1"),
         "status": "ok",
         "backend": "pytorch_cuda",
+        "data_source": data_source,
         "device": torch.cuda.get_device_name(0),
         "n_cells": n_cells,
         "n_hvgs": n_hvgs,
         "n_pcs": q,
         "n_clusters": k_cl,
         "peak_vram_mb": peak_vram_mb,
-        "timings_s": {
-            "upload": round(t_upload, 4),
-            "norm_scale": round(t_norm, 4),
-            "pca": round(t_pca, 4),
-            "knn_cluster": round(t_cluster, 4),
-            "embed_2d": round(t_umap, 4),
-            "total": round(t_total, 4),
-        },
-        "umap": emb.cpu().numpy().tolist(),
-        "clusters": clusters_t.cpu().numpy().tolist(),
+        "timings_s": timings,
+        "umap_shape": [n_cells, 2],
+        "clusters_len": n_cells,
     }
+    if not summary_only:
+        out["umap"] = emb.cpu().numpy().tolist()
+        out["clusters"] = clusters_t.cpu().numpy().tolist()
+    return out
 
 
 def main():
@@ -152,6 +183,7 @@ def main():
     parser.add_argument("--out", type=str, help="Path to output result.json")
     parser.add_argument("--dry-run", action="store_true", help="Validate manifest without GPU compute")
     parser.add_argument("--n-pcs", type=int, default=30, help="Number of principal components")
+    parser.add_argument("--summary-only", action="store_true", help="Omit full umap/clusters arrays from JSON output")
     args = parser.parse_args()
 
     if args.check:
@@ -178,7 +210,7 @@ def main():
 
     env = probe_env()
     if env["torch_cuda"]:
-        res = run_torch_cuda_pipeline(manifest, n_pcs=args.n_pcs)
+        res = run_torch_cuda_pipeline(manifest, n_pcs=args.n_pcs, summary_only=args.summary_only)
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(res, f)
         print(

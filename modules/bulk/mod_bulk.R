@@ -316,6 +316,7 @@ mod_bulk_server <- function(id, global_data) {
     # effacerait les résultats qu'elle vient de calculer.
     observeEvent(global_data$bulk_obj_epoch, {
       bulk_purge_shared_results(shared_rv)
+      .activate_bulk_step("panel_filter")
     }, ignoreInit = TRUE)
 
     auto_log_rv <- reactiveVal("")
@@ -373,6 +374,7 @@ mod_bulk_server <- function(id, global_data) {
     .activate_bulk_step <- function(panel, sync_accordion = TRUE, sync_results = TRUE) {
       if (is.null(panel) || !panel %in% .step_order) return(invisible(NULL))
       current_step_rv(panel)
+      .ts_wf_last_panel(panel)
       sel <- .step_results[[panel]]
       if (isTRUE(sync_results) && !is.null(sel) && !identical(isolate(input$main_tabs), sel)) {
         shared_rv$active_tab <- sel
@@ -390,6 +392,7 @@ mod_bulk_server <- function(id, global_data) {
       meta <- .bulk_tab_step_meta(input$main_tabs)
       if (!is.null(meta) && meta$panel %in% .step_order) {
         current_step_rv(meta$panel)
+        .ts_wf_last_panel(meta$panel)
       }
       # P1-ÉTAPE 3 (proposal 2026-11-15) : en mode SPÉCIALISÉ, l'onglet de
       # résultats ouvre son étape dans la sidebar (miroir de la synchro
@@ -457,9 +460,15 @@ mod_bulk_server <- function(id, global_data) {
 
     observeEvent(input$sync_sidebar_step, {
       meta <- .bulk_tab_step_meta(input$main_tabs)
-      if (!is.null(meta) && requireNamespace("bslib", quietly = TRUE)) {
-        try(bslib::accordion_panel_open(id = "acc_bulk", values = meta$panel, session = session),
-            silent = TRUE)
+      if (!is.null(meta)) {
+        if (meta$panel %in% .step_order) {
+          current_step_rv(meta$panel)
+          .ts_wf_last_panel(meta$panel)
+        }
+        if (requireNamespace("bslib", quietly = TRUE)) {
+          try(bslib::accordion_panel_open(id = "acc_bulk", values = meta$panel, session = session),
+              silent = TRUE)
+        }
       }
     }, ignoreInit = TRUE)
 

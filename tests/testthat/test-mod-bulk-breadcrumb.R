@@ -125,3 +125,49 @@ test_that("mod_bulk_server breadcrumb renders step counter and navigates prev/ne
     expect_true(grepl("1 / 13", ui3, fixed = TRUE))
   })
 })
+
+test_that("mod_bulk_server Specialised wf_mode_style stays synced on main_tabs, prev/next, sync_sidebar_step, and dataset replace", {
+  e <- .load_bulk_breadcrumb_env()
+  gd <- shiny::reactiveValues(
+    language = "fr",
+    i18n = list(t = function(x) x),
+    workflow_display_mode = "specialise",
+    wf_mode_version = 0L,
+    bulk_obj = NULL,
+    bulk_obj_epoch = 0L,
+    bulk_datasets = list()
+  )
+
+  shiny::testServer(e$mod_bulk_server, args = list(global_data = gd), {
+    session$setInputs(main_tabs = "tab_pca", acc_bulk = "panel_filter")
+    expect_identical(.ts_wf_last_panel(), "panel_filter")
+    expect_true(grepl("data-value='panel_filter'", as.character(output$wf_mode_style$html), fixed = TRUE))
+
+    # Switching main_tabs to tab_volcano without acc_bulk changing must still sync wf_mode_style
+    session$setInputs(main_tabs = "tab_volcano")
+    expect_identical(current_step_rv(), "panel_de")
+    expect_identical(.ts_wf_last_panel(), "panel_de")
+    expect_true(grepl("data-value='panel_de'", as.character(output$wf_mode_style$html), fixed = TRUE))
+
+    # Clicking prev when acc_bulk is already open on panel_filter (client no-op) must still sync wf_mode_style
+    session$setInputs(btn_prev_step = 1L)
+    expect_identical(current_step_rv(), "panel_filter")
+    expect_identical(.ts_wf_last_panel(), "panel_filter")
+    expect_true(grepl("data-value='panel_filter'", as.character(output$wf_mode_style$html), fixed = TRUE))
+
+    # sync_sidebar_step syncs .ts_wf_last_panel and wf_mode_style to current tab's step
+    session$setInputs(main_tabs = "tab_pathway")
+    expect_identical(.ts_wf_last_panel(), "panel_pathways")
+    session$setInputs(sync_sidebar_step = 1L)
+    expect_identical(.ts_wf_last_panel(), "panel_pathways")
+    expect_true(grepl("data-value='panel_pathways'", as.character(output$wf_mode_style$html), fixed = TRUE))
+
+    # Replacing Bulk dataset (bulk_obj_epoch bump) resets active step/panel cleanly to panel_filter
+    gd$bulk_obj_epoch <- 1L
+    session$flushReact()
+    expect_identical(current_step_rv(), "panel_filter")
+    expect_identical(.ts_wf_last_panel(), "panel_filter")
+    expect_identical(shared_rv$active_tab, "tab_pca")
+    expect_true(grepl("data-value='panel_filter'", as.character(output$wf_mode_style$html), fixed = TRUE))
+  })
+})
