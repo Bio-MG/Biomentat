@@ -17120,6 +17120,34 @@
     {
       "fr": "SVG interactif (ggiraph + brand.yml)",
       "en": "Interactive SVG (ggiraph + brand.yml)"
+    },
+    {
+      "fr": "✓ {n} entités × {m} échantillons (mode continu)",
+      "en": "✓ {n} features × {m} samples (continuous mode)"
+    },
+    {
+      "fr": "✓ {n} entités conservées sur {m} échantillons (mode continu / NA préservés)",
+      "en": "✓ {n} features kept across {m} samples (continuous mode / NAs preserved)"
+    },
+    {
+      "fr": "✓ Bundle omics (%s) chargé : %d entités × %d échantillons",
+      "en": "✓ Omics bundle (%s) loaded: %d features × %d samples"
+    },
+    {
+      "fr": "Chargement du bundle omics générique « %s »...",
+      "en": "Loading generic omics bundle « %s »..."
+    },
+    {
+      "fr": "GO/KEGG/Reactome gene-set enrichment is gene-centric and not applicable to lipidomics/metabolomics IDs.",
+      "en": "GO/KEGG/Reactome gene-set enrichment is gene-centric and not applicable to lipidomics/metabolomics IDs."
+    },
+    {
+      "fr": "GO/KEGG/Reactome/MSigDB gene-set scoring is gene-centric and not applicable to lipidomics/metabolomics IDs.",
+      "en": "GO/KEGG/Reactome/MSigDB gene-set scoring is gene-centric and not applicable to lipidomics/metabolomics IDs."
+    },
+    {
+      "fr": "Préparation matrice continue (NA préservés)...",
+      "en": "Preparing continuous matrix (NAs preserved)..."
     }
   ]
 }

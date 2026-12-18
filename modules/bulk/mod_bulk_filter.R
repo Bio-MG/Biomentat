@@ -462,53 +462,87 @@ mod_bulk_filter_server <- function(id, global_data, shared_rv) {
       p$set(message = .tr("Filtrage & VST..."), value = 0.2)
 
       tryCatch({
-        filtered <- filter_bulk_counts(
-          counts, min_count = input$min_count, min_samples = input$min_samples,
-          min_count_per_sample = input$min_count_per_sample
-        )
-        p$set(0.5, .tr("Construction DESeqDataSet (design ~1)..."))
-        dds_blind <- build_dds(filtered, meta, design_formula = "~1", run_deseq = FALSE)
-        # FIX (audit GUI 2026-11-22, capture B04) : sur les matrices éparses —
-        # aucun gène tout-positif, cas du jeu de démo bulk_exchange_demo — la
-        # méthode ratio par défaut échoue ("every gene contains at least one
-        # zero, cannot compute log geometric means") et la voie de repli VST
-        # < 1000 gènes de get_vst_matrix() devient inatteignable. Repli
-        # poscounts (DESeq2::vignette, "Deseq2 paper" — valide les facteurs de
-        # taille sur des comptes à zéros) avant d'abandonner.
-        dds_blind <- tryCatch(
-          DESeq2::estimateSizeFactors(dds_blind),
-          error = function(e) DESeq2::estimateSizeFactors(dds_blind, type = "poscounts")
-        )
+        is_generic <- identical(global_data$bulk_obj$data_type, "generic_omics") ||
+                      isFALSE(global_data$bulk_obj$is_count_matrix)
+        if (is_generic && exists("ts_prepare_generic_viz_matrix", mode = "function")) {
+          p$set(0.5, .tr("Pr\u00e9paration matrice continue (NA pr\u00e9serv\u00e9s)..."))
+          min_frac <- min(1, max(0, (input$min_samples %||% 1) / max(1L, ncol(counts))))
+          prep_res <- ts_prepare_generic_viz_matrix(counts, min_present_frac = min_frac)
+          filtered <- prep_res$filtered
+          vst_mat  <- prep_res$vst_mat
 
-        p$set(0.8, .tr("Transformation VST..."))
-        vst_mat <- get_vst_matrix(dds_blind)
+          shared_rv$filtered_counts <- filtered
+          shared_rv$dds_blind       <- NULL
+          shared_rv$vst_mat         <- vst_mat
+          if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+            provenance_append(shared_rv, new_provenance_entry(
+              analysis_id = paste0("bulk-filter-generic-", format(Sys.time(), "%Y%m%d%H%M%S")),
+              method = "generic_omics::continuous_prep",
+              parameters = list(
+                modality = global_data$bulk_obj$modality %||% "generic",
+                min_present_frac = round(min_frac, 3),
+                n_features_kept = nrow(filtered),
+                n_samples = ncol(filtered),
+                na_frac = round(prep_res$na_frac, 4)
+              ),
+              dataset = filtered
+            ))
+          }
+          bc_pristine(list(counts = filtered, vst = vst_mat))
+          showNotification(.t_fmt(.tr("\u2713 {n} entit\u00e9s conserv\u00e9es sur {m} \u00e9chantillons (mode continu / NA pr\u00e9serv\u00e9s)"),
+                                  n = nrow(filtered), m = ncol(filtered)),
+                           type = "message", duration = 5)
+          global_data$badge_ui_run <- list(module = "bulk_filter",
+                                           action = "run_filter_norm")
+        } else {
+          filtered <- filter_bulk_counts(
+            counts, min_count = input$min_count, min_samples = input$min_samples,
+            min_count_per_sample = input$min_count_per_sample
+          )
+          p$set(0.5, .tr("Construction DESeqDataSet (design ~1)..."))
+          dds_blind <- build_dds(filtered, meta, design_formula = "~1", run_deseq = FALSE)
+          # FIX (audit GUI 2026-11-22, capture B04) : sur les matrices éparses —
+          # aucun gène tout-positif, cas du jeu de démo bulk_exchange_demo — la
+          # méthode ratio par défaut échoue ("every gene contains at least one
+          # zero, cannot compute log geometric means") et la voie de repli VST
+          # < 1000 gènes de get_vst_matrix() devient inatteignable. Repli
+          # poscounts (DESeq2::vignette, "Deseq2 paper" — valide les facteurs de
+          # taille sur des comptes à zéros) avant d'abandonner.
+          dds_blind <- tryCatch(
+            DESeq2::estimateSizeFactors(dds_blind),
+            error = function(e) DESeq2::estimateSizeFactors(dds_blind, type = "poscounts")
+          )
 
-        shared_rv$filtered_counts <- filtered
-        shared_rv$dds_blind       <- dds_blind
-        shared_rv$vst_mat         <- vst_mat
-        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
-          provenance_append(shared_rv, new_provenance_entry(
-            analysis_id = paste0("bulk-filter-vst-", format(Sys.time(), "%Y%m%d%H%M%S")),
-            method = "DESeq2::vst",
-            parameters = list(
-              min_count = input$min_count,
-              min_samples = input$min_samples,
-              n_genes_kept = nrow(filtered),
-              n_samples = ncol(filtered)
-            ),
-            dataset = filtered
-          ))
+          p$set(0.8, .tr("Transformation VST..."))
+          vst_mat <- get_vst_matrix(dds_blind)
+
+          shared_rv$filtered_counts <- filtered
+          shared_rv$dds_blind       <- dds_blind
+          shared_rv$vst_mat         <- vst_mat
+          if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+            provenance_append(shared_rv, new_provenance_entry(
+              analysis_id = paste0("bulk-filter-vst-", format(Sys.time(), "%Y%m%d%H%M%S")),
+              method = "DESeq2::vst",
+              parameters = list(
+                min_count = input$min_count,
+                min_samples = input$min_samples,
+                n_genes_kept = nrow(filtered),
+                n_samples = ncol(filtered)
+              ),
+              dataset = filtered
+            ))
+          }
+          # STAT-S1 : nouvelle référence pristine. Toute correction de batch
+          # précédente devient caduque (elle portait sur un autre jeu de gènes).
+          bc_pristine(list(counts = filtered, vst = vst_mat))
+
+          showNotification(.t_fmt(.tr("\u2713 {n} g\u00e8nes conserv\u00e9s sur {m} \u00e9chantillons"),
+                                  n = nrow(filtered), m = ncol(filtered)),
+                           type = "message", duration = 5)
+          # Chantier 6 : écho badge « run UI » (même règle que bulk_de).
+          global_data$badge_ui_run <- list(module = "bulk_filter",
+                                           action = "run_filter_norm")
         }
-        # STAT-S1 : nouvelle référence pristine. Toute correction de batch
-        # précédente devient caduque (elle portait sur un autre jeu de gènes).
-        bc_pristine(list(counts = filtered, vst = vst_mat))
-
-        showNotification(.t_fmt(.tr("\u2713 {n} g\u00e8nes conserv\u00e9s sur {m} \u00e9chantillons"),
-                                n = nrow(filtered), m = ncol(filtered)),
-                         type = "message", duration = 5)
-        # Chantier 6 : écho badge « run UI » (même règle que bulk_de).
-        global_data$badge_ui_run <- list(module = "bulk_filter",
-                                         action = "run_filter_norm")
       }, error = function(e) {
         showNotification(paste(.tr("Erreur filtrage/VST:"), e$message), type = "error", duration = 8)
       })

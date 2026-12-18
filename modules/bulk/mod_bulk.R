@@ -699,7 +699,12 @@ mod_bulk_server <- function(id, global_data) {
             helpText(style="font-size:0.78em;",
                      .tr("Sinon, seuls les 2 groupes les plus repr\u00e9sent\u00e9s sont compar\u00e9s.")),
             selectInput(ns_m("ap_engine"), .tr("Moteur"),
-                        c("DESeq2"="deseq2","edgeR"="edger","limma-voom"="limma")),
+                        choices = c("DESeq2"="deseq2","edgeR"="edger","limma-voom"="limma",
+                                    "PolySTest MNAR/MAR (NAs)"="mnar",
+                                    "Generic Omics (limma / Welch)"="generic_omics"),
+                        selected = if (identical(global_data$bulk_obj$data_type, "generic_omics")) {
+                          if (anyNA(global_data$bulk_obj$counts)) "mnar" else "generic_omics"
+                        } else "deseq2"),
             uiOutput(ns_m("ap_no_rep_ui")),
             uiOutput(ns_m("ap_mono_cond_ui")),
             numericInput(ns_m("ap_lfc"),  .tr("|Log2FC| seuil"), 1,    min=0, step=0.1),
@@ -898,24 +903,48 @@ mod_bulk_server <- function(id, global_data) {
         }
 
         p$set(0.05, .tr("Filtrage...")); log(.tr("Filtrage & VST..."))
-        filtered  <- filter_bulk_counts(counts, min_count=input$ap_min_count,
-                                         min_samples=input$ap_min_samples, min_count_per_sample=1)
-        dds_b     <- build_dds(filtered, meta, "~1", run_deseq=FALSE)
-        dds_b     <- DESeq2::estimateSizeFactors(dds_b)
-        vst_m     <- get_vst_matrix(dds_b)
-        shared_rv$filtered_counts <- filtered; shared_rv$dds_blind <- dds_b
-        shared_rv$vst_mat         <- vst_m
-        shared_rv$contrasts <- list(); shared_rv$active_contrast <- NULL
-        if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
-          provenance_append(shared_rv, new_provenance_entry(
-            analysis_id = paste0("bulk-ap-vst-", format(Sys.time(), "%Y%m%d%H%M%S")),
-            method = "DESeq2::vst",
-            parameters = list(min_count = input$ap_min_count, min_samples = input$ap_min_samples,
-                              n_genes_kept = nrow(filtered), n_samples = ncol(filtered)),
-            dataset = filtered
-          ))
+        is_generic_ap <- identical(global_data$bulk_obj$data_type, "generic_omics") ||
+                         isFALSE(global_data$bulk_obj$is_count_matrix)
+        if (is_generic_ap && exists("ts_prepare_generic_viz_matrix", mode = "function")) {
+          min_frac <- min(1, max(0, (input$ap_min_samples %||% 1) / max(1L, ncol(counts))))
+          prep_res <- ts_prepare_generic_viz_matrix(counts, min_present_frac = min_frac)
+          filtered <- prep_res$filtered
+          dds_b    <- NULL
+          vst_m    <- prep_res$vst_mat
+          shared_rv$filtered_counts <- filtered; shared_rv$dds_blind <- NULL
+          shared_rv$vst_mat         <- vst_m
+          shared_rv$contrasts <- list(); shared_rv$active_contrast <- NULL
+          if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+            provenance_append(shared_rv, new_provenance_entry(
+              analysis_id = paste0("bulk-ap-generic-", format(Sys.time(), "%Y%m%d%H%M%S")),
+              method = "generic_omics::continuous_prep",
+              parameters = list(modality = global_data$bulk_obj$modality %||% "generic",
+                                min_present_frac = round(min_frac, 3),
+                                n_features_kept = nrow(filtered), n_samples = ncol(filtered)),
+              dataset = filtered
+            ))
+          }
+          log(.t_fmt(.tr("\u2713 {n} entit\u00e9s \u00d7 {m} \u00e9chantillons (mode continu)"), n = nrow(filtered), m = ncol(filtered)))
+        } else {
+          filtered  <- filter_bulk_counts(counts, min_count=input$ap_min_count,
+                                           min_samples=input$ap_min_samples, min_count_per_sample=1)
+          dds_b     <- build_dds(filtered, meta, "~1", run_deseq=FALSE)
+          dds_b     <- DESeq2::estimateSizeFactors(dds_b)
+          vst_m     <- get_vst_matrix(dds_b)
+          shared_rv$filtered_counts <- filtered; shared_rv$dds_blind <- dds_b
+          shared_rv$vst_mat         <- vst_m
+          shared_rv$contrasts <- list(); shared_rv$active_contrast <- NULL
+          if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
+            provenance_append(shared_rv, new_provenance_entry(
+              analysis_id = paste0("bulk-ap-vst-", format(Sys.time(), "%Y%m%d%H%M%S")),
+              method = "DESeq2::vst",
+              parameters = list(min_count = input$ap_min_count, min_samples = input$ap_min_samples,
+                                n_genes_kept = nrow(filtered), n_samples = ncol(filtered)),
+              dataset = filtered
+            ))
+          }
+          log(.t_fmt(.tr("\u2713 {n} g\u00e8nes \u00d7 {m} \u00e9chantillons"), n = nrow(filtered), m = ncol(filtered)))
         }
-        log(.t_fmt(.tr("\u2713 {n} g\u00e8nes \u00d7 {m} \u00e9chantillons"), n = nrow(filtered), m = ncol(filtered)))
 
         lvls <- names(tab)
         pairwise_mode <- isTRUE(input$ap_pairwise) && length(lvls) > 2

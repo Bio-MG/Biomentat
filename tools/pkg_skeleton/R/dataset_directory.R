@@ -378,6 +378,29 @@ ts_dataset_dir_scan_states <- function() {
     return(entry)
   }
 
+  # Generic-omics UPSTREAM bundles (T9): validate via ts_validate_generic_omics_drop()
+  # without altering the frozen RNA-seq biomentat_handoff.R contract.
+  if (exists("ts_is_generic_omics_drop", mode = "function") &&
+      isTRUE(ts_is_generic_omics_drop(drop_dir))) {
+    gres <- tryCatch(ts_validate_generic_omics_drop(drop_dir), error = function(e) NULL)
+    if (is.null(gres)) {
+      entry$status <- "invalid"
+      entry$raison <- "file_corrupted"
+      return(entry)
+    }
+    entry$status <- if (isTRUE(gres$valid)) {
+      if (length(gres$warnings) > 0L) "warn" else "valid"
+    } else "invalid"
+    first_err <- if (length(gres$errors) > 0L) gres$errors[[1L]]$code else NULL
+    entry$raison <- .ts_datasets_field(first_err)
+    entry$manifest$dataset_id <- .ts_datasets_field(gres$dataset_id)
+    entry$manifest$feature_id_type <- .ts_datasets_field(gres$modality)
+    entry$manifest$matrix_type <- paste0("generic_omics:", gres$modality)
+    entry$paths$matrix <- .ts_datasets_field(gres$paths$matrix)
+    entry$paths$samplesheet <- .ts_datasets_field(gres$paths$samplesheet)
+    return(entry)
+  }
+
   # Délégation v1 — ZÉRO nouvelle règle (AC1). out_dir jamais fourni : le
   # scan n'écrit RIEN (AC2 ; la seule écriture tolérée de la chaîne,
   # validation.json, n'est déclenchée que par un out_dir explicite,

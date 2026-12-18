@@ -196,6 +196,7 @@ mod_bulk_de_volcano_ui <- function(id) {
       ),
       uiOutput(ns("volcano_container")),
       uiOutput(ns("volcano_drilldown_card")),
+      uiOutput(ns("generic_omics_viz_ui")),
       fluidRow(
         column(6, selectInput(ns("volcano_export_fmt"), i18n$t("Format export"),
                               choices = ts_export_format_choices_ui())),

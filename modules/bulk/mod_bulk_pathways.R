@@ -593,6 +593,17 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
 
       req(input$run_scores > 0 || shiny::isolate(drive_counter_scores()) > 0)
       req(shared_rv$vst_mat)
+      bo_sc <- shiny::isolate(global_data$bulk_obj)
+      if (identical(bo_sc$data_type, "generic_omics") &&
+          (bo_sc$modality %||% "") %in% c("lipidomics", "metabolomics")) {
+        showNotification(
+          .tr("GO/KEGG/Reactome/MSigDB gene-set scoring is gene-centric and not applicable to lipidomics/metabolomics IDs."),
+          type = "warning", duration = 7
+        )
+        outcome$reason <- "non-gene modality not supported by gene-set scoring"
+        drive_record("run_scores", "empty", 0L)
+        return()
+      }
       drive_last$seq     <- ts_drive_job_state()$seq
       drive_last$started <- as.numeric(Sys.time())
       # PLOT-S6b — la source décide : jeux NATIFS (aucun fichier à fournir) ou
@@ -789,6 +800,28 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
 
       req(input$run_pathway > 0 || shiny::isolate(drive_counter_pathway()) > 0)
       req(shared_rv$filtered_counts)
+      bo_pw <- shiny::isolate(global_data$bulk_obj)
+      if (identical(bo_pw$data_type, "generic_omics") &&
+          (bo_pw$modality %||% "") %in% c("lipidomics", "metabolomics")) {
+        showNotification(
+          .tr("GO/KEGG/Reactome gene-set enrichment is gene-centric and not applicable to lipidomics/metabolomics IDs."),
+          type = "warning", duration = 7
+        )
+        outcome$reason <- "non-gene modality not supported by gene-set enrichment"
+        drive_record("run_pathway", "empty", 0L)
+        return()
+      }
+      .map_generic_symbols <- function(ids, bo) {
+        if (!identical(bo$data_type, "generic_omics") ||
+            !is.data.frame(bo$feature_meta) ||
+            !all(c("feature_id", "gene_symbol") %in% names(bo$feature_meta))) {
+          return(ids)
+        }
+        idx <- match(ids, as.character(bo$feature_meta$feature_id))
+        sym <- as.character(bo$feature_meta$gene_symbol[idx])
+        ok <- !is.na(sym) & nzchar(trimws(sym))
+        ifelse(ok, trimws(sym), ids)
+      }
       # `seq` appartient au PROTOCOLE, pas au module : il n'est lisible que tant
       # que le job est en vol. Capturé ici pour que l'issue résolue reste
       # corrélable à la commande qui l'a demandée.
@@ -808,7 +841,14 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
         }
         p$set(message = .tr("GSEA en cours..."), value = 0.3)
         tryCatch({
-          res <- run_gsea_enrichment(res_de, organism = input$pathway_org,
+          res_de_pw <- res_de
+          if (identical(bo_pw$data_type, "generic_omics") &&
+              is.data.frame(bo_pw$feature_meta) &&
+              all(c("feature_id", "gene_symbol") %in% names(bo_pw$feature_meta))) {
+            res_de_pw$gene <- .map_generic_symbols(res_de_pw$gene, bo_pw)
+            res_de_pw <- res_de_pw[!duplicated(res_de_pw$gene), , drop = FALSE]
+          }
+          res <- run_gsea_enrichment(res_de_pw, organism = input$pathway_org,
                                      database = input$pathway_db, pval_cutoff = input$pathway_pval,
                                      p_adjust_method = input$pathway_padj_method %||% TS_PADJ_METHOD_DEFAULT)
           if (nrow(res) == 0) {
@@ -953,6 +993,7 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
       } else {
         req(input$pathway_genes); genes_to_test <- input$pathway_genes
       }
+      genes_to_test <- .map_generic_symbols(genes_to_test, bo_pw)
       genes_to_test <- unique(trimws(genes_to_test)); genes_to_test <- genes_to_test[nchar(genes_to_test) > 0]
 
       if (length(genes_to_test) < 10) {
@@ -972,7 +1013,7 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
       # chemin SC, qui passe déjà rownames(sc_obj)) ; NULL en saisie manuelle
       # sans objet -> comportement inchangé (enrichissement pan-génome).
       fc <- shiny::isolate(shared_rv$filtered_counts)
-      universe_genes <- if (is.null(fc)) NULL else rownames(fc)
+      universe_genes <- if (is.null(fc)) NULL else unique(.map_generic_symbols(rownames(fc), bo_pw))
       # PK-2 (pilier 2 local, fiche packs §3/§4) : la base « Packs » — refus
       # honnêtes AVANT le vol (motif du garde < 10 gènes : une raison porte sa
       # sortie wire, jamais un `done` de protocole ambigu).

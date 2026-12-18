@@ -1359,6 +1359,30 @@ mod_import_bulk_server <- function(id, global_data) {
         # unitaires ignorent la valeur, zéro changement de comportement.
         return(invisible(list(ok = FALSE, status = "refused")))
       }
+      if (exists("ts_is_generic_omics_drop", mode = "function") &&
+          isTRUE(ts_is_generic_omics_drop(entry$paths$dir))) {
+        add_log(paste0("\U0001f4c2 ", sprintf(.tr("Chargement du bundle omics g\u00e9n\u00e9rique \u00ab %s \u00bb..."), id)))
+        bulk_obj <- tryCatch(ts_read_generic_omics_bundle(entry$paths$dir), error = function(e) e)
+        if (inherits(bulk_obj, "condition")) {
+          err_msg <- conditionMessage(bulk_obj)
+          showNotification(sprintf(.tr("Erreur chargement dataset : %s"), err_msg),
+                           type = "error", duration = 10)
+          return(invisible(list(ok = FALSE, status = "error",
+                                errors = err_msg, warnings = character(0))))
+        }
+        global_data$bulk_obj <- bulk_obj
+        global_data$bulk_obj_epoch <- (global_data$bulk_obj_epoch %||% 0L) + 1L
+        .publish_bulk_business_state(global_data$bulk_obj)
+        temp_data$is_loaded <- TRUE
+        .register_multi_dataset(global_data$bulk_obj)
+        .dataset_health_report(global_data$bulk_obj)
+        add_log(sprintf(.tr("\u2713 Bundle omics (%s) charg\u00e9 : %d entit\u00e9s \u00d7 %d \u00e9chantillons"),
+                        bulk_obj$modality, nrow(bulk_obj$counts), ncol(bulk_obj$counts)))
+        showNotification(sprintf(.tr("\u2713 Dataset \u00ab %s \u00bb charg\u00e9."), id),
+                         type = "message", duration = 5)
+        return(invisible(list(ok = TRUE, status = "applied",
+                              errors = character(0), warnings = character(0))))
+      }
       imp <- ts_drive_importer_of(global_data, "import_bulk")
       if (is.null(imp)) {
         showNotification(.tr("Importeur bulk indisponible — relancez l'application."),

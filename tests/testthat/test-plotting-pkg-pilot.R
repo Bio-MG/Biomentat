@@ -302,8 +302,10 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           "sc_duckdb_query.R",
                           "mcp_typed_otel.R",
                           # F-12 (2026-12-17) : ggiraph 0.9.8 + brand.yml 0.1.0.
-                          "brand_ggiraph.R")),
-                   info = "le perimetre du paquet doit etre exactement 124 fichiers R/")
+                          "brand_ggiraph.R",
+                          # T9 / F-16 (2026-12-18) : generic_omics_t9.R.
+                          "generic_omics_t9.R")),
+                   info = "le perimetre du paquet doit etre exactement 125 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

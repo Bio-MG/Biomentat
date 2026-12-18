@@ -737,4 +737,60 @@
       type = "message", duration = 3
     )
   })
+
+  # =========================================================================
+  # F-16 / T9 — Conditional Generic-Omics Visuals (invisible for RNA-seq)
+  # =========================================================================
+  output$generic_omics_viz_ui <- renderUI({
+    bo <- global_data$bulk_obj
+    if (is.null(bo) || !identical(bo$data_type, "generic_omics")) return(NULL)
+    res <- tryCatch(active_de_results(), error = function(e) NULL)
+    if (is.null(res) || nrow(res) == 0L) return(NULL)
+
+    has_lipid <- identical(bo$modality, "lipidomics") ||
+      (exists("ts_parse_lipid_species", mode = "function") &&
+         sum(!is.na(ts_parse_lipid_species(res$gene)$total_carbons)) >= 3L)
+    has_na <- !is.null(shared_rv$filtered_counts) && anyNA(shared_rv$filtered_counts)
+    if (!has_lipid && !has_na) return(NULL)
+
+    div(
+      class = "mt-3 border rounded p-2 bg-light",
+      tags$h6(class = "fw-bold mb-2",
+              paste("Generic Omics Diagnostics —", bo$modality %||% "generic")),
+      if (has_lipid) plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
+      if (has_na) plotOutput(ns("mnar_missingness_plot"), height = "380px")
+    )
+  })
+
+  output$lipid_chain_heatmap <- renderPlot({
+    res <- active_de_results()
+    req(res, exists("ts_plot_lipid_chain_heatmap", mode = "function"))
+    bo <- global_data$bulk_obj
+    ts_plot_lipid_chain_heatmap(
+      res,
+      feature_meta = bo$feature_meta,
+      padj_thresh = shared_rv$padj_thresh %||% 0.05
+    )
+  })
+
+  output$mnar_missingness_plot <- renderPlot({
+    req(shared_rv$filtered_counts, anyNA(shared_rv$filtered_counts),
+        exists("ts_plot_mnar_missingness", mode = "function"))
+    bo <- global_data$bulk_obj
+    req(bo, bo$metadata)
+    cond_col <- shared_rv$active_condition_col %||% names(bo$metadata)[1L]
+    req(cond_col %in% names(bo$metadata))
+    grp_all <- as.character(bo$metadata[[cond_col]])
+    ac <- shared_rv$active_contrast %||% ""
+    lvls <- unique(stats::na.omit(grp_all))
+    if (grepl("_vs_", ac, fixed = TRUE)) {
+      parts <- strsplit(ac, "_vs_", fixed = TRUE)[[1L]]
+      if (length(parts) == 2L && all(parts %in% lvls)) lvls <- parts
+    }
+    lvls <- utils::head(lvls, 2L)
+    req(length(lvls) == 2L)
+    keep <- grp_all %in% lvls
+    mat_sub <- shared_rv$filtered_counts[, keep, drop = FALSE]
+    ts_plot_mnar_missingness(mat_sub, grp_all[keep])
+  })
 }

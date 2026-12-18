@@ -135,6 +135,15 @@
     )
   })
 
+  .default_de_engine <- function(eng, bulk_obj) {
+    if (length(eng) == 0L) return(character(0))
+    if (identical(bulk_obj$data_type, "generic_omics") || isFALSE(bulk_obj$is_count_matrix)) {
+      if (anyNA(bulk_obj$counts) && "mnar" %in% eng) return("mnar")
+      if ("generic_omics" %in% eng) return("generic_omics")
+    }
+    eng[1L]
+  }
+
   observe({
     eng <- available_engines()
     .trl <- function(key) { tr <- global_data$i18n; if (is.null(tr)) return(key)
@@ -149,7 +158,8 @@
       invalidateLater(1000, session)
       return()
     }
-    updateSelectInput(session, "de_engine", choices = eng, selected = eng[1])
+    sel <- .default_de_engine(eng, shiny::isolate(global_data$bulk_obj))
+    updateSelectInput(session, "de_engine", choices = eng, selected = sel)
   })
 
   # ── i18n (Phase 3.1): central label push for the whole DE namespace ────
@@ -224,6 +234,11 @@
     updateSelectizeInput(session, "covariates",  choices = covar_cols,
                          selected = covar_selected, server = TRUE)
     updateSelectizeInput(session, "heatmap_annot", choices = cat_cols, server = FALSE)
+    eng <- shiny::isolate(available_engines())
+    if (length(eng) > 0L) {
+      updateSelectInput(session, "de_engine",
+                        selected = .default_de_engine(eng, global_data$bulk_obj))
+    }
   }, ignoreNULL = TRUE)
 
   # FIX V3c (vérification driver, W01) : purge des covariables AU CHANGEMENT de
