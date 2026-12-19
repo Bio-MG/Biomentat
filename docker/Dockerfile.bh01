@@ -22,6 +22,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgdal-dev libgeos-dev libproj-dev libudunits2-dev \
     libharfbuzz-dev libfribidi-dev libfreetype6-dev \
     libglpk-dev libfftw3-dev libcairo2-dev pandoc \
+    librsvg2-dev libmagick++-dev libv8-dev libgmp-dev \
+    libfontconfig1-dev libnlopt-dev libxt-dev \
+    libbz2-dev liblzma-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
