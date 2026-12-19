@@ -455,7 +455,7 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
       updateCheckboxInput(session, "velocity_strip_gene_version", label = .tr("Retirer les suffixes de version Ensembl (ex. .1, .2)"))
       updateCheckboxInput(session, "velocity_allow_low_overlap", label = .tr("Forcer l'alignement malgre un recouvrement < 80%"))
       updateActionButton(session, "velocity_validate", label = .tr("Valider les matrices velocity"))
-      updateSelectizeInput(session, "velocity_gene", label = .tr("Gene pour phase portrait"), server = TRUE)
+      updateSelectizeInput(session, "velocity_gene", label = .tr("Gene pour phase portrait"))
       updateSelectInput(session, "velocity_reduction", label = .tr("Reduction pour vecteurs"))
     }, ignoreInit = TRUE)
     # i18n-safe STATE : rv NULL tant qu'aucun statut métier n'a été écrit — le

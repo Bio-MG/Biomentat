@@ -3723,11 +3723,6 @@
       "Author": "Aaron Lun [cre, aut]",
       "Maintainer": "Aaron Lun <infinite.monkeys.with.keyboards@gmail.com>"
     },
-    "Rmpi": {
-      "Package": "Rmpi",
-      "Version": "0.7-4.1",
-      "Source": "Repository"
-    },
     "Rsamtools": {
       "Package": "Rsamtools",
       "Version": "2.30.0",

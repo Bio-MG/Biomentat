@@ -129,8 +129,9 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
     observeEvent(c(global_data$bulk_obj, input$surv_source,
                    shared_rv$pathway_scores, shared_rv$signature_scores), {
       feats <- .survival_feature_choices()
-      updateSelectizeInput(session, "surv_feature", choices = feats, server = TRUE)
-      updateSelectizeInput(session, "surv_cox_features", choices = feats, server = TRUE)
+      sel_km <- if (length(feats) > 0L) feats[1L] else character(0)
+      updateSelectizeInput(session, "surv_feature", choices = feats, selected = sel_km, server = TRUE)
+      updateSelectizeInput(session, "surv_cox_features", choices = feats, selected = character(0), server = TRUE)
     })
 
     output$survival_gate_ui <- renderUI({
