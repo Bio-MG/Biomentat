@@ -2,12 +2,17 @@
 # docker/Dockerfile.bh01 — Zero-Cache Linux BH-01 Reproducibility Image
 # =============================================================================
 # Validates clean renv::restore() from renv.lock on Linux without host cache,
-# including BPCells checksum verification (BK-85) and headless Shiny HTTP 200.
+# including BPCells checksum verification (BK-85) and headless Shiny HTTP 200
+# under strict offline mode (--network=none, Gates #2 & #5).
 # =============================================================================
-FROM rocker/r-ver:4.6.0
+ARG R_IMAGE=rocker/r-ver:4.6.0
+FROM ${R_IMAGE}
+
+ARG CRAN_REPO=https://p3m.dev/cran/__linux__/noble/latest
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RENV_PATHS_CACHE=/tmp/renv_nocache \
+    RENV_CONFIG_REPOS_OVERRIDE=${CRAN_REPO} \
     BIOMENTAT_OFFLINE_STRICT=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -20,10 +25,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY renv.lock renv/ ./
+COPY renv.lock ./
 COPY renv/ renv/
 
-RUN Rscript -e "install.packages('renv', repos = 'https://cloud.r-project.org')" \
+RUN Rscript -e "options(repos = c(CRAN = Sys.getenv('RENV_CONFIG_REPOS_OVERRIDE', 'https://cloud.r-project.org'))); install.packages('renv')" \
     && Rscript -e "renv::restore(prompt = FALSE, clean = TRUE)"
 
 COPY . /app

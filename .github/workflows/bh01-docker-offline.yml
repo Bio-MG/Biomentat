@@ -1,0 +1,32 @@
+# Biomentat BH-01 Zero-Cache Linux & Offline Strict Verification (Gates #2 & #5)
+# Triggered manually via workflow_dispatch to avoid slowing down routine pushes.
+name: BH-01 Docker Zero-Cache & Offline Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      r_image:
+        description: "Base R Docker image"
+        required: false
+        default: "rocker/r-ver:4.6.0"
+
+jobs:
+  bh01-docker-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Run zero-cache Docker build and offline-strict boot
+        run: |
+          set -o pipefail
+          IMAGE_TAG="biomentat-bh01:ci" \
+            bash scripts/verify_bh01_docker.sh 2>&1 | tee bh01_verify.log
+
+      - name: Upload BH-01 verification log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bh01-verify-log
+          path: bh01_verify.log
