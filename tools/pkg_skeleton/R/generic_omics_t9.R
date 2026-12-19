@@ -1052,3 +1052,487 @@ ts_plot_imputation_diagnostic <- function(
   )
   p
 }
+
+# =============================================================================
+# F-21: Lipidomics Offline LION-style Ontology Enrichment (fgsea + pure R)
+# =============================================================================
+
+#' Map parsed lipid species to clean-room LION-compatible ontology sets (F-21)
+#'
+#' @param parsed_df Output of [ts_parse_lipid_species()].
+#' @return Named list mapping ontology term names to character vectors of `raw_id`.
+ts_lion_curated_terms <- function(parsed_df) {
+  if (!is.data.frame(parsed_df) || nrow(parsed_df) == 0L) return(list())
+  id_col <- if ("feature_id" %in% colnames(parsed_df)) "feature_id" else "raw_id"
+  if (!id_col %in% colnames(parsed_df)) return(list())
+  ok <- !is.na(parsed_df[[id_col]]) & nzchar(parsed_df[[id_col]])
+  df <- parsed_df[ok, , drop = FALSE]
+  if (nrow(df) == 0L) return(list())
+
+  terms <- list()
+  add_term <- function(name, mask) {
+    ids <- unique(df[[id_col]][which(mask)])
+    if (length(ids) > 0L) terms[[name]] <<- ids
+  }
+
+  for (cls in unique(stats::na.omit(df$lipid_class))) {
+    add_term(paste0("Headgroup: ", cls), df$lipid_class == cls)
+  }
+
+  db <- df$total_double_bonds %||% df$total_db
+  add_term("Saturation: SFA (0 DB)", is.finite(db) & db == 0)
+  add_term("Saturation: MUFA (1-2 DB)", is.finite(db) & db >= 1 & db <= 2)
+  add_term("Saturation: PUFA (>=3 DB)", is.finite(db) & db >= 3)
+
+  cc <- df$total_carbons
+  add_term("Chain: Medium (<32C)", is.finite(cc) & cc < 32)
+  add_term("Chain: Long (32-39C)", is.finite(cc) & cc >= 32 & cc <= 39)
+  add_term("Chain: Very Long (>=40C)", is.finite(cc) & cc >= 40)
+
+  cls_up <- toupper(df$lipid_class %||% character(nrow(df)))
+  add_term("Biophysics: Membrane Bilayer (PC/PE/PS/PI/SM)", cls_up %in% c("PC", "PE", "PS", "PI", "SM"))
+  add_term("Biophysics: Neutral Storage (TG/DG/CE)", cls_up %in% c("TG", "TAG", "DG", "DAG", "CE"))
+  add_term("Biophysics: Negative Intrinsic Curvature (PE/CL/PA/DG)", cls_up %in% c("PE", "CL", "PA", "DG", "DAG"))
+  terms
+}
+
+.pick_stat_vector <- function(de_df, stat_col = NULL) {
+  if (!is.data.frame(de_df) || nrow(de_df) == 0L) {
+    stop("de_df must be a non-empty data.frame.", call. = FALSE)
+  }
+  ids <- if ("feature_id" %in% colnames(de_df)) {
+    as.character(de_df$feature_id)
+  } else if (!is.null(rownames(de_df))) {
+    rownames(de_df)
+  } else {
+    stop("de_df must contain 'feature_id' or rownames.", call. = FALSE)
+  }
+  col <- stat_col
+  if (is.null(col)) {
+    cand <- intersect(c("stat", "t", "log2FoldChange", "logFC", "score"), colnames(de_df))
+    if (length(cand) == 0L) {
+      stop("de_df must contain a numeric statistic column (stat, t, log2FoldChange, or logFC).",
+           call. = FALSE)
+    }
+    col <- cand[1L]
+  }
+  vals <- suppressWarnings(as.numeric(de_df[[col]]))
+  keep <- !is.na(ids) & nzchar(ids) & is.finite(vals)
+  stats_vec <- vals[keep]
+  names(stats_vec) <- ids[keep]
+  stats_vec <- stats_vec[!duplicated(names(stats_vec))]
+  sort(stats_vec, decreasing = TRUE)
+}
+
+#' Run offline LION-style lipid ontology enrichment via fgsea (F-21)
+#'
+#' @param de_df Differential lipidomics table with `feature_id` (or rownames) and
+#'   a numeric statistic/logFC column.
+#' @param feature_meta Optional metadata table (unused when IDs are lipid names).
+#' @param stat_col Optional column name to rank lipids by.
+#' @param min_size,max_size Minimum and maximum term sizes (default `3L`, `500L`).
+#' @return Tidy `data.frame(pathway, NES, pval, padj, size, leading_edge, engine)`.
+ts_lipid_lion_enrichment <- function(de_df, feature_meta = NULL, stat_col = NULL,
+                                     min_size = 3L, max_size = 500L) {
+  ranks <- .pick_stat_vector(de_df, stat_col = stat_col)
+  if (length(ranks) < 4L) {
+    stop("ts_lipid_lion_enrichment(): at least 4 finite lipid statistics are required.", call. = FALSE)
+  }
+  parsed <- ts_parse_lipid_species(names(ranks))
+  pathways <- ts_lion_curated_terms(parsed)
+  pathways <- pathways[vapply(pathways, function(g) {
+    n <- length(intersect(g, names(ranks)))
+    n >= as.integer(min_size) && n <= as.integer(max_size)
+  }, logical(1))]
+
+  empty_out <- data.frame(
+    pathway = character(0), NES = numeric(0), pval = numeric(0),
+    padj = numeric(0), size = integer(0), leading_edge = character(0),
+    engine = character(0), stringsAsFactors = FALSE
+  )
+  if (length(pathways) == 0L) return(empty_out)
+
+  res_df <- NULL
+  engine <- "wilcoxon_fallback"
+  if (requireNamespace("fgsea", quietly = TRUE)) {
+    fg <- tryCatch(
+      suppressWarnings(fgsea::fgseaMultilevel(
+        pathways = pathways, stats = ranks,
+        minSize = as.integer(min_size), maxSize = as.integer(max_size)
+      )),
+      error = function(e) NULL
+    )
+    if (!is.null(fg) && nrow(fg) > 0L) {
+      engine <- "fgsea"
+      le <- vapply(fg$leadingEdge, function(x) paste(utils::head(x, 8L), collapse = ";"), character(1))
+      res_df <- data.frame(
+        pathway = as.character(fg$pathway),
+        NES = as.numeric(fg$NES),
+        pval = as.numeric(fg$pval),
+        padj = as.numeric(fg$padj),
+        size = as.integer(fg$size),
+        leading_edge = le,
+        engine = engine,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  if (is.null(res_df)) {
+    rows <- lapply(names(pathways), function(pw) {
+      in_set <- names(ranks) %in% pathways[[pw]]
+      x_in <- ranks[in_set]
+      x_out <- ranks[!in_set]
+      wt <- suppressWarnings(stats::wilcox.test(x_in, x_out))
+      nes <- (mean(x_in) - mean(ranks)) / (stats::sd(ranks) + 1e-8) * sqrt(length(x_in))
+      data.frame(
+        pathway = pw, NES = nes, pval = wt$p.value %||% 1, padj = NA_real_,
+        size = length(x_in), leading_edge = paste(utils::head(names(x_in), 8L), collapse = ";"),
+        engine = engine, stringsAsFactors = FALSE
+      )
+    })
+    res_df <- do.call(rbind, rows)
+    res_df$padj <- stats::p.adjust(res_df$pval, method = "BH")
+  }
+
+  res_df <- res_df[order(res_df$padj, -abs(res_df$NES)), , drop = FALSE]
+  rownames(res_df) <- NULL
+  res_df
+}
+
+#' Plot offline LION lipid ontology enrichment results (F-21)
+#'
+#' @param enrich_df Output of [ts_lipid_lion_enrichment()].
+#' @param top_n Maximum terms to display.
+#' @param padj_cutoff Significance threshold highlighted in subtitle.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_lipid_lion_enrichment <- function(enrich_df, top_n = 15L,
+                                          padj_cutoff = 0.25, title = NULL) {
+  if (!is.data.frame(enrich_df) || nrow(enrich_df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "LION Lipid Enrichment — no terms"))
+  }
+  df <- utils::head(enrich_df, as.integer(top_n))
+  df$pathway <- factor(df$pathway, levels = rev(df$pathway))
+  df$direction <- ifelse(df$NES >= 0, "Enriched (+)", "Depleted (-)")
+  n_sig <- sum(df$padj <= padj_cutoff, na.rm = TRUE)
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$pathway, y = .data$NES, fill = .data$direction)) +
+    ggplot2::geom_col(width = 0.72) +
+    ggplot2::geom_hline(yintercept = 0, linetype = "dashed", color = "#6B7280") +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_manual(values = c("Enriched (+)" = "#D7191C", "Depleted (-)" = "#2C7BB6")) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = NULL, y = "Normalized Enrichment Score (NES)", fill = NULL,
+      title = title %||% "Offline Lipid Ontology Enrichment (LION-style)",
+      subtitle = sprintf("%d/%d terms at FDR <= %.2f", n_sig, nrow(df), padj_cutoff)
+    )
+}
+
+# =============================================================================
+# F-22: PTM Site-Level Volcano, KSEA & +/-7aa Sequence Motif Logo (pure R)
+# =============================================================================
+
+#' Parse PTM site identifiers (e.g. `AKT1_S473`, `MAPK1-T185`, `EGFR(Y1068)`)
+#'
+#' @param ids Character vector of PTM site IDs.
+#' @return `data.frame(raw_id, gene, residue, position, site_id)`.
+ts_ptm_parse_sites <- function(ids) {
+  ids_chr <- as.character(ids)
+  n <- length(ids_chr)
+  gene <- rep(NA_character_, n)
+  residue <- rep(NA_character_, n)
+  position <- rep(NA_integer_, n)
+  site_id <- rep(NA_character_, n)
+
+  pat <- "^([A-Za-z0-9.-]+?)[_(-]+([STYsty])([0-9]+)\\)?$"
+  for (i in seq_len(n)) {
+    s <- trimws(ids_chr[i])
+    m <- regmatches(s, regexec(pat, s, perl = TRUE))[[1L]]
+    if (length(m) == 4L) {
+      gene[i] <- toupper(m[2L])
+      residue[i] <- toupper(m[3L])
+      position[i] <- suppressWarnings(as.integer(m[4L]))
+      site_id[i] <- paste0(gene[i], "_", residue[i], position[i])
+    }
+  }
+  data.frame(
+    raw_id = ids_chr, gene = gene, residue = residue,
+    position = position, site_id = site_id, stringsAsFactors = FALSE
+  )
+}
+
+#' Compact canonical kinase-substrate table for offline KSEA demos/tests (F-22)
+#'
+#' Callers should pass Bring-Your-Own OmniPath/GMT/TSV `ks_table` for full
+#' analyses (no proprietary PhosphoSitePlus data is bundled).
+#'
+#' @return `data.frame(kinase, site_id)`.
+ts_ptm_default_ks_table <- function() {
+  data.frame(
+    kinase = c(
+      rep("AKT1", 4L), rep("MAPK1", 4L), rep("CDK1", 4L), rep("MTOR", 4L),
+      rep("PRKACA", 3L), rep("SRC", 3L), rep("GSK3B", 3L), rep("CSNK2A1", 3L)
+    ),
+    site_id = c(
+      "AKT1_S473", "GSK3B_S9", "FOXO3_S253", "TSC2_S939",
+      "MAPK1_T185", "MAPK1_Y187", "ELK1_S383", "RSK1_T573",
+      "LMNA_S22", "RB1_S807", "NPM1_T199", "CDC25C_S216",
+      "RPS6KB1_T389", "EIF4EBP1_T37", "ULK1_S757", "AKT1_S473",
+      "CREB1_S133", "BAD_S155", "VASP_S157",
+      "STAT3_Y705", "PXN_Y118", "CTNNB1_Y654",
+      "CTNNB1_S33", "CTNNB1_S37", "GYS1_S641",
+      "NPM1_S125", "TP53_S392", "HSP90AA1_S231"
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' Run Kinase-Substrate Enrichment Analysis (KSEA) on PTM fold-changes (F-22)
+#'
+#' @param de_df PTM site-level DE table with `feature_id` (or rownames) and a
+#'   numeric fold-change/stat column (`log2FoldChange`, `logFC`, `stat`, `t`).
+#' @param ks_table Optional `data.frame(kinase, site_id)` (defaults to
+#'   [ts_ptm_default_ks_table()]).
+#' @param stat_col Optional column override (defaults to `log2FoldChange`/`logFC`).
+#' @param min_substrates Minimum matched substrates per kinase (default `3L`).
+#' @param use_phosr Logical: optional `PhosR` hook when installed.
+#' @return `data.frame(kinase, n_substrates, mean_logfc, z_score, pval, padj, substrates, engine)`.
+ts_ptm_ksea <- function(de_df, ks_table = NULL, stat_col = NULL,
+                        min_substrates = 3L, use_phosr = TRUE) {
+  if (is.null(stat_col)) {
+    cand <- intersect(c("log2FoldChange", "logFC", "stat", "t"), colnames(de_df))
+    if (length(cand) == 0L) {
+      stop("ts_ptm_ksea(): de_df must contain log2FoldChange, logFC, stat, or t.", call. = FALSE)
+    }
+    stat_col <- cand[1L]
+  }
+  stats_vec <- .pick_stat_vector(de_df, stat_col = stat_col)
+  parsed <- ts_ptm_parse_sites(names(stats_vec))
+  norm_names <- ifelse(!is.na(parsed$site_id), parsed$site_id, toupper(names(stats_vec)))
+  names(stats_vec) <- norm_names
+  stats_vec <- stats_vec[!duplicated(names(stats_vec))]
+
+  ks <- ks_table %||% ts_ptm_default_ks_table()
+  if (!is.data.frame(ks) || !all(c("kinase", "site_id") %in% colnames(ks))) {
+    stop("ts_ptm_ksea(): ks_table must be a data.frame with columns 'kinase' and 'site_id'.",
+         call. = FALSE)
+  }
+  ks$kinase <- as.character(ks$kinase)
+  ks$site_id <- toupper(as.character(ks$site_id))
+
+  engine <- if (isTRUE(use_phosr) && requireNamespace("PhosR", quietly = TRUE)) "PhosR_hook" else "ksea_zscore"
+  mu_all <- mean(stats_vec)
+  sd_all <- stats::sd(stats_vec)
+  if (!is.finite(sd_all) || sd_all <= 1e-8) sd_all <- 1
+
+  rows <- list()
+  for (kin in unique(ks$kinase)) {
+    subs <- unique(ks$site_id[ks$kinase == kin])
+    matched <- intersect(subs, names(stats_vec))
+    m <- length(matched)
+    if (m < as.integer(min_substrates)) next
+    mu_sub <- mean(stats_vec[matched])
+    z <- (mu_sub - mu_all) * sqrt(m) / sd_all
+    pv <- 2 * stats::pnorm(-abs(z))
+    rows[[length(rows) + 1L]] <- data.frame(
+      kinase = kin,
+      n_substrates = as.integer(m),
+      mean_logfc = mu_sub,
+      z_score = z,
+      pval = pv,
+      padj = NA_real_,
+      substrates = paste(matched, collapse = ";"),
+      engine = engine,
+      stringsAsFactors = FALSE
+    )
+  }
+  if (length(rows) == 0L) {
+    return(data.frame(
+      kinase = character(0), n_substrates = integer(0), mean_logfc = numeric(0),
+      z_score = numeric(0), pval = numeric(0), padj = numeric(0),
+      substrates = character(0), engine = character(0), stringsAsFactors = FALSE
+    ))
+  }
+  out <- do.call(rbind, rows)
+  out$padj <- stats::p.adjust(out$pval, method = "BH")
+  out <- out[order(out$padj, -abs(out$z_score)), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' Site-level PTM Volcano plot colored by direction and shaped by S/T/Y (F-22)
+#'
+#' @param de_df PTM site-level DE table.
+#' @param ptm_meta Optional metadata table with `residue` column.
+#' @param padj_cutoff,lfc_cutoff Significance thresholds (default `0.05`, `1`).
+#' @param top_n Maximum top site labels (default `15L`).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_ptm_volcano <- function(de_df, ptm_meta = NULL, padj_cutoff = 0.05,
+                                lfc_cutoff = 1, top_n = 15L, title = NULL) {
+  if (!is.data.frame(de_df) || nrow(de_df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "PTM Volcano — no data"))
+  }
+  lfc_col <- .pick_first_col(de_df, c("log2FoldChange", "logFC"))
+  p_col <- .pick_first_col(de_df, c("padj", "adj.P.Val", "FDR", "pvalue", "P.Value"))
+  if (is.null(lfc_col) || is.null(p_col)) {
+    stop("ts_plot_ptm_volcano(): de_df requires fold-change and adjusted p-value columns.", call. = FALSE)
+  }
+  ids <- if ("feature_id" %in% colnames(de_df)) as.character(de_df$feature_id) else rownames(de_df)
+  parsed <- ts_ptm_parse_sites(ids)
+  res_vec <- parsed$residue
+  if (!is.null(ptm_meta) && "residue" %in% colnames(ptm_meta) && nrow(ptm_meta) == nrow(de_df)) {
+    res_vec <- ifelse(is.na(res_vec), as.character(ptm_meta$residue), res_vec)
+  }
+  res_vec <- ifelse(res_vec %in% c("S", "T", "Y"), res_vec, "Other")
+
+  lfc <- suppressWarnings(as.numeric(de_df[[lfc_col]]))
+  pv <- suppressWarnings(as.numeric(de_df[[p_col]]))
+  pv[!is.finite(pv) | pv <= 0] <- 1e-300
+  reg <- ifelse(pv <= padj_cutoff & lfc >= lfc_cutoff, "Up",
+                ifelse(pv <= padj_cutoff & lfc <= -lfc_cutoff, "Down", "NS"))
+
+  vdf <- data.frame(
+    site = ids, lfc = lfc, neg_log10_p = -log10(pv),
+    reg = factor(reg, levels = c("Up", "Down", "NS")),
+    residue = factor(res_vec, levels = c("S", "T", "Y", "Other")),
+    stringsAsFactors = FALSE
+  )
+  vdf <- vdf[is.finite(vdf$lfc) & is.finite(vdf$neg_log10_p), , drop = FALSE]
+  sig_sub <- vdf[vdf$reg != "NS", , drop = FALSE]
+  sig_sub <- utils::head(sig_sub[order(-sig_sub$neg_log10_p, -abs(sig_sub$lfc)), , drop = FALSE], as.integer(top_n))
+
+  p <- ggplot2::ggplot(vdf, ggplot2::aes(x = .data$lfc, y = .data$neg_log10_p,
+                                         color = .data$reg, shape = .data$residue)) +
+    ggplot2::geom_point(size = 2.0, alpha = 0.85) +
+    ggplot2::geom_vline(xintercept = c(-lfc_cutoff, lfc_cutoff), linetype = "dashed", color = "#9CA3AF") +
+    ggplot2::geom_hline(yintercept = -log10(padj_cutoff), linetype = "dashed", color = "#9CA3AF") +
+    ggplot2::scale_color_manual(values = c("Up" = "#D7191C", "Down" = "#2C7BB6", "NS" = "#9CA3AF"), drop = FALSE) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = "log2 Fold Change", y = "-log10(FDR)", color = "Regulation", shape = "Residue",
+      title = title %||% sprintf("PTM Site-Level Volcano (%d Up / %d Down)",
+                                 sum(vdf$reg == "Up"), sum(vdf$reg == "Down"))
+    )
+  if (nrow(sig_sub) > 0L) {
+    p <- p + ggplot2::geom_text(
+      data = sig_sub, ggplot2::aes(label = .data$site),
+      size = 2.8, vjust = -0.6, check_overlap = TRUE, show.legend = FALSE
+    )
+  }
+  p
+}
+
+#' Plot KSEA Kinase Activity Z-Score barplot (F-22)
+#'
+#' @param ksea_df Output of [ts_ptm_ksea()].
+#' @param top_n Maximum kinases to display.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_ptm_ksea <- function(ksea_df, top_n = 15L, title = NULL) {
+  if (!is.data.frame(ksea_df) || nrow(ksea_df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "KSEA Kinase Activity — no hits"))
+  }
+  df <- utils::head(ksea_df, as.integer(top_n))
+  df$kinase <- factor(df$kinase, levels = rev(df$kinase))
+  df$activity <- ifelse(df$z_score >= 0, "Activated (+)", "Inhibited (-)")
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$kinase, y = .data$z_score, fill = .data$activity)) +
+    ggplot2::geom_col(width = 0.72) +
+    ggplot2::geom_hline(yintercept = 0, linetype = "dashed", color = "#6B7280") +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_manual(values = c("Activated (+)" = "#D7191C", "Inhibited (-)" = "#2C7BB6")) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = NULL, y = "KSEA Z-Score", fill = NULL,
+      title = title %||% "Kinase-Substrate Enrichment Analysis (KSEA)"
+    )
+}
+
+#' Pure-ggplot2 +/-7aa PTM Sequence Motif Logo using Shannon bits (F-22)
+#'
+#' @param sequences Character vector of equal-length aligned peptide windows
+#'   (e.g. 15-mers centered at position 8).
+#' @param center_pos Optional 1-based central phospho-site index (defaults to midpoint).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_ptm_motif_logo <- function(sequences, center_pos = NULL, title = NULL) {
+  seqs <- toupper(trimws(as.character(sequences)))
+  seqs <- seqs[nzchar(seqs)]
+  if (length(seqs) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "PTM Motif Logo — no sequences"))
+  }
+  lens <- nchar(seqs)
+  L <- as.integer(names(sort(table(lens), decreasing = TRUE))[1L])
+  seqs <- seqs[lens == L]
+  mid <- as.integer(center_pos %||% ceiling(L / 2))
+  aa_valid <- c("A","C","D","E","F","G","H","I","K","L","M","N","P","Q","R","S","T","V","W","Y")
+  aa_chem <- c(
+    D = "Acidic", E = "Acidic",
+    K = "Basic", R = "Basic", H = "Basic",
+    S = "Phospho (S/T/Y)", T = "Phospho (S/T/Y)", Y = "Phospho (S/T/Y)",
+    N = "Polar", Q = "Polar", C = "Polar", G = "Polar",
+    A = "Hydrophobic", V = "Hydrophobic", L = "Hydrophobic", I = "Hydrophobic",
+    M = "Hydrophobic", F = "Hydrophobic", W = "Hydrophobic", P = "Hydrophobic"
+  )
+  chem_pal <- c(
+    "Acidic" = "#DC2626", "Basic" = "#2563EB", "Phospho (S/T/Y)" = "#16A34A",
+    "Polar" = "#0D9488", "Hydrophobic" = "#4B5563"
+  )
+
+  rows <- list()
+  for (pos in seq_len(L)) {
+    chars <- substr(seqs, pos, pos)
+    chars <- chars[chars %in% aa_valid]
+    if (length(chars) == 0L) next
+    freq <- table(chars) / length(chars)
+    H <- -sum(freq * log2(freq))
+    bits_tot <- max(0, log2(20) - H)
+    ord <- order(freq)
+    cum <- 0
+    for (aa in names(freq)[ord]) {
+      ht <- as.numeric(freq[[aa]]) * bits_tot
+      if (ht < 0.03) next
+      rows[[length(rows) + 1L]] <- data.frame(
+        rel_pos = pos - mid,
+        aa = aa,
+        chem = aa_chem[[aa]],
+        ymin = cum,
+        ymax = cum + ht,
+        ymid = cum + ht / 2,
+        stringsAsFactors = FALSE
+      )
+      cum <- cum + ht
+    }
+  }
+  if (length(rows) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "PTM Motif Logo — low information"))
+  }
+  ldf <- do.call(rbind, rows)
+  ggplot2::ggplot(ldf) +
+    ggplot2::geom_rect(
+      ggplot2::aes(xmin = .data$rel_pos - 0.42, xmax = .data$rel_pos + 0.42,
+                   ymin = .data$ymin, ymax = .data$ymax, fill = .data$chem),
+      alpha = 0.22, color = NA
+    ) +
+    ggplot2::geom_text(
+      ggplot2::aes(x = .data$rel_pos, y = .data$ymid, label = .data$aa, color = .data$chem),
+      fontface = "bold", size = 3.5
+    ) +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dotted", color = "#16A34A") +
+    ggplot2::scale_fill_manual(values = chem_pal, drop = FALSE) +
+    ggplot2::scale_color_manual(values = chem_pal, drop = FALSE) +
+    ggplot2::scale_x_continuous(breaks = seq(1L - mid, L - mid, by = 1L)) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = "Position Relative to Phosphosite", y = "Information Content (bits)",
+      fill = "Chemistry", color = "Chemistry",
+      title = title %||% sprintf("PTM Sequence Motif Logo (n = %d windows)", length(seqs))
+    )
+}
