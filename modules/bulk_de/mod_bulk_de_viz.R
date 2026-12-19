@@ -783,7 +783,7 @@
   })
 
   # =========================================================================
-  # F-16 / F-19 / F-21 / F-22 / T9 — Conditional Generic-Omics Visuals
+  # F-16 / F-19 / F-21 / F-22 / F-23 / T9 — Conditional Generic-Omics Visuals
   # (invisible for RNA-seq)
   # =========================================================================
   .prepare_t9_de_df <- function(res) {
@@ -820,8 +820,17 @@
         (exists("ts_ptm_parse_sites", mode = "function") &&
            sum(!is.na(ts_ptm_parse_sites(res_ids)$position)) >= 3L)
     )
+    has_metab <- has_res && (
+      tolower(bo$modality %||% "") %in% c("metabolomics", "metabo") ||
+        (exists("ts_metabolomics_curated_pathways", mode = "function") &&
+           exists("ts_normalize_metabolite_id", mode = "function") &&
+           length(intersect(
+             ts_normalize_metabolite_id(res_ids),
+             unique(unlist(lapply(ts_metabolomics_curated_pathways(), `[[`, "metabolites"), use.names = FALSE))
+           )) >= 3L)
+    )
     has_na <- !is.null(shared_rv$filtered_counts) && anyNA(shared_rv$filtered_counts)
-    if (!has_lipid && !has_na && !has_ptm) return(NULL)
+    if (!has_lipid && !has_na && !has_ptm && !has_metab) return(NULL)
 
     has_2grp <- FALSE
     if (has_na) {
@@ -849,6 +858,31 @@
         plotOutput(ns("ptm_ksea_plot"), height = "380px"),
         DT::DTOutput(ns("ptm_ksea_table")),
         plotOutput(ns("ptm_motif_logo_plot"), height = "320px")
+      ),
+      if (has_metab) tagList(
+        tags$div(class = "fw-semibold mt-2 mb-1",
+                 .trl("Enrichissement métabolomique MSEA (Reactome / WikiPathways)")),
+        fluidRow(
+          column(
+            8,
+            fileInput(
+              ns("metab_byo_gmt"),
+              .trl("Importer voies personnalisées (.gmt / .tsv — optionnel)"),
+              accept = c(".gmt", ".tsv", ".csv", ".txt")
+            )
+          ),
+          column(
+            4,
+            class = "d-flex align-items-center justify-content-end",
+            downloadButton(
+              ns("dl_metab_msea_csv"),
+              .trl("Exporter MSEA (.csv)"),
+              class = "btn-sm btn-outline-secondary"
+            )
+          )
+        ),
+        plotOutput(ns("metab_msea_bubble_plot"), height = "420px"),
+        DT::DTOutput(ns("metab_msea_table"))
       ),
       if (has_na) tagList(
         plotOutput(ns("proteo_missingness_heatmap"), height = "420px"),
@@ -959,6 +993,52 @@
                   .trl("Aucune fenêtre peptidique alignée disponible pour le logo de motif PTM.")))
     ts_plot_ptm_motif_logo(seqs)
   })
+
+  metab_msea_res <- reactive({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_metabolomics_msea", mode = "function"))
+    gmt_path <- if (!is.null(input$metab_byo_gmt) && nzchar(input$metab_byo_gmt$datapath %||% "")) {
+      input$metab_byo_gmt$datapath
+    } else {
+      NULL
+    }
+    tryCatch(
+      ts_metabolomics_msea(res, custom_gmt = gmt_path),
+      error = function(e) e
+    )
+  })
+
+  output$metab_msea_bubble_plot <- renderPlot({
+    out <- metab_msea_res()
+    validate(need(!inherits(out, "error"),
+                  if (inherits(out, "error")) conditionMessage(out) else ""))
+    validate(need(is.list(out) && is.data.frame(out$table) && nrow(out$table) > 0L,
+                  .trl("Aucune voie métabolique enrichie (correspondances insuffisantes).")))
+    req(exists("ts_plot_metabolomics_msea_bubble", mode = "function"))
+    ts_plot_metabolomics_msea_bubble(out)
+  })
+
+  output$metab_msea_table <- DT::renderDT({
+    out <- metab_msea_res()
+    validate(need(!inherits(out, "error") && is.list(out) && is.data.frame(out$table) && nrow(out$table) > 0L,
+                  .trl("Aucune voie métabolique enrichie (correspondances insuffisantes).")))
+    ts_datatable(out$table, page_length = 10L, filename_base = "metabolomics_msea",
+                 filter = "none")
+  })
+
+  output$dl_metab_msea_csv <- downloadHandler(
+    filename = function() {
+      paste0("metabolomics_msea_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")
+    },
+    content = function(file) {
+      out <- tryCatch(metab_msea_res(), error = function(e) NULL)
+      if (!is.null(out) && !inherits(out, "error") && is.data.frame(out$table)) {
+        utils::write.csv(out$table, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
 
   output$proteo_missingness_heatmap <- renderPlot({
     req(shared_rv$filtered_counts, anyNA(shared_rv$filtered_counts),

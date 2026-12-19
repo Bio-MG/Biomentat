@@ -1536,3 +1536,646 @@ ts_plot_ptm_motif_logo <- function(sequences, center_pos = NULL, title = NULL) {
       title = title %||% sprintf("PTM Sequence Motif Logo (n = %d windows)", length(seqs))
     )
 }
+
+# =============================================================================
+# F-23 — Metabolomics MSEA (Reactome CC BY 4.0 / WikiPathways CC0) + igraph Topology
+# =============================================================================
+
+#' Normalize metabolite names, stereochemical prefixes, synonyms, and HMDB IDs (F-23)
+#'
+#' @param ids Character vector of metabolite names or HMDB identifiers.
+#' @return Character vector of canonical uppercase metabolite identifiers.
+ts_normalize_metabolite_id <- function(ids) {
+  if (is.null(ids) || length(ids) == 0L) return(character(0))
+  x <- toupper(trimws(as.character(ids)))
+  x[is.na(x)] <- ""
+  # Normalize underscores/multiple spaces to single spaces, trim dashes around spaces
+  x <- gsub("_+", " ", x)
+  x <- gsub("\\s+", " ", x)
+  x <- trimws(x)
+
+  hmdb_map <- c(
+    "HMDB0000122" = "GLUCOSE",
+    "HMDB0000190" = "LACTATE",
+    "HMDB0000243" = "PYRUVATE",
+    "HMDB0000094" = "CITRATE",
+    "HMDB0000208" = "2-OXOGLUTARATE",
+    "HMDB0000254" = "SUCCINATE",
+    "HMDB0000134" = "FUMARATE",
+    "HMDB0000156" = "MALATE",
+    "HMDB0000223" = "OXALOACETATE",
+    "HMDB0000148" = "GLUTAMATE",
+    "HMDB0000641" = "GLUTAMINE",
+    "HMDB0000125" = "GLUTATHIONE",
+    "HMDB0003337" = "GSSG",
+    "HMDB0000161" = "ALANINE",
+    "HMDB0000191" = "ASPARTATE",
+    "HMDB0000517" = "ARGININE",
+    "HMDB0000904" = "CITRULLINE",
+    "HMDB0000214" = "ORNITHINE",
+    "HMDB0000294" = "UREA",
+    "HMDB0000929" = "TRYPTOPHAN",
+    "HMDB0000684" = "KYNURENINE",
+    "HMDB0000177" = "HISTIDINE",
+    "HMDB0000687" = "LEUCINE",
+    "HMDB0000172" = "ISOLEUCINE",
+    "HMDB0000883" = "VALINE",
+    "HMDB0000696" = "METHIONINE",
+    "HMDB0000538" = "ATP",
+    "HMDB0001341" = "ADP",
+    "HMDB0000045" = "AMP",
+    "HMDB0000289" = "URATE",
+    "HMDB0000296" = "URIDINE",
+    "HMDB0000089" = "CYTIDINE",
+    "HMDB0000060" = "ACETOACETATE",
+    "HMDB0000357" = "3-HYDROXYBUTYRATE",
+    "HMDB0000220" = "PALMITATE",
+    "HMDB0000062" = "CARNITINE"
+  )
+
+  # Direct HMDB lookup before stripping prefixes
+  is_hmdb <- x %in% names(hmdb_map)
+  x[is_hmdb] <- unname(hmdb_map[x[is_hmdb]])
+
+  # Strip common stereochemical prefixes
+  x <- sub("^(DL|L|D|ALPHA|BETA|\\(S\\)|\\(R\\))-", "", x)
+  x <- gsub("\\s*-\\s*", "-", x)
+  x <- trimws(x)
+
+  syn_map <- c(
+    "LACTIC ACID" = "LACTATE",
+    "PYRUVIC ACID" = "PYRUVATE",
+    "CITRIC ACID" = "CITRATE",
+    "ALPHA-KETOGLUTARATE" = "2-OXOGLUTARATE",
+    "KETOGLUTARATE" = "2-OXOGLUTARATE",
+    "A-KG" = "2-OXOGLUTARATE",
+    "SUCCINIC ACID" = "SUCCINATE",
+    "FUMARIC ACID" = "FUMARATE",
+    "MALIC ACID" = "MALATE",
+    "GLUTAMIC ACID" = "GLUTAMATE",
+    "GSH" = "GLUTATHIONE",
+    "REDUCED GLUTATHIONE" = "GLUTATHIONE",
+    "OXIDIZED GLUTATHIONE" = "GSSG",
+    "URIC ACID" = "URATE",
+    "BHB" = "3-HYDROXYBUTYRATE",
+    "BETA-HYDROXYBUTYRATE" = "3-HYDROXYBUTYRATE",
+    "HYDROXYBUTYRATE" = "3-HYDROXYBUTYRATE",
+    "GLUCOSE-6-PHOSPHATE" = "GLUCOSE 6-PHOSPHATE",
+    "G6P" = "GLUCOSE 6-PHOSPHATE",
+    "FRUCTOSE-6-PHOSPHATE" = "FRUCTOSE 6-PHOSPHATE",
+    "F6P" = "FRUCTOSE 6-PHOSPHATE",
+    "FRUCTOSE-1,6-BISPHOSPHATE" = "FRUCTOSE 1,6-BISPHOSPHATE",
+    "F1,6BP" = "FRUCTOSE 1,6-BISPHOSPHATE",
+    "PHOSPHOENOLPYRUVATE" = "PHOSPHOENOLPYRUVATE",
+    "PEP" = "PHOSPHOENOLPYRUVATE"
+  )
+
+  # Re-check HMDB after prefix strip isn't needed; apply synonym map
+  is_syn <- x %in% names(syn_map)
+  x[is_syn] <- unname(syn_map[x[is_syn]])
+  # Also check original-like hyphenated form for GLUCOSE-6-PHOSPHATE etc.
+  x
+}
+
+#' Curated open-license metabolite pathways (Reactome CC BY 4.0 & WikiPathways CC0) (F-23)
+#'
+#' Contains 12 human metabolic pathways with reaction-edge graphs for `igraph`
+#' topology impact scoring. KEGG dumps are intentionally excluded for GPL-3.0
+#' compatibility; supply custom KEGG/HMDB pathways via [ts_read_metabolomics_gmt()].
+#'
+#' @return Named list of pathway records (`source`, `pathway_id`, `metabolites`, `edges`).
+ts_metabolomics_curated_pathways <- function() {
+  mk_edges <- function(...) {
+    pairs <- list(...)
+    if (length(pairs) == 0L) return(NULL)
+    do.call(rbind, lapply(pairs, function(p) matrix(p, nrow = 1L, ncol = 2L)))
+  }
+
+  list(
+    "Glycolysis & Gluconeogenesis" = list(
+      source = "Reactome (CC BY 4.0)",
+      pathway_id = "R-HSA-70171",
+      metabolites = c(
+        "GLUCOSE", "GLUCOSE 6-PHOSPHATE", "FRUCTOSE 6-PHOSPHATE",
+        "FRUCTOSE 1,6-BISPHOSPHATE", "GLYCERALDEHYDE 3-PHOSPHATE",
+        "3-PHOSPHOGLYCERATE", "PHOSPHOENOLPYRUVATE", "PYRUVATE", "LACTATE"
+      ),
+      edges = mk_edges(
+        c("GLUCOSE", "GLUCOSE 6-PHOSPHATE"),
+        c("GLUCOSE 6-PHOSPHATE", "FRUCTOSE 6-PHOSPHATE"),
+        c("FRUCTOSE 6-PHOSPHATE", "FRUCTOSE 1,6-BISPHOSPHATE"),
+        c("FRUCTOSE 1,6-BISPHOSPHATE", "GLYCERALDEHYDE 3-PHOSPHATE"),
+        c("GLYCERALDEHYDE 3-PHOSPHATE", "3-PHOSPHOGLYCERATE"),
+        c("3-PHOSPHOGLYCERATE", "PHOSPHOENOLPYRUVATE"),
+        c("PHOSPHOENOLPYRUVATE", "PYRUVATE"),
+        c("PYRUVATE", "LACTATE")
+      )
+    ),
+    "TCA Cycle (Citric Acid Cycle)" = list(
+      source = "Reactome (CC BY 4.0)",
+      pathway_id = "R-HSA-71403",
+      metabolites = c(
+        "PYRUVATE", "ACETYL-COA", "CITRATE", "ISOCITRATE",
+        "2-OXOGLUTARATE", "SUCCINYL-COA", "SUCCINATE", "FUMARATE",
+        "MALATE", "OXALOACETATE"
+      ),
+      edges = mk_edges(
+        c("PYRUVATE", "ACETYL-COA"),
+        c("ACETYL-COA", "CITRATE"),
+        c("OXALOACETATE", "CITRATE"),
+        c("CITRATE", "ISOCITRATE"),
+        c("ISOCITRATE", "2-OXOGLUTARATE"),
+        c("2-OXOGLUTARATE", "SUCCINYL-COA"),
+        c("SUCCINYL-COA", "SUCCINATE"),
+        c("SUCCINATE", "FUMARATE"),
+        c("FUMARATE", "MALATE"),
+        c("MALATE", "OXALOACETATE")
+      )
+    ),
+    "Pentose Phosphate Pathway" = list(
+      source = "WikiPathways (CC0)",
+      pathway_id = "WP134",
+      metabolites = c(
+        "GLUCOSE 6-PHOSPHATE", "6-PHOSPHOGLUCONATE", "RIBULOSE 5-PHOSPHATE",
+        "RIBOSE 5-PHOSPHATE", "XYLULOSE 5-PHOSPHATE", "SEDOHEPTULOSE 7-PHOSPHATE",
+        "ERYTHROSE 4-PHOSPHATE", "FRUCTOSE 6-PHOSPHATE", "GLYCERALDEHYDE 3-PHOSPHATE"
+      ),
+      edges = mk_edges(
+        c("GLUCOSE 6-PHOSPHATE", "6-PHOSPHOGLUCONATE"),
+        c("6-PHOSPHOGLUCONATE", "RIBULOSE 5-PHOSPHATE"),
+        c("RIBULOSE 5-PHOSPHATE", "RIBOSE 5-PHOSPHATE"),
+        c("RIBULOSE 5-PHOSPHATE", "XYLULOSE 5-PHOSPHATE"),
+        c("RIBOSE 5-PHOSPHATE", "SEDOHEPTULOSE 7-PHOSPHATE"),
+        c("XYLULOSE 5-PHOSPHATE", "SEDOHEPTULOSE 7-PHOSPHATE"),
+        c("SEDOHEPTULOSE 7-PHOSPHATE", "ERYTHROSE 4-PHOSPHATE"),
+        c("ERYTHROSE 4-PHOSPHATE", "FRUCTOSE 6-PHOSPHATE"),
+        c("ERYTHROSE 4-PHOSPHATE", "GLYCERALDEHYDE 3-PHOSPHATE")
+      )
+    ),
+    "Urea Cycle & Arginine Metabolism" = list(
+      source = "Reactome (CC BY 4.0)",
+      pathway_id = "R-HSA-70635",
+      metabolites = c(
+        "CARBAMOYL PHOSPHATE", "ORNITHINE", "CITRULLINE", "ASPARTATE",
+        "ARGININOSUCCINATE", "FUMARATE", "ARGININE", "UREA"
+      ),
+      edges = mk_edges(
+        c("CARBAMOYL PHOSPHATE", "CITRULLINE"),
+        c("ORNITHINE", "CITRULLINE"),
+        c("CITRULLINE", "ARGININOSUCCINATE"),
+        c("ASPARTATE", "ARGININOSUCCINATE"),
+        c("ARGININOSUCCINATE", "ARGININE"),
+        c("ARGININOSUCCINATE", "FUMARATE"),
+        c("ARGININE", "ORNITHINE"),
+        c("ARGININE", "UREA")
+      )
+    ),
+    "Glutathione & Redox Metabolism" = list(
+      source = "WikiPathways (CC0)",
+      pathway_id = "WP100",
+      metabolites = c(
+        "GLUTAMINE", "GLUTAMATE", "CYSTEINE", "GLYCINE",
+        "GAMMA-GLUTAMYLCYSTEINE", "GLUTATHIONE", "GSSG", "CYSTATHIONINE"
+      ),
+      edges = mk_edges(
+        c("GLUTAMINE", "GLUTAMATE"),
+        c("GLUTAMATE", "GAMMA-GLUTAMYLCYSTEINE"),
+        c("CYSTEINE", "GAMMA-GLUTAMYLCYSTEINE"),
+        c("CYSTATHIONINE", "CYSTEINE"),
+        c("GAMMA-GLUTAMYLCYSTEINE", "GLUTATHIONE"),
+        c("GLYCINE", "GLUTATHIONE"),
+        c("GLUTATHIONE", "GSSG")
+      )
+    ),
+    "Fatty Acid Beta-Oxidation" = list(
+      source = "Reactome (CC BY 4.0)",
+      pathway_id = "R-HSA-77289",
+      metabolites = c(
+        "PALMITATE", "PALMITOYL-COA", "CARNITINE", "PALMITOYLCARNITINE",
+        "ACETYL-COA", "MYRISTATE", "OCTANOATE", "BUTYRATE"
+      ),
+      edges = mk_edges(
+        c("PALMITATE", "PALMITOYL-COA"),
+        c("PALMITOYL-COA", "PALMITOYLCARNITINE"),
+        c("CARNITINE", "PALMITOYLCARNITINE"),
+        c("PALMITOYLCARNITINE", "MYRISTATE"),
+        c("MYRISTATE", "OCTANOATE"),
+        c("OCTANOATE", "BUTYRATE"),
+        c("BUTYRATE", "ACETYL-COA")
+      )
+    ),
+    "Purine Metabolism" = list(
+      source = "WikiPathways (CC0)",
+      pathway_id = "WP4224",
+      metabolites = c(
+        "IMP", "AMP", "ADP", "ATP", "ADENOSINE", "INOSINE",
+        "HYPOXANTHINE", "XANTHINE", "URATE", "GUANOSINE"
+      ),
+      edges = mk_edges(
+        c("IMP", "AMP"),
+        c("AMP", "ADP"),
+        c("ADP", "ATP"),
+        c("AMP", "ADENOSINE"),
+        c("ADENOSINE", "INOSINE"),
+        c("IMP", "INOSINE"),
+        c("INOSINE", "HYPOXANTHINE"),
+        c("HYPOXANTHINE", "XANTHINE"),
+        c("XANTHINE", "URATE"),
+        c("IMP", "GUANOSINE")
+      )
+    ),
+    "Pyrimidine Metabolism" = list(
+      source = "WikiPathways (CC0)",
+      pathway_id = "WP4022",
+      metabolites = c(
+        "OROTATE", "UMP", "UDP", "UTP", "URIDINE", "URACIL",
+        "CTP", "CMP", "CYTIDINE"
+      ),
+      edges = mk_edges(
+        c("OROTATE", "UMP"),
+        c("UMP", "UDP"),
+        c("UDP", "UTP"),
+        c("UTP", "CTP"),
+        c("CTP", "CMP"),
+        c("CMP", "CYTIDINE"),
+        c("UMP", "URIDINE"),
+        c("URIDINE", "URACIL")
+      )
+    ),
+    "Branched-Chain Amino Acid Catabolism" = list(
+      source = "Reactome (CC BY 4.0)",
+      pathway_id = "R-HSA-70895",
+      metabolites = c(
+        "LEUCINE", "ISOLEUCINE", "VALINE", "2-OXOGLUTARATE",
+        "GLUTAMATE", "KETOISOCAPROATE", "ISOVALERYL-COA", "SUCCINYL-COA"
+      ),
+      edges = mk_edges(
+        c("LEUCINE", "KETOISOCAPROATE"),
+        c("KETOISOCAPROATE", "ISOVALERYL-COA"),
+        c("ISOLEUCINE", "SUCCINYL-COA"),
+        c("VALINE", "SUCCINYL-COA"),
+        c("LEUCINE", "GLUTAMATE"),
+        c("2-OXOGLUTARATE", "GLUTAMATE")
+      )
+    ),
+    "Tryptophan & Kynurenine Metabolism" = list(
+      source = "WikiPathways (CC0)",
+      pathway_id = "WP465",
+      metabolites = c(
+        "TRYPTOPHAN", "KYNURENINE", "KYNURENATE", "3-HYDROXYKYNURENINE",
+        "QUINOLINATE", "SEROTONIN", "MELATONIN", "ALANINE"
+      ),
+      edges = mk_edges(
+        c("TRYPTOPHAN", "KYNURENINE"),
+        c("KYNURENINE", "KYNURENATE"),
+        c("KYNURENINE", "3-HYDROXYKYNURENINE"),
+        c("3-HYDROXYKYNURENINE", "QUINOLINATE"),
+        c("KYNURENINE", "ALANINE"),
+        c("TRYPTOPHAN", "SEROTONIN"),
+        c("SEROTONIN", "MELATONIN")
+      )
+    ),
+    "Ketone Body Metabolism" = list(
+      source = "Reactome (CC BY 4.0)",
+      pathway_id = "R-HSA-74182",
+      metabolites = c(
+        "ACETYL-COA", "ACETOACETYL-COA", "HMG-COA",
+        "ACETOACETATE", "3-HYDROXYBUTYRATE", "ACETONE"
+      ),
+      edges = mk_edges(
+        c("ACETYL-COA", "ACETOACETYL-COA"),
+        c("ACETOACETYL-COA", "HMG-COA"),
+        c("HMG-COA", "ACETOACETATE"),
+        c("ACETOACETATE", "3-HYDROXYBUTYRATE"),
+        c("ACETOACETATE", "ACETONE")
+      )
+    ),
+    "One-Carbon & Methionine Cycle" = list(
+      source = "WikiPathways (CC0)",
+      pathway_id = "WP241",
+      metabolites = c(
+        "METHIONINE", "S-ADENOSYLMETHIONINE", "S-ADENOSYLHOMOCYSTEINE",
+        "HOMOCYSTEINE", "CYSTATHIONINE", "SERINE", "GLYCINE", "BETAINE"
+      ),
+      edges = mk_edges(
+        c("METHIONINE", "S-ADENOSYLMETHIONINE"),
+        c("S-ADENOSYLMETHIONINE", "S-ADENOSYLHOMOCYSTEINE"),
+        c("S-ADENOSYLHOMOCYSTEINE", "HOMOCYSTEINE"),
+        c("HOMOCYSTEINE", "METHIONINE"),
+        c("BETAINE", "METHIONINE"),
+        c("HOMOCYSTEINE", "CYSTATHIONINE"),
+        c("SERINE", "CYSTATHIONINE"),
+        c("SERINE", "GLYCINE")
+      )
+    )
+  )
+}
+
+#' Read a user-supplied BYO metabolomics GMT/TSV/CSV pathway file (F-23)
+#'
+#' Allows users to supply custom KEGG/HMDB/local metabolite pathway sets at
+#' runtime without bundling restricted pathway dumps.
+#'
+#' @param path Path to a `.gmt`, `.tsv`, `.csv`, or `.txt` file.
+#' @return Named list of pathway records compatible with [ts_metabolomics_msea()].
+ts_read_metabolomics_gmt <- function(path) {
+  if (is.null(path) || !is.character(path) || length(path) != 1L || !nzchar(path) || !file.exists(path)) {
+    stop(errorCondition(
+      sprintf("ts_read_metabolomics_gmt(): file not found: %s", as.character(path %||% "")),
+      class = "biomentat_metabolomics_error"
+    ))
+  }
+  ext <- tolower(tools::file_ext(path))
+  out <- list()
+
+  if (identical(ext, "gmt")) {
+    lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
+    lines <- lines[nzchar(trimws(lines))]
+    for (ln in lines) {
+      parts <- strsplit(ln, "\t", fixed = TRUE)[[1L]]
+      if (length(parts) < 3L) next
+      pw_name <- trimws(parts[1L])
+      if (!nzchar(pw_name)) next
+      pw_id <- trimws(parts[2L])
+      if (!nzchar(pw_id)) pw_id <- pw_name
+      mets <- unique(ts_normalize_metabolite_id(parts[-(1:2)]))
+      mets <- mets[nzchar(mets)]
+      if (length(mets) == 0L) next
+      out[[pw_name]] <- list(
+        source = "User BYO",
+        pathway_id = pw_id,
+        metabolites = mets,
+        edges = NULL
+      )
+    }
+  } else {
+    sep <- if (identical(ext, "csv")) "," else "\t"
+    df <- tryCatch(
+      utils::read.delim(path, sep = sep, stringsAsFactors = FALSE, check.names = FALSE, header = TRUE),
+      error = function(e) NULL
+    )
+    if (is.null(df) || ncol(df) < 2L || nrow(df) == 0L) {
+      stop(errorCondition(
+        "ts_read_metabolomics_gmt(): expected at least 2 columns (pathway, metabolite).",
+        class = "biomentat_metabolomics_error"
+      ))
+    }
+    cn <- tolower(trimws(names(df)))
+    pw_col <- which(cn %in% c("pathway", "set", "term", "pathway_name", "name"))[1L]
+    met_col <- which(cn %in% c("metabolite", "compound", "feature", "feature_id", "id", "hmdb"))[1L]
+    if (is.na(pw_col)) pw_col <- 1L
+    if (is.na(met_col) || met_col == pw_col) met_col <- setdiff(seq_len(ncol(df)), pw_col)[1L]
+    pw_vec <- trimws(as.character(df[[pw_col]]))
+    met_vec <- ts_normalize_metabolite_id(df[[met_col]])
+    valid <- nzchar(pw_vec) & nzchar(met_vec) & !is.na(pw_vec) & !is.na(met_vec)
+    if (any(valid)) {
+      split_mets <- split(met_vec[valid], pw_vec[valid])
+      for (pw_name in names(split_mets)) {
+        out[[pw_name]] <- list(
+          source = "User BYO",
+          pathway_id = pw_name,
+          metabolites = unique(split_mets[[pw_name]]),
+          edges = NULL
+        )
+      }
+    }
+  }
+  out
+}
+
+#' Metabolomics MSEA (fgsea) with igraph pathway topology impact scoring (F-23)
+#'
+#' @param de_df Differential abundance table with metabolite identifiers and a
+#'   numeric statistic/logFC column.
+#' @param pathways Optional curated pathway list (defaults to
+#'   [ts_metabolomics_curated_pathways()]).
+#' @param custom_gmt Optional path to a BYO GMT/TSV/CSV file (or pre-parsed list)
+#'   merged on top of `pathways`.
+#' @param stat_col Optional column name to rank metabolites by.
+#' @param min_size,max_size Minimum and maximum matched pathway sizes.
+#' @param fdr_thresh Significance threshold stored as attribute metadata.
+#' @return List `list(table, n_matched, n_pathways, engine)`.
+ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
+                                 stat_col = NULL, min_size = 3L, max_size = 500L,
+                                 fdr_thresh = 0.05) {
+  ranks_raw <- tryCatch(
+    .pick_stat_vector(de_df, stat_col = stat_col),
+    error = function(e) numeric(0)
+  )
+  if (length(ranks_raw) < 4L) {
+    stop(errorCondition(
+      "ts_metabolomics_msea(): at least 4 finite metabolite statistics are required.",
+      class = "biomentat_metabolomics_error"
+    ))
+  }
+
+  # Normalize IDs; when duplicates map to the same canonical ID, keep largest |stat|
+  norm_ids <- ts_normalize_metabolite_id(names(ranks_raw))
+  keep_nonempty <- nzchar(norm_ids)
+  ranks_raw <- ranks_raw[keep_nonempty]
+  norm_ids <- norm_ids[keep_nonempty]
+  if (length(ranks_raw) < 4L) {
+    stop(errorCondition(
+      "ts_metabolomics_msea(): at least 4 valid metabolite identifiers are required.",
+      class = "biomentat_metabolomics_error"
+    ))
+  }
+  ord_abs <- order(-abs(ranks_raw))
+  ranks_raw <- ranks_raw[ord_abs]
+  norm_ids <- norm_ids[ord_abs]
+  dedup <- !duplicated(norm_ids)
+  ranks <- stats::setNames(as.numeric(ranks_raw[dedup]), norm_ids[dedup])
+  ranks <- sort(ranks, decreasing = TRUE)
+
+  pw_list <- pathways %||% ts_metabolomics_curated_pathways()
+  if (!is.null(custom_gmt)) {
+    byo_list <- if (is.character(custom_gmt)) {
+      ts_read_metabolomics_gmt(custom_gmt)
+    } else if (is.list(custom_gmt)) {
+      custom_gmt
+    } else {
+      list()
+    }
+    for (nm in names(byo_list)) {
+      pw_list[[nm]] <- byo_list[[nm]]
+    }
+  }
+
+  all_pw_mets <- unique(unlist(lapply(pw_list, `[[`, "metabolites"), use.names = FALSE))
+  n_matched_unique <- length(intersect(names(ranks), all_pw_mets))
+
+  pw_sets <- lapply(pw_list, function(p) unique(ts_normalize_metabolite_id(p$metabolites)))
+  pw_keep <- vapply(pw_sets, function(mets) {
+    n <- length(intersect(mets, names(ranks)))
+    n >= as.integer(min_size) && n <= as.integer(max_size)
+  }, logical(1))
+  pw_sets <- pw_sets[pw_keep]
+  pw_list <- pw_list[pw_keep]
+
+  empty_tbl <- data.frame(
+    pathway = character(0), source = character(0), pathway_id = character(0),
+    NES = numeric(0), pval = numeric(0), padj = numeric(0),
+    size = integer(0), total_size = integer(0), pathway_impact = numeric(0),
+    leading_edge = character(0), engine = character(0),
+    stringsAsFactors = FALSE
+  )
+  if (length(pw_sets) == 0L) {
+    return(list(table = empty_tbl, n_matched = n_matched_unique,
+                n_pathways = 0L, engine = "none"))
+  }
+
+  res_df <- NULL
+  engine <- "wilcoxon_fallback"
+  if (requireNamespace("fgsea", quietly = TRUE)) {
+    fg <- tryCatch(
+      suppressWarnings(fgsea::fgseaMultilevel(
+        pathways = pw_sets, stats = ranks,
+        minSize = as.integer(min_size), maxSize = as.integer(max_size)
+      )),
+      error = function(e) NULL
+    )
+    if (!is.null(fg) && nrow(fg) > 0L) {
+      engine <- "fgsea"
+      le_list <- lapply(fg$leadingEdge, function(x) as.character(x))
+      res_df <- data.frame(
+        pathway = as.character(fg$pathway),
+        NES = as.numeric(fg$NES),
+        pval = as.numeric(fg$pval),
+        padj = as.numeric(fg$padj),
+        size = as.integer(fg$size),
+        leading_edge = vapply(le_list, function(x) paste(utils::head(x, 8L), collapse = ";"), character(1)),
+        engine = engine,
+        stringsAsFactors = FALSE
+      )
+      attr(res_df, ".le_list") <- stats::setNames(le_list, res_df$pathway)
+    }
+  }
+
+  if (is.null(res_df)) {
+    le_list <- list()
+    rows <- lapply(names(pw_sets), function(pw) {
+      in_set <- names(ranks) %in% pw_sets[[pw]]
+      x_in <- ranks[in_set]
+      x_out <- ranks[!in_set]
+      wt <- suppressWarnings(stats::wilcox.test(x_in, x_out))
+      nes <- (mean(x_in) - mean(ranks)) / (stats::sd(ranks) + 1e-8) * sqrt(length(x_in))
+      le_list[[pw]] <<- names(x_in)
+      data.frame(
+        pathway = pw, NES = nes, pval = wt$p.value %||% 1, padj = NA_real_,
+        size = length(x_in),
+        leading_edge = paste(utils::head(names(x_in), 8L), collapse = ";"),
+        engine = engine, stringsAsFactors = FALSE
+      )
+    })
+    res_df <- do.call(rbind, rows)
+    res_df$padj <- stats::p.adjust(res_df$pval, method = "BH")
+    attr(res_df, ".le_list") <- le_list
+  }
+
+  le_map <- attr(res_df, ".le_list")
+  attr(res_df, ".le_list") <- NULL
+
+  has_igraph <- requireNamespace("igraph", quietly = TRUE)
+  res_df$source <- vapply(res_df$pathway, function(nm) as.character(pw_list[[nm]]$source %||% "Curated"), character(1))
+  res_df$pathway_id <- vapply(res_df$pathway, function(nm) as.character(pw_list[[nm]]$pathway_id %||% nm), character(1))
+  res_df$total_size <- vapply(res_df$pathway, function(nm) as.integer(length(pw_sets[[nm]])), integer(1))
+
+  res_df$pathway_impact <- vapply(res_df$pathway, function(nm) {
+    pw <- pw_list[[nm]]
+    mets_all <- pw_sets[[nm]]
+    matched_mets <- intersect(mets_all, names(ranks))
+    impact_nodes <- le_map[[nm]]
+    if (is.null(impact_nodes) || length(impact_nodes) == 0L) impact_nodes <- matched_mets
+
+    if (!is.null(pw$edges) && is.matrix(pw$edges) && nrow(pw$edges) > 0L && has_igraph) {
+      g <- tryCatch(igraph::graph_from_edgelist(pw$edges, directed = FALSE), error = function(e) NULL)
+      if (!is.null(g) && igraph::vcount(g) > 0L) {
+        bet <- igraph::betweenness(g, directed = FALSE, normalized = FALSE)
+        deg <- igraph::degree(g)
+        bet_n <- bet / max(sum(bet), 1e-12)
+        deg_n <- deg / max(sum(deg), 1e-12)
+        w <- 0.5 * bet_n + 0.5 * deg_n
+        w_sum <- sum(w)
+        if (w_sum > 0) {
+          w <- w / w_sum
+        } else {
+          w <- stats::setNames(rep(1 / length(w), length(w)), names(w))
+        }
+        return(min(1, max(0, sum(w[names(w) %in% impact_nodes]))))
+      }
+    }
+    min(1, length(matched_mets) / max(1L, length(mets_all)))
+  }, numeric(1))
+
+  cols_order <- c(
+    "pathway", "source", "pathway_id", "NES", "pval", "padj",
+    "size", "total_size", "pathway_impact", "leading_edge", "engine"
+  )
+  res_df <- res_df[, cols_order, drop = FALSE]
+  res_df <- res_df[order(res_df$padj, -res_df$pathway_impact, -abs(res_df$NES)), , drop = FALSE]
+  rownames(res_df) <- NULL
+
+  list(
+    table = res_df,
+    n_matched = n_matched_unique,
+    n_pathways = nrow(res_df),
+    engine = engine,
+    fdr_thresh = fdr_thresh
+  )
+}
+
+#' MetaboAnalyst-style Metabolomics MSEA Topology Bubble Plot (F-23)
+#'
+#' @param msea_res Output list of [ts_metabolomics_msea()] or its `$table` data.frame.
+#' @param top_n Maximum pathways to display (ordered by padj, impact).
+#' @param padj_cutoff FDR threshold summarized in subtitle.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_metabolomics_msea_bubble <- function(msea_res, top_n = 15L,
+                                             padj_cutoff = 0.25, title = NULL) {
+  df <- if (is.list(msea_res) && !is.data.frame(msea_res)) msea_res$table else msea_res
+  if (!is.data.frame(df) || nrow(df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "Metabolomics MSEA — no enriched pathways"))
+  }
+  df <- utils::head(df, as.integer(top_n))
+  df$neg_log_p <- -log10(pmax(df$pval, 1e-300))
+  n_sig <- sum(df$padj <= padj_cutoff, na.rm = TRUE)
+  eng_lbl <- paste(unique(df$engine), collapse = "/")
+
+  p <- ggplot2::ggplot(
+    df,
+    ggplot2::aes(
+      x = .data$pathway_impact,
+      y = .data$neg_log_p,
+      size = .data$size,
+      fill = .data$NES
+    )
+  ) +
+    ggplot2::geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "#6B7280") +
+    ggplot2::geom_point(shape = 21, color = "#1F2937", stroke = 0.6, alpha = 0.88) +
+    ggplot2::scale_fill_gradient2(low = "#2C7BB6", mid = "#F7F7F7", high = "#D7191C", midpoint = 0) +
+    ggplot2::scale_size_continuous(range = c(3.5, 11)) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = "Pathway Topology Impact (igraph centrality)",
+      y = expression(-log[10](p)),
+      size = "Matched Hits",
+      fill = "NES",
+      title = title %||% "Metabolomics MSEA & Topology Impact (Reactome / WikiPathways)",
+      subtitle = sprintf("%d/%d pathways at FDR <= %.2f | engine: %s", n_sig, nrow(df), padj_cutoff, eng_lbl)
+    )
+
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    p <- p + ggrepel::geom_text_repel(
+      ggplot2::aes(label = .data$pathway),
+      size = 3.2, max.overlaps = 15, box.padding = 0.4, seed = 42
+    )
+  } else {
+    p <- p + ggplot2::geom_text(
+      ggplot2::aes(label = .data$pathway),
+      size = 3.0, vjust = -1.0, check_overlap = TRUE
+    )
+  }
+  p
+}

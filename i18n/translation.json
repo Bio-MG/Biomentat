@@ -17472,6 +17472,22 @@
     {
       "fr": "RankMap — Distribution & confiance par type cellulaire",
       "en": "RankMap — Distribution & confidence by cell type"
+    },
+    {
+      "fr": "Enrichissement métabolomique MSEA (Reactome / WikiPathways)",
+      "en": "Metabolomics MSEA Enrichment (Reactome / WikiPathways)"
+    },
+    {
+      "fr": "Importer voies personnalisées (.gmt / .tsv — optionnel)",
+      "en": "Import custom pathways (.gmt / .tsv — optional)"
+    },
+    {
+      "fr": "Exporter MSEA (.csv)",
+      "en": "Export MSEA (.csv)"
+    },
+    {
+      "fr": "Aucune voie métabolique enrichie (correspondances insuffisantes).",
+      "en": "No enriched metabolic pathway (insufficient metabolite matches)."
     }
   ]
 }
