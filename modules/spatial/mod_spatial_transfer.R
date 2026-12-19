@@ -12,7 +12,8 @@ mod_spatial_transfer_controls_ui <- function(id) {
       i18n$t("Mode de transfert"),
       choices = c(
         "SpacePhenotyper (Bulk -> Spatial)" = "phenotype",
-        "spaTransfer (NMF Latent Factors)" = "nmf"
+        "spaTransfer (NMF Latent Factors)" = "nmf",
+        "RankMap (SC -> Spatial)" = "rankmap"
       ),
       selected = "phenotype"
     ),
@@ -82,6 +83,21 @@ mod_spatial_transfer_controls_ui <- function(id) {
         icon = icon("cubes"),
         class = "btn-primary w-100 mt-2"
       )
+    ),
+    conditionalPanel(
+      condition = "input.transfer_mode == 'rankmap'",
+      ns = ns,
+      uiOutput(ns("rankmap_label_col_ui")),
+      numericInput(ns("rankmap_max_features"), i18n$t("Gènes marqueurs max (RankMap)"),
+                   value = 500, min = 50, max = 2000, step = 50),
+      numericInput(ns("rankmap_min_margin"), i18n$t("Marge minimale de confiance"),
+                   value = 0.03, min = 0, max = 0.5, step = 0.01),
+      actionButton(
+        ns("btn_run_rankmap"),
+        i18n$t("Annoter par RankMap"),
+        icon = icon("tags"),
+        class = "btn-primary w-100 mt-2"
+      )
     )
   )
 }
@@ -135,6 +151,44 @@ mod_spatial_transfer_ui <- function(id) {
                      icon = icon("thumbtack"), class = "btn-sm btn-outline-primary")
       ),
       DT::DTOutput(ns("tbl_nmf_factors"))
+    ),
+    nav_panel(
+      i18n$t("RankMap (SC -> Spatial)"),
+      value = "rankmap_tab",
+      uiOutput(ns("rankmap_summary_badges")),
+      div(class = "mb-2",
+          selectInput(ns("rankmap_color_by"), i18n$t("Colorer la carte par"),
+                      choices = c("Type cellulaire" = "assigned_label",
+                                  "Confiance (softmax)" = "confidence",
+                                  "Marge (top1 - top2)" = "margin"),
+                      selected = "assigned_label")),
+      layout_columns(
+        col_widths = c(7, 5),
+        card(
+          full_screen = TRUE,
+          fill = FALSE,
+          card_header(i18n$t("Carte spatiale RankMap")),
+          card_body(fillable = FALSE, plotOutput(ns("plot_rankmap_map"), height = "440px"))
+        ),
+        card(
+          full_screen = TRUE,
+          fill = FALSE,
+          card_header(i18n$t("Distribution & confiance par type")),
+          card_body(fillable = FALSE, plotOutput(ns("plot_rankmap_conf"), height = "440px"))
+        )
+      ),
+      div(
+        class = "d-flex justify-content-between align-items-center mt-2 mb-2",
+        tags$span(class = "small fw-semibold text-muted", i18n$t("Résumé par type cellulaire (RankMap)")),
+        div(
+          class = "d-flex gap-2",
+          actionButton(ns("btn_pin_rankmap_genes"), i18n$t("Épingler Top marqueurs RankMap"),
+                       icon = icon("thumbtack"), class = "btn-sm btn-outline-primary"),
+          downloadButton(ns("dl_rankmap_csv"), i18n$t("Export RankMap CSV"),
+                         class = "btn-sm btn-info")
+        )
+      ),
+      DT::DTOutput(ns("tbl_rankmap_summary"))
     )
   )
 }
@@ -149,8 +203,9 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
       tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key)
     }
 
-    pheno_rv <- reactiveVal(NULL)
-    nmf_rv   <- reactiveVal(NULL)
+    pheno_rv   <- reactiveVal(NULL)
+    nmf_rv     <- reactiveVal(NULL)
+    rankmap_rv <- reactiveVal(NULL)
 
     .extract_spatial_mat <- function() {
       sk <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
@@ -223,7 +278,13 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
     }
 
     observeEvent(input$transfer_mode, {
-      target <- if (identical(input$transfer_mode, "nmf")) "nmf_tab" else "pheno_tab"
+      target <- if (identical(input$transfer_mode, "nmf")) {
+        "nmf_tab"
+      } else if (identical(input$transfer_mode, "rankmap")) {
+        "rankmap_tab"
+      } else {
+        "pheno_tab"
+      }
       try(bslib::nav_select("transfer_out_tabs", selected = target, session = session), silent = TRUE)
     }, ignoreInit = TRUE)
 
@@ -465,5 +526,167 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
         type = "message", duration = 4
       )
     })
+
+    # ── H-20: RankMap SC -> Spatial Annotation ──────────────────────────────
+    output$rankmap_label_col_ui <- renderUI({
+      global_data$language
+      sc <- global_data$sc_obj
+      if (is.null(sc)) {
+        return(div(class = "small text-muted",
+                   .tr("Chargez d'abord un objet Single-Cell pour utiliser RankMap.")))
+      }
+      meta <- sc@meta.data
+      is_cat <- vapply(meta, function(col) {
+        if (is.numeric(col)) return(FALSE)
+        n_u <- length(unique(stats::na.omit(as.character(col))))
+        n_u >= 2L && n_u <= 100L
+      }, logical(1L))
+      cols <- names(meta)[is_cat]
+      if (!length(cols)) {
+        return(div(class = "small text-muted",
+                   .tr("Aucune colonne de type cellulaire (2–100 niveaux) dans l'objet SC.")))
+      }
+      pref <- c("SingleR_label", "singler_label", "cell_type", "celltype", "seurat_clusters", "cluster")
+      hit <- intersect(pref, cols)
+      sel <- if (length(hit)) hit[1L] else cols[1L]
+      selectInput(ns("rankmap_label_col"), .tr("Colonne d'annotation SC (référence)"),
+                  choices = stats::setNames(cols, cols), selected = sel)
+    })
+
+    observeEvent(input$btn_run_rankmap, {
+      sc <- global_data$sc_obj
+      if (is.null(sc)) {
+        showNotification(.tr("Chargez d'abord un objet Single-Cell pour utiliser RankMap."),
+                         type = "warning", duration = 6)
+        return()
+      }
+      req(global_data$spatial_obj$coords)
+      sp_mat <- .extract_spatial_mat()
+      req(sp_mat)
+      lbl_col <- input$rankmap_label_col
+      if (is.null(lbl_col) || !lbl_col %in% colnames(sc@meta.data)) {
+        showNotification(.tr("Sélectionnez une colonne d'annotation SC valide."),
+                         type = "warning", duration = 6)
+        return()
+      }
+      ref_mat <- tryCatch(SeuratObject::GetAssayData(sc, layer = "data"), error = function(e) NULL)
+      if (is.null(ref_mat) || nrow(ref_mat) == 0L) {
+        ref_mat <- tryCatch(SeuratObject::GetAssayData(sc, layer = "counts"), error = function(e) NULL)
+      }
+      req(ref_mat)
+      withProgress(message = .tr("Annotation RankMap SC -> Spatial..."), value = 0.25, {
+        res <- tryCatch(
+          spatial_rankmap_annotate(
+            ref_mat = ref_mat,
+            ref_labels = sc@meta.data[[lbl_col]],
+            query_mat = sp_mat,
+            coords = global_data$spatial_obj$coords,
+            max_features = input$rankmap_max_features %||% 500L,
+            min_margin = input$rankmap_min_margin %||% 0.03
+          ),
+          error = function(e) {
+            showNotification(paste(.tr("Erreur RankMap :"), conditionMessage(e)),
+                             type = "error", duration = 8)
+            NULL
+          }
+        )
+        incProgress(0.75)
+        if (!is.null(res)) {
+          rankmap_rv(res)
+          if (exists("state_set", mode = "function")) {
+            state_set(shared_rv, "rankmap_result", res)
+          } else {
+            shared_rv$rankmap_result <- res
+          }
+          try(bslib::nav_select("transfer_out_tabs", selected = "rankmap_tab", session = session), silent = TRUE)
+          showNotification(
+            sprintf("%s : %d spots · %d types · %.1f%% ambigus",
+                    res$meta$engine, res$meta$n_spots, res$meta$n_types, res$meta$pct_ambiguous),
+            type = "message", duration = 5
+          )
+        }
+      })
+    })
+
+    output$rankmap_summary_badges <- renderUI({
+      global_data$language
+      res <- rankmap_rv()
+      if (is.null(res)) {
+        return(div(class = "alert alert-light small mb-2",
+                   .tr("Sélectionnez une colonne d'annotation SC et cliquez sur « Annoter par RankMap ».")))
+      }
+      div(
+        class = "d-flex flex-wrap gap-2 mb-2",
+        tags$span(class = "badge text-bg-primary", sprintf("%d spots", res$meta$n_spots)),
+        tags$span(class = "badge text-bg-success", sprintf("%d types", res$meta$n_types)),
+        tags$span(class = "badge text-bg-info", sprintf("%d %s", res$meta$n_shared_genes, .tr("gènes partagés"))),
+        tags$span(class = "badge text-bg-warning", sprintf("%.1f%% %s", res$meta$pct_ambiguous, .tr("ambigus"))),
+        tags$span(class = "badge text-bg-secondary", res$meta$engine)
+      )
+    })
+
+    output$plot_rankmap_map <- renderPlot({
+      res <- rankmap_rv()
+      req(res)
+      plot_spatial_rankmap_map(
+        res$spot_predictions,
+        color_by = input$rankmap_color_by %||% "assigned_label",
+        title = .tr("RankMap — Annotation spatiale (SC -> Spatial)"),
+        palette = global_data$plot_palette,
+        theme_choice = global_data$plot_theme %||% TS_THEME_DEFAULT,
+        base_size = global_data$plot_font_size %||% TS_BASE_SIZE_DEFAULT
+      )
+    })
+
+    output$plot_rankmap_conf <- renderPlot({
+      res <- rankmap_rv()
+      req(res)
+      plot_spatial_rankmap_confidence(
+        res$type_summary,
+        title = .tr("RankMap — Distribution & confiance par type cellulaire"),
+        theme_choice = global_data$plot_theme %||% TS_THEME_DEFAULT,
+        base_size = global_data$plot_font_size %||% TS_BASE_SIZE_DEFAULT
+      )
+    })
+
+    output$tbl_rankmap_summary <- DT::renderDT({
+      res <- rankmap_rv()
+      req(res, nrow(res$type_summary) > 0L)
+      df <- res$type_summary
+      num_cols <- intersect(c("pct_spots", "mean_score", "mean_margin", "mean_confidence"), colnames(df))
+      dt <- ts_datatable(df, page_length = 10L, rownames = FALSE, scroll_x = TRUE, filter = "none")
+      if (length(num_cols)) {
+        dt <- DT::formatSignif(dt, columns = num_cols, digits = 3)
+      }
+      dt
+    })
+
+    observeEvent(input$btn_pin_rankmap_genes, {
+      res <- rankmap_rv()
+      req(res, nrow(res$type_summary) > 0L)
+      top_g <- unique(unlist(strsplit(res$type_summary$top_markers, ",\\s*")))
+      top_g <- utils::head(top_g[nzchar(top_g)], 15L)
+      req(length(top_g) > 0L)
+      global_data$gene_scratchpad <- ts_scratchpad_add(
+        global_data$gene_scratchpad,
+        top_g,
+        source = "spatial_rankmap",
+        label = sprintf("RankMap (%d types)", res$meta$n_types)
+      )
+      showNotification(
+        sprintf("%s %d %s -> %s (%d)", "\U0001f4cc", length(top_g), .tr("gènes"), .tr("Panier"),
+                length(global_data$gene_scratchpad$genes)),
+        type = "message", duration = 4
+      )
+    })
+
+    output$dl_rankmap_csv <- downloadHandler(
+      filename = function() paste0("spatial_rankmap_", Sys.Date(), ".csv"),
+      content = function(file) {
+        res <- rankmap_rv()
+        req(res, is.data.frame(res$spot_predictions))
+        utils::write.csv(res$spot_predictions, file, row.names = FALSE)
+      }
+    )
   })
 }

@@ -17392,6 +17392,86 @@
     {
       "fr": "Erreur GLMM trajectoire :",
       "en": "Trajectory GLMM error:"
+    },
+    {
+      "fr": "Gènes marqueurs max (RankMap)",
+      "en": "Max marker genes (RankMap)"
+    },
+    {
+      "fr": "Marge minimale de confiance",
+      "en": "Minimum confidence margin"
+    },
+    {
+      "fr": "Annoter par RankMap",
+      "en": "Annotate with RankMap"
+    },
+    {
+      "fr": "RankMap (SC -> Spatial)",
+      "en": "RankMap (SC -> Spatial)"
+    },
+    {
+      "fr": "Colorer la carte par",
+      "en": "Color map by"
+    },
+    {
+      "fr": "Carte spatiale RankMap",
+      "en": "RankMap spatial map"
+    },
+    {
+      "fr": "Distribution & confiance par type",
+      "en": "Distribution & confidence by type"
+    },
+    {
+      "fr": "Résumé par type cellulaire (RankMap)",
+      "en": "Summary by cell type (RankMap)"
+    },
+    {
+      "fr": "Épingler Top marqueurs RankMap",
+      "en": "Pin top RankMap markers"
+    },
+    {
+      "fr": "Export RankMap CSV",
+      "en": "Export RankMap CSV"
+    },
+    {
+      "fr": "Chargez d'abord un objet Single-Cell pour utiliser RankMap.",
+      "en": "Load a Single-Cell object first to use RankMap."
+    },
+    {
+      "fr": "Aucune colonne de type cellulaire (2–100 niveaux) dans l'objet SC.",
+      "en": "No cell-type column (2–100 levels) found in SC object."
+    },
+    {
+      "fr": "Colonne d'annotation SC (référence)",
+      "en": "SC annotation column (reference)"
+    },
+    {
+      "fr": "Sélectionnez une colonne d'annotation SC valide.",
+      "en": "Select a valid SC annotation column."
+    },
+    {
+      "fr": "Annotation RankMap SC -> Spatial...",
+      "en": "Running RankMap SC -> Spatial annotation..."
+    },
+    {
+      "fr": "Erreur RankMap :",
+      "en": "RankMap error:"
+    },
+    {
+      "fr": "Sélectionnez une colonne d'annotation SC et cliquez sur « Annoter par RankMap ».",
+      "en": "Select an SC annotation column and click 'Annotate with RankMap'."
+    },
+    {
+      "fr": "ambigus",
+      "en": "ambiguous"
+    },
+    {
+      "fr": "RankMap — Annotation spatiale (SC -> Spatial)",
+      "en": "RankMap — Spatial annotation (SC -> Spatial)"
+    },
+    {
+      "fr": "RankMap — Distribution & confiance par type cellulaire",
+      "en": "RankMap — Distribution & confidence by cell type"
     }
   ]
 }

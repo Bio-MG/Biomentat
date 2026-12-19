@@ -496,3 +496,328 @@ plot_spatial_nmf_map <- function(factor_scores,
   }
   p
 }
+
+
+# ── H-20: RankMap cross-platform SC -> Spatial annotation ─────────────────────
+
+#' Cross-platform rank-based cell-type annotation from SC reference to Spatial (H-20)
+#'
+#' Maps cell-type labels from a Single-Cell reference matrix onto spatial
+#' spots/cells using scale-invariant Spearman rank correlation against
+#' cell-type mean rank prototypes. Uses `RankMap::RankMap()` when installed and
+#' `use_rankmap = TRUE`; otherwise runs the native Biomentat RankMap engine
+#' (zero additional dependencies).
+#'
+#' @param ref_mat Reference expression matrix (genes x cells; matrix or dgCMatrix).
+#' @param ref_labels Character/factor vector of cell-type labels (length `ncol(ref_mat)`).
+#' @param query_mat Spatial expression matrix (genes x spots/cells).
+#' @param coords Data frame of spatial coordinates.
+#' @param max_features Integer. Maximum marker genes selected by between-type rank variance.
+#' @param min_overlap Integer. Minimum shared genes between reference and spatial query.
+#' @param min_cells_per_type Integer. Minimum reference cells required per cell type.
+#' @param min_margin Numeric. Minimum score margin (top1 - top2) to avoid `"Ambiguous"`.
+#' @param min_score Numeric. Minimum top Spearman correlation score to avoid `"Ambiguous"`.
+#' @param use_rankmap Logical. Try `RankMap::RankMap()` first when installed.
+#' @return A list with `spot_predictions`, `score_matrix`, `type_summary`, and `meta`.
+#' @export
+spatial_rankmap_annotate <- function(ref_mat,
+                                     ref_labels,
+                                     query_mat,
+                                     coords,
+                                     max_features = 500L,
+                                     min_overlap = 10L,
+                                     min_cells_per_type = 3L,
+                                     min_margin = 0.03,
+                                     min_score = 0.05,
+                                     use_rankmap = TRUE) {
+  if (is.null(ref_mat) || is.null(dim(ref_mat)) || nrow(ref_mat) == 0L || ncol(ref_mat) == 0L) {
+    stop(errorCondition("Matrice de référence SC vide ou invalide pour RankMap.",
+                        class = "spatial_transfer_error"))
+  }
+  if (is.null(query_mat) || is.null(dim(query_mat)) || nrow(query_mat) == 0L || ncol(query_mat) == 0L) {
+    stop(errorCondition("Matrice spatiale requête vide ou invalide pour RankMap.",
+                        class = "spatial_transfer_error"))
+  }
+  if (is.null(rownames(ref_mat)) || is.null(rownames(query_mat))) {
+    stop(errorCondition("Les matrices de référence et spatiale doivent avoir des noms de gènes (rownames).",
+                        class = "spatial_transfer_error"))
+  }
+  if (is.null(ref_labels) || length(ref_labels) != ncol(ref_mat)) {
+    stop(errorCondition("La longueur de ref_labels doit égaler ncol(ref_mat).",
+                        class = "spatial_transfer_error"))
+  }
+
+  spot_ids <- colnames(query_mat)
+  if (is.null(spot_ids)) {
+    spot_ids <- as.character(seq_len(ncol(query_mat)))
+    colnames(query_mat) <- spot_ids
+  }
+  norm_coords <- .normalize_spatial_transfer_coords(coords, spot_ids)
+  qry_idx <- match(norm_coords$id, colnames(query_mat))
+
+  min_cps <- max(1L, suppressWarnings(as.integer(min_cells_per_type %||% 3L)))
+  if (is.na(min_cps)) min_cps <- 3L
+  lbl_chr <- trimws(as.character(ref_labels))
+  ok_ref <- !is.na(lbl_chr) & nzchar(lbl_chr)
+  tab <- table(lbl_chr[ok_ref])
+  keep_types <- sort(names(tab)[tab >= min_cps])
+  if (length(keep_types) < 2L) {
+    stop(errorCondition(
+      sprintf("Au moins 2 types cellulaires avec >= %d cellules de référence sont requis pour RankMap.", min_cps),
+      class = "spatial_transfer_error"
+    ))
+  }
+  ref_keep <- ok_ref & (lbl_chr %in% keep_types)
+  ref_lbl_use <- lbl_chr[ref_keep]
+
+  min_ov <- max(2L, suppressWarnings(as.integer(min_overlap %||% 10L)))
+  if (is.na(min_ov)) min_ov <- 10L
+  matched <- .match_transfer_genes(rownames(ref_mat), rownames(query_mat), min_overlap = min_ov)
+  n_shared <- length(matched$source_idx)
+  if (n_shared < min_ov) {
+    stop(errorCondition(
+      sprintf("Chevauchement insuffisant (%d gènes partagés < %d requis) entre SC et Spatial.", n_shared, min_ov),
+      class = "spatial_transfer_error"
+    ))
+  }
+
+  ref_sub <- as.matrix(ref_mat[matched$source_idx, ref_keep, drop = FALSE])
+  qry_sub <- as.matrix(query_mat[matched$target_idx, qry_idx, drop = FALSE])
+  rownames(ref_sub) <- matched$matched_target
+  rownames(qry_sub) <- matched$matched_target
+
+  # Optional RankMap package hook
+  engine_name <- "Biomentat RankMap (Spearman-Rank)"
+  score_mat <- NULL
+  marker_map <- NULL
+
+  if (isTRUE(use_rankmap) && requireNamespace("RankMap", quietly = TRUE)) {
+    rm_try <- tryCatch({
+      rm_fn <- getExportedValue("RankMap", "RankMap")
+      rm_out <- rm_fn(ref = ref_sub, ref_labels = ref_lbl_use, query = qry_sub)
+      rm_out
+    }, error = function(e) NULL)
+    if (is.list(rm_try) && !is.null(rm_try$scores) && is.matrix(rm_try$scores) &&
+        nrow(rm_try$scores) == ncol(qry_sub)) {
+      score_mat <- rm_try$scores
+      engine_name <- "RankMap (Bioconductor)"
+    }
+  }
+
+  # Native Biomentat RankMap engine (Spearman-Rank prototypes)
+  col_rank_01 <- function(m) {
+    nr <- nrow(m)
+    if (nr <= 1L) return(matrix(0.5, nrow = nr, ncol = ncol(m), dimnames = dimnames(m)))
+    out <- apply(m, 2L, rank, ties.method = "average")
+    (out - 1) / (nr - 1)
+  }
+
+  R_ref <- col_rank_01(ref_sub)
+  R_qry <- col_rank_01(qry_sub)
+
+  # Build cell-type mean rank prototype matrix P (G x K)
+  K <- length(keep_types)
+  P_all <- matrix(0, nrow = n_shared, ncol = K,
+                  dimnames = list(rownames(ref_sub), keep_types))
+  for (k in seq_len(K)) {
+    idx_k <- which(ref_lbl_use == keep_types[k])
+    P_all[, k] <- rowMeans(R_ref[, idx_k, drop = FALSE], na.rm = TRUE)
+  }
+
+  # Select top max_features genes with highest between-type rank variance
+  max_f <- suppressWarnings(as.integer(max_features %||% 500L))
+  if (is.na(max_f)) max_f <- 500L
+  max_f <- max(10L, min(3000L, max_f))
+
+  if (n_shared > max_f) {
+    g_var <- apply(P_all, 1L, stats::var, na.rm = TRUE)
+    g_var[!is.finite(g_var)] <- 0
+    sel_idx <- utils::head(order(g_var, decreasing = TRUE), max_f)
+    P_sel <- P_all[sel_idx, , drop = FALSE]
+    Q_sel <- R_qry[sel_idx, , drop = FALSE]
+  } else {
+    P_sel <- P_all
+    Q_sel <- R_qry
+  }
+
+  # Extract top 5 marker genes per cell type (highest mean rank enrichment vs rest)
+  marker_map <- stats::setNames(character(K), keep_types)
+  for (k in seq_len(K)) {
+    diff_k <- P_sel[, k] - rowMeans(P_sel[, -k, drop = FALSE], na.rm = TRUE)
+    top_m <- rownames(P_sel)[utils::head(order(diff_k, decreasing = TRUE), 5L)]
+    marker_map[k] <- paste(top_m, collapse = ", ")
+  }
+
+  if (is.null(score_mat)) {
+    # Column-center and L2-normalize to compute Pearson correlation on ranks (= Spearman)
+    center_l2 <- function(m) {
+      mc <- sweep(m, 2L, colMeans(m, na.rm = TRUE), "-")
+      norms <- sqrt(colSums(mc^2, na.rm = TRUE))
+      norms[!is.finite(norms) | norms == 0] <- 1
+      sweep(mc, 2L, norms, "/")
+    }
+    P_norm <- center_l2(P_sel)
+    Q_norm <- center_l2(Q_sel)
+    score_mat <- as.matrix(crossprod(Q_norm, P_norm))
+    score_mat[!is.finite(score_mat)] <- 0
+    rownames(score_mat) <- norm_coords$id
+    colnames(score_mat) <- keep_types
+  }
+
+  n_spots <- nrow(score_mat)
+  type_names <- colnames(score_mat)
+  best_idx <- max.col(score_mat, ties.method = "first")
+  best_score <- score_mat[cbind(seq_len(n_spots), best_idx)]
+  second_score <- apply(score_mat, 1L, function(r) {
+    if (length(r) < 2L) return(NA_real_)
+    sort(r, decreasing = TRUE)[2L]
+  })
+  margin <- best_score - second_score
+
+  # Softmax confidence (temperature = 0.1)
+  temp <- 0.1
+  shifted <- sweep(score_mat, 1L, best_score, "-") / temp
+  ex <- exp(pmax(shifted, -50))
+  confidence <- ex[cbind(seq_len(n_spots), best_idx)] / rowSums(ex)
+
+  predicted_type <- type_names[best_idx]
+  is_ambiguous <- (margin < min_margin) | (best_score < min_score)
+  assigned_label <- ifelse(is_ambiguous, "Ambiguous", predicted_type)
+
+  spot_predictions <- data.frame(
+    id = norm_coords$id,
+    x = norm_coords$x,
+    y = norm_coords$y,
+    predicted_type = predicted_type,
+    assigned_label = assigned_label,
+    best_score = as.numeric(best_score),
+    second_score = as.numeric(second_score),
+    margin = as.numeric(margin),
+    confidence = as.numeric(confidence),
+    is_ambiguous = as.logical(is_ambiguous),
+    stringsAsFactors = FALSE
+  )
+
+  sum_rows <- lapply(keep_types, function(ct) {
+    mask <- spot_predictions$assigned_label == ct
+    ns <- sum(mask)
+    data.frame(
+      cell_type = ct,
+      n_spots = as.integer(ns),
+      pct_spots = round(100 * ns / n_spots, 1),
+      mean_score = if (ns > 0L) mean(spot_predictions$best_score[mask], na.rm = TRUE) else NA_real_,
+      mean_margin = if (ns > 0L) mean(spot_predictions$margin[mask], na.rm = TRUE) else NA_real_,
+      mean_confidence = if (ns > 0L) mean(spot_predictions$confidence[mask], na.rm = TRUE) else NA_real_,
+      top_markers = unname(marker_map[ct]),
+      stringsAsFactors = FALSE
+    )
+  })
+  type_summary <- do.call(rbind, sum_rows)
+  type_summary <- type_summary[order(type_summary$n_spots, decreasing = TRUE), , drop = FALSE]
+  rownames(type_summary) <- NULL
+
+  list(
+    spot_predictions = spot_predictions,
+    score_matrix = score_mat,
+    type_summary = type_summary,
+    meta = list(
+      engine = engine_name,
+      n_spots = as.integer(n_spots),
+      n_ref_cells = as.integer(sum(ref_keep)),
+      n_types = as.integer(K),
+      n_shared_genes = as.integer(n_shared),
+      n_features_used = as.integer(nrow(P_sel)),
+      case_matched = isTRUE(matched$case_matched),
+      min_margin = as.numeric(min_margin),
+      min_score = as.numeric(min_score),
+      pct_ambiguous = round(100 * mean(is_ambiguous), 1)
+    )
+  )
+}
+
+#' Plot RankMap spatial cell-type annotation or confidence map (H-20)
+#'
+#' @param spot_predictions Data frame from `spatial_rankmap_annotate()$spot_predictions`.
+#' @param color_by Column to map to color: `"assigned_label"`, `"confidence"`, or `"margin"`.
+#' @param title Plot title.
+#' @param palette Optional palette name.
+#' @param theme_choice Biomentat theme name passed to `ts_theme()`.
+#' @param base_size Base font size passed to `ts_theme()`.
+#' @return A `ggplot` object.
+#' @export
+plot_spatial_rankmap_map <- function(spot_predictions,
+                                     color_by = c("assigned_label", "confidence", "margin"),
+                                     title = "RankMap — Annotation spatiale (SC -> Spatial)",
+                                     palette = NULL,
+                                     theme_choice = TS_THEME_DEFAULT,
+                                     base_size = TS_BASE_SIZE_DEFAULT) {
+  color_by <- match.arg(color_by)
+  if (is.null(spot_predictions) || !is.data.frame(spot_predictions) || nrow(spot_predictions) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0.5, y = 0.5,
+                          label = "Aucun résultat RankMap disponible", color = "grey45") +
+        ts_theme("void")
+    )
+  }
+
+  p <- ggplot2::ggplot(spot_predictions, ggplot2::aes(x = .data$x, y = .data$y, color = .data[[color_by]])) +
+    ggplot2::geom_point(size = 1.8, alpha = 0.9) +
+    ggplot2::coord_fixed() +
+    ggplot2::scale_y_reverse() +
+    ggplot2::labs(title = title, subtitle = color_by, x = NULL, y = NULL, color = color_by) +
+    ts_theme(theme_choice, base_size) +
+    ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
+
+  if (identical(color_by, "assigned_label")) {
+    lvls <- sort(unique(as.character(spot_predictions$assigned_label)))
+    non_amb <- setdiff(lvls, "Ambiguous")
+    base_pal <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00",
+                  "#56B4E9", "#F0E442", "#8B5CF6", "#14B8A6", "#F43F5E")
+    cols <- grDevices::colorRampPalette(base_pal)(max(1L, length(non_amb)))
+    pal_named <- stats::setNames(cols[seq_along(non_amb)], non_amb)
+    if ("Ambiguous" %in% lvls) pal_named["Ambiguous"] <- "#CBD5E1"
+    p <- p + ggplot2::scale_color_manual(values = pal_named, drop = TRUE)
+  } else {
+    p <- p + ggplot2::scale_color_viridis_c(option = "viridis")
+  }
+  p
+}
+
+#' Plot RankMap cell-type spot distribution and mean confidence (H-20)
+#'
+#' @param type_summary Data frame from `spatial_rankmap_annotate()$type_summary`.
+#' @param title Plot title.
+#' @param theme_choice Biomentat theme name passed to `ts_theme()`.
+#' @param base_size Base font size passed to `ts_theme()`.
+#' @return A `ggplot` object.
+#' @export
+plot_spatial_rankmap_confidence <- function(type_summary,
+                                            title = "RankMap — Distribution & confiance par type cellulaire",
+                                            theme_choice = TS_THEME_DEFAULT,
+                                            base_size = TS_BASE_SIZE_DEFAULT) {
+  if (is.null(type_summary) || !is.data.frame(type_summary) || nrow(type_summary) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0.5, y = 0.5,
+                          label = "Aucun résumé RankMap disponible", color = "grey45") +
+        ts_theme("void")
+    )
+  }
+
+  df <- type_summary
+  df$cell_type <- factor(df$cell_type, levels = rev(df$cell_type))
+  df$label_txt <- sprintf("%d (%.1f%%)", df$n_spots, df$pct_spots)
+  df$mean_confidence_plot <- ifelse(is.finite(df$mean_confidence), df$mean_confidence, 0)
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$cell_type, y = .data$n_spots,
+                                   fill = .data$mean_confidence_plot)) +
+    ggplot2::geom_col(alpha = 0.9) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$label_txt), hjust = -0.1, size = 3.2) +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_viridis_c(option = "viridis", limits = c(0, 1)) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.22))) +
+    ggplot2::labs(title = title, x = NULL, y = "Spots assigned", fill = "Mean conf.") +
+    ts_theme(theme_choice, base_size) +
+    ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"))
+}
