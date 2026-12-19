@@ -11386,7 +11386,7 @@
     },
     "gmp": {
       "Package": "gmp",
-      "Version": "0.7.5.1",
+      "Version": "0.7-5.1",
       "Source": "Repository",
       "Repository": "CRAN"
     },
