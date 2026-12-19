@@ -444,7 +444,32 @@ mod_spatial_qc_ui <- function(id) {
                        card_body(fillable = FALSE, plotOutput(ns("qc_hist_plot"), height = "560px"))),
                   card(full_screen = TRUE, fill = FALSE,
                        card_header(i18n$t("nCount vs nFeature (couleur = %MT)")),
-                       card_body(fillable = FALSE, plotOutput(ns("qc_scatter_plot"), height = "480px")))
+                       card_body(fillable = FALSE, plotOutput(ns("qc_scatter_plot"), height = "480px"))),
+                  card(
+                    full_screen = TRUE, fill = FALSE,
+                    card_header(i18n$t("QC Spatial Imaging (densité, bordure FOV, score GLM)")),
+                    card_body(
+                      fillable = FALSE,
+                      fluidRow(
+                        column(4, selectInput(
+                          ns("imaging_qc_plot_type"), i18n$t("Vue QC Imaging"),
+                          choices = stats::setNames(
+                            c("score_map", "density_vs_area", "fov_summary"),
+                            c(.tr_plain("Carte des scores QC"),
+                              .tr_plain("Densité vs aire cellulaire"),
+                              .tr_plain("Résumé par FOV"))
+                          ),
+                          selected = "score_map"
+                        )),
+                        column(3, numericInput(ns("imaging_qc_border_min"), i18n$t("Distance bordure FOV min"), 10, min = 0, step = 1)),
+                        column(3, numericInput(ns("imaging_qc_mad_thresh"), i18n$t("Seuil outlier (MAD)"), 3, min = 1, max = 10, step = 0.5)),
+                        column(2, actionButton(ns("btn_imaging_qc"), i18n$t("Calculer QC Imaging"),
+                                               class = "btn-sm btn-outline-primary mt-4 w-100", icon = icon("microscope")))
+                      ),
+                      uiOutput(ns("imaging_qc_summary_ui")),
+                      plotOutput(ns("imaging_qc_plot"), height = "460px")
+                    )
+                  )
                 )),
 
       nav_panel(i18n$t("Gènes spatialement variables (Moran's I)"), value = "moran",
@@ -600,6 +625,15 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
         choices = stats::setNames(c("qc", "deconv"),
                                   c(.tr("Metrique QC"),
                                     .tr("Proportion (deconvolution, onglet 3)"))))
+      updateSelectInput(session, "imaging_qc_plot_type",
+        label = .tr("Vue QC Imaging"),
+        choices = stats::setNames(
+          c("score_map", "density_vs_area", "fov_summary"),
+          c(.tr("Carte des scores QC"),
+            .tr("Densité vs aire cellulaire"),
+            .tr("Résumé par FOV"))
+        ),
+        selected = input$imaging_qc_plot_type %||% "score_map")
     }, ignoreInit = TRUE)
 
     # ── Aperçu du jeu de données (ex-bandeau vert, deplace ici) ───────────
@@ -648,7 +682,10 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
     })
 
     # ── Fast, synchronous QC metrics (recomputed whenever the object changes) ──
+    imaging_qc_res <- reactiveVal(NULL)
     observeEvent(global_data$spatial_obj, {
+      imaging_qc_res(NULL)
+      shared_rv$imaging_qc_result <- NULL
       req(global_data$spatial_obj$bpcells_dir)
       shared_rv$qc_metrics <- tryCatch(
         compute_qc_metrics_fast(global_data$spatial_obj$bpcells_dir),
@@ -658,6 +695,91 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
         }
       )
     }, ignoreInit = TRUE)
+
+    # ── H-19: Imaging Spatial QC (SpaceTrooper-style GLM + FOV border + density) ──
+    observeEvent(input$btn_imaging_qc, {
+      req(global_data$spatial_obj$sketch, exists("ts_spatial_imaging_qc", mode = "function"))
+      meta_df <- tryCatch(global_data$spatial_obj$sketch@meta.data, error = function(e) NULL)
+      if (!is.data.frame(meta_df) || !nrow(meta_df)) {
+        showNotification(.tr("Aucune metadata disponible pour ce jeu de données."), type = "error")
+        return()
+      }
+      qc_m <- shared_rv$qc_metrics
+      if (is.data.frame(qc_m) && nrow(qc_m) > 0L && "id" %in% names(qc_m)) {
+        idx <- match(rownames(meta_df), as.character(qc_m$id))
+        if (!any(c("nCount_Spatial", "nCount", "transcript_counts", "total_counts") %in% names(meta_df)) &&
+            "nCount" %in% names(qc_m)) {
+          meta_df$nCount <- qc_m$nCount[idx]
+        }
+        if (!any(c("nFeature_Spatial", "nFeature", "n_genes", "total_features") %in% names(meta_df)) &&
+            "nFeature" %in% names(qc_m)) {
+          meta_df$nFeature <- qc_m$nFeature[idx]
+        }
+      }
+      coords <- global_data$spatial_obj$coords
+      if (is.data.frame(coords) && nrow(coords) > 0L) {
+        if ("id" %in% names(coords)) {
+          cidx <- match(rownames(meta_df), as.character(coords$id))
+          coords <- coords[cidx, intersect(c("x", "y"), names(coords)), drop = FALSE]
+        } else if (nrow(coords) != nrow(meta_df)) {
+          coords <- NULL
+        }
+      } else {
+        coords <- NULL
+      }
+      res <- tryCatch(
+        ts_spatial_imaging_qc(
+          meta_df,
+          coords = coords,
+          border_dist_min = as.numeric(input$imaging_qc_border_min %||% 10),
+          mad_thresh = as.numeric(input$imaging_qc_mad_thresh %||% 3)
+        ),
+        error = function(e) e
+      )
+      if (inherits(res, "error")) {
+        imaging_qc_res(NULL)
+        shared_rv$imaging_qc_result <- NULL
+        showNotification(paste(.tr("Erreur QC Imaging :"), conditionMessage(res)), type = "error")
+        return()
+      }
+      imaging_qc_res(res)
+      shared_rv$imaging_qc_result <- res
+    })
+
+    output$imaging_qc_summary_ui <- renderUI({
+      global_data$language
+      res <- imaging_qc_res()
+      if (is.null(res) || is.null(res$summary)) return(NULL)
+      sm <- res$summary
+      sc <- res$scores
+      n_tot <- as.integer(sm$n_cells %||% nrow(sc))
+      n_pass <- as.integer(sm$n_pass %||% sum(sc$qc_flag == "PASS", na.rm = TRUE))
+      pct_pass <- if (n_tot > 0L) round(100 * n_pass / n_tot, 1) else 0
+      n_flag <- n_tot - n_pass
+      med_score <- round(stats::median(sc$qc_score, na.rm = TRUE), 3)
+      n_border <- sum(sc$qc_flag == "BORDER_ARTIFACT", na.rm = TRUE)
+      n_outlier <- sum(sc$qc_flag %in% c("OUTLIER_SCORE", "LOW_DENSITY", "LOW_COUNT"), na.rm = TRUE)
+      div(
+        class = "alert alert-info py-2 mb-2", style = "font-size:0.85rem;",
+        sprintf(
+          "%s: %d | %s: %d (%.1f%%) | %s: %d | %s: %.3f | %s: %d | %s: %d",
+          .tr("Cellules"), n_tot,
+          .tr("Valides"), n_pass, pct_pass,
+          .tr("Signalées"), n_flag,
+          .tr("Score médian"), med_score,
+          .tr("Bordure FOV"), n_border,
+          .tr("Outliers"), n_outlier
+        )
+      )
+    })
+
+    output$imaging_qc_plot <- renderPlot({
+      global_data$language
+      global_data$plot_params
+      res <- imaging_qc_res()
+      req(res, exists("ts_plot_spatial_imaging_qc", mode = "function"))
+      ts_plot_spatial_imaging_qc(res, plot_type = input$imaging_qc_plot_type %||% "score_map")
+    })
 
     output$qc_hist_plot <- renderPlot({
       global_data$language  # re-render on language switch

@@ -17284,6 +17284,74 @@
     {
       "fr": "Diagnostic pré/post-imputation",
       "en": "Pre/post-imputation diagnostic"
+    },
+    {
+      "fr": "QC Spatial Imaging (densité, bordure FOV, score GLM)",
+      "en": "Imaging Spatial QC (density, FOV border, GLM score)"
+    },
+    {
+      "fr": "Vue QC Imaging",
+      "en": "Imaging QC View"
+    },
+    {
+      "fr": "Carte des scores QC",
+      "en": "QC score map"
+    },
+    {
+      "fr": "Densité vs aire cellulaire",
+      "en": "Density vs cell area"
+    },
+    {
+      "fr": "Résumé par FOV",
+      "en": "FOV summary"
+    },
+    {
+      "fr": "Distance bordure FOV min",
+      "en": "Min FOV border distance"
+    },
+    {
+      "fr": "Seuil outlier (MAD)",
+      "en": "Outlier threshold (MAD)"
+    },
+    {
+      "fr": "Calculer QC Imaging",
+      "en": "Compute Imaging QC"
+    },
+    {
+      "fr": "Erreur QC Imaging :",
+      "en": "Imaging QC error:"
+    },
+    {
+      "fr": "Valides",
+      "en": "Pass"
+    },
+    {
+      "fr": "Signalées",
+      "en": "Flagged"
+    },
+    {
+      "fr": "Score médian",
+      "en": "Median score"
+    },
+    {
+      "fr": "Bordure FOV",
+      "en": "FOV border"
+    },
+    {
+      "fr": "Outliers",
+      "en": "Outliers"
+    },
+    {
+      "fr": "Aucun terme lipidique LION enrichi.",
+      "en": "No enriched LION lipid ontology term."
+    },
+    {
+      "fr": "Aucune kinase KSEA évaluable (substrats insuffisants).",
+      "en": "No evaluable KSEA kinase (insufficient substrates)."
+    },
+    {
+      "fr": "Aucune fenêtre peptidique alignée disponible pour le logo de motif PTM.",
+      "en": "No aligned peptide window available for the PTM motif logo."
     }
   ]
 }

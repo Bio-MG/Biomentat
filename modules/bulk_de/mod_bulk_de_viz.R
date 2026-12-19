@@ -783,21 +783,45 @@
   })
 
   # =========================================================================
-  # F-16 / F-19 / T9 — Conditional Generic-Omics Visuals (invisible for RNA-seq)
+  # F-16 / F-19 / F-21 / F-22 / T9 — Conditional Generic-Omics Visuals
+  # (invisible for RNA-seq)
   # =========================================================================
+  .prepare_t9_de_df <- function(res) {
+    if (is.null(res) || !is.data.frame(res) || !nrow(res)) return(NULL)
+    df <- res
+    if (!"feature_id" %in% names(df)) {
+      if ("gene" %in% names(df)) {
+        df$feature_id <- as.character(df$gene)
+      } else {
+        df$feature_id <- rownames(df)
+      }
+    }
+    df
+  }
+
   output$generic_omics_viz_ui <- renderUI({
     bo <- global_data$bulk_obj
     if (is.null(bo) || !identical(bo$data_type, "generic_omics")) return(NULL)
     res <- tryCatch(active_de_results(), error = function(e) NULL)
     has_res <- !is.null(res) && nrow(res) > 0L
+    res_ids <- if (has_res) {
+      if ("feature_id" %in% names(res)) as.character(res$feature_id)
+      else if ("gene" %in% names(res)) as.character(res$gene)
+      else rownames(res)
+    } else character(0)
 
     has_lipid <- has_res && (
       identical(bo$modality, "lipidomics") ||
         (exists("ts_parse_lipid_species", mode = "function") &&
-           sum(!is.na(ts_parse_lipid_species(res$gene)$total_carbons)) >= 3L)
+           sum(!is.na(ts_parse_lipid_species(res_ids)$total_carbons)) >= 3L)
+    )
+    has_ptm <- has_res && (
+      tolower(bo$modality %||% "") %in% c("ptm", "phosphoproteomics", "phospho") ||
+        (exists("ts_ptm_parse_sites", mode = "function") &&
+           sum(!is.na(ts_ptm_parse_sites(res_ids)$position)) >= 3L)
     )
     has_na <- !is.null(shared_rv$filtered_counts) && anyNA(shared_rv$filtered_counts)
-    if (!has_lipid && !has_na) return(NULL)
+    if (!has_lipid && !has_na && !has_ptm) return(NULL)
 
     has_2grp <- FALSE
     if (has_na) {
@@ -815,7 +839,17 @@
       class = "mt-3 border rounded p-2 bg-light",
       tags$h6(class = "fw-bold mb-2",
               paste("Generic Omics Diagnostics —", bo$modality %||% "generic")),
-      if (has_lipid) plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
+      if (has_lipid) tagList(
+        plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
+        plotOutput(ns("lipid_lion_enrichment_plot"), height = "420px"),
+        DT::DTOutput(ns("lipid_lion_table"))
+      ),
+      if (has_ptm) tagList(
+        plotOutput(ns("ptm_volcano_plot"), height = "420px"),
+        plotOutput(ns("ptm_ksea_plot"), height = "380px"),
+        DT::DTOutput(ns("ptm_ksea_table")),
+        plotOutput(ns("ptm_motif_logo_plot"), height = "320px")
+      ),
       if (has_na) tagList(
         plotOutput(ns("proteo_missingness_heatmap"), height = "420px"),
         plotOutput(ns("proteo_imputation_diag"), height = "360px"),
@@ -833,6 +867,97 @@
       feature_meta = bo$feature_meta,
       padj_thresh = shared_rv$padj_thresh %||% 0.05
     )
+  })
+
+  lipid_lion_res <- reactive({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_lipid_lion_enrichment", mode = "function"))
+    bo <- global_data$bulk_obj
+    tryCatch(
+      ts_lipid_lion_enrichment(res, feature_meta = bo$feature_meta),
+      error = function(e) e
+    )
+  })
+
+  output$lipid_lion_enrichment_plot <- renderPlot({
+    df <- lipid_lion_res()
+    validate(need(!inherits(df, "error"),
+                  if (inherits(df, "error")) conditionMessage(df) else ""))
+    validate(need(is.data.frame(df) && nrow(df) > 0L,
+                  .trl("Aucun terme lipidique LION enrichi.")))
+    req(exists("ts_plot_lipid_lion_enrichment", mode = "function"))
+    ts_plot_lipid_lion_enrichment(df)
+  })
+
+  output$lipid_lion_table <- DT::renderDT({
+    df <- lipid_lion_res()
+    validate(need(!inherits(df, "error") && is.data.frame(df) && nrow(df) > 0L,
+                  .trl("Aucun terme lipidique LION enrichi.")))
+    ts_datatable(df, page_length = 10L, filename_base = "lipid_lion_enrichment",
+                 filter = "none")
+  })
+
+  ptm_ksea_res <- reactive({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_ptm_ksea", mode = "function"))
+    tryCatch(ts_ptm_ksea(res), error = function(e) e)
+  })
+
+  output$ptm_volcano_plot <- renderPlot({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_plot_ptm_volcano", mode = "function"))
+    bo <- global_data$bulk_obj
+    ts_plot_ptm_volcano(
+      res,
+      ptm_meta = bo$feature_meta,
+      padj_cutoff = shared_rv$padj_thresh %||% 0.05,
+      lfc_cutoff = shared_rv$lfc_thresh %||% 1
+    )
+  })
+
+  output$ptm_ksea_plot <- renderPlot({
+    df <- ptm_ksea_res()
+    validate(need(!inherits(df, "error"),
+                  if (inherits(df, "error")) conditionMessage(df) else ""))
+    validate(need(is.data.frame(df) && nrow(df) > 0L,
+                  .trl("Aucune kinase KSEA évaluable (substrats insuffisants).")))
+    req(exists("ts_plot_ptm_ksea", mode = "function"))
+    ts_plot_ptm_ksea(df)
+  })
+
+  output$ptm_ksea_table <- DT::renderDT({
+    df <- ptm_ksea_res()
+    validate(need(!inherits(df, "error") && is.data.frame(df) && nrow(df) > 0L,
+                  .trl("Aucune kinase KSEA évaluable (substrats insuffisants).")))
+    ts_datatable(df, page_length = 10L, filename_base = "ptm_ksea",
+                 filter = "none")
+  })
+
+  output$ptm_motif_logo_plot <- renderPlot({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_plot_ptm_motif_logo", mode = "function"))
+    bo <- global_data$bulk_obj
+    seq_candidates <- c("sequence", "peptide_window", "window", "motif",
+                        "seq_window", "Sequence.window")
+    seqs <- character(0)
+    col_res <- intersect(seq_candidates, names(res))
+    if (length(col_res) > 0L) {
+      seqs <- as.character(res[[col_res[1L]]])
+    } else if (is.data.frame(bo$feature_meta)) {
+      col_fm <- intersect(seq_candidates, names(bo$feature_meta))
+      if (length(col_fm) > 0L) {
+        seqs <- as.character(bo$feature_meta[[col_fm[1L]]])
+      }
+    }
+    seqs <- trimws(seqs[!is.na(seqs) & nzchar(trimws(seqs))])
+    if (length(seqs) >= 2L) {
+      lens <- nchar(seqs)
+      top_len <- as.integer(names(sort(table(lens), decreasing = TRUE))[1L])
+      seqs <- seqs[lens == top_len]
+    }
+    validate(need(length(seqs) >= 2L,
+                  .trl("Aucune fenêtre peptidique alignée disponible pour le logo de motif PTM.")))
+    ts_plot_ptm_motif_logo(seqs)
   })
 
   output$proteo_missingness_heatmap <- renderPlot({

@@ -63,3 +63,35 @@ test_that("ts_plot_spatial_imaging_qc returns valid ggplot objects for all 3 plo
   expect_s3_class(p2, "ggplot")
   expect_s3_class(p3, "ggplot")
 })
+
+test_that("mod_spatial_qc_ui exposes H-19 controls and outputs inside Distributions QC without adding a 5th tab", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  suppressPackageStartupMessages({
+    library(shiny)
+    library(bslib)
+  })
+  source(file.path(root, "tools", "pkg_skeleton", "R", "defaults.R"), local = FALSE)
+  source(file.path(root, "tools", "pkg_skeleton", "R", "io_helpers.R"), local = FALSE)
+  source(file.path(root, "tools", "pkg_skeleton", "R", "error_state.R"), local = FALSE)
+  source(file.path(root, "tools", "pkg_skeleton", "R", "drive_allowlist.R"), local = FALSE)
+  source(file.path(root, "tools", "pkg_skeleton", "R", "drive_watcher.R"), local = FALSE)
+  source(file.path(root, "tools", "pkg_skeleton", "R", "spatial_async.R"), local = FALSE)
+  source(file.path(root, "modules", "spatial", "mod_spatial_qc.R"), local = FALSE)
+
+  old_i18n <- if (exists("i18n", envir = globalenv(), inherits = FALSE)) get("i18n", envir = globalenv()) else NULL
+  old_trp <- if (exists(".tr_plain", envir = globalenv(), inherits = FALSE)) get(".tr_plain", envir = globalenv()) else NULL
+  on.exit({
+    if (!is.null(old_i18n)) assign("i18n", old_i18n, envir = globalenv())
+    else if (exists("i18n", envir = globalenv(), inherits = FALSE)) rm("i18n", envir = globalenv())
+    if (!is.null(old_trp)) assign(".tr_plain", old_trp, envir = globalenv())
+    else if (exists(".tr_plain", envir = globalenv(), inherits = FALSE)) rm(".tr_plain", envir = globalenv())
+  }, add = TRUE)
+  assign("i18n", list(t = function(x) x), envir = globalenv())
+  assign(".tr_plain", function(x) x, envir = globalenv())
+
+  html <- as.character(mod_spatial_qc_ui("spatial-qc"))
+  for (oid in c("imaging_qc_plot_type", "imaging_qc_border_min", "imaging_qc_mad_thresh",
+                "btn_imaging_qc", "imaging_qc_summary_ui", "imaging_qc_plot")) {
+    expect_match(html, sprintf('id="spatial-qc-%s"', oid), fixed = TRUE)
+  }
+})

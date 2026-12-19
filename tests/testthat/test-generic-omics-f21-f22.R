@@ -93,3 +93,19 @@ test_that("F-22 ts_ptm_parse_sites and ts_ptm_ksea detect activated/inhibited ki
   expect_s3_class(p_ksea, "ggplot")
   expect_s3_class(p_logo, "ggplot")
 })
+
+test_that("mod_bulk_de_viz exposes F-21 LION and F-22 PTM outputs and DT tables via ts_datatable", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  src <- paste(readLines(file.path(root, "modules", "bulk_de", "mod_bulk_de_viz.R"), warn = FALSE), collapse = "\n")
+  for (sym in c(
+    "lipid_lion_enrichment_plot", "lipid_lion_table",
+    "ptm_volcano_plot", "ptm_ksea_plot", "ptm_ksea_table", "ptm_motif_logo_plot",
+    "ts_lipid_lion_enrichment", "ts_plot_lipid_lion_enrichment",
+    "ts_ptm_parse_sites", "ts_ptm_ksea", "ts_plot_ptm_volcano",
+    "ts_plot_ptm_ksea", "ts_plot_ptm_motif_logo", ".prepare_t9_de_df"
+  )) {
+    expect_match(src, sym, fixed = TRUE)
+  }
+  expect_match(src, 'filename_base = "lipid_lion_enrichment"', fixed = TRUE)
+  expect_match(src, 'filename_base = "ptm_ksea"', fixed = TRUE)
+})
