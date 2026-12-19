@@ -542,3 +542,513 @@ ts_plot_mnar_missingness <- function(mat, groups, mnar_p_cutoff = 0.05, title = 
     ) +
     ts_theme()
 }
+
+#' Normalize matrix input and assign deterministic dimnames for generic-omics QC
+#'
+#' @keywords internal
+.coerce_generic_qc_matrix <- function(mat, min_rows = 2L, min_cols = 2L, fn_name = "qc") {
+  if (is.data.frame(mat)) {
+    if (ncol(mat) == 0L || !all(vapply(mat, is.numeric, logical(1L)))) {
+      stop(.generic_omics_stop(sprintf("%s() requires a numeric matrix or all-numeric data.frame.", fn_name)))
+    }
+    mat <- as.matrix(mat)
+  }
+  if (is.null(mat) || !is.matrix(mat) || !is.numeric(mat)) {
+    stop(.generic_omics_stop(sprintf("%s() requires a numeric matrix.", fn_name)))
+  }
+  if (nrow(mat) < min_rows || ncol(mat) < min_cols) {
+    stop(.generic_omics_stop(sprintf(
+      "%s() requires a matrix with at least %d row(s) and %d column(s) (got %dx%d).",
+      fn_name, min_rows, min_cols, nrow(mat), ncol(mat)
+    )))
+  }
+  if (any(is.infinite(mat))) {
+    stop(.generic_omics_stop(sprintf("%s() matrix must not contain Inf/-Inf values.", fn_name)))
+  }
+  storage.mode(mat) <- "double"
+
+  rn <- rownames(mat)
+  if (is.null(rn) || anyNA(rn) || any(!nzchar(rn))) {
+    new_rn <- paste0("feature_", seq_len(nrow(mat)))
+    if (!is.null(rn)) {
+      ok <- !is.na(rn) & nzchar(rn)
+      new_rn[ok] <- rn[ok]
+    }
+    rownames(mat) <- new_rn
+  }
+  cn <- colnames(mat)
+  if (is.null(cn) || anyNA(cn) || any(!nzchar(cn))) {
+    new_cn <- paste0("sample_", seq_len(ncol(mat)))
+    if (!is.null(cn)) {
+      ok <- !is.na(cn) & nzchar(cn)
+      new_cn[ok] <- cn[ok]
+    }
+    colnames(mat) <- new_cn
+  }
+  mat
+}
+
+#' Plot Proteomics / Generic-Omics Binary Missingness & MNAR Regime Heatmap (F-19)
+#'
+#' Visualizes the binary observation pattern (`Observed = 1`, `Missing = 0`) using
+#' `ComplexHeatmap`, with a per-sample missingness barplot on top and optional
+#' MNAR/MAR/complete regime annotation + row split when valid 2-level groups are
+#' supplied.
+#'
+#' @param mat Numeric matrix (or all-numeric `data.frame`) with `>= 2` rows and `>= 2` cols.
+#' @param groups Optional group vector of length `ncol(mat)`. When valid 2-level
+#'   groups are provided, classifies features via `classify_missingness_regime()`.
+#' @param mnar_p_cutoff Fisher exact test cutoff in `(0, 1]` for MNAR classification.
+#' @param max_features Maximum number of features to display (prioritizing ~50% missingness).
+#' @param show_row_names Logical or `NULL` (auto `<= 60` rows).
+#' @param show_column_names Logical or `NULL` (auto `<= 60` columns).
+#' @param draw Logical; if `TRUE` draws with a safe margin guard and returns
+#'   `invisible(DrawnHeatmap)`, else returns the un-drawn `ComplexHeatmap::Heatmap`.
+#' @param title Optional column title override.
+#' @return A `ComplexHeatmap::Heatmap` (or `HeatmapList` when `draw = TRUE`).
+ts_plot_missingness_heatmap <- function(
+  mat,
+  groups = NULL,
+  mnar_p_cutoff = 0.05,
+  max_features = 100L,
+  show_row_names = NULL,
+  show_column_names = NULL,
+  draw = TRUE,
+  title = NULL
+) {
+  mat <- .coerce_generic_qc_matrix(mat, min_rows = 2L, min_cols = 2L, fn_name = "ts_plot_missingness_heatmap")
+
+  if (!requireNamespace("ComplexHeatmap", quietly = TRUE)) {
+    stop(.generic_omics_stop("Package 'ComplexHeatmap' requis pour la heatmap de missingness."))
+  }
+  if (!is.numeric(mnar_p_cutoff) || length(mnar_p_cutoff) != 1L ||
+      is.na(mnar_p_cutoff) || mnar_p_cutoff <= 0 || mnar_p_cutoff > 1) {
+    stop(.generic_omics_stop("Parameter 'mnar_p_cutoff' must be a numeric scalar in (0, 1]."))
+  }
+  if (!is.numeric(max_features) || length(max_features) != 1L ||
+      is.na(max_features) || max_features < 2L) {
+    stop(.generic_omics_stop("Parameter 'max_features' must be a numeric scalar >= 2."))
+  }
+  max_features <- as.integer(max_features)
+
+  groups_valid <- NULL
+  if (!is.null(groups)) {
+    if (length(groups) != ncol(mat)) {
+      stop(.generic_omics_stop(sprintf(
+        "Length of 'groups' (%d) must equal ncol(mat) (%d).",
+        length(groups), ncol(mat)
+      )))
+    }
+    groups_chr <- as.character(groups)
+    non_empty <- !is.na(groups_chr) & nzchar(trimws(groups_chr))
+    lvls <- if (is.factor(groups)) {
+      levels(droplevels(groups[!is.na(groups)]))
+    } else {
+      unique(groups_chr[non_empty])
+    }
+    if (all(non_empty) && length(lvls) == 2L) {
+      groups_valid <- if (is.factor(groups)) factor(groups_chr, levels = lvls) else groups_chr
+    }
+  }
+
+  mat_sub <- mat
+  if (nrow(mat_sub) > max_features) {
+    na_frac_feat <- rowMeans(!is.finite(mat_sub))
+    ord <- order(abs(na_frac_feat - 0.5), seq_len(nrow(mat_sub)))
+    keep_idx <- sort(ord[seq_len(max_features)])
+    mat_sub <- mat_sub[keep_idx, , drop = FALSE]
+  }
+
+  if (exists("ts_estimate_matrix_ram_mb", mode = "function")) {
+    ram <- ts_estimate_matrix_ram_mb(nrow(mat_sub), ncol(mat_sub),
+                                     storage = "dense_double", max_mb = 512)
+    if (!isTRUE(ram$within_budget)) {
+      stop(.generic_omics_stop(sprintf(
+        "ts_plot_missingness_heatmap() matrix exceeds RAM budget (%.1f MB > %.0f MB).",
+        ram$estimated_mb, ram$max_mb
+      )))
+    }
+  }
+
+  obs_mat <- ifelse(is.finite(mat_sub), 1L, 0L)
+  dimnames(obs_mat) <- dimnames(mat_sub)
+
+  left_ha <- NULL
+  row_split_arg <- NULL
+  if (!is.null(groups_valid) && exists("classify_missingness_regime", mode = "function")) {
+    reg_df <- classify_missingness_regime(mat_sub, groups_valid, mnar_p_cutoff = mnar_p_cutoff)
+    reg_chr <- as.character(reg_df$regime)
+    reg_fac <- droplevels(factor(reg_chr, levels = c("complete", "MAR", "MNAR")))
+    left_ha <- ComplexHeatmap::rowAnnotation(
+      Regime = reg_chr,
+      col = list(Regime = c(complete = "#95a5a6", MAR = "#2980b9", MNAR = "#e74c3c")),
+      annotation_name_side = "top"
+    )
+    if (length(levels(reg_fac)) >= 2L) {
+      row_split_arg <- reg_fac
+    }
+  }
+
+  pct_miss_col <- colMeans(obs_mat == 0L) * 100
+  if (!is.null(groups_valid)) {
+    grp_chr <- as.character(groups_valid)
+    grp_lvls <- unique(grp_chr)
+    grp_pal <- stats::setNames(c("#2c3e50", "#16a085")[seq_along(grp_lvls)], grp_lvls)
+    top_ha <- ComplexHeatmap::HeatmapAnnotation(
+      Group = grp_chr,
+      `Missing (%)` = ComplexHeatmap::anno_barplot(
+        pct_miss_col,
+        ylim = c(0, 100),
+        gp = grid::gpar(fill = "#e74c3c", col = NA),
+        border = FALSE,
+        height = grid::unit(14, "mm")
+      ),
+      col = list(Group = grp_pal),
+      annotation_name_side = "left"
+    )
+  } else {
+    top_ha <- ComplexHeatmap::HeatmapAnnotation(
+      `Missing (%)` = ComplexHeatmap::anno_barplot(
+        pct_miss_col,
+        ylim = c(0, 100),
+        gp = grid::gpar(fill = "#e74c3c", col = NA),
+        border = FALSE,
+        height = grid::unit(14, "mm")
+      ),
+      annotation_name_side = "left"
+    )
+  }
+
+  has_zero <- any(obs_mat == 0L)
+  has_one <- any(obs_mat == 1L)
+  if (!(has_zero && has_one)) {
+    can_cluster_rows <- FALSE
+    can_cluster_cols <- FALSE
+  } else {
+    row_vars <- apply(obs_mat, 1L, stats::var)
+    col_vars <- apply(obs_mat, 2L, stats::var)
+    can_cluster_rows <- nrow(obs_mat) >= 2L && any(is.finite(row_vars) & row_vars > 0)
+    can_cluster_cols <- ncol(obs_mat) >= 2L && any(is.finite(col_vars) & col_vars > 0)
+
+    if (can_cluster_rows && !is.null(row_split_arg)) {
+      slice_idx_list <- split(seq_len(nrow(obs_mat)), row_split_arg)
+      for (s_idx in slice_idx_list) {
+        if (length(s_idx) < 2L) {
+          can_cluster_rows <- FALSE
+          break
+        }
+        s_mat <- obs_mat[s_idx, , drop = FALSE]
+        s_rv <- apply(s_mat, 1L, stats::var)
+        if (!any(is.finite(s_rv) & s_rv > 0)) {
+          can_cluster_rows <- FALSE
+          break
+        }
+      }
+    }
+  }
+
+  max_names <- if (exists("ts_heatmap_max_names", mode = "function")) {
+    ts_heatmap_max_names()
+  } else {
+    60L
+  }
+  if (is.null(show_row_names)) show_row_names <- nrow(obs_mat) <= max_names
+  if (is.null(show_column_names)) show_column_names <- ncol(obs_mat) <= max_names
+
+  pct_miss_total <- 100 * mean(obs_mat == 0L)
+  col_title <- title %||% sprintf(
+    "Missingness Pattern (%d features x %d samples | %.1f%% missing)",
+    nrow(obs_mat), ncol(obs_mat), pct_miss_total
+  )
+
+  hm_args <- list(
+    obs_mat,
+    name = "Status",
+    col = c("0" = "#e74c3c", "1" = "#2c3e50"),
+    heatmap_legend_param = list(at = c(0L, 1L), labels = c("Missing", "Observed")),
+    top_annotation = top_ha,
+    cluster_rows = can_cluster_rows,
+    cluster_columns = can_cluster_cols,
+    cluster_row_slices = FALSE,
+    show_row_names = show_row_names,
+    show_column_names = show_column_names,
+    column_title = col_title
+  )
+  if (!is.null(left_ha)) hm_args$left_annotation <- left_ha
+  if (!is.null(row_split_arg)) hm_args$row_split <- row_split_arg
+
+  ht <- do.call(ComplexHeatmap::Heatmap, hm_args)
+
+  if (isTRUE(draw)) {
+    old_mar <- graphics::par("mar")
+    on.exit(graphics::par(mar = old_mar), add = TRUE)
+    graphics::par(mar = c(1, 1, 1, 1))
+    return(invisible(ComplexHeatmap::draw(ht)))
+  }
+  ht
+}
+
+#' Plot Pre- vs Post-Imputation Density & Shift Diagnostic (F-19)
+#'
+#' Compares the distribution of observed values (pre-imputation), imputed values,
+#' and the combined post-imputation matrix using overlaid density curves and mean
+#' markers. Supports either an externally provided `mat_imputed` (with automatic
+#' `log2(x + 1)` scale alignment when `mat_raw` is linear) or built-in imputation
+#' (`"auto"`, `"perseus_mnar"`, `"min_half"`, `"median"`).
+#'
+#' @param mat_raw Numeric matrix (or all-numeric `data.frame`) with `>= 1` row,
+#'   `>= 2` columns, and `>= 2` finite observed entries.
+#' @param mat_imputed Optional finite numeric matrix of identical dimensions to `mat_raw`.
+#' @param groups Optional group vector of length `ncol(mat_raw)` for regime-aware
+#'   Perseus MNAR imputation when `mat_imputed` is `NULL`.
+#' @param method Imputation method when `mat_imputed` is `NULL`: `"auto"` (maps to
+#'   `"perseus_mnar"`), `"perseus_mnar"`, `"min_half"`, or `"median"`.
+#' @param mnar_shift_sd Downward shift in SD units for Perseus MNAR imputation.
+#' @param mnar_width_sd Width multiplier in SD units for Perseus MNAR imputation.
+#' @param seed Optional integer seed; saves and restores `.Random.seed` on exit.
+#' @param log_align Logical; if `TRUE` and external `mat_imputed` is on `log2` scale
+#'   (`max <= 50`) while `mat_raw` is non-negative linear (`max > 100`), transforms
+#'   `mat_raw` with `log2(mat_raw + 1)` before comparing distributions.
+#' @param title Optional plot title override.
+#' @return A `ggplot` object with `attr(p, "imputation_stats")`.
+ts_plot_imputation_diagnostic <- function(
+  mat_raw,
+  mat_imputed = NULL,
+  groups = NULL,
+  method = c("auto", "perseus_mnar", "min_half", "median"),
+  mnar_shift_sd = 1.8,
+  mnar_width_sd = 0.3,
+  seed = 42L,
+  log_align = TRUE,
+  title = NULL
+) {
+  mat_raw <- .coerce_generic_qc_matrix(mat_raw, min_rows = 1L, min_cols = 2L,
+                                       fn_name = "ts_plot_imputation_diagnostic")
+  if (sum(is.finite(mat_raw)) < 2L) {
+    stop(.generic_omics_stop("ts_plot_imputation_diagnostic() requires at least 2 finite observed values."))
+  }
+
+  valid_methods <- c("auto", "perseus_mnar", "min_half", "median")
+  if (!is.character(method) || length(method) < 1L || !(method[1L] %in% valid_methods)) {
+    stop(.generic_omics_stop(sprintf(
+      "Parameter 'method' must be one of: %s.", paste(valid_methods, collapse = ", ")
+    )))
+  }
+  method <- method[1L]
+
+  if (!is.numeric(mnar_shift_sd) || length(mnar_shift_sd) != 1L ||
+      is.na(mnar_shift_sd) || mnar_shift_sd < 0) {
+    stop(.generic_omics_stop("Parameter 'mnar_shift_sd' must be a non-negative numeric scalar."))
+  }
+  if (!is.numeric(mnar_width_sd) || length(mnar_width_sd) != 1L ||
+      is.na(mnar_width_sd) || mnar_width_sd <= 0) {
+    stop(.generic_omics_stop("Parameter 'mnar_width_sd' must be a positive numeric scalar."))
+  }
+
+  scale_aligned <- FALSE
+  if (!is.null(mat_imputed)) {
+    if (is.data.frame(mat_imputed)) {
+      if (ncol(mat_imputed) == 0L || !all(vapply(mat_imputed, is.numeric, logical(1L)))) {
+        stop(.generic_omics_stop("Parameter 'mat_imputed' must be a numeric matrix."))
+      }
+      mat_imputed <- as.matrix(mat_imputed)
+    }
+    if (!is.matrix(mat_imputed) || !is.numeric(mat_imputed) ||
+        !identical(dim(mat_raw), dim(mat_imputed)) || !all(is.finite(mat_imputed))) {
+      stop(.generic_omics_stop(
+        "Parameter 'mat_imputed' must be a finite numeric matrix with identical dimensions to 'mat_raw'."
+      ))
+    }
+    storage.mode(mat_imputed) <- "double"
+
+    if (isTRUE(log_align) &&
+        all(mat_raw >= 0, na.rm = TRUE) &&
+        suppressWarnings(max(mat_raw, na.rm = TRUE)) > 100 &&
+        suppressWarnings(max(mat_imputed, na.rm = TRUE)) <= 50) {
+      mat_raw <- log2(mat_raw + 1)
+      scale_aligned <- TRUE
+    }
+    used_method <- "external"
+  } else {
+    if (!is.null(seed) && (!is.numeric(seed) || length(seed) != 1L || is.na(seed))) {
+      stop(.generic_omics_stop("Parameter 'seed' must be a single integer or NULL."))
+    }
+
+    eff_method <- if (identical(method, "auto")) "perseus_mnar" else method
+    used_method <- eff_method
+
+    .run_impute <- function() {
+      mat_out <- mat_raw
+      if (!anyNA(mat_out)) return(mat_out)
+
+      obs_all <- mat_raw[is.finite(mat_raw)]
+      g_mean <- mean(obs_all)
+      g_sd <- if (length(obs_all) >= 2L) stats::sd(obs_all) else 1.0
+      if (!is.finite(g_sd) || g_sd <= 0) g_sd <- 1.0
+
+      if (identical(eff_method, "perseus_mnar")) {
+        has_2grp <- FALSE
+        groups_valid <- NULL
+        if (!is.null(groups) && length(groups) == ncol(mat_raw)) {
+          groups_chr <- as.character(groups)
+          non_empty <- !is.na(groups_chr) & nzchar(trimws(groups_chr))
+          lvls <- unique(groups_chr[non_empty])
+          if (all(non_empty) && length(lvls) == 2L &&
+              exists("classify_missingness_regime", mode = "function")) {
+            has_2grp <- TRUE
+            groups_valid <- if (is.factor(groups)) factor(groups_chr, levels = levels(droplevels(groups))) else groups_chr
+          }
+        }
+
+        if (has_2grp) {
+          cls_df <- classify_missingness_regime(mat_raw, groups_valid, mnar_p_cutoff = 0.05)
+          for (i in seq_len(nrow(mat_out))) {
+            na_idx <- which(!is.finite(mat_out[i, ]))
+            if (length(na_idx) == 0L) next
+            obs_row <- mat_out[i, -na_idx]
+            reg_i <- cls_df$regime[i]
+            if (identical(reg_i, "MAR")) {
+              mat_out[i, na_idx] <- if (length(obs_row) >= 1L) mean(obs_row) else g_mean
+            } else if (identical(reg_i, "MNAR")) {
+              m_obs <- if (length(obs_row) >= 1L) mean(obs_row) else g_mean
+              s_obs <- if (length(obs_row) >= 2L) stats::sd(obs_row) else g_sd
+              if (!is.finite(s_obs) || s_obs <= 0) s_obs <- g_sd
+              mat_out[i, na_idx] <- stats::rnorm(
+                length(na_idx),
+                mean = m_obs - mnar_shift_sd * s_obs,
+                sd = mnar_width_sd * s_obs
+              )
+            }
+          }
+        } else {
+          na_pos <- which(!is.finite(mat_out))
+          mat_out[na_pos] <- stats::rnorm(
+            length(na_pos),
+            mean = g_mean - mnar_shift_sd * g_sd,
+            sd = mnar_width_sd * g_sd
+          )
+        }
+      } else if (identical(eff_method, "min_half")) {
+        min_v <- min(obs_all)
+        fill_v <- if (min_v > 0) 0.5 * min_v else min_v - 1.0
+        mat_out[!is.finite(mat_out)] <- fill_v
+      } else if (identical(eff_method, "median")) {
+        g_med <- stats::median(obs_all)
+        for (i in seq_len(nrow(mat_out))) {
+          na_idx <- which(!is.finite(mat_out[i, ]))
+          if (length(na_idx) > 0L) {
+            obs_row <- mat_out[i, -na_idx]
+            mat_out[i, na_idx] <- if (length(obs_row) >= 1L) stats::median(obs_row) else g_med
+          }
+        }
+      }
+      mat_out
+    }
+
+    mat_imputed <- if (is.null(seed)) {
+      .run_impute()
+    } else if (requireNamespace("withr", quietly = TRUE)) {
+      withr::with_seed(as.integer(seed), .run_impute())
+    } else {
+      had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+      prev_seed <- if (had_seed) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+      on.exit(
+        if (had_seed) assign(".Random.seed", prev_seed, envir = .GlobalEnv)
+        else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv),
+        add = TRUE
+      )
+      set.seed(as.integer(seed))
+      .run_impute()
+    }
+  }
+
+  na_mask <- !is.finite(mat_raw)
+  obs_vals <- as.numeric(mat_raw[!na_mask])
+  imp_vals <- as.numeric(mat_imputed[na_mask])
+  post_vals <- as.numeric(mat_imputed[is.finite(mat_imputed)])
+
+  n_missing <- sum(na_mask)
+  n_total <- length(mat_raw)
+  pct_missing <- 100 * n_missing / n_total
+  obs_mean <- mean(obs_vals)
+  imp_mean <- if (n_missing > 0L) mean(imp_vals) else NA_real_
+  post_mean <- mean(post_vals)
+  shift <- if (n_missing > 0L) imp_mean - obs_mean else 0
+
+  series_levels <- c("Observed (Pre-imputation)", "Imputed values", "Post-imputation (All)")
+  pal <- c(
+    "Observed (Pre-imputation)" = "#2c3e50",
+    "Imputed values" = "#e74c3c",
+    "Post-imputation (All)" = "#2980b9"
+  )
+
+  df_parts <- list(
+    data.frame(value = obs_vals, series = "Observed (Pre-imputation)", stringsAsFactors = FALSE),
+    data.frame(value = post_vals, series = "Post-imputation (All)", stringsAsFactors = FALSE)
+  )
+  mean_rows <- list(
+    data.frame(mean_val = obs_mean, series = "Observed (Pre-imputation)", stringsAsFactors = FALSE),
+    data.frame(mean_val = post_mean, series = "Post-imputation (All)", stringsAsFactors = FALSE)
+  )
+  if (length(imp_vals) >= 2L) {
+    df_parts[[3L]] <- data.frame(value = imp_vals, series = "Imputed values", stringsAsFactors = FALSE)
+  }
+  if (n_missing >= 1L) {
+    mean_rows[[3L]] <- data.frame(mean_val = imp_mean, series = "Imputed values", stringsAsFactors = FALSE)
+  }
+
+  df_dens <- do.call(rbind, df_parts)
+  df_means <- do.call(rbind, mean_rows)
+  df_dens$series <- factor(df_dens$series, levels = series_levels)
+  df_means$series <- factor(df_means$series, levels = series_levels)
+
+  sub_txt <- if (n_missing > 0L) {
+    sprintf(
+      "Missing: %d / %d (%.1f%%) | Observed mean: %.2f | Imputed mean: %.2f (shift: %+.2f)%s",
+      n_missing, n_total, pct_missing, obs_mean, imp_mean, shift,
+      if (scale_aligned) " | log2-aligned" else ""
+    )
+  } else {
+    sprintf(
+      "Missing: 0 / %d (0.0%%) | Observed mean: %.2f | No imputation required%s",
+      n_total, obs_mean, if (scale_aligned) " | log2-aligned" else ""
+    )
+  }
+
+  p <- ggplot2::ggplot(
+    df_dens,
+    ggplot2::aes(x = .data$value, color = .data$series, fill = .data$series)
+  ) +
+    ggplot2::geom_density(alpha = 0.18, linewidth = 0.9) +
+    ggplot2::geom_vline(
+      data = df_means,
+      ggplot2::aes(xintercept = .data$mean_val, color = .data$series),
+      linetype = "dashed",
+      linewidth = 0.8,
+      show.legend = FALSE
+    ) +
+    ggplot2::scale_color_manual(values = pal, drop = TRUE, name = "Distribution") +
+    ggplot2::scale_fill_manual(values = pal, drop = TRUE, name = "Distribution") +
+    ggplot2::labs(
+      title = title %||% sprintf("Pre vs Post-Imputation Density (%s)", used_method),
+      subtitle = sub_txt,
+      x = "Intensity / Expression",
+      y = "Density"
+    ) +
+    ts_theme()
+
+  attr(p, "imputation_stats") <- list(
+    n_missing = as.integer(n_missing),
+    n_total = as.integer(n_total),
+    pct_missing = pct_missing,
+    obs_mean = obs_mean,
+    imp_mean = imp_mean,
+    observed_mean = obs_mean,
+    imputed_mean = imp_mean,
+    post_mean = post_mean,
+    shift = shift,
+    method = used_method,
+    scale_aligned = scale_aligned
+  )
+  p
+}

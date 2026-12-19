@@ -223,3 +223,211 @@ test_that("default DE engine selects generic_omics for lipidomics/metabolomics e
     "deseq2"
   )
 })
+
+# =============================================================================
+# M2 (F-19) — Proteomics QC: Missingness Heatmap + Imputation Diagnostic
+# =============================================================================
+
+test_that("F-19 ts_plot_missingness_heatmap handles 2-level groups, NULL groups, !=2 levels, zero-NA, and zero-variance slices", {
+  skip_if_not_installed("ComplexHeatmap")
+
+  mat <- matrix(c(
+    20, 21, 20.5, NA, NA, NA,
+    18, NA, 18.2, 19, NA, 19.1,
+    15, 15.1, 15.2, 15.3, 15.4, 15.5,
+    16, 16.1, 16.2, 16.3, 16.4, 16.5,
+    17, NA, 17.2, 17.3, NA, 17.5
+  ), nrow = 5L, ncol = 6L, byrow = TRUE,
+  dimnames = list(paste0("P", 1:5), c("C1", "C2", "C3", "T1", "T2", "T3")))
+
+  grps2 <- c("ctrl", "ctrl", "ctrl", "treat", "treat", "treat")
+  ht <- ts_plot_missingness_heatmap(mat, groups = grps2, draw = FALSE)
+  expect_true(inherits(ht, "Heatmap") || inherits(ht, "HeatmapList"))
+
+  # draw = TRUE on off-screen device (including 1-row / zero-variance slice safety)
+  pdf_tmp <- tempfile(fileext = ".pdf")
+  grDevices::pdf(pdf_tmp)
+  on.exit({
+    try(grDevices::dev.off(), silent = TRUE)
+    unlink(pdf_tmp)
+  }, add = TRUE)
+  expect_no_error(ts_plot_missingness_heatmap(mat, groups = grps2, draw = TRUE))
+
+  # groups = NULL renders cleanly
+  expect_no_error(ts_plot_missingness_heatmap(mat, groups = NULL, draw = FALSE))
+  expect_no_error(ts_plot_missingness_heatmap(mat, groups = NULL, draw = TRUE))
+
+  # != 2 levels skips regime classification gracefully
+  expect_no_error(ts_plot_missingness_heatmap(mat, groups = rep("only_one", 6L), draw = FALSE))
+  expect_no_error(ts_plot_missingness_heatmap(mat, groups = c("A", "A", "B", "B", "C", "C"), draw = FALSE))
+
+  # Zero-NA matrix (zero variance across obs_mat) renders without clustering error
+  mat_full <- matrix(seq_len(18L), nrow = 3L, ncol = 6L,
+                     dimnames = list(paste0("G", 1:3), paste0("S", 1:6)))
+  expect_no_error(ts_plot_missingness_heatmap(mat_full, groups = grps2, draw = TRUE))
+
+  # Numeric data.frame coercion & NULL dimnames fallback + max_features cap
+  df_no_names <- as.data.frame(mat)
+  rownames(df_no_names) <- NULL
+  colnames(df_no_names) <- NULL
+  expect_no_error(ts_plot_missingness_heatmap(df_no_names, groups = NULL, max_features = 3L, draw = FALSE))
+
+  # Validation errors (< 2 rows, < 2 cols, mismatched groups length)
+  expect_error(
+    ts_plot_missingness_heatmap(mat[1L, , drop = FALSE]),
+    class = "generic_omics_error"
+  )
+  expect_error(
+    ts_plot_missingness_heatmap(mat[, 1L, drop = FALSE]),
+    class = "generic_omics_error"
+  )
+  expect_error(
+    ts_plot_missingness_heatmap(mat, groups = c("ctrl", "treat")),
+    class = "generic_omics_error"
+  )
+})
+
+test_that("F-19 ts_plot_imputation_diagnostic handles methods, scale alignment, RNG preservation, and edge cases", {
+  mat_raw <- matrix(c(
+    20.1, 20.4, 20.2, NA, NA, NA,
+    18.0, NA, 18.1, 16.0, 16.2, 16.1,
+    15.5, 15.4, 15.6, 15.5, 15.6, 15.4,
+    19.2, 19.0, 19.1, 21.0, NA, 21.1
+  ), nrow = 4L, ncol = 6L, byrow = TRUE,
+  dimnames = list(paste0("P", 1:4), c("C1", "C2", "C3", "T1", "T2", "T3")))
+  grps2 <- c("ctrl", "ctrl", "ctrl", "treat", "treat", "treat")
+
+  # Seed preservation when mat_imputed = NULL
+  set.seed(12345L)
+  seed_before <- .Random.seed
+  for (mth in c("auto", "perseus_mnar", "min_half", "median")) {
+    p <- ts_plot_imputation_diagnostic(mat_raw, groups = grps2, method = mth)
+    expect_s3_class(p, "ggplot")
+    st <- attr(p, "imputation_stats")
+    expect_true(is.list(st))
+    expect_identical(as.integer(st$n_missing), 5L)
+    expect_identical(as.integer(st$n_total), 24L)
+    expect_true(is.finite(st$obs_mean) && is.finite(st$imp_mean))
+    expect_false(isTRUE(st$scale_aligned))
+    expect_match(p$labels$subtitle, "Missing:", fixed = TRUE)
+  }
+  expect_identical(.Random.seed, seed_before)
+
+  # Scale alignment: linear filtered_counts (max > 100) vs log2(x + 1) vst_mat (max <= 50)
+  mat_lin <- 2^mat_raw - 1
+  prep <- ts_prepare_generic_viz_matrix(mat_lin, min_present_frac = 0.0)
+  p_align <- ts_plot_imputation_diagnostic(prep$filtered, mat_imputed = prep$vst_mat, log_align = TRUE)
+  expect_s3_class(p_align, "ggplot")
+  expect_true(isTRUE(attr(p_align, "imputation_stats")$scale_aligned))
+
+  p_noalign <- ts_plot_imputation_diagnostic(prep$filtered, mat_imputed = prep$vst_mat, log_align = FALSE)
+  expect_false(isTRUE(attr(p_noalign, "imputation_stats")$scale_aligned))
+
+  # Zero-NA edge case
+  mat_full <- prep$vst_mat
+  p_zero <- ts_plot_imputation_diagnostic(mat_full)
+  expect_s3_class(p_zero, "ggplot")
+  expect_identical(as.integer(attr(p_zero, "imputation_stats")$n_missing), 0L)
+
+  # Validation errors (bad dims, < 2 finite values, mismatched mat_imputed, non-finite mat_imputed)
+  expect_error(
+    ts_plot_imputation_diagnostic(mat_raw[, 1L, drop = FALSE]),
+    class = "generic_omics_error"
+  )
+  expect_error(
+    ts_plot_imputation_diagnostic(matrix(c(1, NA, NA, NA), nrow = 2L)),
+    class = "generic_omics_error"
+  )
+  expect_error(
+    ts_plot_imputation_diagnostic(mat_raw, mat_imputed = matrix(1, nrow = 2L, ncol = 2L)),
+    class = "generic_omics_error"
+  )
+  bad_imp <- prep$vst_mat
+  bad_imp[1L, 1L] <- NA_real_
+  expect_error(
+    ts_plot_imputation_diagnostic(prep$filtered, mat_imputed = bad_imp),
+    class = "generic_omics_error"
+  )
+})
+
+test_that("F-19 mod_bulk_de_viz renders proteomics QC cards BEFORE DE results exist", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("ComplexHeatmap")
+
+  viz_env <- new.env(parent = globalenv())
+  viz_env$`%||%` <- function(a, b) if (is.null(a) || length(a) == 0L) b else a
+  sys.source(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_viz.R"), envir = viz_env)
+
+  mat_raw <- matrix(c(
+    20.1, 20.4, 20.2, NA, NA, NA,
+    18.0, NA, 18.1, 16.0, 16.2, 16.1,
+    15.5, 15.4, 15.6, 15.5, 15.6, 15.4,
+    19.2, 19.0, 19.1, 21.0, NA, 21.1
+  ), nrow = 4L, ncol = 6L, byrow = TRUE,
+  dimnames = list(paste0("P", 1:4), c("C1", "C2", "C3", "T1", "T2", "T3")))
+  prep <- ts_prepare_generic_viz_matrix(mat_raw, min_present_frac = 0.0)
+
+  meta <- data.frame(
+    sample_id = colnames(mat_raw),
+    condition = c("ctrl", "ctrl", "ctrl", "treat", "treat", "treat"),
+    row.names = colnames(mat_raw),
+    stringsAsFactors = FALSE
+  )
+
+  gd <- shiny::reactiveValues(
+    language = "fr",
+    i18n = list(t = function(k) k),
+    bulk_obj = list(
+      data_type = "generic_omics",
+      modality = "proteomics",
+      counts = mat_raw,
+      metadata = meta
+    )
+  )
+  srv <- shiny::reactiveValues(
+    filtered_counts = prep$filtered,
+    vst_mat = prep$vst_mat,
+    contrasts = list(),
+    active_contrast = NULL,
+    active_condition_col = "condition"
+  )
+
+  wrapper <- function(id, global_data, shared_rv) {
+    shiny::moduleServer(id, function(input, output, session) {
+      viz_env$.de_viz_server(input, output, session, session$ns, global_data, shared_rv)
+    })
+  }
+
+  shiny::testServer(wrapper, args = list(global_data = gd, shared_rv = srv), {
+    ui_out <- output$generic_omics_viz_ui
+    ui_txt <- as.character(ui_out$html)
+    expect_match(ui_txt, "proteo_missingness_heatmap", fixed = TRUE)
+    expect_match(ui_txt, "proteo_imputation_diag", fixed = TRUE)
+    expect_match(ui_txt, "mnar_missingness_plot", fixed = TRUE)
+    # lipid_chain_heatmap reste gate sur DE
+    expect_false(grepl("lipid_chain_heatmap", ui_txt, fixed = TRUE))
+  })
+
+  # Avec metadata mono-niveau (< 2 niveaux) : proteo_missingness_heatmap et
+  # proteo_imputation_diag restent rendus sans crash (grp_opt = NULL)
+  gd_mono <- shiny::reactiveValues(
+    language = "fr",
+    i18n = list(t = function(k) k),
+    bulk_obj = list(
+      data_type = "generic_omics",
+      modality = "proteomics",
+      counts = mat_raw,
+      metadata = data.frame(
+        sample_id = colnames(mat_raw),
+        condition = rep("only_ctrl", ncol(mat_raw)),
+        row.names = colnames(mat_raw),
+        stringsAsFactors = FALSE
+      )
+    )
+  )
+  shiny::testServer(wrapper, args = list(global_data = gd_mono, shared_rv = srv), {
+    ui_mono <- as.character(output$generic_omics_viz_ui$html)
+    expect_match(ui_mono, "proteo_missingness_heatmap", fixed = TRUE)
+    expect_match(ui_mono, "proteo_imputation_diag", fixed = TRUE)
+  })
+})

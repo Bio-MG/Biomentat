@@ -43,6 +43,44 @@
   res
 }
 
+.resolve_generic_omics_groups <- function(bo, shared_rv, mat = NULL) {
+  if (is.null(bo) || !is.data.frame(bo$metadata) || nrow(bo$metadata) == 0L) {
+    return(list(groups = NULL, lvls = character(0), cond_col = NULL))
+  }
+  meta <- bo$metadata
+  if (!is.null(mat) && !is.null(colnames(mat)) && !is.null(rownames(meta)) &&
+      all(colnames(mat) %in% rownames(meta))) {
+    meta <- meta[colnames(mat), , drop = FALSE]
+  }
+  cond_col <- shared_rv$active_condition_col
+  if (is.null(cond_col) || !nzchar(cond_col) || !(cond_col %in% names(meta))) {
+    cond_col <- NULL
+    for (cn in names(meta)) {
+      col_v <- meta[[cn]]
+      if (is.numeric(col_v)) next
+      u <- unique(stats::na.omit(trimws(as.character(col_v))))
+      u <- u[nzchar(u)]
+      if (length(u) >= 2L && length(u) <= 6L) {
+        cond_col <- cn
+        break
+      }
+    }
+    if (is.null(cond_col) && ncol(meta) >= 1L) {
+      cond_col <- names(meta)[1L]
+    }
+  }
+  if (is.null(cond_col) || !(cond_col %in% names(meta))) {
+    return(list(groups = NULL, lvls = character(0), cond_col = NULL))
+  }
+  grp_all <- as.character(meta[[cond_col]])
+  lvls <- unique(stats::na.omit(trimws(grp_all)))
+  lvls <- lvls[nzchar(lvls)]
+  if (length(lvls) < 2L) {
+    return(list(groups = NULL, lvls = lvls, cond_col = cond_col))
+  }
+  list(groups = grp_all, lvls = lvls, cond_col = cond_col)
+}
+
 .de_viz_server <- function(input, output, session, ns, global_data, shared_rv) {
 
   .tr <- function(key) {
@@ -204,7 +242,7 @@
         ts_plotomics_available()) {
       plotomics::volcanoOutput(ns("plot_volcano_gpu"), height = "650px")
     } else if (isTRUE(input$volcano_interactive)) {
-      plotlyOutput(ns("plot_volcano_ly"), height = "650px")
+      plotly::plotlyOutput(ns("plot_volcano_ly"), height = "650px")
     } else {
       plotOutput(ns("plot_volcano"), height = "650px", click = ns("volcano_click"))
     }
@@ -223,47 +261,49 @@
     })
   }
 
-  output$plot_volcano_ly <- renderPlotly({
-    req(active_de_results())
-    res <- active_de_results()
-    res <- res[!is.na(res$padj), ]
-    lfc <- input$lfc_thresh; pval <- input$padj_thresh
-    res$status <- dplyr::case_when(
-      res$padj < pval & res$log2FoldChange >  lfc ~ "Up",
-      res$padj < pval & res$log2FoldChange < -lfc ~ "Down",
-      TRUE ~ "NS"
-    )
-    color_map <- volcano_role_colors()
-
-    # STAT-Q2 : texte de survol (ajoute SE: <lfcSE> quand DESeq2 l'a fourni —
-    # jamais pour edgeR/limma). Voir .de_volcano_hover() en tête de fichier.
-    res <- .de_volcano_hover(res)
-
-    plot_ly(
-      data = res, x = ~log2FoldChange, y = ~-log10(padj + 1e-300),
-      source = ns("volcano_ly"), customdata = ~gene,
-      type = "scatter", mode = "markers",
-      marker = list(color = ~color_map[status], size = 6, opacity = 0.75, line = list(width = 0)),
-      hovertext = ~hover,
-      hoverinfo = "text"
-    ) |>
-      layout(
-        title  = paste("Volcano —", shared_rv$active_contrast %||% ""),
-        xaxis  = list(title = "Log2 Fold Change", zeroline = TRUE),
-        yaxis  = list(title = "-log10(P-adj)"),
-        shapes = list(
-          list(type = "line", x0 = lfc, x1 = lfc, y0 = 0, y1 = 1, yref = "paper",
-              line = list(dash = "dot", color = unname(color_map[["Up"]]), width = 1)),
-          list(type = "line", x0 = -lfc, x1 = -lfc, y0 = 0, y1 = 1, yref = "paper",
-              line = list(dash = "dot", color = unname(color_map[["Down"]]), width = 1)),
-          list(type = "line", x0 = min(res$log2FoldChange, na.rm = TRUE),
-              x1 = max(res$log2FoldChange, na.rm = TRUE),
-              y0 = -log10(pval), y1 = -log10(pval),
-              line = list(dash = "dot", color = "#7F8C8D", width = 1))
-        ),
-        showlegend = FALSE
+  if (requireNamespace("plotly", quietly = TRUE)) {
+    output$plot_volcano_ly <- plotly::renderPlotly({
+      req(active_de_results())
+      res <- active_de_results()
+      res <- res[!is.na(res$padj), ]
+      lfc <- input$lfc_thresh; pval <- input$padj_thresh
+      res$status <- dplyr::case_when(
+        res$padj < pval & res$log2FoldChange >  lfc ~ "Up",
+        res$padj < pval & res$log2FoldChange < -lfc ~ "Down",
+        TRUE ~ "NS"
       )
-  })
+      color_map <- volcano_role_colors()
+
+      # STAT-Q2 : texte de survol (ajoute SE: <lfcSE> quand DESeq2 l'a fourni —
+      # jamais pour edgeR/limma). Voir .de_volcano_hover() en tête de fichier.
+      res <- .de_volcano_hover(res)
+
+      plotly::plot_ly(
+        data = res, x = ~log2FoldChange, y = ~-log10(padj + 1e-300),
+        source = ns("volcano_ly"), customdata = ~gene,
+        type = "scatter", mode = "markers",
+        marker = list(color = ~color_map[status], size = 6, opacity = 0.75, line = list(width = 0)),
+        hovertext = ~hover,
+        hoverinfo = "text"
+      ) |>
+        plotly::layout(
+          title  = paste("Volcano —", shared_rv$active_contrast %||% ""),
+          xaxis  = list(title = "Log2 Fold Change", zeroline = TRUE),
+          yaxis  = list(title = "-log10(P-adj)"),
+          shapes = list(
+            list(type = "line", x0 = lfc, x1 = lfc, y0 = 0, y1 = 1, yref = "paper",
+                line = list(dash = "dot", color = unname(color_map[["Up"]]), width = 1)),
+            list(type = "line", x0 = -lfc, x1 = -lfc, y0 = 0, y1 = 1, yref = "paper",
+                line = list(dash = "dot", color = unname(color_map[["Down"]]), width = 1)),
+            list(type = "line", x0 = min(res$log2FoldChange, na.rm = TRUE),
+                x1 = max(res$log2FoldChange, na.rm = TRUE),
+                y0 = -log10(pval), y1 = -log10(pval),
+                line = list(dash = "dot", color = "#7F8C8D", width = 1))
+          ),
+          showlegend = FALSE
+        )
+    })
+  }
 
   output$dl_volcano_png <- downloadHandler(
     # PLOT-S5 — `volcano_export_fmt` etait un controle MORT : declare dans l'UI
@@ -452,35 +492,37 @@
   output$plot_ma <- renderPlot({ ma_plot() })
 
   output$ma_container <- renderUI({
-    if (isTRUE(input$ma_interactive)) plotlyOutput(ns("plot_ma_ly"), height = "650px")
+    if (isTRUE(input$ma_interactive)) plotly::plotlyOutput(ns("plot_ma_ly"), height = "650px")
     else plotOutput(ns("plot_ma"), height = "650px")
   })
 
-  output$plot_ma_ly <- renderPlotly({
-    req(active_de_results())
-    res <- active_de_results()
-    res <- res[!is.na(res$padj) & !is.na(res$baseMean), ]
-    lfc <- input$lfc_thresh; pval <- input$padj_thresh
-    res$sig <- res$padj < pval & abs(res$log2FoldChange) > lfc
+  if (requireNamespace("plotly", quietly = TRUE)) {
+    output$plot_ma_ly <- plotly::renderPlotly({
+      req(active_de_results())
+      res <- active_de_results()
+      res <- res[!is.na(res$padj) & !is.na(res$baseMean), ]
+      lfc <- input$lfc_thresh; pval <- input$padj_thresh
+      res$sig <- res$padj < pval & abs(res$log2FoldChange) > lfc
 
-    plot_ly(
-      data = res, x = ~log10(baseMean + 1), y = ~log2FoldChange,
-      type = "scatter", mode = "markers",
-      marker = list(color = ~ifelse(sig, "#E74C3C", "#BDC3C7"), size = 6, opacity = 0.7, line = list(width = 0)),
-      hovertext = ~paste0("<b>", gene, "</b><br>BaseMean: ", round(baseMean, 1),
-                          "<br>Log2FC: ", round(log2FoldChange, 3),
-                          "<br>padj: ", format(padj, scientific = TRUE, digits = 2)),
-      hoverinfo = "text"
-    ) |>
-      layout(
-        title = paste("MA-Plot —", shared_rv$active_contrast %||% ""),
-        xaxis = list(title = "Log10(Expression Moyenne + 1)"),
-        yaxis = list(title = "Log2 Fold Change"),
-        shapes = list(list(type = "line", x0 = 0, x1 = max(log10(res$baseMean + 1)), y0 = 0, y1 = 0,
-                           line = list(color = "grey30", width = 1))),
-        showlegend = FALSE
-      )
-  })
+      plotly::plot_ly(
+        data = res, x = ~log10(baseMean + 1), y = ~log2FoldChange,
+        type = "scatter", mode = "markers",
+        marker = list(color = ~ifelse(sig, "#E74C3C", "#BDC3C7"), size = 6, opacity = 0.7, line = list(width = 0)),
+        hovertext = ~paste0("<b>", gene, "</b><br>BaseMean: ", round(baseMean, 1),
+                            "<br>Log2FC: ", round(log2FoldChange, 3),
+                            "<br>padj: ", format(padj, scientific = TRUE, digits = 2)),
+        hoverinfo = "text"
+      ) |>
+        plotly::layout(
+          title = paste("MA-Plot —", shared_rv$active_contrast %||% ""),
+          xaxis = list(title = "Log10(Expression Moyenne + 1)"),
+          yaxis = list(title = "Log2 Fold Change"),
+          shapes = list(list(type = "line", x0 = 0, x1 = max(log10(res$baseMean + 1)), y0 = 0, y1 = 0,
+                             line = list(color = "grey30", width = 1))),
+          showlegend = FALSE
+        )
+    })
+  }
 
   output$dl_ma_png <- downloadHandler(
     filename = function() paste0("ma_plot_", shared_rv$active_contrast, "_", Sys.Date(),
@@ -664,10 +706,12 @@
   )
 
   # ── DE Table ──────────────────────────────────────────────────────────────
-  output$table_de <- renderDT({
-    req(active_de_results())
-    build_de_results_dt(active_de_results())
-  })
+  if (requireNamespace("DT", quietly = TRUE)) {
+    output$table_de <- DT::renderDT({
+      req(active_de_results())
+      build_de_results_dt(active_de_results())
+    })
+  }
 
   output$dl_de_csv <- downloadHandler(
     filename = function() paste0("DE_", shared_rv$active_contrast, "_", Sys.Date(), ".csv"),
@@ -739,26 +783,44 @@
   })
 
   # =========================================================================
-  # F-16 / T9 — Conditional Generic-Omics Visuals (invisible for RNA-seq)
+  # F-16 / F-19 / T9 — Conditional Generic-Omics Visuals (invisible for RNA-seq)
   # =========================================================================
   output$generic_omics_viz_ui <- renderUI({
     bo <- global_data$bulk_obj
     if (is.null(bo) || !identical(bo$data_type, "generic_omics")) return(NULL)
     res <- tryCatch(active_de_results(), error = function(e) NULL)
-    if (is.null(res) || nrow(res) == 0L) return(NULL)
+    has_res <- !is.null(res) && nrow(res) > 0L
 
-    has_lipid <- identical(bo$modality, "lipidomics") ||
-      (exists("ts_parse_lipid_species", mode = "function") &&
-         sum(!is.na(ts_parse_lipid_species(res$gene)$total_carbons)) >= 3L)
+    has_lipid <- has_res && (
+      identical(bo$modality, "lipidomics") ||
+        (exists("ts_parse_lipid_species", mode = "function") &&
+           sum(!is.na(ts_parse_lipid_species(res$gene)$total_carbons)) >= 3L)
+    )
     has_na <- !is.null(shared_rv$filtered_counts) && anyNA(shared_rv$filtered_counts)
     if (!has_lipid && !has_na) return(NULL)
+
+    has_2grp <- FALSE
+    if (has_na) {
+      grp_info <- .resolve_generic_omics_groups(bo, shared_rv, shared_rv$filtered_counts)
+      mnar_lvls <- grp_info$lvls
+      ac <- shared_rv$active_contrast %||% ""
+      if (grepl("_vs_", ac, fixed = TRUE)) {
+        parts <- strsplit(ac, "_vs_", fixed = TRUE)[[1L]]
+        if (length(parts) == 2L && all(parts %in% mnar_lvls)) mnar_lvls <- parts
+      }
+      has_2grp <- length(mnar_lvls) == 2L
+    }
 
     div(
       class = "mt-3 border rounded p-2 bg-light",
       tags$h6(class = "fw-bold mb-2",
               paste("Generic Omics Diagnostics —", bo$modality %||% "generic")),
       if (has_lipid) plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
-      if (has_na) plotOutput(ns("mnar_missingness_plot"), height = "380px")
+      if (has_na) tagList(
+        plotOutput(ns("proteo_missingness_heatmap"), height = "420px"),
+        plotOutput(ns("proteo_imputation_diag"), height = "360px"),
+        if (has_2grp) plotOutput(ns("mnar_missingness_plot"), height = "380px")
+      )
     )
   })
 
@@ -773,16 +835,52 @@
     )
   })
 
+  output$proteo_missingness_heatmap <- renderPlot({
+    req(shared_rv$filtered_counts, anyNA(shared_rv$filtered_counts),
+        exists("ts_plot_missingness_heatmap", mode = "function"))
+    mat_raw <- shared_rv$filtered_counts
+    bo <- global_data$bulk_obj
+    grp_info <- .resolve_generic_omics_groups(bo, shared_rv, mat_raw)
+    grp_opt <- if (!is.null(grp_info$groups) &&
+                   length(grp_info$groups) == ncol(mat_raw) &&
+                   length(grp_info$lvls) >= 2L) grp_info$groups else NULL
+    draw_fn <- function() ts_plot_missingness_heatmap(mat_raw, groups = grp_opt, draw = TRUE)
+    if (exists(".safe_plot_render", mode = "function")) {
+      .safe_plot_render(session, "proteo_missingness_heatmap", draw_fn)
+    } else {
+      draw_fn()
+    }
+  })
+
+  output$proteo_imputation_diag <- renderPlot({
+    req(shared_rv$filtered_counts, anyNA(shared_rv$filtered_counts),
+        exists("ts_plot_imputation_diagnostic", mode = "function"))
+    mat_raw <- shared_rv$filtered_counts
+    bo <- global_data$bulk_obj
+    grp_info <- .resolve_generic_omics_groups(bo, shared_rv, mat_raw)
+    grp_opt <- if (!is.null(grp_info$groups) &&
+                   length(grp_info$groups) == ncol(mat_raw) &&
+                   length(grp_info$lvls) >= 2L) grp_info$groups else NULL
+    mat_imp <- if (!is.null(shared_rv$vst_mat) &&
+                   identical(dim(shared_rv$vst_mat), dim(mat_raw)) &&
+                   all(is.finite(shared_rv$vst_mat))) {
+      shared_rv$vst_mat
+    } else {
+      NULL
+    }
+    ts_plot_imputation_diagnostic(mat_raw, mat_imputed = mat_imp, groups = grp_opt)
+  })
+
   output$mnar_missingness_plot <- renderPlot({
     req(shared_rv$filtered_counts, anyNA(shared_rv$filtered_counts),
         exists("ts_plot_mnar_missingness", mode = "function"))
+    mat_raw <- shared_rv$filtered_counts
     bo <- global_data$bulk_obj
-    req(bo, bo$metadata)
-    cond_col <- shared_rv$active_condition_col %||% names(bo$metadata)[1L]
-    req(cond_col %in% names(bo$metadata))
-    grp_all <- as.character(bo$metadata[[cond_col]])
+    grp_info <- .resolve_generic_omics_groups(bo, shared_rv, mat_raw)
+    req(grp_info$groups, length(grp_info$groups) == ncol(mat_raw))
+    grp_all <- grp_info$groups
     ac <- shared_rv$active_contrast %||% ""
-    lvls <- unique(stats::na.omit(grp_all))
+    lvls <- grp_info$lvls
     if (grepl("_vs_", ac, fixed = TRUE)) {
       parts <- strsplit(ac, "_vs_", fixed = TRUE)[[1L]]
       if (length(parts) == 2L && all(parts %in% lvls)) lvls <- parts
@@ -790,7 +888,7 @@
     lvls <- utils::head(lvls, 2L)
     req(length(lvls) == 2L)
     keep <- grp_all %in% lvls
-    mat_sub <- shared_rv$filtered_counts[, keep, drop = FALSE]
+    mat_sub <- mat_raw[, keep, drop = FALSE]
     ts_plot_mnar_missingness(mat_sub, grp_all[keep])
   })
 }
