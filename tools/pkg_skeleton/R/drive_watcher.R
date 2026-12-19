@@ -2124,17 +2124,128 @@ ts_drive_read_audit <- function(audit_path = ts_drive_path("agent_audit.jsonl"),
 }
 
 
+.ts_audit_secret_key_re <- "^(session_?token|approval_?token|token|secret|password|passwd|api_?key|authorization)$"
+
+.ts_audit_redact_text <- function(txt) {
+  if (is.null(txt) || length(txt) == 0L) return(txt)
+  s <- as.character(txt)
+  pat <- "(?i)\\b(session_?token|approval_?token|token|secret|password|passwd|api_?key|authorization)\\s*[:=]\\s*[^\\s,;\"']+"
+  out <- gsub(pat, "\\1=[REDACTED]", s, perl = TRUE)
+  out[is.na(s)] <- NA_character_
+  out
+}
+
+.ts_audit_redact_obj <- function(x) {
+  if (is.list(x)) {
+    nms <- names(x)
+    for (i in seq_along(x)) {
+      if (!is.null(nms) && length(nms) >= i && !is.na(nms[i]) && nzchar(nms[i]) &&
+          grepl(.ts_audit_secret_key_re, nms[i], ignore.case = TRUE, perl = TRUE)) {
+        x[i] <- list("[REDACTED]")
+      } else {
+        x[i] <- list(.ts_audit_redact_obj(x[[i]]))
+      }
+    }
+    return(x)
+  }
+  if (is.character(x)) {
+    return(.ts_audit_redact_text(x))
+  }
+  x
+}
+
+.ts_audit_sanitize_json <- function(raw_json) {
+  if (!is.character(raw_json) || length(raw_json) != 1L || is.na(raw_json) || !nzchar(trimws(raw_json))) {
+    return("")
+  }
+  if (requireNamespace("jsonlite", quietly = TRUE)) {
+    obj <- tryCatch(jsonlite::fromJSON(raw_json, simplifyVector = FALSE), error = function(e) NULL)
+    if (!is.null(obj) && is.list(obj)) {
+      red <- .ts_audit_redact_obj(obj)
+      out <- tryCatch(
+        as.character(jsonlite::toJSON(red, auto_unbox = TRUE, null = "null")),
+        error = function(e) NULL
+      )
+      if (!is.null(out) && length(out) == 1L && !is.na(out)) {
+        return(out)
+      }
+    }
+  }
+  .ts_audit_redact_text(raw_json)
+}
+
+.ts_audit_validate_path <- function(path, allowed_exts, allow_null = FALSE) {
+  if (is.null(path)) {
+    if (isTRUE(allow_null)) return(NULL)
+    stop(errorCondition("Audit path must be a non-empty character scalar.", class = "drive_audit_error"))
+  }
+  if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(trimws(path))) {
+    stop(errorCondition("Audit path must be a non-empty character scalar.", class = "drive_audit_error"))
+  }
+  if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", path)) {
+    stop(errorCondition(
+      sprintf("Audit path contains forbidden '..' traversal: %s", basename(path)),
+      class = "drive_audit_error"
+    ))
+  }
+  raw_ext <- tools::file_ext(path)
+  ext <- if (nzchar(raw_ext)) tolower(paste0(".", raw_ext)) else ""
+  if (!nzchar(ext) || !(ext %in% tolower(allowed_exts))) {
+    stop(errorCondition(
+      sprintf("Audit path extension '%s' is not allowed (expected: %s).",
+              if (nzchar(ext)) ext else "(none)", paste(allowed_exts, collapse = ", ")),
+      class = "drive_audit_error"
+    ))
+  }
+  if (dir.exists(path)) {
+    stop(errorCondition(
+      sprintf("Audit path '%s' points to a directory.", basename(path)),
+      class = "drive_audit_error"
+    ))
+  }
+
+  norm_path <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  drive_dir_raw <- tryCatch(
+    dirname(ts_drive_path("agent_audit.jsonl")),
+    error = function(e) file.path(ts_drive_root(), "tools", "_drive")
+  )
+  drive_root <- sub("/+$", "", normalizePath(drive_dir_raw, winslash = "/", mustWork = FALSE))
+  tmp_root <- sub("/+$", "", normalizePath(tempdir(), winslash = "/", mustWork = FALSE))
+
+  p_low <- tolower(norm_path)
+  in_root <- function(r) {
+    r_low <- tolower(r)
+    nzchar(r_low) && (identical(p_low, r_low) || startsWith(p_low, paste0(r_low, "/")))
+  }
+  if (!in_root(drive_root) && !in_root(tmp_root)) {
+    stop(errorCondition(
+      sprintf("Audit path '%s' is outside allowed roots (drive root or tempdir).", norm_path),
+      class = "drive_audit_error"
+    ))
+  }
+  path
+}
+
 #' @noRd
 ts_drive_export_audit_qmd <- function(audit_path = ts_drive_path("agent_audit.jsonl"),
                                       out_path = NULL,
                                       title = "Biomentat Agent Audit Notebook",
-                                      format = c("qmd", "rmd")) {
+                                      format = c("qmd", "rmd"),
+                                      report_date = NULL) {
   format <- match.arg(format)
+  audit_path <- .ts_audit_validate_path(audit_path, allowed_exts = ".jsonl", allow_null = FALSE)
+  out_path <- .ts_audit_validate_path(out_path, allowed_exts = c(".qmd", ".rmd"), allow_null = TRUE)
+
   df <- ts_drive_read_audit(audit_path = audit_path)
+  if (nrow(df) > 0L) {
+    df$summary <- .ts_audit_redact_text(df$summary)
+  }
 
   .escape_yaml <- function(x) {
     s <- gsub("\\", "\\\\", as.character(x)[1L], fixed = TRUE)
-    gsub("\"", "\\\"", s, fixed = TRUE)
+    s <- gsub("\"", "\\\"", s, fixed = TRUE)
+    s <- gsub("\r", "\\r", s, fixed = TRUE)
+    gsub("\n", "\\n", s, fixed = TRUE)
   }
 
   .escape_md_cell <- function(x) {
@@ -2144,12 +2255,6 @@ ts_drive_export_audit_qmd <- function(audit_path = ts_drive_path("agent_audit.js
     gsub("|", "\\|", s, fixed = TRUE)
   }
 
-  yaml_format <- if (identical(format, "qmd")) {
-    "format: html"
-  } else {
-    "output: html_document"
-  }
-
   ts_non_empty <- df$timestamp[nzchar(df$timestamp)]
   ts_range <- if (length(ts_non_empty) > 0L) {
     paste0(min(ts_non_empty), " .. ", max(ts_non_empty))
@@ -2157,12 +2262,37 @@ ts_drive_export_audit_qmd <- function(audit_path = ts_drive_path("agent_audit.js
     "N/A"
   }
 
+  yaml_date <- if (!is.null(report_date) && is.character(report_date) &&
+                   length(report_date) == 1L && nzchar(trimws(report_date))) {
+    trimws(report_date)
+  } else {
+    cand_dates <- substr(ts_non_empty, 1L, 10L)
+    cand_dates <- cand_dates[grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", cand_dates)]
+    if (length(cand_dates) > 0L) max(cand_dates) else "1970-01-01"
+  }
+
+  yaml_format <- if (identical(format, "qmd")) {
+    c("format: html", "execute:", "  echo: true", "  warning: false")
+  } else {
+    "output: html_document"
+  }
+
   safe_audit_path <- gsub("\\\\", "/", as.character(audit_path)[1L])
+
+  unique_tools <- if (nrow(df) > 0L) sort(unique(df$tool[nzchar(df$tool)])) else character(0L)
+  status_breakdown_str <- if (nrow(df) > 0L) {
+    st_vals <- ifelse(nzchar(df$status), df$status, "(empty)")
+    st_tab <- table(st_vals)
+    st_names <- sort(names(st_tab))
+    paste(sprintf("%s=%d", st_names, as.integer(st_tab[st_names])), collapse = ", ")
+  } else {
+    "none"
+  }
 
   lines <- c(
     "---",
     sprintf('title: "%s"', .escape_yaml(title)),
-    sprintf('date: "%s"', format(Sys.Date(), "%Y-%m-%d")),
+    sprintf('date: "%s"', .escape_yaml(yaml_date)),
     yaml_format,
     "---",
     "",
@@ -2171,10 +2301,38 @@ ts_drive_export_audit_qmd <- function(audit_path = ts_drive_path("agent_audit.js
     sprintf("- **Source**: `%s`", safe_audit_path),
     sprintf("- **Total events**: %d", nrow(df)),
     sprintf("- **Timestamp range**: %s", ts_range),
+    sprintf("- **Unique tools/actions**: %d", length(unique_tools)),
+    sprintf("- **Status breakdown**: %s", status_breakdown_str),
     "",
-    "## Audit Events",
+    "## Execution Summary",
     ""
   )
+
+  if (nrow(df) == 0L) {
+    lines <- c(lines, "_No execution summary recorded._", "")
+  } else {
+    tool_vals <- ifelse(nzchar(df$tool), df$tool, "(unknown)")
+    st_vals <- ifelse(nzchar(df$status), df$status, "(empty)")
+    pair_tab <- as.data.frame(table(tool = tool_vals, status = st_vals), stringsAsFactors = FALSE)
+    pair_tab <- pair_tab[pair_tab$Freq > 0L, , drop = FALSE]
+    ord <- order(pair_tab$tool, pair_tab$status)
+    pair_tab <- pair_tab[ord, , drop = FALSE]
+    sum_rows <- sprintf(
+      "| %s | %s | %d |",
+      .escape_md_cell(pair_tab$tool),
+      .escape_md_cell(pair_tab$status),
+      as.integer(pair_tab$Freq)
+    )
+    lines <- c(
+      lines,
+      "| Tool / Action | Status | Count |",
+      "| --- | --- | --- |",
+      sum_rows,
+      ""
+    )
+  }
+
+  lines <- c(lines, "## Audit Events", "")
 
   if (nrow(df) == 0L) {
     lines <- c(lines, "_No audit events recorded._", "")
@@ -2197,29 +2355,73 @@ ts_drive_export_audit_qmd <- function(audit_path = ts_drive_path("agent_audit.js
     )
   }
 
+  sanitized_jsonl <- if (nrow(df) > 0L) {
+    vapply(df$raw_json, .ts_audit_sanitize_json, character(1L), USE.NAMES = FALSE)
+  } else {
+    character(0L)
+  }
+  sanitized_r_vec <- if (length(sanitized_jsonl) == 0L) {
+    "sanitized_jsonl <- character(0)"
+  } else {
+    escaped_entries <- vapply(sanitized_jsonl, function(s) {
+      sprintf('  "%s"', .escape_yaml(s))
+    }, character(1L), USE.NAMES = FALSE)
+    c(
+      "sanitized_jsonl <- c(",
+      paste0(escaped_entries, c(rep(",", length(escaped_entries) - 1L), "")),
+      ")"
+    )
+  }
+
+  replay_seq_lines <- if (nrow(df) == 0L) {
+    "# (no pipeline steps recorded)"
+  } else {
+    vapply(seq_len(nrow(df)), function(i) {
+      sprintf(
+        "# Step %d: %s | tool=%s | status=%s | payload=%s",
+        i,
+        if (nzchar(df$timestamp[i])) df$timestamp[i] else "N/A",
+        if (nzchar(df$tool[i])) df$tool[i] else "(unknown)",
+        if (nzchar(df$status[i])) df$status[i] else "(empty)",
+        sanitized_jsonl[i]
+      )
+    }, character(1L), USE.NAMES = FALSE)
+  }
+
   lines <- c(
     lines,
-    "## Reproducible Inspection",
+    "## Reproducible Pipeline Replay",
     "",
     "```{r}",
     "library(jsonlite)",
-    sprintf('audit_path <- "%s"', .escape_yaml(safe_audit_path)),
-    "if (file.exists(audit_path)) {",
-    '  raw_lines <- readLines(audit_path, warn = FALSE, encoding = "UTF-8")',
-    "  raw_lines <- raw_lines[nzchar(trimws(raw_lines))]",
-    "  entries <- lapply(raw_lines, function(ln) {",
-    "    tryCatch(jsonlite::fromJSON(ln, simplifyVector = FALSE), error = function(e) NULL)",
-    "  })",
-    "  entries <- Filter(Negate(is.null), entries)",
-    "  length(entries)",
+    sanitized_r_vec,
+    "entries <- lapply(sanitized_jsonl, function(ln) {",
+    "  tryCatch(jsonlite::fromJSON(ln, simplifyVector = FALSE), error = function(e) NULL)",
+    "})",
+    "entries <- Filter(Negate(is.null), entries)",
+    "replay_df <- if (length(entries) > 0L) {",
+    "  data.frame(",
+    "    step = seq_along(entries),",
+    '    timestamp = vapply(entries, function(x) if (is.null(x$timestamp)) "" else as.character(x$timestamp)[1L], character(1L)),',
+    '    tool = vapply(entries, function(x) {',
+    '      v <- if (!is.null(x$tool)) x$tool else if (!is.null(x$action)) x$action else x$command',
+    '      if (is.null(v)) "" else as.character(v)[1L]',
+    '    }, character(1L)),',
+    '    status = vapply(entries, function(x) if (is.null(x$status)) "" else as.character(x$status)[1L], character(1L)),',
+    "    stringsAsFactors = FALSE",
+    "  )",
+    "} else {",
+    "  data.frame(step = integer(0), timestamp = character(0), tool = character(0), status = character(0), stringsAsFactors = FALSE)",
     "}",
+    "replay_df",
+    "```",
+    "",
+    "```{r, eval=FALSE}",
+    replay_seq_lines,
     "```"
   )
 
   if (!is.null(out_path)) {
-    if (!is.character(out_path) || length(out_path) != 1L || is.na(out_path) || !nzchar(out_path)) {
-      stop("'out_path' must be NULL or a non-empty file path.", call. = FALSE)
-    }
     parent <- dirname(out_path)
     if (!dir.exists(parent)) {
       dir.create(parent, recursive = TRUE, showWarnings = FALSE)

@@ -677,30 +677,104 @@ ts_drive_boot(.project_root)
   .ts_tool_ok(payload, text)
 }
 
-.ts_tool_export_audit <- function(format = "qmd", title = "Biomentat Agent Audit Notebook") {
+.ts_mcp_confine_drive_path <- function(path, allowed_exts, label = "path") {
+  if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(trimws(path))) {
+    return(list(ok = FALSE, err = .ts_tool_err(
+      "OUTSIDE_ALLOWLIST",
+      sprintf("%s must be a non-empty string inside tools/_drive/.", label),
+      "Provide a path inside tools/_drive/ with an allowed extension."
+    )))
+  }
+  if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", path)) {
+    return(list(ok = FALSE, err = .ts_tool_err(
+      "OUTSIDE_ALLOWLIST",
+      sprintf("%s contains forbidden '..' traversal.", label),
+      "Do not use '..' segments; confine paths to tools/_drive/."
+    )))
+  }
+  raw_ext <- tools::file_ext(path)
+  ext <- if (nzchar(raw_ext)) tolower(paste0(".", raw_ext)) else ""
+  if (!nzchar(ext) || !(ext %in% tolower(allowed_exts))) {
+    return(list(ok = FALSE, err = .ts_tool_err(
+      "OUTSIDE_ALLOWLIST",
+      sprintf("%s extension '%s' is not allowed (expected: %s).",
+              label, if (nzchar(ext)) ext else "(none)", paste(allowed_exts, collapse = ", ")),
+      "Only .jsonl for audit_path and .qmd/.rmd for out_path are permitted."
+    )))
+  }
+  drive_root <- sub("/+$", "", normalizePath(
+    dirname(ts_drive_path("agent_audit.jsonl")),
+    winslash = "/", mustWork = FALSE
+  ))
+  norm_p <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  if (dir.exists(norm_p)) {
+    return(list(ok = FALSE, err = .ts_tool_err(
+      "OUTSIDE_ALLOWLIST",
+      sprintf("%s resolves to a directory, not a file.", label),
+      "Provide a file path inside tools/_drive/."
+    )))
+  }
+  p_low <- tolower(norm_p)
+  r_low <- tolower(drive_root)
+  in_root <- nzchar(r_low) && (identical(p_low, r_low) || startsWith(p_low, paste0(r_low, "/")))
+  if (!in_root) {
+    return(list(ok = FALSE, err = .ts_tool_err(
+      "OUTSIDE_ALLOWLIST",
+      sprintf("%s '%s' is outside the tools/_drive/ root.", label, .ts_clean(norm_p)),
+      "MCP audit export confines both audit_path and out_path strictly to tools/_drive/."
+    )))
+  }
+  list(ok = TRUE, path = norm_p)
+}
+
+.ts_tool_export_audit <- function(format = "qmd",
+                                  title = "Biomentat Agent Audit Notebook",
+                                  audit_path = NULL,
+                                  out_path = NULL) {
   format <- tolower(as.character(format %||% "qmd")[1L])
   if (!format %in% c("qmd", "rmd")) {
     return(.ts_tool_err("INVALID_FORMAT", "format must be 'qmd' or 'rmd'."))
   }
   title <- as.character(title %||% "Biomentat Agent Audit Notebook")[1L]
   if (!nzchar(trimws(title))) title <- "Biomentat Agent Audit Notebook"
-  out_path <- ts_drive_path(sprintf("audit_notebook.%s", format))
-  df <- tryCatch(ts_drive_read_audit(), error = function(e) data.frame())
-  lines <- tryCatch(
-    ts_drive_export_audit_qmd(out_path = out_path, title = title, format = format),
+
+  raw_audit <- if (is.null(audit_path)) ts_drive_path("agent_audit.jsonl") else audit_path
+  chk_audit <- .ts_mcp_confine_drive_path(raw_audit, allowed_exts = ".jsonl", label = "audit_path")
+  if (!isTRUE(chk_audit$ok)) return(chk_audit$err)
+  resolved_audit <- chk_audit$path
+
+  raw_out <- if (is.null(out_path)) ts_drive_path(sprintf("audit_notebook.%s", format)) else out_path
+  chk_out <- .ts_mcp_confine_drive_path(raw_out, allowed_exts = c(".qmd", ".rmd"), label = "out_path")
+  if (!isTRUE(chk_out$ok)) return(chk_out$err)
+  resolved_out <- chk_out$path
+
+  res <- tryCatch(
+    ts_drive_export_audit_qmd(
+      audit_path = resolved_audit,
+      out_path = resolved_out,
+      title = title,
+      format = format
+    ),
     error = function(e) e
   )
-  if (inherits(lines, "error")) {
-    return(.ts_tool_err("AUDIT_EXPORT_ERROR", conditionMessage(lines)))
+  if (inherits(res, "error")) {
+    return(.ts_tool_err("AUDIT_EXPORT_ERROR", conditionMessage(res)))
   }
+  content_lines <- as.character(res$content %||% character(0L))
+  n_events <- as.integer(res$n_events %||% 0L)
+  content_str <- paste(content_lines, collapse = "\n")
   payload <- list(
-    path = gsub("\\\\", "/", out_path),
-    format = format,
-    n_events = nrow(df),
-    n_lines = length(lines),
-    preview = paste(utils::head(lines, 25L), collapse = "\n")
+    path = gsub("\\\\", "/", res$path %||% resolved_out),
+    audit_path = gsub("\\\\", "/", resolved_audit),
+    format = res$format %||% format,
+    n_events = n_events,
+    n_lines = length(content_lines),
+    content_bytes = nchar(content_str, type = "bytes"),
+    deterministic = TRUE,
+    preview = paste(utils::head(content_lines, 25L), collapse = "\n")
   )
-  text <- sprintf("exported %s audit notebook (%d events) to %s", format, nrow(df), basename(out_path))
+  text <- sprintf("exported %s audit notebook (%d events, %d lines) to %s",
+                  payload$format, payload$n_events, payload$n_lines, basename(payload$path))
   .ts_tool_ok(payload, text)
 }
 
@@ -4616,7 +4690,9 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
       type = "object",
       properties = list(
         format = list(type = "string", enum = c("qmd", "rmd")),
-        title = list(type = "string")
+        title = list(type = "string"),
+        audit_path = list(type = "string"),
+        out_path = list(type = "string")
       ),
       additionalProperties = FALSE),
     handler = .ts_tool_export_audit,
@@ -5263,23 +5339,31 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
     }
     if (identical(nm, "transcripto_drive_export_audit")) {
       args <- if (is.list(params$arguments)) params$arguments else list()
-      unknown <- setdiff(names(args), c("format", "title"))
+      unknown <- setdiff(names(args), c("format", "title", "audit_path", "out_path"))
       if (length(unknown)) {
         return(.ts_error(id, -32602, sprintf(
           "Invalid params: unknown argument(s) for transcripto_drive_export_audit: %s",
           paste(unknown, collapse = ", "))))
       }
-      if (!is.null(args$format) && (!is.character(args$format) || length(args$format) != 1L)) {
+      if (!is.null(args$format) && (!is.character(args$format) || length(args$format) != 1L || is.na(args$format))) {
         return(.ts_error(id, -32602, "Invalid params: 'format' must be a string ('qmd' or 'rmd')."))
       }
-      if (!is.null(args$title) && (!is.character(args$title) || length(args$title) != 1L)) {
+      if (!is.null(args$title) && (!is.character(args$title) || length(args$title) != 1L || is.na(args$title))) {
         return(.ts_error(id, -32602, "Invalid params: 'title' must be a string."))
+      }
+      if (!is.null(args$audit_path) && (!is.character(args$audit_path) || length(args$audit_path) != 1L || is.na(args$audit_path))) {
+        return(.ts_error(id, -32602, "Invalid params: 'audit_path' must be a string."))
+      }
+      if (!is.null(args$out_path) && (!is.character(args$out_path) || length(args$out_path) != 1L || is.na(args$out_path))) {
+        return(.ts_error(id, -32602, "Invalid params: 'out_path' must be a string."))
       }
       guard_res <- .ts_mcp_write_guard(nm, args)
       if (!is.null(guard_res)) return(.ts_result(id, guard_res))
       return(.ts_result(id, .ts_tool_export_audit(
         format = args$format %||% "qmd",
-        title = args$title %||% "Biomentat Agent Audit Notebook"
+        title = args$title %||% "Biomentat Agent Audit Notebook",
+        audit_path = args$audit_path,
+        out_path = args$out_path
       )))
     }
     if (identical(nm, "transcripto_analyze_cmap")) {
