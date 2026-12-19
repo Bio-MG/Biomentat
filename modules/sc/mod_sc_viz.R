@@ -266,7 +266,12 @@ mod_sc_viz_ui <- function(id) {
           actionButton(ns("btn_panel_r_code"), i18n$t("Code R du panneau"),
                        class = "btn-sm btn-outline-secondary w-100 mt-1"),
           actionButton(ns("btn_project_cross_omics"), i18n$t("Projeter signature Bulk/Cross-Omics"),
-                       class = "btn-sm btn-outline-info w-100 mt-1"))
+                       class = "btn-sm btn-outline-info w-100 mt-1"),
+          div(class = "d-flex gap-1 mt-1",
+              downloadButton(ns("dl_webgl_vector_svg"), i18n$t("Export SVG 1M"),
+                             class = "btn-sm btn-outline-primary flex-fill"),
+              downloadButton(ns("dl_webgl_vector_pdf"), i18n$t("Export PDF 1M"),
+                             class = "btn-sm btn-outline-primary flex-fill")))
     ),
 
     hr(),
@@ -1150,6 +1155,70 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         session$sendCustomMessage("biomentat_webgl2_scatter", payload_msg)
       }, once = TRUE)
     })
+
+    # ── H-24 Fast Vector/Hybrid SVG & PDF export for 1M+ embeddings ─────────
+    .export_webgl_vector_file <- function(file, fmt) {
+      req(global_data$sc_obj, exists("ts_export_webgl_scatter_vector", mode = "function"))
+      obj <- global_data$sc_obj
+      red <- input$viz_reduction %||% "umap"
+      reds <- SeuratObject::Reductions(obj)
+      req(length(reds) > 0L)
+      if (!red %in% reds) red <- reds[1L]
+      built <- .build_scatter_df(obj, red, input$viz_type, input$feat_sel, input$group_by)
+      df <- built$df
+      col_name <- built$col_name
+      pal_name <- input$sc_palette %||% state_get(shared_rv, "sc_palette") %||% "default"
+      man_cols <- if (identical(pal_name, "manual")) sc_manual_colors_vec() else NULL
+      is_disc <- if (!is.null(col_name) && col_name %in% colnames(df)) !is.numeric(df[[col_name]]) else FALSE
+      pal_hex <- if (is_disc) {
+        lvls <- levels(factor(df[[col_name]]))
+        unname(sc_discrete_colors(lvls, palette = pal_name, manual_colors = man_cols))
+      } else if (identical(pal_name, "manual")) {
+        mg <- sc_gradient_vec() %||% list()
+        c(mg$low %||% "#2166AC", mg$high %||% "#B2182B")
+      } else if (pal_name %in% c("viridis", "plasma", "magma", "inferno", "cividis") &&
+                 requireNamespace("viridisLite", quietly = TRUE)) {
+        viridisLite::viridis(8L, option = pal_name)
+      } else if (exists("sequential_ramp_colors", mode = "function")) {
+        rc <- sequential_ramp_colors(pal_name, manual_colors = man_cols)
+        c(rc$low, rc$high)
+      } else {
+        c("#440154", "#3B528B", "#21908C", "#5DC863", "#FDE725")
+      }
+      ts_export_webgl_scatter_vector(
+        coords_df = df,
+        output_path = file,
+        format = fmt,
+        x_col = "x",
+        y_col = "y",
+        color_col = col_name,
+        palette = pal_hex,
+        is_discrete = is_disc,
+        point_size = input$pt_size %||% 1.2,
+        title = paste0("Single-Cell ", toupper(red)),
+        x_lab = paste0(toupper(red), "_1"),
+        y_lab = paste0(toupper(red), "_2"),
+        legend_title = col_name
+      )
+    }
+
+    output$dl_webgl_vector_svg <- downloadHandler(
+      filename = function() {
+        paste0("sc_embedding_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".svg")
+      },
+      content = function(file) {
+        .export_webgl_vector_file(file, "svg")
+      }
+    )
+
+    output$dl_webgl_vector_pdf <- downloadHandler(
+      filename = function() {
+        paste0("sc_embedding_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".pdf")
+      },
+      content = function(file) {
+        .export_webgl_vector_file(file, "pdf")
+      }
+    )
 
     # ── Static render (heatmap / stacked_violin / D1 scattermore raster) ─────
     output$plot_static <- renderPlot({

@@ -17488,6 +17488,14 @@
     {
       "fr": "Aucune voie métabolique enrichie (correspondances insuffisantes).",
       "en": "No enriched metabolic pathway (insufficient metabolite matches)."
+    },
+    {
+      "fr": "Export SVG 1M",
+      "en": "Export 1M SVG"
+    },
+    {
+      "fr": "Export PDF 1M",
+      "en": "Export 1M PDF"
     }
   ]
 }
