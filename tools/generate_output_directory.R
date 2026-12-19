@@ -567,7 +567,14 @@ suppressPackageStartupMessages({
       parts <- regmatches(ln, m)[[1]]
       if (length(parts) < 3L) next
       out_id <- parts[2]
-      rhs <- paste(lines[i:min(n, i + 4L)], collapse = " ")
+      rhs_lines <- parts[3]
+      if (i < n) {
+        for (j in seq.int(i + 1L, min(n, i + 4L))) {
+          if (grepl("^\\s*output\\$[A-Za-z0-9_]+\\s*<-", lines[j], perl = TRUE)) break
+          rhs_lines <- c(rhs_lines, lines[j])
+        }
+      }
+      rhs <- paste(rhs_lines, collapse = " ")
       out_type <- .classify_render(rhs)
       if (out_type == "Other") next
 
@@ -945,20 +952,212 @@ renderTree();
   strsplit(html, "\n", fixed = TRUE)[[1]]
 }
 
-# Main entrypoint: scan codebase and write MD, HTML, and JSON directory files.
+# Compute 7-criteria automated quality scorecard for every analytical output.
+.build_output_scorecard <- function(all_rows) {
+  analyt <- all_rows[all_rows$type %in% c("Plot", "Table"), , drop = FALSE]
+  exports <- all_rows[all_rows$type == "Export", , drop = FALSE]
+
+  mcp_files <- c("scripts/mcp_server.R", list.files("R", pattern = "mcp.*\\.R$", full.names = TRUE))
+  mcp_files <- mcp_files[file.exists(mcp_files)]
+  mcp_txt <- paste(unlist(lapply(mcp_files, .read_lines_utf8), use.names = FALSE), collapse = "\n")
+
+  test_files <- if (dir.exists("tests/testthat")) {
+    list.files("tests/testthat", pattern = "\\.R$", full.names = TRUE)
+  } else character(0)
+  test_txt <- paste(unlist(lapply(test_files, .read_lines_utf8), use.names = FALSE), collapse = "\n")
+
+  # Precompute per-(branch, step) export flags.
+  key_all <- paste(all_rows$branch, all_rows$step, sep = " || ")
+  key_exp <- paste(exports$branch, exports$step, sep = " || ")
+  is_fig_exp <- grepl("png|svg|pdf|plot|fig|img|html", exports$output_id, ignore.case = TRUE)
+  is_dat_exp <- grepl("csv|tsv|xlsx|parquet|rds|table|data|gmt|json|zip|bundle", exports$output_id, ignore.case = TRUE) | !is_fig_exp
+
+  n_a <- nrow(analyt)
+  has_plot <- logical(n_a)
+  has_table <- logical(n_a)
+  has_fig_export <- logical(n_a)
+  has_data_export <- logical(n_a)
+  in_report <- logical(n_a)
+  has_mcp_tool <- logical(n_a)
+  has_test <- logical(n_a)
+
+  for (i in seq_len(n_a)) {
+    k <- paste(analyt$branch[i], analyt$step[i], sep = " || ")
+    step_types <- all_rows$type[key_all == k]
+    has_plot[i] <- (analyt$type[i] == "Plot") || ("Plot" %in% step_types)
+    has_table[i] <- (analyt$type[i] == "Table") || ("Table" %in% step_types)
+    exp_idx <- which(key_exp == k)
+    has_fig_export[i] <- any(is_fig_exp[exp_idx])
+    has_data_export[i] <- any(is_dat_exp[exp_idx])
+    in_report[i] <- analyt$report_status[i] %in% c("In Report", "In Consolidated")
+    oid <- analyt$output_id[i]
+    stem <- sub("#L[0-9]+$", "", analyt$source[i])
+    mod_base <- sub("\\.R$", "", basename(stem))
+    has_mcp_tool[i] <- nzchar(mcp_txt) && (
+      grepl(oid, mcp_txt, fixed = TRUE) ||
+      (nzchar(mod_base) && mod_base != "—" && grepl(mod_base, mcp_txt, fixed = TRUE))
+    )
+    has_test[i] <- nzchar(test_txt) && (
+      grepl(oid, test_txt, fixed = TRUE) ||
+      (nzchar(mod_base) && mod_base != "—" && grepl(mod_base, test_txt, fixed = TRUE))
+    )
+  }
+
+  score <- as.integer(has_plot) + as.integer(has_table) + as.integer(has_fig_export) +
+    as.integer(has_data_export) + as.integer(in_report) + as.integer(has_mcp_tool) + as.integer(has_test)
+
+  sc_df <- data.frame(
+    branch = analyt$branch,
+    step = analyt$step,
+    output_id = analyt$output_id,
+    type = analyt$type,
+    report_status = analyt$report_status,
+    has_plot = has_plot,
+    has_table = has_table,
+    has_fig_export = has_fig_export,
+    has_data_export = has_data_export,
+    in_report = in_report,
+    has_mcp_tool = has_mcp_tool,
+    has_test = has_test,
+    score_7 = score,
+    stringsAsFactors = FALSE
+  )
+
+  branches <- unique(sc_df$branch)
+  branch_sc <- do.call(rbind, lapply(branches, function(b) {
+    sub_b <- sc_df[sc_df$branch == b, , drop = FALSE]
+    data.frame(
+      branch = b,
+      n_outputs = nrow(sub_b),
+      mean_score_7 = round(mean(sub_b$score_7), 2),
+      fig_export_pct = round(100 * mean(sub_b$has_fig_export), 1),
+      data_export_pct = round(100 * mean(sub_b$has_data_export), 1),
+      report_pct = round(100 * mean(sub_b$in_report), 1),
+      mcp_pct = round(100 * mean(sub_b$has_mcp_tool), 1),
+      test_pct = round(100 * mean(sub_b$has_test), 1),
+      stringsAsFactors = FALSE
+    )
+  }))
+
+  # Detect static + _ly plotly duplicate pairs.
+  ly_ids <- analyt$output_id[grepl("_ly$", analyt$output_id)]
+  dual_pairs <- character(0)
+  for (ly in ly_ids) {
+    base_id <- sub("_ly$", "", ly)
+    if (base_id %in% analyt$output_id) {
+      dual_pairs <- c(dual_pairs, paste0(base_id, " <-> ", ly))
+    }
+  }
+
+  list(rows = sc_df, by_branch = branch_sc, dual_pairs = unique(dual_pairs))
+}
+
+# Render docs/OUTPUT DIRECTORY/OUTPUT_SCORECARD.md with run-to-run delta.
+.render_scorecard_md <- function(scorecard, prev_summary, summary_df) {
+  now_str <- format(Sys.time(), "%Y-%m-%d %H:%M")
+  by_b <- scorecard$by_branch
+  rows <- scorecard$rows
+
+  lines <- c(
+    "# Biomentat — Output Directory Quality Scorecard (`AUDIT-OUT`)",
+    "",
+    paste0("> **Auto-generated** by `tools/generate_output_directory.R` on ", now_str, "."),
+    "> Scores every analytical Plot/Table across **7 maturity criteria**: `has_plot`, `has_table`, `has_fig_export`, `has_data_export`, `in_report`, `has_mcp_tool`, `has_test`.",
+    "",
+    "## 1. Branch Maturity Scorecard (0–7)",
+    "",
+    "| Branch | Outputs | Avg Score /7 | Fig Export | Data Export | In Report | MCP Wired | Tested | Report Delta |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+  )
+
+  for (i in seq_len(nrow(by_b))) {
+    r <- by_b[i, ]
+    delta_str <- "—"
+    if (!is.null(prev_summary) && r$branch %in% prev_summary$branch) {
+      old_cov <- prev_summary$coverage_pct[prev_summary$branch == r$branch][1]
+      new_cov <- summary_df$coverage_pct[summary_df$branch == r$branch][1]
+      dval <- round(new_cov - old_cov, 1)
+      delta_str <- if (dval == 0) "0.0%" else sprintf("%+.1f%%", dval)
+    }
+    lines <- c(lines, sprintf(
+      "| %s | %d | **%.2f** | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %s |",
+      r$branch, r$n_outputs, r$mean_score_7, r$fig_export_pct, r$data_export_pct,
+      r$report_pct, r$mcp_pct, r$test_pct, delta_str
+    ))
+  }
+
+  low_sc <- rows[rows$score_7 <= 3L, , drop = FALSE]
+  low_sc <- low_sc[order(low_sc$score_7, low_sc$branch, low_sc$step), , drop = FALSE]
+  lines <- c(
+    lines,
+    "",
+    paste0("## 2. Lowest-Maturity Analytical Outputs (`score <= 3/7`, total = `", nrow(low_sc), "`)"),
+    "",
+    "| Branch | Step | Output ID | Type | Status | Score /7 | Missing Signals |",
+    "|---|---|---|---|---|---:|---|"
+  )
+  show_n <- min(40L, nrow(low_sc))
+  if (show_n > 0L) {
+    for (i in seq_len(show_n)) {
+      r <- low_sc[i, ]
+      miss <- character(0)
+      if (!r$has_fig_export) miss <- c(miss, "fig_export")
+      if (!r$has_data_export) miss <- c(miss, "data_export")
+      if (!r$in_report) miss <- c(miss, "report")
+      if (!r$has_mcp_tool) miss <- c(miss, "mcp")
+      if (!r$has_test) miss <- c(miss, "test")
+      lines <- c(lines, sprintf(
+        "| %s | %s | `%s` | %s | %s | **%d/7** | %s |",
+        r$branch, r$step, r$output_id, r$type, r$report_status, r$score_7, paste(miss, collapse = ", ")
+      ))
+    }
+  } else {
+    lines <- c(lines, "| — | — | _All outputs score >= 4/7._ | — | — | — | — |")
+  }
+
+  lines <- c(
+    lines,
+    "",
+    paste0("## 3. Static + Interactive `_ly` Pairs (Rationalization Candidates: `", length(scorecard$dual_pairs), "`)"),
+    ""
+  )
+  if (length(scorecard$dual_pairs) > 0L) {
+    for (p in scorecard$dual_pairs) {
+      lines <- c(lines, paste0("- `", p, "`"))
+    }
+  } else {
+    lines <- c(lines, "_No static/_ly pairs detected._")
+  }
+  lines
+}
+
+# Main entrypoint: scan codebase and write MD, HTML, JSON, and Scorecard files.
 generate_output_directory <- function() {
+  json_path <- "docs/OUTPUT DIRECTORY/OUTPUT_DIRECTORY.json"
+  prev_summary <- NULL
+  if (file.exists(json_path)) {
+    prev_obj <- tryCatch(fromJSON(json_path), error = function(e) NULL)
+    if (!is.null(prev_obj) && !is.null(prev_obj$summary)) {
+      prev_summary <- as.data.frame(prev_obj$summary, stringsAsFactors = FALSE)
+    }
+  }
+
   rpt <- .scan_report_coverage()
   scanned <- .scan_module_outputs(rpt)
   viz_modes <- .expand_sc_viz_modes()
   gen_omics <- .build_generic_omics_rows(rpt)
   all_rows <- rbind(scanned, viz_modes, gen_omics)
   summary_df <- .summarize_branches(all_rows)
+  scorecard <- .build_output_scorecard(all_rows)
 
   md_lines <- .render_markdown(all_rows, summary_df, rpt)
   html_lines <- .render_html(all_rows, summary_df)
+  sc_lines <- .render_scorecard_md(scorecard, prev_summary, summary_df)
   json_txt <- toJSON(list(
     generated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
     summary = summary_df,
+    scorecard_by_branch = scorecard$by_branch,
+    dual_static_plotly_pairs = scorecard$dual_pairs,
     report_sections = list(
       bulk = rpt$bulk_sections,
       sc = rpt$sc_sections,
@@ -969,13 +1168,15 @@ generate_output_directory <- function() {
 
   .write_lines_lf(md_lines, "docs/OUTPUT DIRECTORY/OUTPUT_DIRECTORY.md")
   .write_lines_lf(html_lines, "docs/OUTPUT DIRECTORY/OUTPUT_DIRECTORY.html")
-  .write_lines_lf(strsplit(json_txt, "\n", fixed = TRUE)[[1]], "docs/OUTPUT DIRECTORY/OUTPUT_DIRECTORY.json")
+  .write_lines_lf(sc_lines, "docs/OUTPUT DIRECTORY/OUTPUT_SCORECARD.md")
+  .write_lines_lf(strsplit(json_txt, "\n", fixed = TRUE)[[1]], json_path)
 
   message(sprintf(
-    "Generated Output Directory: %d total entries (%d analytical Plots/Tables, %d Exports).",
+    "Generated Output Directory + Scorecard: %d total entries (%d analytical Plots/Tables, %d Exports, avg maturity %.2f/7).",
     nrow(all_rows),
     sum(all_rows$type %in% c("Plot", "Table")),
-    sum(all_rows$type == "Export")
+    sum(all_rows$type == "Export"),
+    mean(scorecard$rows$score_7)
   ))
 }
 
