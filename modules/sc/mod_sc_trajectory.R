@@ -1122,6 +1122,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
         incProgress(0.75)
         if (!is.null(res)) {
           traj_de_res(res)
+          state_set(shared_rv, "traj_de_result", res)
           showNotification(
             sprintf("%s : %d / %d sig (FDR < %.2g)", res$engine, res$n_sig, res$n_tested, res$fdr_thresh),
             type = "message", duration = 5

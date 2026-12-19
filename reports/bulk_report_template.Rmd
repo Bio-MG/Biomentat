@@ -42,6 +42,23 @@ params:
   report_language: "fr"
   interactive: TRUE
   no_rep_bypass: NULL
+  filtered_counts: NULL
+  pathway_scores: NULL
+  pathway_dir_results: NULL
+  pathway_comp_results: NULL
+  signature_scores: NULL
+  wgcna_power: NULL
+  wgcna_modules: NULL
+  pattern_result: NULL
+  dose_result: NULL
+  survival_km: NULL
+  survival_cox: NULL
+  network_result: NULL
+  bulk_datasets: NULL
+  bulk_multi_comparison: NULL
+  active_condition_col: NULL
+  bulk_data_type: NULL
+  bulk_modality: NULL
 ---
 
 ```{r setup, include=FALSE}
@@ -93,6 +110,15 @@ render_plot <- function(p, allow_interactive = TRUE) {
                                    font_size = 8)
   }
   k
+}
+
+.render_tbl <- function(df, max_html = 200L, max_pdf = 40L, caption = NULL) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(invisible(NULL))
+  if (knitr::is_html_output() && requireNamespace("DT", quietly = TRUE)) {
+    return(DT::datatable(utils::head(df, max_html), rownames = FALSE,
+                         options = list(pageLength = 10L, scrollX = TRUE, dom = "tp")))
+  }
+  .kable_wide(utils::head(df, max_pdf), caption = caption)
 }
 ```
 
@@ -146,10 +172,16 @@ colnames(tbl) <- c(tr("Contraste"), tr("Gènes testés"), "Significatifs", "Up",
 knitr::kable(tbl, row.names = FALSE,
             caption = tr("Résumé de TOUS les contrastes calculés dans cette session (pas seulement le contraste actif détaillé plus bas)."))
 ```
+```{r all_contrasts_updown_plot, eval=!is.null(params$all_contrasts_summary) && nrow(params$all_contrasts_summary) >= 1}
+tryCatch(
+  render_plot(plot_updown_barchart(params$all_contrasts_summary, tr = tr,
+                                   palette = params$pca_palette %||% "default")),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
 
 ```{r upset_contrasts_check, include=FALSE}
-.show_upset <- !is.null(params$all_contrasts) && length(params$all_contrasts) > 1 &&
-  requireNamespace("ComplexHeatmap", quietly = TRUE)
+.show_upset <- !is.null(params$all_contrasts) && length(params$all_contrasts) > 1
 ```
 ```{r upset_contrasts_title, eval=.show_upset, results='asis'}
 # Step-3.5 FIX: le titre Markdown doit être émis AVANT \begin{landscape} --
@@ -161,7 +193,7 @@ knitr::kable(tbl, row.names = FALSE,
 cat("\n\n###", tr("Comparaison des gènes significatifs entre contrastes (UpSet)"), "\n\n")
 .tex_landscape_start()
 ```
-```{r upset_contrasts_plot, eval=.show_upset, fig.width=11, fig.height=6.5}
+```{r upset_contrasts_plot, eval=.show_upset && requireNamespace("ComplexHeatmap", quietly = TRUE), fig.width=11, fig.height=6.5}
 gene_sets <- build_contrast_gene_sets(
   params$all_contrasts,
   lfc_thresh = params$lfc_thresh,
@@ -171,6 +203,30 @@ tryCatch(
   plot_upset_contrasts(gene_sets),
   error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
 )
+```
+```{r venn_contrasts_plot, eval=.show_upset}
+gene_sets_v <- build_contrast_gene_sets(
+  params$all_contrasts,
+  lfc_thresh = params$lfc_thresh,
+  padj_thresh = params$padj_thresh
+)
+if (length(gene_sets_v) >= 2L && length(gene_sets_v) <= 5L) {
+  tryCatch(
+    plot_venn_contrasts(gene_sets_v, palette = params$pca_palette %||% "default"),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
+```
+```{r venn_contrasts_table, eval=.show_upset}
+gene_sets_t <- build_contrast_gene_sets(
+  params$all_contrasts,
+  lfc_thresh = params$lfc_thresh,
+  padj_thresh = params$padj_thresh
+)
+dt_int <- tryCatch(build_contrast_intersection_dt(gene_sets_t), error = function(e) NULL)
+if (!is.null(dt_int) && nrow(dt_int) > 0L) {
+  .render_tbl(dt_int, caption = tr("Intersection des gènes différentiels"))
+}
 ```
 ```{r upset_landscape_end, eval=.show_upset, results='asis'}
 .tex_landscape_end()
@@ -197,6 +253,12 @@ cat(tr("Détecte les échantillons mal étiquetés ou les outliers avant interpr
 print(plot_sample_correlation_heatmap(params$vst_mat, params$metadata, tr = tr,
                                       palette = params$pca_palette %||% "default"))
 ```
+```{r qc_batch_scree, eval="qc" %in% sections && !is.null(params$vst_mat) && ncol(params$vst_mat) >= 2L && nrow(params$vst_mat) >= 2L}
+tryCatch(
+  render_plot(plot_bulk_batch_scree(params$vst_mat, tr = tr)),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
 
 ---
 
@@ -215,6 +277,25 @@ render_plot(plot_volcano_bulk(params$de_results, lfc_thresh = params$lfc_thresh,
 rc <- params$role_colors %||% c(Up = "#E74C3C", Down = "#2980B9", NS = "#BDC3C7")
 render_plot(plot_ma_bulk(params$de_results, lfc_thresh = params$lfc_thresh, padj_thresh = params$padj_thresh,
                          sig_color = rc[["Up"]], ns_color = rc[["NS"]], tr = tr))
+```
+```{r volcano_drilldown_plot, eval="volcano" %in% sections && !is.null(params$de_results) && !is.null(params$vst_mat) && !is.null(params$metadata)}
+res_dd <- params$de_results
+res_dd <- res_dd[!is.na(res_dd$padj), , drop = FALSE]
+if (nrow(res_dd) > 0L) {
+  res_dd <- res_dd[order(res_dd$padj), , drop = FALSE]
+  top_genes <- intersect(res_dd$gene, rownames(params$vst_mat))
+  if (length(top_genes) > 0L) {
+    top_g <- top_genes[1L]
+    top_row <- res_dd[res_dd$gene == top_g, , drop = FALSE]
+    tryCatch(
+      render_plot(plot_volcano_replicate_drilldown(
+        params$vst_mat, params$metadata, top_g,
+        group_col = params$pca_color_by, de_row = top_row, tr = tr
+      )),
+      error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+    )
+  }
+}
 ```
 
 ---
@@ -339,12 +420,27 @@ knitr::kable(head(res_pdf_display, 100), caption = tr("Top 100 gènes (table com
 
 ---
 
-```{r pathway_section, eval="pathway" %in% sections && !is.null(params$pathway_results), results='asis'}
+```{r pathway_section, eval="pathway" %in% sections && (!is.null(params$pathway_results) || !is.null(params$pathway_scores) || !is.null(params$pathway_dir_results) || !is.null(params$pathway_comp_results)), results='asis'}
 cat("\n\n#", tr("Pathway Enrichment"), "--", params$pathway_db, "\n\n")
 ```
 ```{r pathway_barplot, eval="pathway" %in% sections && !is.null(params$pathway_results)}
 plot_pathway_barplot(params$pathway_results, db_label = params$pathway_db, top_n = 15, tr = tr,
                      palette = params$pca_palette %||% "default")
+```
+```{r pathway_dotplot, eval="pathway" %in% sections && !is.null(params$pathway_results)}
+tryCatch(
+  render_plot(plot_pathway_dotplot(params$pathway_results, db_label = params$pathway_db,
+                                   top_n = 20, tr = tr,
+                                   palette = params$pca_palette %||% "default")),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r pathway_network, eval="pathway" %in% sections && !is.null(params$pathway_results) && !is.null(attr(params$pathway_results, "enrich_obj")) && nrow(params$pathway_results) >= 2L}
+tryCatch({
+  p_net <- plot_pathway_network(params$pathway_results, db_label = params$pathway_db,
+                                top_n = 30, mode = "emap", tr = tr)
+  render_plot(p_net)
+}, error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e)))
 ```
 ```{r pathway_table, eval="pathway" %in% sections && !is.null(params$pathway_results) && knitr::is_html_output()}
 build_pathway_dt(params$pathway_results, tr = tr)
@@ -352,6 +448,54 @@ build_pathway_dt(params$pathway_results, tr = tr)
 ```{r pathway_table_pdf, eval="pathway" %in% sections && !is.null(params$pathway_results) && !knitr::is_html_output()}
 cols <- intersect(c("ID", "Description", "p.adjust", "Count", "GeneRatio"), colnames(params$pathway_results))
 knitr::kable(head(params$pathway_results[, cols, drop = FALSE], 20))
+```
+```{r pathway_scores_title, eval="pathway" %in% sections && !is.null(params$pathway_scores), results='asis'}
+cat("\n\n###", tr("Scores de voies (GSVA / ssGSEA)"), "\n\n")
+```
+```{r pathway_scores_heatmap, eval="pathway" %in% sections && !is.null(params$pathway_scores)}
+tryCatch(
+  print(plot_pathway_scores_heatmap(params$pathway_scores, top_n = 50, tr = tr)),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r pathway_scores_pca, eval="pathway" %in% sections && !is.null(params$pathway_scores) && ncol(params$pathway_scores$scores) >= 3L}
+tryCatch(
+  render_plot(plot_pathway_scores_pca(params$pathway_scores,
+                                      metadata = params$metadata,
+                                      color_by = params$pca_color_by, tr = tr)),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r pathway_scores_table, eval="pathway" %in% sections && !is.null(params$pathway_scores)}
+.render_tbl(build_pathway_scores_export(params$pathway_scores), caption = tr("Scores de voies (GSVA / ssGSEA)"))
+```
+```{r pathway_dir_title, eval="pathway" %in% sections && !is.null(params$pathway_dir_results), results='asis'}
+cat("\n\n###", tr("ORA directionnelle (goana / kegga)"), "\n\n")
+```
+```{r pathway_dir_table, eval="pathway" %in% sections && !is.null(params$pathway_dir_results)}
+r_dir <- params$pathway_dir_results
+parts_dir <- list()
+if (!is.null(r_dir$go) && nrow(r_dir$go) > 0L) {
+  g_d <- r_dir$go; g_d$ID <- rownames(g_d); parts_dir[[length(parts_dir) + 1L]] <- g_d
+}
+if (!is.null(r_dir$kegg) && nrow(r_dir$kegg) > 0L) {
+  k_d <- r_dir$kegg; k_d$ID <- rownames(k_d)
+  if ("Pathway" %in% colnames(k_d) && !"Term" %in% colnames(k_d)) names(k_d)[names(k_d) == "Pathway"] <- "Term"
+  k_d$Ont <- "KEGG"; parts_dir[[length(parts_dir) + 1L]] <- k_d
+}
+if (length(parts_dir) > 0L) {
+  common_c <- Reduce(intersect, lapply(parts_dir, colnames))
+  tbl_dir <- do.call(rbind, lapply(parts_dir, function(x) x[, common_c, drop = FALSE]))
+  .render_tbl(tbl_dir, caption = tr("ORA directionnelle (goana / kegga)"))
+}
+```
+```{r pathway_comp_title, eval="pathway" %in% sections && !is.null(params$pathway_comp_results), results='asis'}
+cat("\n\n###", tr("Enrichissement comparatif (compareCluster)"), "\n\n")
+```
+```{r pathway_comp_table, eval="pathway" %in% sections && !is.null(params$pathway_comp_results)}
+r_cmp <- params$pathway_comp_results
+tbl_cmp <- rbind(r_cmp$go, r_cmp$kegg)
+.render_tbl(tbl_cmp, caption = tr("Enrichissement comparatif (compareCluster)"))
 ```
 
 ---
@@ -368,6 +512,15 @@ cat(tr_fmt("Comparaison du même contraste avec {n} méthodes : {m}.",
 ```{r mm_upset, eval=.show_mm && requireNamespace("ComplexHeatmap", quietly = TRUE), fig.width=9, fig.height=6}
 mm_sets <- build_contrast_gene_sets(params$multimethod_de, lfc_thresh = params$lfc_thresh, padj_thresh = params$padj_thresh)
 tryCatch(plot_upset_contrasts(mm_sets), error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e)))
+```
+```{r mm_venn, eval=.show_mm}
+mm_sets_v <- build_contrast_gene_sets(params$multimethod_de, lfc_thresh = params$lfc_thresh, padj_thresh = params$padj_thresh)
+if (length(mm_sets_v) >= 2L && length(mm_sets_v) <= 5L) {
+  tryCatch(
+    plot_venn_contrasts(mm_sets_v, palette = params$pca_palette %||% "default"),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
 ```
 ```{r mm_consensus_title, eval=.show_mm && !is.null(params$multimethod_consensus), results='asis'}
 # Step-3.5 FIX: meme correctif que la section UpSet -- titre AVANT
@@ -388,6 +541,241 @@ for (cl in num_cols) cons_top[[cl]] <- round(cons_top[[cl]], 4)
 ```
 ```{r mm_none, eval=is.null(params$multimethod_de) || length(params$multimethod_de) < 2, results='asis'}
 cat("*", tr("Aucune comparaison multi-méthodes disponible — cliquez \"Comparer\" avant l'export."), "*\n\n")
+```
+
+---
+
+```{r signatures_section, eval="signatures" %in% sections && !is.null(params$signature_scores), results='asis'}
+cat("\n\n#", tr("Scores de signatures"), "\n\n")
+```
+```{r signatures_heatmap, eval="signatures" %in% sections && !is.null(params$signature_scores)}
+tryCatch(
+  print(plot_pathway_scores_heatmap(params$signature_scores, top_n = 60, tr = tr)),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r signatures_pca, eval="signatures" %in% sections && !is.null(params$signature_scores) && ncol(params$signature_scores$scores) >= 3L}
+tryCatch(
+  render_plot(plot_pathway_scores_pca(params$signature_scores,
+                                      metadata = params$metadata,
+                                      color_by = params$pca_color_by, tr = tr)),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r signatures_table, eval="signatures" %in% sections && !is.null(params$signature_scores)}
+.render_tbl(build_signature_scores_export(params$signature_scores), caption = tr("Scores de signatures"))
+```
+
+```{r pattern_section, eval="pattern" %in% sections && !is.null(params$pattern_result), results='asis'}
+cat("\n\n#", tr("Clustering de patrons d'expression"), "\n\n")
+```
+```{r pattern_plot, eval="pattern" %in% sections && !is.null(params$pattern_result)}
+tryCatch(
+  render_plot(plot_pattern_profiles(params$pattern_result, tr = tr,
+                                    palette = params$pca_palette %||% "default")),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r pattern_table, eval="pattern" %in% sections && !is.null(params$pattern_result)}
+.render_tbl(build_pattern_table_export(params$pattern_result), caption = tr("Clustering de patrons d'expression"))
+```
+
+```{r wgcna_section, eval="wgcna" %in% sections && (!is.null(params$wgcna_power) || !is.null(params$wgcna_modules)), results='asis'}
+cat("\n\n#", tr("WGCNA — Co-expression & Modules"), "\n\n")
+```
+```{r wgcna_power_plots, eval="wgcna" %in% sections && !is.null(params$wgcna_power)}
+tryCatch({
+  pw_plots <- plot_wgcna_soft_threshold(params$wgcna_power, tr = tr)
+  print(pw_plots$fit)
+  print(pw_plots$connectivity)
+}, error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e)))
+```
+```{r wgcna_trait_and_table, eval="wgcna" %in% sections && !is.null(params$wgcna_modules)}
+wgcna_tc <- tryCatch({
+  if (!is.null(params$metadata)) {
+    prep <- bulk_wgcna_prepare_traits(params$metadata)
+    bulk_wgcna_module_trait(params$wgcna_modules, prep$traits)
+  } else NULL
+}, error = function(e) NULL)
+if (!is.null(wgcna_tc)) {
+  tryCatch(
+    print(plot_wgcna_trait_heatmap(wgcna_tc, tr = tr)),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
+```
+```{r wgcna_module_table, eval="wgcna" %in% sections && !is.null(params$wgcna_modules)}
+wgcna_tc2 <- tryCatch({
+  if (!is.null(params$metadata)) {
+    prep <- bulk_wgcna_prepare_traits(params$metadata)
+    bulk_wgcna_module_trait(params$wgcna_modules, prep$traits)
+  } else NULL
+}, error = function(e) NULL)
+.render_tbl(build_wgcna_export(params$wgcna_modules, wgcna_tc2), caption = tr("WGCNA — Co-expression & Modules"))
+```
+
+```{r network_section, eval="network" %in% sections && !is.null(params$network_result), results='asis'}
+cat("\n\n#", tr("Réseau de gènes PCSF"), "\n\n")
+```
+```{r network_plot_base, eval="network" %in% sections && !is.null(params$network_result)}
+# Base graphics direct call (never wrap in render_plot / ggplotly)
+tryCatch(
+  plot_bulk_network(params$network_result, tr = tr),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r network_table, eval="network" %in% sections && !is.null(params$network_result)}
+.render_tbl(build_bulk_network_table_export(params$network_result), caption = tr("Réseau de gènes PCSF"))
+```
+```{r network_qc, eval="network" %in% sections && !is.null(params$network_result)}
+r_net <- params$network_result
+qc_net <- params$network_result$qc
+if (is.list(qc_net)) {
+  qc_tab <- data.frame(
+    Parametre = c("algorithme", "seuil_prime", "terminaux", "relais",
+                  "noeuds", "aretes", "composantes", "score", "espece", "source"),
+    Valeur = as.character(c(
+      qc_net$algorithm %||% NA, qc_net$threshold %||% NA,
+      qc_net$n_terminals %||% NA, qc_net$n_relay %||% NA,
+      qc_net$n_nodes %||% NA, qc_net$n_edges %||% NA,
+      qc_net$n_trees %||% NA, round(qc_net$score %||% NA_real_, 3),
+      r_net$species %||% NA, r_net$source_db %||% NA
+    )),
+    stringsAsFactors = FALSE
+  )
+  .render_tbl(qc_tab, caption = tr("Paramètres & QC du réseau PCSF"))
+}
+```
+
+```{r survival_section, eval="survival" %in% sections && (!is.null(params$survival_km) || !is.null(params$survival_cox)), results='asis'}
+cat("\n\n#", tr("Analyse de survie (Kaplan-Meier & Cox)"), "\n\n")
+```
+```{r survival_km_plot, eval="survival" %in% sections && !is.null(params$survival_km)}
+# ggsurvplot direct print (never wrap in render_plot / ggplotly)
+tryCatch(
+  print(plot_survival_km(params$survival_km, tr = tr)),
+  error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+)
+```
+```{r survival_forest_plot, eval="survival" %in% sections && !is.null(params$survival_cox) && is.data.frame(params$survival_cox) && nrow(params$survival_cox) > 0L}
+df_cox <- params$survival_cox
+df_cox <- df_cox[is.finite(df_cox$hr) & is.finite(df_cox$hr_lower) & is.finite(df_cox$hr_upper) &
+                   df_cox$hr > 0 & df_cox$hr_lower > 0 & df_cox$hr_upper > 0, , drop = FALSE]
+if (nrow(df_cox) > 0L) {
+  top_cox <- utils::head(df_cox, 25L)
+  p_use <- ifelse(is.na(top_cox$p_adj_BH), top_cox$p, top_cox$p_adj_BH)
+  top_cox$direction <- ifelse(!is.finite(p_use) | p_use >= 0.05, "NS",
+                              ifelse(top_cox$hr > 1, "Risk (HR > 1)", "Protective (HR < 1)"))
+  top_cox$feature <- factor(top_cox$feature, levels = rev(top_cox$feature))
+  pal_vals <- c("Risk (HR > 1)" = "#B2182B", "Protective (HR < 1)" = "#2166AC", "NS" = "#999999")
+  p_forest <- ggplot2::ggplot(top_cox, ggplot2::aes(x = hr, y = feature, color = direction)) +
+    ggplot2::geom_vline(xintercept = 1, linetype = "dashed", color = "#475569") +
+    ggplot2::geom_errorbarh(ggplot2::aes(xmin = hr_lower, xmax = hr_upper), height = 0.25, linewidth = 0.7) +
+    ggplot2::geom_point(size = 2.6) +
+    ggplot2::scale_x_log10() +
+    ggplot2::scale_color_manual(values = pal_vals, drop = FALSE) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::labs(title = tr("Forest Plot — Modèles Cox (Top 25)"),
+                  x = "Hazard Ratio (log10, 95% CI)", y = NULL, color = "BH < 0.05")
+  render_plot(p_forest)
+}
+```
+```{r survival_cox_table, eval="survival" %in% sections && !is.null(params$survival_cox) && is.data.frame(params$survival_cox) && nrow(params$survival_cox) > 0L}
+.render_tbl(build_survival_export(params$survival_cox), caption = tr("Analyse de survie (Kaplan-Meier & Cox)"))
+```
+
+```{r dose_section, eval="dose" %in% sections && !is.null(params$dose_result), results='asis'}
+cat("\n\n#", tr("Courbes Dose-Réponse (IC50 / EC50)"), "\n\n")
+```
+```{r dose_plot, eval="dose" %in% sections && !is.null(params$dose_result)}
+conv_genes <- names(Filter(Negate(is.null), params$dose_result$curves %||% list()))
+if (length(conv_genes) > 0L) {
+  tryCatch(
+    render_plot(plot_dose_response_curve(params$dose_result, conv_genes[1L], tr = tr)),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
+```
+```{r dose_table, eval="dose" %in% sections && !is.null(params$dose_result)}
+.render_tbl(build_dose_table_export(params$dose_result), caption = tr("Courbes Dose-Réponse (IC50 / EC50)"))
+```
+
+```{r multi_section, eval="multi" %in% sections && ((!is.null(params$bulk_datasets) && length(params$bulk_datasets) > 0L) || !is.null(params$bulk_multi_comparison)), results='asis'}
+cat("\n\n#", tr("Comparaison multi-jeux Bulk"), "\n\n")
+```
+```{r multi_ds_summary, eval="multi" %in% sections && !is.null(params$bulk_datasets) && length(params$bulk_datasets) > 0L}
+.render_tbl(bulk_multi_summary(params$bulk_datasets), caption = tr("Résumé des jeux de données"))
+```
+```{r multi_per_dataset_table, eval="multi" %in% sections && !is.null(params$bulk_multi_comparison) && is.data.frame(params$bulk_multi_comparison$per_dataset) && nrow(params$bulk_multi_comparison$per_dataset) > 0L}
+.render_tbl(params$bulk_multi_comparison$per_dataset, caption = "Per-Dataset Summary")
+```
+```{r multi_concordance_table, eval="multi" %in% sections && !is.null(params$bulk_multi_comparison) && is.data.frame(params$bulk_multi_comparison$concordance) && nrow(params$bulk_multi_comparison$concordance) > 0L}
+.render_tbl(params$bulk_multi_comparison$concordance, caption = "Concordance")
+```
+```{r multi_intersection_table, eval="multi" %in% sections && !is.null(params$bulk_multi_comparison) && is.data.frame(params$bulk_multi_comparison$intersection_dt) && nrow(params$bulk_multi_comparison$intersection_dt) > 0L}
+.render_tbl(params$bulk_multi_comparison$intersection_dt, caption = "Intersection")
+```
+```{r multi_comp_upset, eval="multi" %in% sections && !is.null(params$bulk_multi_comparison) && requireNamespace("ComplexHeatmap", quietly = TRUE)}
+sets_mc <- Filter(function(s) length(s) > 0L, params$bulk_multi_comparison$deg_sets %||% list())
+if (length(sets_mc) >= 2L) {
+  tryCatch(plot_upset_contrasts(sets_mc),
+           error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e)))
+}
+```
+
+```{r generic_omics_section, eval="generic_omics" %in% sections && !is.null(params$filtered_counts) && anyNA(params$filtered_counts), results='asis'}
+cat("\n\n#", tr("Diagnostic Omics Générique (Missingness & Imputation)"), "\n\n")
+```
+```{r generic_omics_qc, eval="generic_omics" %in% sections && !is.null(params$filtered_counts) && anyNA(params$filtered_counts)}
+mat_raw_go <- params$filtered_counts
+grp_opt <- NULL
+if (!is.null(params$metadata) && is.data.frame(params$metadata)) {
+  cond_col <- params$active_condition_col
+  if (is.null(cond_col) || !cond_col %in% colnames(params$metadata)) {
+    non_num <- names(params$metadata)[vapply(params$metadata, function(col) {
+      !is.numeric(col) && length(unique(stats::na.omit(as.character(col)))) >= 2L &&
+        length(unique(stats::na.omit(as.character(col)))) <= 6L
+    }, logical(1))]
+    if (length(non_num) > 0L) cond_col <- non_num[1L]
+  }
+  if (!is.null(cond_col) && cond_col %in% colnames(params$metadata) &&
+      nrow(params$metadata) == ncol(mat_raw_go)) {
+    grp_opt <- as.character(params$metadata[[cond_col]])
+  }
+}
+if (!is.null(grp_opt) && exists("ts_plot_mnar_missingness", mode = "function")) {
+  lvls <- unique(stats::na.omit(grp_opt))
+  ac_go <- params$contrast_name %||% ""
+  if (grepl("_vs_", ac_go, fixed = TRUE)) {
+    parts_go <- strsplit(ac_go, "_vs_", fixed = TRUE)[[1L]]
+    if (length(parts_go) == 2L && all(parts_go %in% lvls)) lvls <- parts_go
+  }
+  lvls <- utils::head(lvls, 2L)
+  if (length(lvls) == 2L) {
+    keep_go <- grp_opt %in% lvls
+    tryCatch(
+      print(ts_plot_mnar_missingness(mat_raw_go[, keep_go, drop = FALSE], grp_opt[keep_go])),
+      error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+    )
+  }
+}
+if (exists("ts_plot_missingness_heatmap", mode = "function")) {
+  tryCatch(
+    ts_plot_missingness_heatmap(mat_raw_go, groups = grp_opt),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
+if (exists("ts_plot_imputation_diagnostic", mode = "function")) {
+  mat_imp_go <- if (!is.null(params$vst_mat) &&
+                    identical(dim(params$vst_mat), dim(mat_raw_go)) &&
+                    all(is.finite(params$vst_mat))) {
+    params$vst_mat
+  } else NULL
+  tryCatch(
+    print(ts_plot_imputation_diagnostic(mat_raw = mat_raw_go, mat_imputed = mat_imp_go, groups = grp_opt)),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
 ```
 
 ---

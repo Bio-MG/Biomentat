@@ -62,6 +62,15 @@ render_plot <- function(p, allow_interactive = TRUE) {
   p
 }
 
+.render_sp_tbl <- function(df, max_html = 100L, max_pdf = 25L, caption = NULL) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(invisible(NULL))
+  if (knitr::is_html_output() && requireNamespace("DT", quietly = TRUE)) {
+    return(DT::datatable(utils::head(df, max_html), rownames = FALSE,
+                         options = list(pageLength = 10L, scrollX = TRUE, dom = "tp")))
+  }
+  knitr::kable(utils::head(df, max_pdf), caption = caption)
+}
+
 # Spatial-map specific helper: builds plotly DIRECTLY (not via ggplotly())
 # when interactive, because scattermore::geom_scattermore() -- used by
 # render_spatial_static_map(), R/utils_spatial_export.R, already sourced
@@ -171,10 +180,40 @@ p <- ggplot2::ggplot(emb, ggplot2::aes(x = dim1, y = dim2, color = cluster)) +
   ggplot2::labs(title = tr("Colore par cluster integre"), x = "UMAP_1", y = "UMAP_2")
 render_plot(p)
 ```
-```{r multi_sizes_table, eval="multi" %in% sections && !is.null(params$multi_integration) && knitr::is_html_output()}
+```{r multi_sizes_table, eval="multi" %in% sections && !is.null(params$multi_integration)}
 tab <- as.data.frame(table(Echantillon = params$multi_integration$embeddings$dataset))
 colnames(tab) <- tr(c("Echantillon", "Elements (sketch)"))
-DT::datatable(tab, options = list(pageLength = 10, dom = "t"), rownames = FALSE)
+.render_sp_tbl(tab)
+```
+```{r multi_diffcomp_plots, eval="multi" %in% sections && !is.null(params$multi_integration)}
+diff_comp <- tryCatch(compute_composition_differential(params$multi_integration$embeddings),
+                      error = function(e) NULL)
+if (!is.null(diff_comp)) {
+  p_res <- ggplot2::ggplot(diff_comp$residuals, ggplot2::aes(x = cluster, y = dataset, fill = std_resid)) +
+    ggplot2::geom_tile() +
+    ggplot2::geom_text(ggplot2::aes(label = sprintf("%.1f", std_resid)), size = 3.0) +
+    ggplot2::scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0) +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)) +
+    ggplot2::labs(title = tr("Composition différentielle multi-échantillons"),
+                  x = tr("Cluster"), y = tr("Échantillon"), fill = "std_resid")
+  print(p_res)
+  p_prop <- ggplot2::ggplot(diff_comp$proportions, ggplot2::aes(x = dataset, y = proportion, fill = cluster)) +
+    ggplot2::geom_col() +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 30, hjust = 1)) +
+    ggplot2::labs(x = NULL, y = tr("Proportion"), fill = tr("Cluster"))
+  print(p_prop)
+}
+```
+```{r multi_diffcomp_table, eval="multi" %in% sections && !is.null(params$multi_integration)}
+diff_comp_t <- tryCatch(compute_composition_differential(params$multi_integration$embeddings),
+                        error = function(e) NULL)
+if (!is.null(diff_comp_t) && !is.null(diff_comp_t$contingency)) {
+  tab_dc <- as.data.frame.matrix(diff_comp_t$contingency)
+  tab_dc <- cbind(Echantillon = rownames(tab_dc), tab_dc)
+  .render_sp_tbl(tab_dc, caption = tr("Composition différentielle multi-échantillons"))
+}
 ```
 ```{r multi_sep, eval="multi" %in% sections, results='asis'}
 cat("\n\n---\n\n")

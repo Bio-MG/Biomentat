@@ -17148,6 +17148,142 @@
     {
       "fr": "Préparation matrice continue (NA préservés)...",
       "en": "Preparing continuous matrix (NAs preserved)..."
+    },
+    {
+      "fr": "Signatures",
+      "en": "Signatures"
+    },
+    {
+      "fr": "Clustering de patrons",
+      "en": "Pattern clustering"
+    },
+    {
+      "fr": "Survie (KM / Cox)",
+      "en": "Survival (KM / Cox)"
+    },
+    {
+      "fr": "Dose-Réponse",
+      "en": "Dose-Response"
+    },
+    {
+      "fr": "Multi-jeux Bulk",
+      "en": "Multi-dataset Bulk"
+    },
+    {
+      "fr": "Omics générique (QC)",
+      "en": "Generic Omics (QC)"
+    },
+    {
+      "fr": "Multi-jeux SC",
+      "en": "Multi-dataset SC"
+    },
+    {
+      "fr": "Ligand-Récepteur (spatial)",
+      "en": "Ligand-Receptor (spatial)"
+    },
+    {
+      "fr": "Hotspots (Gi*)",
+      "en": "Hotspots (Gi*)"
+    },
+    {
+      "fr": "Métadonnées (extrait)",
+      "en": "Metadata (excerpt)"
+    },
+    {
+      "fr": "Top gènes spatialement variables",
+      "en": "Top spatially variable genes"
+    },
+    {
+      "fr": "Table de composition des niches",
+      "en": "Niche composition table"
+    },
+    {
+      "fr": "Paires Ligand-Récepteur spatiales",
+      "en": "Spatial Ligand-Receptor pairs"
+    },
+    {
+      "fr": "Distribution z-score L-R",
+      "en": "L-R z-score distribution"
+    },
+    {
+      "fr": "Composition différentielle multi-échantillons",
+      "en": "Multi-sample differential composition"
+    },
+    {
+      "fr": "Distribution par réplicat — gène top DE",
+      "en": "Per-replicate distribution — top DE gene"
+    },
+    {
+      "fr": "Diagramme de Venn — Contrastes",
+      "en": "Venn diagram — Contrasts"
+    },
+    {
+      "fr": "Intersection des gènes différentiels",
+      "en": "Differential gene intersection"
+    },
+    {
+      "fr": "Diagramme de Venn — Multi-méthodes",
+      "en": "Venn diagram — Multi-method"
+    },
+    {
+      "fr": "Scores de voies (GSVA / ssGSEA)",
+      "en": "Pathway scores (GSVA / ssGSEA)"
+    },
+    {
+      "fr": "ORA directionnelle (goana / kegga)",
+      "en": "Directional ORA (goana / kegga)"
+    },
+    {
+      "fr": "Enrichissement comparatif (compareCluster)",
+      "en": "Comparative enrichment (compareCluster)"
+    },
+    {
+      "fr": "Scores de signatures",
+      "en": "Signature scores"
+    },
+    {
+      "fr": "Clustering de patrons d'expression",
+      "en": "Expression pattern clustering"
+    },
+    {
+      "fr": "WGCNA — Co-expression & Modules",
+      "en": "WGCNA — Co-expression & Modules"
+    },
+    {
+      "fr": "Réseau de gènes PCSF",
+      "en": "PCSF gene network"
+    },
+    {
+      "fr": "Paramètres & QC du réseau PCSF",
+      "en": "PCSF network parameters & QC"
+    },
+    {
+      "fr": "Analyse de survie (Kaplan-Meier & Cox)",
+      "en": "Survival analysis (Kaplan-Meier & Cox)"
+    },
+    {
+      "fr": "Courbes Dose-Réponse (IC50 / EC50)",
+      "en": "Dose-Response curves (IC50 / EC50)"
+    },
+    {
+      "fr": "Comparaison multi-jeux Bulk",
+      "en": "Bulk multi-dataset comparison"
+    },
+    {
+      "fr": "Résumé des jeux de données",
+      "en": "Dataset summary"
+    },
+    {
+      "fr": "Diagnostic Omics Générique (Missingness & Imputation)",
+      "en": "Generic Omics Diagnostics (Missingness & Imputation)"
+    },
+    {
+      "fr": "Valeurs manquantes / MNAR",
+      "en": "Missing values / MNAR"
+    },
+    {
+      "fr": "Diagnostic pré/post-imputation",
+      "en": "Pre/post-imputation diagnostic"
     }
   ]
 }

@@ -361,6 +361,7 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
         pb$metadata  <- pb_meta
         pb$dropped   <- res$dropped
         pb$de_result <- NULL   # invalidate any previous DE result
+        shared_rv$pseudobulk_agg_meta <- pb_meta
 
         updateSelectInput(session, "group_target", choices = levels(pb_meta$condition))
         updateSelectInput(session, "group_ref", choices = levels(pb_meta$condition),
@@ -676,6 +677,7 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
       )
       if (!is.null(res)) {
         prop_res_rv(res)
+        shared_rv$prop_de_result <- res
         n_sig <- sum(res$table$significant, na.rm = TRUE)
         prop_status_rv(sprintf(
           "OK — %d cluster(s) testé(s) sur %d échantillon(s), %d significatif(s) (FDR < %.2g).",

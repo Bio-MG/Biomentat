@@ -368,6 +368,10 @@ mod_spatial_server <- function(id, global_data) {
       hotspot_params     = NULL,
       ripley_result      = NULL,
       ripley_params      = NULL,
+      hoodscan_result    = NULL,
+      voyager_result     = NULL,
+      lr_result          = NULL,
+      lr_params          = NULL,
       # Palette PARTAGEE (vague 6) — reglages UTILISATEUR, pas des resultats
       # de calcul : volontairement HORS .cacheable_fields (persiste entre
       # changements d'echantillon actif, contrairement a qc_metrics/etc.).
@@ -389,7 +393,9 @@ mod_spatial_server <- function(id, global_data) {
                            # v13 (vague 5 — Phase 6 stats)
                            "enrichment_result", "enrichment_params",
                            "hotspot_result", "hotspot_params",
-                           "ripley_result", "ripley_params")
+                           "ripley_result", "ripley_params",
+                           "hoodscan_result", "voyager_result",
+                           "lr_result", "lr_params")
 
     .snapshot_shared_rv <- function() {
       stats::setNames(lapply(.cacheable_fields, function(f) shared_rv[[f]]), .cacheable_fields)

@@ -45,13 +45,14 @@ mod_spatial_report_controls_ui <- function(id) {
       checkboxGroupInput(ns("sections"), i18n$t("Sections a inclure"),
         choices = stats::setNames(
           c("overview", "qc", "cluster", "deconv", "moran",
-            "niche", "umap", "custom_viz", "multi"),
+            "niche", "lr", "hotspot", "umap", "custom_viz", "multi"),
           c(.tr_plain("Aperçu"), .tr_plain("QC"), .tr_plain("Clustering"),
             .tr_plain("Deconvolution"), .tr_plain("Moran's I / SVG"),
-            .tr_plain("Niches"), .tr_plain("UMAP (sketch)"),
+            .tr_plain("Niches"), .tr_plain("Ligand-Récepteur (spatial)"),
+            .tr_plain("Hotspots (Gi*)"), .tr_plain("UMAP (sketch)"),
             .tr_plain("Vues sauvegardees (onglet 4)"),
             .tr_plain("Multi-échantillons (intégration conjointe)"))),
-        selected = c("overview", "qc", "cluster", "deconv", "moran", "niche", "umap", "custom_viz", "multi")),
+        selected = c("overview", "qc", "cluster", "deconv", "moran", "niche", "lr", "hotspot", "umap", "custom_viz", "multi")),
 
       checkboxInput(ns("interactive_plots"), i18n$t("Graphiques interactifs (HTML uniquement, plus lourd)"), value = TRUE),
 
@@ -101,10 +102,11 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
                                label = .tr("Sections a inclure"),
                                choices = stats::setNames(
                                  c("overview", "qc", "cluster", "deconv", "moran",
-                                   "niche", "umap", "custom_viz", "multi"),
+                                   "niche", "lr", "hotspot", "umap", "custom_viz", "multi"),
                                  c(.tr("Aperçu"), .tr("QC"), .tr("Clustering"),
                                    .tr("Deconvolution"), .tr("Moran's I / SVG"),
-                                   .tr("Niches"), .tr("UMAP (sketch)"),
+                                   .tr("Niches"), .tr("Ligand-Récepteur (spatial)"),
+                                   .tr("Hotspots (Gi*)"), .tr("UMAP (sketch)"),
                                    .tr("Vues sauvegardees (onglet 4)"),
                                    .tr("Multi-échantillons (intégration conjointe)"))))
       updateCheckboxInput(session, "interactive_plots",
@@ -141,7 +143,12 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
         moran_results = shared_rv$moran_results, moran_params = shared_rv$moran_params,
         niche_labels = shared_rv$niche_labels, niche_composition = shared_rv$niche_composition,
         niche_params = shared_rv$niche_params, umap_df = shared_rv$umap_df,
-        saved_viz_list = shared_rv$saved_viz_list
+        saved_viz_list = shared_rv$saved_viz_list,
+        enrichment_result = shared_rv$enrichment_result, enrichment_params = shared_rv$enrichment_params,
+        ripley_result = shared_rv$ripley_result, ripley_params = shared_rv$ripley_params,
+        hoodscan_result = shared_rv$hoodscan_result, voyager_result = shared_rv$voyager_result,
+        lr_result = shared_rv$lr_result, lr_params = shared_rv$lr_params,
+        hotspot_result = shared_rv$hotspot_result, hotspot_params = shared_rv$hotspot_params
       )
     }
 
@@ -315,7 +322,16 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
                       "UMAP (sketch, non-spatial)",
                       "Vues ajoutees depuis l'onglet \"4. Visualisation\" (bouton \"Ajouter cette vue au rapport\") -- reconstruites a partir des DERNIERS resultats disponibles au moment du rendu de ce rapport.",
                       "colore par : {x}",
-                      "*(données indisponibles pour reconstruire cette vue -- relancez le calcul correspondant puis re-sauvegardez la vue depuis l'onglet 4)*")
+                      "*(données indisponibles pour reconstruire cette vue -- relancez le calcul correspondant puis re-sauvegardez la vue depuis l'onglet 4)*",
+                      "Hotspots (Gi*)", "Ligand-Récepteur (spatial)",
+                      "Métadonnées (extrait)", "Top gènes spatialement variables",
+                      "Table de composition des niches", "Effectifs par niche",
+                      "Enrichissement de voisinage", "Ripley's K",
+                      "Co-localisation probabiliste (hoodscanR)", "Entropie & perplexité de voisinage",
+                      "Autocorrélation spatiale (Voyager)", "Paires Ligand-Récepteur spatiales",
+                      "Score spatial L-R", "Distribution z-score L-R",
+                      "Hotspots locaux (Getis-Ord Gi*)", "Distribution du Gi*",
+                      "Composition différentielle multi-échantillons")
         i18n_strings <- stats::setNames(
           vapply(rmd_keys, .tr, character(1)), rmd_keys
         )

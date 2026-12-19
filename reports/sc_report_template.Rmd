@@ -32,6 +32,11 @@ params:
   da_milo_result: NULL
   da_sccoda_result: NULL
   population_rarity_result: NULL
+  traj_de_result: NULL
+  pseudobulk_result: NULL
+  pseudobulk_agg_meta: NULL
+  prop_de_result: NULL
+  sc_datasets: NULL
   fig_width: 9
   fig_height: 6
   saved_viz_list: NULL
@@ -81,6 +86,15 @@ render_plot <- function(p, allow_interactive=TRUE) {
     return(htmltools::tagList(plotly::ggplotly(p)))
   }
   p
+}
+
+.render_sc_tbl <- function(df, max_html = 100L, max_pdf = 25L, caption = NULL) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(invisible(NULL))
+  if (knitr::is_html_output() && requireNamespace("DT", quietly = TRUE)) {
+    return(DT::datatable(utils::head(df, max_html), rownames = FALSE,
+                         options = list(pageLength = 10L, scrollX = TRUE, dom = "tp")))
+  }
+  knitr::kable(utils::head(df, max_pdf), caption = caption)
 }
 
 .has_corr    <- !is.null(params$correlated_genes) && !is.null(params$corr_target_gene) &&
@@ -177,15 +191,30 @@ qc_ft <- intersect(c("nFeature_RNA","nCount_RNA","percent.mt"), colnames(obj@met
 if (length(qc_ft) > 0) VlnPlot(obj, features=qc_ft, ncol=length(qc_ft), pt.size=0)
 ```
 
-```{r qc_table_title, eval="qc" %in% sections && !is.null(obj) && !is.null(params$qc_snapshot), results='asis'}
+```{r qc_table_title, eval="qc" %in% sections && !is.null(obj), results='asis'}
 cat(paste0("\n\n## ", tr("Récapitulatif par échantillon"), "\n\n"))
 ```
-```{r qc_table_html, eval="qc" %in% sections && !is.null(obj) && !is.null(params$qc_snapshot) && knitr::is_html_output()}
-DT::datatable(build_qc_summary_table(params$qc_snapshot, obj), rownames = FALSE,
-             options = list(pageLength = 10, dom = "t"))
+```{r qc_table_render, eval="qc" %in% sections && !is.null(obj)}
+qc_tbl <- tryCatch({
+  if (is.data.frame(params$qc_snapshot)) {
+    params$qc_snapshot
+  } else if (is.list(params$qc_snapshot) && is.data.frame(params$qc_snapshot$per_sample)) {
+    rbind(params$qc_snapshot$global, params$qc_snapshot$per_sample)
+  } else {
+    qm <- sc_qc_compute_sample_metrics(obj)
+    rbind(qm$global, qm$per_sample)
+  }
+}, error = function(e) NULL)
+.render_sc_tbl(qc_tbl, caption = tr("Récapitulatif par échantillon"))
 ```
-```{r qc_table_pdf, eval="qc" %in% sections && !is.null(obj) && !is.null(params$qc_snapshot) && !knitr::is_html_output()}
-knitr::kable(build_qc_summary_table(params$qc_snapshot, obj))
+```{r qc_multisample_bars, eval="qc" %in% sections && !is.null(obj) && length(unique(obj$orig.ident)) >= 2L}
+tab_s <- table(obj$orig.ident)
+op_qc <- graphics::par(mar = c(8, 4, 2, 1)); on.exit(graphics::par(op_qc), add = TRUE)
+graphics::barplot(tab_s, las = 2, col = "#2C3E50", main = tr("Cellules par échantillon"), ylab = "n")
+if ("condition" %in% colnames(obj@meta.data)) {
+  tab_c <- table(factor(obj@meta.data$condition))
+  graphics::barplot(tab_c, las = 2, col = "#18BC9C", main = tr("Cellules par condition"), ylab = "n")
+}
 ```
 
 ---
@@ -204,6 +233,19 @@ if (!is.null(red)) {
   render_plot(p_dim)
 } else { cat("Aucune réduction calculée — lancez le Pipeline.") }
 ```
+```{r dim_multisample, eval="dim" %in% sections && !is.null(obj) && length(unique(obj$orig.ident)) >= 2L}
+red_ms <- .pick_red(params$reduction)
+if (!is.null(red_ms)) {
+  p_s <- Seurat::DimPlot(obj, reduction = red_ms, group.by = "orig.ident", pt.size = 0.4) +
+    ggplot2::ggtitle(paste(toupper(red_ms), "— orig.ident"))
+  print(p_s)
+  if ("condition" %in% colnames(obj@meta.data)) {
+    p_c <- Seurat::DimPlot(obj, reduction = red_ms, group.by = "condition", pt.size = 0.4) +
+      ggplot2::ggtitle(paste(toupper(red_ms), "— condition"))
+    print(p_c)
+  }
+}
+```
 
 ---
 
@@ -221,6 +263,33 @@ if (!is.null(red_a)) {
   if (!is.null(pal_scale)) p_annot <- suppressWarnings(p_annot + pal_scale)
   render_plot(p_annot)
 } else { cat("UMAP non calculé.") }
+```
+```{r annot_table, eval="annotation" %in% sections && .has_singler}
+col_use <- tail(grep("^SingleR_", colnames(obj@meta.data), value = TRUE), 1L)
+if ("seurat_clusters" %in% colnames(obj@meta.data)) {
+  tbl_a <- as.data.frame(table(Cluster = obj@meta.data$seurat_clusters, CellType = obj@meta.data[[col_use]]))
+  tbl_a <- tbl_a[tbl_a$Freq > 0, , drop = FALSE]
+  tbl_a <- tbl_a[order(tbl_a$Cluster, -tbl_a$Freq), , drop = FALSE]
+} else {
+  tbl_a <- as.data.frame(table(CellType = obj@meta.data[[col_use]]))
+}
+.render_sc_tbl(tbl_a, caption = paste("SingleR:", col_use))
+```
+```{r mapquery_plots, eval="annotation" %in% sections && !is.null(obj)}
+mq_cols <- setdiff(grep("^predicted\\.", colnames(obj@meta.data), value = TRUE),
+                   grep("\\.score$", colnames(obj@meta.data), value = TRUE))
+mq_red <- intersect(c("ref.umap", "umap"), names(obj@reductions))[1L]
+if (length(mq_cols) > 0L && !is.na(mq_red)) {
+  col_mq <- tail(mq_cols, 1L)
+  print(Seurat::DimPlot(obj, reduction = mq_red, group.by = col_mq, label = TRUE, repel = TRUE, pt.size = 0.4) +
+          ggplot2::ggtitle(paste("MapQuery:", col_mq)))
+}
+score_cols <- grep("^predicted\\..*\\.score$", colnames(obj@meta.data), value = TRUE)
+score_cols <- score_cols[vapply(score_cols, function(cn) is.numeric(obj@meta.data[[cn]]), logical(1))]
+if (length(score_cols) > 0L) {
+  print(Seurat::VlnPlot(obj, features = tail(score_cols, 1L), pt.size = 0) +
+          ggplot2::ggtitle(paste("MapQuery —", tail(score_cols, 1L))))
+}
 ```
 
 ---
@@ -248,6 +317,22 @@ knitr::kable(
 knitr::kable(
   build_population_rarity_table_export(params$population_rarity_result),
   caption = "Populations et rareté déclarée")
+```
+```{r rarity_pop_plot, eval="rarity" %in% sections && .has_rarity}
+tab_rar <- params$population_rarity_result$population_table
+if (is.data.frame(tab_rar) && nrow(tab_rar) > 0L) {
+  tab_rar$rarete <- ifelse(is.na(tab_rar$is_rare), "non qualifiee",
+                           ifelse(tab_rar$is_rare, "rare", "non rare"))
+  p_rar <- ggplot2::ggplot(tab_rar, ggplot2::aes(x = stats::reorder(population, -n_cells),
+                                                 y = n_cells, fill = rarete)) +
+    ggplot2::geom_col() +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)) +
+    ggplot2::labs(title = "Composition par population (descriptif)",
+                  x = params$population_rarity_result$identity_column %||% "Population",
+                  y = "Cellules", fill = "Rarete")
+  render_plot(p_rar)
+}
 ```
 
 ---
@@ -304,6 +389,21 @@ cat(paste0("# ", tr("Pathway Enrichment"), " — ", params$pathway_db %||% "", "
 plot_pathway_barplot(params$pathway_results, db_label=params$pathway_db %||% "", top_n=15,
                      palette = params$sc_palette %||% "default",
                      manual_gradient = params$sc_manual_gradient)
+```
+```{r pathway_dotplot, eval="pathway" %in% sections && .has_pathway}
+tryCatch(
+  render_plot(plot_pathway_dotplot(params$pathway_results, db_label = params$pathway_db %||% "",
+                                   top_n = 20, palette = params$sc_palette %||% "default",
+                                   manual_gradient = params$sc_manual_gradient)),
+  error = function(e) cat("Dotplot non disponible :", conditionMessage(e))
+)
+```
+```{r pathway_network, eval="pathway" %in% sections && .has_pathway && !is.null(attr(params$pathway_results, "enrich_obj")) && nrow(params$pathway_results) >= 2L}
+tryCatch({
+  p_pw_net <- plot_pathway_network(params$pathway_results, db_label = params$pathway_db %||% "",
+                                   top_n = 30, mode = "emap")
+  render_plot(p_pw_net)
+}, error = function(e) cat("Réseau non disponible :", conditionMessage(e)))
 ```
 ```{r pathway_table_html, eval="pathway" %in% sections && .has_pathway && knitr::is_html_output()}
 build_pathway_dt(params$pathway_results)
@@ -414,6 +514,15 @@ tryCatch(
   error = function(e) cat("Plot non disponible :", conditionMessage(e))
 )
 ```
+```{r traj_de_plot, eval="trajectory" %in% sections && !is.null(params$traj_de_result)}
+tryCatch(
+  render_plot(sc_plot_traj_de_volcano(params$traj_de_result)),
+  error = function(e) cat("TrajDETest plot non disponible :", conditionMessage(e))
+)
+```
+```{r traj_de_table, eval="trajectory" %in% sections && !is.null(params$traj_de_result) && is.data.frame(params$traj_de_result$table)}
+.render_sc_tbl(params$traj_de_result$table, caption = "TrajDETest")
+```
 
 ---
 
@@ -480,6 +589,76 @@ knitr::kable(cc$sample_manifest)
 cat(paste0("\n\n## ", tr("Résumé descriptif des conditions"), "\n\n"))
 knitr::kable(cc$condition_summary)
 ```
+```{r communication_views_plots, eval="communication" %in% sections && !is.null(params$communication_result)}
+cr <- params$communication_result
+tryCatch(print(plot_communication_dotplot(cr, seurat_obj = obj)), error = function(e) NULL)
+tryCatch(print(plot_communication_pathway_heatmap(cr, seurat_obj = obj)), error = function(e) NULL)
+tryCatch(print(plot_communication_circle(cr, seurat_obj = obj)), error = function(e) NULL)
+tryCatch(print(plot_communication_alluvial(cr, seurat_obj = obj)), error = function(e) NULL)
+if (!is.null(cr$cellchat_roles) && is.data.frame(cr$cellchat_roles) && nrow(cr$cellchat_roles) > 0L) {
+  tryCatch(print(plot_communication_roles_dot(cr$cellchat_roles)), error = function(e) NULL)
+  tryCatch(print(plot_communication_centrality_quadrant(cr$cellchat_roles)), error = function(e) NULL)
+}
+if (!is.null(obj) && is.data.frame(cr$canonical_table) && nrow(cr$canonical_table) > 0L &&
+    !is.null(cr$identity_column) && nzchar(cr$identity_column)) {
+  row1 <- cr$canonical_table[1L, , drop = FALSE]
+  s1 <- if ("sender_mapped" %in% colnames(row1) && !is.na(row1$sender_mapped) && nzchar(row1$sender_mapped)) row1$sender_mapped else row1$sender
+  r1 <- if ("receiver_mapped" %in% colnames(row1) && !is.na(row1$receiver_mapped) && nzchar(row1$receiver_mapped)) row1$receiver_mapped else row1$receiver
+  tryCatch({
+    lr_ex <- build_communication_lr_expression(
+      seurat_obj = obj, sender = s1, receiver = r1,
+      ligand = row1$ligand, receptor = row1$receptor,
+      identity_column = cr$identity_column
+    )
+    print(plot_communication_lr_expression(lr_ex))
+  }, error = function(e) NULL)
+}
+```
+```{r communication_centrality_tbl, eval="communication" %in% sections && !is.null(params$communication_result)}
+cr <- params$communication_result
+cent_df <- tryCatch({
+  if (!is.null(cr$cellchat_roles) && is.data.frame(cr$cellchat_roles) && nrow(cr$cellchat_roles) > 0L) {
+    cr$cellchat_roles
+  } else {
+    build_communication_centrality(cr)
+  }
+}, error = function(e) NULL)
+.render_sc_tbl(cent_df, caption = "Centralité communication")
+```
+```{r communication_schema_tbl, eval="communication" %in% sections && !is.null(params$communication_result)}
+sch_df <- tryCatch(build_communication_import_summary(params$communication_result), error = function(e) NULL)
+.render_sc_tbl(sch_df, caption = "Résumé import communication")
+```
+```{r communication_mapping_tbl, eval="communication" %in% sections && !is.null(params$communication_result)}
+map_df <- tryCatch(build_communication_identity_mapping_export(params$communication_result), error = function(e) NULL)
+.render_sc_tbl(map_df, caption = "Mapping identités communication")
+```
+```{r communication_collection_diff_plot, eval="communication" %in% sections && !is.null(params$communication_collection) && is.list(params$communication_collection$results) && length(params$communication_collection$results) >= 2L}
+cc_res <- params$communication_collection$results
+nms_cc <- names(cc_res) %||% sprintf("Cond_%d", seq_along(cc_res))
+cdiff_df <- tryCatch(
+  build_communication_condition_diff(cc_res[[1L]], cc_res[[2L]], label_a = nms_cc[1L], label_b = nms_cc[2L]),
+  error = function(e) NULL
+)
+if (!is.null(cdiff_df) && nrow(cdiff_df) > 0L) {
+  tryCatch(print(plot_communication_condition_diff(cdiff_df, top_n = 25L)), error = function(e) NULL)
+}
+```
+```{r communication_collection_consensus_tbl, eval="communication" %in% sections && !is.null(params$communication_collection) && is.list(params$communication_collection$results) && length(params$communication_collection$results) >= 2L}
+cons_cc <- tryCatch(build_communication_consensus(params$communication_collection$results), error = function(e) NULL)
+if (!is.null(cons_cc) && is.data.frame(cons_cc$table)) {
+  .render_sc_tbl(cons_cc$table, caption = "Consensus communication")
+}
+```
+```{r communication_collection_diff_tbl, eval="communication" %in% sections && !is.null(params$communication_collection) && is.list(params$communication_collection$results) && length(params$communication_collection$results) >= 2L}
+cc_res2 <- params$communication_collection$results
+nms_cc2 <- names(cc_res2) %||% sprintf("Cond_%d", seq_along(cc_res2))
+cdiff_df2 <- tryCatch(
+  build_communication_condition_diff(cc_res2[[1L]], cc_res2[[2L]], label_a = nms_cc2[1L], label_b = nms_cc2[2L]),
+  error = function(e) NULL
+)
+.render_sc_tbl(cdiff_df2, caption = "Différences inter-conditions")
+```
 
 ---
 
@@ -498,6 +677,14 @@ cat(sprintf("- **Éligibilité Milo :** %s | **scCODA :** %s\n",
             isTRUE(dd$milo_eligibility$eligible), isTRUE(dd$sccoda_eligibility$eligible)))
 cat(sprintf("- **analysis_id :** %s\n", paste(dd$analysis_id %||% "—", collapse = ", ")))
 ```
+```{r da_design_tables, eval="da" %in% sections && !is.null(params$da_design_result)}
+dd_s <- tryCatch(build_da_design_summary(params$da_design_result), error = function(e) NULL)
+.render_sc_tbl(dd_s, caption = "Design — conditions")
+```
+```{r da_design_sample_tbl, eval="da" %in% sections && !is.null(params$da_design_result)}
+dd_smp <- tryCatch(build_da_design_sample_export(params$da_design_result), error = function(e) NULL)
+.render_sc_tbl(dd_smp, caption = "Design — échantillons")
+```
 ```{r da_milo_summary, eval="da" %in% sections && !is.null(params$da_milo_result), results='asis'}
 dm <- params$da_milo_result
 tc <- dm$tested_contrast %||% list()
@@ -508,6 +695,14 @@ cat(sprintf("- **Voisinages testés :** %s | **analysis_id :** %s\n",
             if (is.data.frame(dm$DA_table)) nrow(dm$DA_table) else "—",
             paste(dm$analysis_id %||% "—", collapse = ", ")))
 cat(paste0("\n\n*", tr("Niveau voisinage — pas une annotation par type cellulaire."), "*\n"))
+```
+```{r da_milo_plots, eval="da" %in% sections && !is.null(params$da_milo_result)}
+dm <- params$da_milo_result
+if (!is.null(obj)) {
+  tryCatch(print(plot_milo_da_embedding(dm, obj, dm$parameters$reduction %||% params$reduction)), error = function(e) NULL)
+}
+tryCatch(print(plot_milo_da_distribution(dm)), error = function(e) NULL)
+tryCatch(print(plot_milo_sample_composition(dm)), error = function(e) NULL)
 ```
 ```{r da_milo_table_html, eval="da" %in% sections && !is.null(params$da_milo_result) && is.data.frame(params$da_milo_result$DA_table) && knitr::is_html_output()}
 DT::datatable(utils::head(params$da_milo_result$DA_table, 100), rownames = FALSE,
@@ -527,12 +722,66 @@ cat(sprintf("- **ESS min :** %s | **analysis_id :** %s\n",
             paste(ds$analysis_id %||% "—", collapse = ", ")))
 cat(paste0("\n\n*", tr("Effets crédibles (bayésiens, pas des p-values)."), "*\n"))
 ```
+```{r da_sccoda_plots, eval="da" %in% sections && !is.null(params$da_sccoda_result)}
+ds <- params$da_sccoda_result
+tryCatch(print(plot_sccoda_effects(ds)), error = function(e) NULL)
+tryCatch(print(plot_sccoda_composition(ds)), error = function(e) NULL)
+tryCatch(print(plot_sccoda_uncertainty(ds)), error = function(e) NULL)
+```
 ```{r da_sccoda_table_html, eval="da" %in% sections && !is.null(params$da_sccoda_result) && is.data.frame(params$da_sccoda_result$effect_table) && knitr::is_html_output()}
 DT::datatable(utils::head(params$da_sccoda_result$effect_table, 50), rownames = FALSE,
               options = list(pageLength = 10, scrollX = TRUE, dom = "t"))
 ```
 ```{r da_sccoda_table_pdf, eval="da" %in% sections && !is.null(params$da_sccoda_result) && is.data.frame(params$da_sccoda_result$effect_table) && !knitr::is_html_output()}
 knitr::kable(utils::head(params$da_sccoda_result$effect_table, 20))
+```
+```{r da_cross_plots, eval="da" %in% sections && !is.null(params$da_milo_result) && !is.null(params$da_sccoda_result)}
+dm_c <- params$da_milo_result
+ds_c <- params$da_sccoda_result
+tryCatch(print(plot_da_cross_concordance(dm_c, ds_c)), error = function(e) NULL)
+tryCatch(print(plot_da_cross_nhood_mapping(dm_c)), error = function(e) NULL)
+tryCatch(print(plot_da_cross_sample_composition(dm_c, ds_c)), error = function(e) NULL)
+```
+```{r da_cross_table, eval="da" %in% sections && !is.null(params$da_milo_result) && !is.null(params$da_sccoda_result)}
+conc_df <- tryCatch(build_da_cross_concordance_export(params$da_milo_result, params$da_sccoda_result),
+                    error = function(e) NULL)
+.render_sc_tbl(conc_df, caption = "Concordance croisée Milo × scCODA")
+```
+
+---
+
+```{r pseudobulk_section, eval="pseudobulk" %in% sections && (!is.null(params$pseudobulk_agg_meta) || !is.null(params$pseudobulk_result) || !is.null(params$prop_de_result)), results='asis'}
+cat(paste0("# ", tr("Pseudobulk DE"), "\n\n"))
+```
+```{r pseudobulk_meta_tbl, eval="pseudobulk" %in% sections && !is.null(params$pseudobulk_agg_meta)}
+.render_sc_tbl(params$pseudobulk_agg_meta, caption = "Design pseudobulk agrégé")
+```
+```{r pseudobulk_de_plots, eval="pseudobulk" %in% sections && !is.null(params$pseudobulk_result) && is.data.frame(params$pseudobulk_result$de_table)}
+pb_df <- params$pseudobulk_result$de_table
+tryCatch(print(plot_volcano_bulk(pb_df, palette = params$sc_palette %||% "default")), error = function(e) NULL)
+tryCatch(print(plot_ma_bulk(pb_df, palette = params$sc_palette %||% "default")), error = function(e) NULL)
+```
+```{r pseudobulk_de_table_html, eval="pseudobulk" %in% sections && !is.null(params$pseudobulk_result) && is.data.frame(params$pseudobulk_result$de_table) && knitr::is_html_output()}
+build_de_results_dt(params$pseudobulk_result$de_table)
+```
+```{r pseudobulk_de_table_pdf, eval="pseudobulk" %in% sections && !is.null(params$pseudobulk_result) && is.data.frame(params$pseudobulk_result$de_table) && !knitr::is_html_output()}
+knitr::kable(utils::head(params$pseudobulk_result$de_table, 40))
+```
+```{r prop_de_plot, eval="pseudobulk" %in% sections && !is.null(params$prop_de_result)}
+tryCatch(print(sc_prop_de_plot(params$prop_de_result)), error = function(e) NULL)
+```
+```{r prop_de_table, eval="pseudobulk" %in% sections && !is.null(params$prop_de_result) && is.data.frame(params$prop_de_result$table)}
+.render_sc_tbl(params$prop_de_result$table, caption = "Proportions cellulaires (edgeR binQL)")
+```
+
+---
+
+```{r datasets_section, eval="datasets" %in% sections && !is.null(params$sc_datasets) && length(params$sc_datasets) > 0L, results='asis'}
+cat(paste0("# ", tr("Multi-jeux SC"), "\n\n"))
+```
+```{r datasets_summary_tbl, eval="datasets" %in% sections && !is.null(params$sc_datasets) && length(params$sc_datasets) > 0L}
+ds_df <- tryCatch(sc_multi_summary(params$sc_datasets), error = function(e) NULL)
+.render_sc_tbl(ds_df, caption = "Résumé des jeux Single-Cell")
 ```
 
 ---

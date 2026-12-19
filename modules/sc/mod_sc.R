@@ -1187,13 +1187,14 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
               textAreaInput(ns("report_notes"), i18n$t("Notes"), rows = 3),
               checkboxGroupInput(ns("report_sections"), i18n$t("Sections"),
                 choices = setNames(
-                  c("qc", "dim", "annotation", "rarity", "markers", "correlation", "pathway", "trajectory", "velocity", "communication", "da", "custom_viz"),
+                  c("qc", "dim", "annotation", "rarity", "markers", "correlation", "pathway", "trajectory", "velocity", "communication", "da", "pseudobulk", "datasets", "custom_viz"),
                   c(.tr_plain("QC"), .tr_plain("Réduction Dimensionnelle"), .tr_plain("Annotation"),
                     .tr_plain("Rareté par population"),
                     .tr_plain("Marqueurs"), .tr_plain("Réseau Corrélation"), .tr_plain("Pathway Enrichment"),
                     .tr_plain("Trajectoire"), .tr_plain("Vitesse ARN"), .tr_plain("Communication cellulaire"),
-                    .tr_plain("Abondance différentielle"), .tr_plain("Visualisations Sauvegardées"))),
-                selected = c("qc", "dim", "annotation", "markers", "pathway")),
+                    .tr_plain("Abondance différentielle"), .tr_plain("Pseudobulk DE"), .tr_plain("Multi-jeux SC"),
+                    .tr_plain("Visualisations Sauvegardées"))),
+                selected = c("qc", "dim", "annotation", "markers", "pathway", "pseudobulk", "datasets")),
               div(class = "border rounded p-2 mb-2", style = "background:#f8f9fa;",
                   h6(i18n$t("📌 Visualisations sauvegardées"), style = "font-size:0.85em;font-weight:bold;"),
                   uiOutput(ns("saved_viz_list_ui")),
@@ -1519,12 +1520,13 @@ mod_sc_server <- function(id, global_data) {
       updateCheckboxGroupInput(session, "report_sections",
         label = .tr("Sections"),
         choices = stats::setNames(
-          c("qc", "dim", "annotation", "rarity", "markers", "correlation", "pathway", "trajectory", "velocity", "communication", "da", "custom_viz"),
+          c("qc", "dim", "annotation", "rarity", "markers", "correlation", "pathway", "trajectory", "velocity", "communication", "da", "pseudobulk", "datasets", "custom_viz"),
           c(.tr("QC"), .tr("Réduction Dimensionnelle"), .tr("Annotation"),
             .tr("Rareté par population"),
             .tr("Marqueurs"), .tr("Réseau Corrélation"), .tr("Pathway Enrichment"),
             .tr("Trajectoire"), .tr("Vitesse ARN"), .tr("Communication cellulaire"),
-            .tr("Abondance différentielle"), .tr("Visualisations Sauvegardées"))))
+            .tr("Abondance différentielle"), .tr("Pseudobulk DE"), .tr("Multi-jeux SC"),
+            .tr("Visualisations Sauvegardées"))))
 
       updateRadioButtons(session, "report_format",
         label = .tr("Format"),
@@ -2872,6 +2874,11 @@ mod_sc_server <- function(id, global_data) {
           # CCC 9 (Q1) : rareté par population — restituée TELLE QUELLE
           # (table descriptive, aucune re-exécution).
           population_rarity_result = state_get(shared_rv, "population_rarity_result"),
+          traj_de_result       = state_get(shared_rv, "traj_de_result"),
+          pseudobulk_result    = state_get(shared_rv, "pseudobulk_result"),
+          pseudobulk_agg_meta  = state_get(shared_rv, "pseudobulk_agg_meta"),
+          prop_de_result       = state_get(shared_rv, "prop_de_result"),
+          sc_datasets          = global_data$sc_datasets,
           saved_viz_list   = if (length(state_get(shared_rv, "report_viz_list"))) state_get(shared_rv, "report_viz_list") else NULL,
           group_by         = "seurat_clusters",
           sc_palette         = state_get(shared_rv, "sc_palette") %||% "default",

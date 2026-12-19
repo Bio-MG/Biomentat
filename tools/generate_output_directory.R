@@ -250,6 +250,29 @@ suppressPackageStartupMessages({
   )
 }
 
+# Verify section presence and verbatim template token(s) in scanned report content.
+.has_rpt_tokens <- function(rpt_sections, rpt_text, section_key = NULL, tokens = character(0)) {
+  if (!is.null(section_key) && !section_key %in% rpt_sections) {
+    return(FALSE)
+  }
+  if (length(tokens) == 0L) {
+    return(TRUE)
+  }
+  all(vapply(tokens, function(tok) grepl(tok, rpt_text, fixed = TRUE), logical(1)))
+}
+
+# Match an output_id against a named specification list(id = list(section, tokens)).
+.match_rpt_spec <- function(output_id, specs, rpt_sections, rpt_text, ok_status = "In Report") {
+  sp <- specs[[output_id]]
+  if (is.null(sp)) {
+    return("UI-only")
+  }
+  if (.has_rpt_tokens(rpt_sections, rpt_text, sp$section, sp$tokens)) {
+    return(ok_status)
+  }
+  "UI-only"
+}
+
 # Determine Report Status for an extracted Shiny output row.
 .determine_report_status <- function(branch, rel_path, output_id, out_type, rpt) {
   bn <- basename(rel_path)
@@ -271,85 +294,253 @@ suppressPackageStartupMessages({
   }
 
   if (branch == "Bulk RNA-seq") {
-    if (bn == "mod_bulk_filter.R" && grepl("pca|qc|sample_cor|boxplot|density", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn %in% c("mod_bulk_de_viz.R", "mod_bulk_de_pairwise.R") &&
-        grepl("volcano|ma_plot|heatmap", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn %in% c("mod_bulk_de_venn.R") && grepl("upset", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn %in% c("mod_bulk_de.R", "mod_bulk_de_run.R", "mod_bulk_de_pairwise.R", "mod_bulk_de_summary.R") &&
-        grepl("de_table|results_table|contrast_summary|summary_table", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn == "mod_bulk_pathways.R" && grepl("plot|barplot|dotplot|table", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    return("UI-only")
+    bulk_specs <- list(
+      mod_bulk_filter.R = list(
+        plot_pca         = list(section = "pca", tokens = c("plot_bulk_pca")),
+        plot_pca_ly      = list(section = "pca", tokens = c("plot_bulk_pca", "render_plot(")),
+        plot_batch_scree = list(section = "qc",  tokens = c("plot_bulk_batch_scree"))
+      ),
+      mod_bulk_de_viz.R = list(
+        plot_volcano           = list(section = "volcano",       tokens = c("plot_volcano_bulk")),
+        plot_volcano_ly        = list(section = "volcano",       tokens = c("plot_volcano_bulk", "render_plot(")),
+        plot_volcano_drilldown = list(section = "volcano",       tokens = c("plot_volcano_replicate_drilldown")),
+        plot_ma                = list(section = "volcano",       tokens = c("plot_ma_bulk")),
+        plot_ma_ly             = list(section = "volcano",       tokens = c("plot_ma_bulk", "render_plot(")),
+        table_de                   = list(section = "table",         tokens = c("build_de_results_dt")),
+        proteo_missingness_heatmap = list(section = "generic_omics", tokens = c("ts_plot_missingness_heatmap")),
+        proteo_imputation_diag     = list(section = "generic_omics", tokens = c("ts_plot_imputation_diagnostic")),
+        mnar_missingness_plot      = list(section = "generic_omics", tokens = c("ts_plot_mnar_missingness"))
+      ),
+      mod_bulk_de_summary.R = list(
+        plot_updown  = list(section = NULL, tokens = c("plot_updown_barchart")),
+        table_updown = list(section = NULL, tokens = c("params$all_contrasts_summary"))
+      ),
+      mod_bulk_de_venn.R = list(
+        venn_plot               = list(section = NULL, tokens = c("plot_venn_contrasts")),
+        venn_intersection_table = list(section = NULL, tokens = c("build_contrast_intersection_dt"))
+      ),
+      mod_bulk_de_multimethod.R = list(
+        mm_venn_plot       = list(section = NULL, tokens = c("plot_venn_contrasts(mm_sets")),
+        mm_consensus_table = list(section = NULL, tokens = c("params$multimethod_consensus"))
+      ),
+      mod_bulk_pathways.R = list(
+        pathway_barplot = list(section = "pathway", tokens = c("plot_pathway_barplot")),
+        pathway_dotplot = list(section = "pathway", tokens = c("plot_pathway_dotplot")),
+        pathway_table   = list(section = "pathway", tokens = c("build_pathway_dt")),
+        network_plot    = list(section = "pathway", tokens = c("plot_pathway_network")),
+        network_plot_ly = list(section = "pathway", tokens = c("plot_pathway_network", "render_plot(")),
+        scores_table    = list(section = "pathway", tokens = c("build_pathway_scores_export")),
+        scores_heatmap  = list(section = "pathway", tokens = c("plot_pathway_scores_heatmap")),
+        scores_pca      = list(section = "pathway", tokens = c("plot_pathway_scores_pca")),
+        dir_table       = list(section = "pathway", tokens = c("params$pathway_dir_results")),
+        comp_table      = list(section = "pathway", tokens = c("params$pathway_comp_results"))
+      ),
+      mod_bulk_signatures.R = list(
+        sig_heatmap = list(section = "signatures", tokens = c("plot_pathway_scores_heatmap(params$signature_scores")),
+        sig_pca     = list(section = "signatures", tokens = c("plot_pathway_scores_pca(params$signature_scores")),
+        sig_table   = list(section = "signatures", tokens = c("build_signature_scores_export"))
+      ),
+      mod_bulk_pattern.R = list(
+        pattern_plot  = list(section = "pattern", tokens = c("plot_pattern_profiles")),
+        pattern_table = list(section = "pattern", tokens = c("build_pattern_table_export"))
+      ),
+      mod_bulk_wgcna.R = list(
+        wgcna_power_fit    = list(section = "wgcna", tokens = c("plot_wgcna_soft_threshold", "$fit")),
+        wgcna_power_conn   = list(section = "wgcna", tokens = c("plot_wgcna_soft_threshold", "$connectivity")),
+        wgcna_module_table = list(section = "wgcna", tokens = c("build_wgcna_export")),
+        wgcna_trait_plot   = list(section = "wgcna", tokens = c("plot_wgcna_trait_heatmap"))
+      ),
+      mod_bulk_network.R = list(
+        network_plot  = list(section = "network", tokens = c("plot_bulk_network")),
+        network_table = list(section = "network", tokens = c("build_bulk_network_table_export")),
+        network_qc    = list(section = "network", tokens = c("params$network_result$qc"))
+      ),
+      mod_bulk_survival.R = list(
+        surv_km_plot     = list(section = "survival", tokens = c("plot_survival_km")),
+        surv_cox_table   = list(section = "survival", tokens = c("build_survival_export")),
+        surv_forest_plot = list(section = "survival", tokens = c("params$survival_cox", "geom_errorbarh"))
+      ),
+      mod_bulk_dose_response.R = list(
+        dose_plot  = list(section = "dose", tokens = c("plot_dose_response_curve")),
+        dose_table = list(section = "dose", tokens = c("build_dose_table_export"))
+      ),
+      mod_bulk_datasets.R = list(
+        ds_summary = list(section = "multi", tokens = c("bulk_multi_summary"))
+      ),
+      mod_bulk_multi.R = list(
+        per_dataset_table  = list(section = "multi", tokens = c("params$bulk_multi_comparison$per_dataset")),
+        concordance_table  = list(section = "multi", tokens = c("params$bulk_multi_comparison$concordance")),
+        intersection_table = list(section = "multi", tokens = c("params$bulk_multi_comparison$intersection_dt")),
+        upset              = list(section = "multi", tokens = c("plot_upset_contrasts(sets_mc"))
+      )
+    )
+    mod_specs <- bulk_specs[[bn]]
+    if (is.null(mod_specs)) return("UI-only")
+    return(.match_rpt_spec(output_id, mod_specs, rpt$bulk_sections, rpt$bulk_text))
   }
 
   if (branch == "Single-Cell RNA-seq") {
-    if (bn == "mod_sc_pipeline.R" && grepl("qc|umap|dim", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_annotation.R" && grepl("^annot_", output_id)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_rarity.R" && grepl("rarity_plot|rarity_table|rarity_summary", output_id)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_markers.R" && grepl("table_markers", output_id)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_corr.R" && grepl("correlation_network|correlation_table", output_id)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_pathways.R" && grepl("pathway|enrichment", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_trajectory.R" && grepl("traj_plot|trajectory_plot|pseudotime_dist", output_id)) {
-      return("In Report")
-    }
-    if (bn == "mod_sc_communication.R" && grepl("comm_table|canonical_table", output_id)) {
-      return("In Report")
-    }
-    if (bn %in% c("mod_sc_da_milo.R", "mod_sc_da_sccoda.R") && grepl("_table$", output_id)) {
-      return("In Report")
-    }
     if (bn == "mod_sc_viz.R") {
       return("In Consolidated")
     }
     if (bn == "mod_sc_report_consolidated.R") {
-      return("In Report")
+      return("In Consolidated")
     }
-    return("UI-only")
+    sc_specs <- list(
+      mod_sc.R = list(
+        plot_qc                 = list(section = "qc",         tokens = c("VlnPlot(")),
+        ms_plot_cells_sample    = list(section = "qc",         tokens = c("orig.ident", "barplot(")),
+        ms_plot_cells_condition = list(section = "qc",         tokens = c("condition", "barplot(")),
+        ms_plot_dim_sample      = list(section = "dim",        tokens = c("DimPlot(", 'group.by = "orig.ident"')),
+        ms_plot_dim_condition   = list(section = "dim",        tokens = c("DimPlot(", 'group.by = "condition"')),
+        trajectory_plot         = list(section = "trajectory", tokens = c("plot_trajectory")),
+        pseudotime_distribution = list(section = "trajectory", tokens = c("plot_pseudotime_distribution")),
+        plot_pseudotime_dist    = list(section = "trajectory", tokens = c("plot_pseudotime_distribution"))
+      ),
+      mod_sc_qc.R = list(
+        qc_table = list(section = "qc", tokens = c("sc_qc_compute_sample_metrics"))
+      ),
+      mod_sc_annotation.R = list(
+        annot_umap_plot = list(section = "annotation", tokens = c("SingleR_", "DimPlot(")),
+        annot_table     = list(section = "annotation", tokens = c("SingleR_", "CellType")),
+        mq_umap_plot    = list(section = "annotation", tokens = c("MapQuery:", "DimPlot(")),
+        mq_score_plot   = list(section = "annotation", tokens = c("MapQuery", "VlnPlot("))
+      ),
+      mod_sc_rarity.R = list(
+        rarity_summary = list(section = "rarity", tokens = c("build_population_rarity_summary")),
+        rarity_table   = list(section = "rarity", tokens = c("build_population_rarity_table_export")),
+        rarity_plot    = list(section = "rarity", tokens = c("population_rarity_result$population_table", "geom_col("))
+      ),
+      mod_sc_markers.R = list(
+        table_markers = list(section = "markers", tokens = c("build_markers_dt"))
+      ),
+      mod_sc_corr.R = list(
+        correlation_network = list(section = "correlation", tokens = c("plot_gene_correlation_network")),
+        correlation_table   = list(section = "correlation", tokens = c("build_corr_dt"))
+      ),
+      mod_sc_pathways.R = list(
+        pathway_barplot = list(section = "pathway", tokens = c("plot_pathway_barplot")),
+        pathway_dotplot = list(section = "pathway", tokens = c("plot_pathway_dotplot")),
+        pathway_table   = list(section = "pathway", tokens = c("build_pathway_dt")),
+        network_plot    = list(section = "pathway", tokens = c("plot_pathway_network")),
+        network_plot_ly = list(section = "pathway", tokens = c("plot_pathway_network", "render_plot("))
+      ),
+      mod_sc_trajectory.R = list(
+        trajectory_plot         = list(section = "trajectory", tokens = c("plot_trajectory")),
+        pseudotime_distribution = list(section = "trajectory", tokens = c("plot_pseudotime_distribution")),
+        plot_pseudotime_dist    = list(section = "trajectory", tokens = c("plot_pseudotime_distribution")),
+        gene_pseudotime_plot    = list(section = "trajectory", tokens = c("plot_genes_vs_pseudotime")),
+        traj_de_plot            = list(section = "trajectory", tokens = c("sc_plot_traj_de_volcano")),
+        traj_de_table           = list(section = "trajectory", tokens = c("params$traj_de_result$table"))
+      ),
+      mod_sc_communication.R = list(
+        comm_table                   = list(section = "communication", tokens = c("params$communication_result$canonical_table")),
+        comm_dotplot                 = list(section = "communication", tokens = c("plot_communication_dotplot")),
+        comm_heatmap                 = list(section = "communication", tokens = c("plot_communication_pathway_heatmap")),
+        comm_circle                  = list(section = "communication", tokens = c("plot_communication_circle")),
+        comm_alluvial_plot           = list(section = "communication", tokens = c("plot_communication_alluvial")),
+        comm_centrality              = list(section = "communication", tokens = c("build_communication_centrality")),
+        comm_centrality_plot         = list(section = "communication", tokens = c("plot_communication_roles_dot")),
+        comm_centrality_quadrant_plot = list(section = "communication", tokens = c("plot_communication_centrality_quadrant")),
+        comm_schema                  = list(section = "communication", tokens = c("build_communication_import_summary")),
+        comm_mapping                 = list(section = "communication", tokens = c("build_communication_identity_mapping_export")),
+        comm_lr_verify_plot          = list(section = "communication", tokens = c("build_communication_lr_expression", "plot_communication_lr_expression")),
+        ccc_comp_ranknet             = list(section = "communication", tokens = c("build_communication_consensus")),
+        ccc_cond_diff_plot           = list(section = "communication", tokens = c("plot_communication_condition_diff")),
+        ccc_cond_diff_table          = list(section = "communication", tokens = c("build_communication_condition_diff"))
+      ),
+      mod_sc_da_design.R = list(
+        da_conditions = list(section = "da", tokens = c("build_da_design_summary")),
+        da_samples    = list(section = "da", tokens = c("build_da_design_sample_export"))
+      ),
+      mod_sc_da_milo.R = list(
+        milo_table = list(section = "da", tokens = c("params$da_milo_result$DA_table")),
+        milo_embed = list(section = "da", tokens = c("plot_milo_da_embedding")),
+        milo_dist  = list(section = "da", tokens = c("plot_milo_da_distribution")),
+        milo_compo = list(section = "da", tokens = c("plot_milo_sample_composition"))
+      ),
+      mod_sc_da_sccoda.R = list(
+        sccoda_table   = list(section = "da", tokens = c("params$da_sccoda_result$effect_table")),
+        sccoda_effects = list(section = "da", tokens = c("plot_sccoda_effects")),
+        sccoda_compo   = list(section = "da", tokens = c("plot_sccoda_composition")),
+        sccoda_uncert  = list(section = "da", tokens = c("plot_sccoda_uncertainty"))
+      ),
+      mod_sc_da_cross.R = list(
+        cross_concordance = list(section = "da", tokens = c("plot_da_cross_concordance")),
+        cross_nhood_map   = list(section = "da", tokens = c("plot_da_cross_nhood_mapping")),
+        cross_compo       = list(section = "da", tokens = c("plot_da_cross_sample_composition")),
+        cross_table       = list(section = "da", tokens = c("build_da_cross_concordance_export"))
+      ),
+      mod_sc_pseudobulk.R = list(
+        pb_summary_table = list(section = "pseudobulk", tokens = c("params$pseudobulk_agg_meta")),
+        pb_volcano       = list(section = "pseudobulk", tokens = c("plot_volcano_bulk")),
+        pb_ma            = list(section = "pseudobulk", tokens = c("plot_ma_bulk")),
+        pb_de_table      = list(section = "pseudobulk", tokens = c("build_de_results_dt")),
+        prop_plot        = list(section = "pseudobulk", tokens = c("sc_prop_de_plot")),
+        prop_table       = list(section = "pseudobulk", tokens = c("params$prop_de_result$table"))
+      ),
+      mod_sc_datasets.R = list(
+        ds_summary = list(section = "datasets", tokens = c("sc_multi_summary"))
+      )
+    )
+    mod_specs <- sc_specs[[bn]]
+    if (is.null(mod_specs)) return("UI-only")
+    return(.match_rpt_spec(output_id, mod_specs, rpt$sc_sections, rpt$sc_text))
   }
 
   if (branch == "Spatial Transcriptomics") {
-    if (bn == "mod_spatial_qc.R" && grepl("qc|violin|spatial", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn %in% c("mod_spatial_pipeline.R", "mod_spatial_cluster.R") &&
-        grepl("cluster|moran|umap", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn %in% c("mod_spatial_deconv.R", "mod_spatial_deconv_outputs.R") &&
-        grepl("deconv|prop|scatterpie|spatial|table", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn == "mod_spatial_niche.R" && grepl("niche_map|niche_table", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
-    if (bn == "mod_spatial_multi.R" && grepl("umap|sizes|table", output_id, ignore.case = TRUE)) {
-      return("In Report")
-    }
     if (bn == "mod_spatial_viz.R") {
       return("In Consolidated")
     }
-    return("UI-only")
+    sp_specs <- list(
+      mod_spatial_qc.R = list(
+        qc_hist_plot    = list(section = "qc",      tokens = c("res$qc_metrics", "geom_histogram(")),
+        qc_scatter_plot = list(section = "qc",      tokens = c("res$qc_metrics", "render_plot_spatial(")),
+        metadata_table  = list(section = "qc",      tokens = c("ds$sketch@meta.data")),
+        moran_table     = list(section = "moran",   tokens = c("res$moran_results")),
+        svg_grid_plot   = list(section = "moran",   tokens = c("res$moran_results", "facet_wrap(~gene")),
+        hotspot_map     = list(section = "hotspot", tokens = c("res$hotspot_result", "ds$coords")),
+        hotspot_hist    = list(section = "hotspot", tokens = c("res$hotspot_result", "gi_star")),
+        hotspot_table   = list(section = "hotspot", tokens = c("res$hotspot_result", ".render_sp_tbl(res$hotspot_result"))
+      ),
+      mod_spatial_cluster.R = list(
+        cluster_sizes_table = list(section = "cluster", tokens = c("res$cluster_labels", "table(Cluster =")),
+        markers_table       = list(section = "cluster", tokens = c("res$cluster_markers"))
+      ),
+      mod_spatial_deconv_outputs.R = list(
+        deconv_bar_plot = list(section = "deconv", tokens = c("res$deconv_props", "geom_col(")),
+        deconv_table    = list(section = "deconv", tokens = c("res$deconv_props", "DT::datatable(res$deconv_props"))
+      ),
+      mod_spatial_niche.R = list(
+        niche_composition_plot  = list(section = "niche", tokens = c("res$niche_composition", "geom_tile(")),
+        niche_composition_table = list(section = "niche", tokens = c(".render_sp_tbl(res$niche_composition")),
+        niche_sizes_table       = list(section = "niche", tokens = c("table(Niche = res$niche_labels)")),
+        enrichment_heatmap      = list(section = "niche", tokens = c("res$enrichment_result$enrichment", "geom_tile(")),
+        enrichment_table        = list(section = "niche", tokens = c("res$enrichment_result$enrichment", ".render_sp_tbl(df_enr_t")),
+        ripley_plot             = list(section = "niche", tokens = c("res$ripley_result", "geom_ribbon(")),
+        hoodscan_colocal_plot   = list(section = "niche", tokens = c("plot_spatial_hoodscan_colocal")),
+        hoodscan_entropy_plot   = list(section = "niche", tokens = c("plot_spatial_hoodscan_entropy")),
+        hoodscan_table          = list(section = "niche", tokens = c("res$hoodscan_result$cluster_summary")),
+        voyager_plot            = list(section = "niche", tokens = c("plot_spatial_voyager_local", "plot_spatial_voyager_global")),
+        voyager_table           = list(section = "niche", tokens = c("res$voyager_result"))
+      ),
+      mod_spatial_lr.R = list(
+        lr_pairs_table = list(section = "lr", tokens = c("res$lr_result$pair_scores", ".render_sp_tbl(")),
+        lr_spot_map    = list(section = "lr", tokens = c("res$lr_result$spot_scores", "ds$coords")),
+        lr_signif_hist = list(section = "lr", tokens = c("res$lr_result$pair_scores", "z_score"))
+      ),
+      mod_spatial_multi.R = list(
+        umap_by_dataset            = list(section = "multi", tokens = c("params$multi_integration", "color = dataset")),
+        umap_by_cluster            = list(section = "multi", tokens = c("params$multi_integration", "color = cluster")),
+        n_per_dataset_table        = list(section = "multi", tokens = c("params$multi_integration$embeddings$dataset")),
+        diffcomp_resid_plot        = list(section = "multi", tokens = c("compute_composition_differential", "diff_comp$residuals")),
+        diffcomp_prop_plot         = list(section = "multi", tokens = c("compute_composition_differential", "diff_comp$proportions")),
+        diffcomp_contingency_table = list(section = "multi", tokens = c("compute_composition_differential", "diff_comp_t$contingency"))
+      )
+    )
+    mod_specs <- sp_specs[[bn]]
+    if (is.null(mod_specs)) return("UI-only")
+    return(.match_rpt_spec(output_id, mod_specs, rpt$spatial_sections, rpt$spatial_text))
   }
 
   "UI-only"
@@ -436,29 +627,36 @@ suppressPackageStartupMessages({
 
 # Build Generic Omics capability rows (Proteomics/PTM, Lipidomics, Metabolomics)
 # grounded in UPSTREAM bundles and Bulk/DE/Pathways adapters.
-.build_generic_omics_rows <- function() {
+.build_generic_omics_rows <- function(rpt) {
+  pca_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "pca", c("plot_bulk_pca"))
+  de_tbl_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "table", c("build_de_results_dt"))
+  vol_ma_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "volcano", c("plot_volcano_bulk", "plot_ma_bulk"))
+  pw_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "pathway", c("plot_pathway_barplot"))
+  miss_hm_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("ts_plot_missingness_heatmap"))
+  imp_diag_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("ts_plot_imputation_diagnostic"))
+
   specs <- list(
     # Proteomics & PTM
     c("Generic Omics — Proteomics & PTM", "0. Import & MNAR Detection", "proteo_mnar_audit", "UI/Metric", "In Report", "UPSTREAM / mod_import_bulk", "modules/import/mod_import_bulk.R", "Detects MAR vs MNAR missingness (e.g. 76.4% NA in PTM)"),
-    c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_pca_qc", "Plot", "In Report", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
-    c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_missingness_heatmap", "Plot", "Missing (Blind Spot)", "ComplexHeatmap / ggplot2", "—", "Sample-wise missingness & MNAR/MAR pattern plot"),
-    c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_imputation_diag", "Plot", "Missing (Blind Spot)", "ggplot2", "—", "Pre/post-imputation intensity distribution shift"),
-    c("Generic Omics — Proteomics & PTM", "2. Differential Abundance", "proteo_polystest_de", "Table", "In Report", "PolySTest / limma", "modules/bulk_de/mod_bulk_de_engine.R", "Ranked protein/PTM DE table"),
-    c("Generic Omics — Proteomics & PTM", "2. Differential Abundance", "proteo_volcano_ma", "Plot", "In Report", "ggplot2 / plotly", "modules/bulk_de/mod_bulk_de_viz.R", "Volcano & MA plots"),
+    c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_pca_qc", "Plot", if (pca_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
+    c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_missingness_heatmap", "Plot", if (miss_hm_ok) "In Report" else "Missing (Blind Spot)", "ComplexHeatmap / ggplot2", if (miss_hm_ok) "modules/bulk_de/mod_bulk_de_viz.R" else "—", "Sample-wise missingness & MNAR/MAR pattern plot"),
+    c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_imputation_diag", "Plot", if (imp_diag_ok) "In Report" else "Missing (Blind Spot)", "ggplot2", if (imp_diag_ok) "modules/bulk_de/mod_bulk_de_viz.R" else "—", "Pre/post-imputation intensity distribution shift"),
+    c("Generic Omics — Proteomics & PTM", "2. Differential Abundance", "proteo_polystest_de", "Table", if (de_tbl_ok) "In Report" else "UI-only", "PolySTest / limma", "modules/bulk_de/mod_bulk_de_engine.R", "Ranked protein/PTM DE table"),
+    c("Generic Omics — Proteomics & PTM", "2. Differential Abundance", "proteo_volcano_ma", "Plot", if (vol_ma_ok) "In Report" else "UI-only", "ggplot2 / plotly", "modules/bulk_de/mod_bulk_de_viz.R", "Volcano & MA plots"),
     c("Generic Omics — Proteomics & PTM", "2b. PTM Site-Level", "ptm_site_table_volcano", "Plot", "Missing (Blind Spot)", "ptm_sites.tsv", "—", "Dedicated PTM site motif / kinase-substrate enrichment (KSEA) & protein-normalized site view"),
-    c("Generic Omics — Proteomics & PTM", "3. Pathways", "proteo_ora_gsea", "Plot", "In Report", "clusterProfiler / fgsea", "modules/bulk/mod_bulk_pathways.R", "Gene-mapped pathway enrichment"),
+    c("Generic Omics — Proteomics & PTM", "3. Pathways", "proteo_ora_gsea", "Plot", if (pw_ok) "In Report" else "UI-only", "clusterProfiler / fgsea", "modules/bulk/mod_bulk_pathways.R", "Gene-mapped pathway enrichment"),
 
     # Lipidomics
     c("Generic Omics — Lipidomics", "0. Import & Lipid Parser", "lipid_class_import", "Table", "UI-only (Staging)", "UPSTREAM / mod_import_bulk", "modules/import/mod_import_bulk.R", "Lipid species matrix + class/chain metadata"),
-    c("Generic Omics — Lipidomics", "1. QC & PCA", "lipid_pca_qc", "Plot", "In Report", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
-    c("Generic Omics — Lipidomics", "2. Differential Abundance", "lipid_de_volcano_table", "Plot", "In Report", "limma / ggplot2", "modules/bulk_de/mod_bulk_de_viz.R", "Lipid species DE volcano, MA, heatmap & table"),
+    c("Generic Omics — Lipidomics", "1. QC & PCA", "lipid_pca_qc", "Plot", if (pca_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
+    c("Generic Omics — Lipidomics", "2. Differential Abundance", "lipid_de_volcano_table", "Plot", if (vol_ma_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk_de/mod_bulk_de_viz.R", "Lipid species DE volcano, MA, heatmap & table"),
     c("Generic Omics — Lipidomics", "2b. Lipid Class & Chain", "lipid_class_bar_bubble", "Plot", "Missing (Blind Spot)", "ggplot2", "—", "Lipid class enrichment & acyl-chain length vs unsaturation heatmap"),
     c("Generic Omics — Lipidomics", "3. Lipid Pathways", "lipid_pathway_reactome", "Plot", "Missing (Blind Spot)", "Reactome / LION", "—", "Lipid ontology (LION) / headgroup-specific enrichment"),
 
     # Metabolomics
     c("Generic Omics — Metabolomics", "0. Import & Validation", "metab_import_preview", "Table", "UI-only (Staging)", "UPSTREAM / mod_import_bulk", "modules/import/mod_import_bulk.R", "biomentat-metabolomics-v1 (HMDB/KEGG IDs)"),
-    c("Generic Omics — Metabolomics", "1. QC & PCA", "metab_pca_qc", "Plot", "In Report", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
-    c("Generic Omics — Metabolomics", "2. Differential Abundance", "metab_de_volcano_table", "Plot", "In Report", "limma / ggplot2", "modules/bulk_de/mod_bulk_de_viz.R", "Metabolite DE volcano, MA, heatmap & table"),
+    c("Generic Omics — Metabolomics", "1. QC & PCA", "metab_pca_qc", "Plot", if (pca_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
+    c("Generic Omics — Metabolomics", "2. Differential Abundance", "metab_de_volcano_table", "Plot", if (vol_ma_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk_de/mod_bulk_de_viz.R", "Metabolite DE volcano, MA, heatmap & table"),
     c("Generic Omics — Metabolomics", "3. Metabolite Pathways", "metab_kegg_msea", "Plot", "Missing (Blind Spot)", "KEGG / MSEA", "—", "Metabolite Set Enrichment Analysis (MSEA) & HMDB/KEGG topology map (RNA-only GMTs miss small molecules)")
   )
   do.call(rbind, lapply(specs, function(s) {
@@ -752,7 +950,7 @@ generate_output_directory <- function() {
   rpt <- .scan_report_coverage()
   scanned <- .scan_module_outputs(rpt)
   viz_modes <- .expand_sc_viz_modes()
-  gen_omics <- .build_generic_omics_rows()
+  gen_omics <- .build_generic_omics_rows(rpt)
   all_rows <- rbind(scanned, viz_modes, gen_omics)
   summary_df <- .summarize_branches(all_rows)
 

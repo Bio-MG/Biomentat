@@ -31,14 +31,41 @@ notes) -- two fixes baked in:
 
 ```{r, include=FALSE}
 res <- ds$results %||% list()
-qc_ready      <- "qc" %in% params$sections && !is.null(res$qc_metrics)
+.sketch_has_meta <- !is.null(ds$sketch) && isS4(ds$sketch) &&
+  "meta.data" %in% methods::slotNames(ds$sketch)
+.normalize_lr_pair_scores <- function(ps) {
+  if (is.null(ps) || !is.data.frame(ps) || nrow(ps) == 0L) return(ps)
+  if (!"pair_name" %in% colnames(ps) && all(c("ligand", "receptor") %in% colnames(ps))) {
+    ps$pair_name <- paste0(ps$ligand, "-", ps$receptor)
+  }
+  if (!"signif" %in% colnames(ps)) {
+    ps$signif <- if ("p_value" %in% colnames(ps) && "z_score" %in% colnames(ps)) {
+      ifelse(is.na(ps$p_value) | ps$p_value >= 0.05, "NS",
+             ifelse(ps$z_score > 0, "Hotspot", "Coldspot"))
+    } else if ("z_score" %in% colnames(ps)) {
+      ifelse(is.na(ps$z_score) | abs(ps$z_score) < 1.96, "NS",
+             ifelse(ps$z_score > 0, "Hotspot", "Coldspot"))
+    } else {
+      rep("NS", nrow(ps))
+    }
+  }
+  ps
+}
+qc_ready      <- "qc" %in% params$sections && (!is.null(res$qc_metrics) || .sketch_has_meta)
+hotspot_ready <- "hotspot" %in% params$sections && !is.null(res$hotspot_result)
 cluster_ready <- "cluster" %in% params$sections && !is.null(res$cluster_labels)
 deconv_ready  <- "deconv" %in% params$sections && !is.null(res$deconv_props)
 moran_ready   <- "moran" %in% params$sections && !is.null(res$moran_results)
-niche_ready   <- "niche" %in% params$sections && !is.null(res$niche_labels)
+niche_ready   <- "niche" %in% params$sections && (
+  !is.null(res$niche_labels) || !is.null(res$niche_composition) ||
+  !is.null(res$enrichment_result) || !is.null(res$ripley_result) ||
+  !is.null(res$hoodscan_result) || !is.null(res$voyager_result)
+)
+lr_ready      <- "lr" %in% params$sections && !is.null(res$lr_result)
 umap_ready    <- "umap" %in% params$sections && !is.null(res$umap_df)
 viz_ready     <- "custom_viz" %in% params$sections && length(res$saved_viz_list %||% list()) > 0
-any_ready     <- qc_ready || cluster_ready || deconv_ready || moran_ready || niche_ready || umap_ready || viz_ready
+any_ready     <- qc_ready || hotspot_ready || cluster_ready || deconv_ready ||
+  moran_ready || niche_ready || lr_ready || umap_ready || viz_ready
 
 # Base spot/cell table (id, x, y) for this dataset -- used by every spatial
 # map below. NULL-safe: a dataset with no coords simply skips every map.
@@ -69,11 +96,11 @@ if (!is.null(res$qc_params)) {
 } else {
   cat(paste0(tr("Seuils appliques : "), tr("non enregistres"), "\n\n"))
 }
-if (!is.null(res$qc_pass_idx)) {
-  cat(sprintf("**%d / %d** %s\n\n", length(res$qc_pass_idx), nrow(res$qc_metrics), tr("elements retenus")))
-}
+  if (!is.null(res$qc_pass_idx) && !is.null(res$qc_metrics)) {
+    cat(sprintf("**%d / %d** %s\n\n", length(res$qc_pass_idx), nrow(res$qc_metrics), tr("elements retenus")))
+  }
 ```
-```{r, eval=qc_ready, fig.height=4}
+```{r, eval=qc_ready && !is.null(res$qc_metrics), fig.height=4}
 df_qc <- res$qc_metrics
 p1 <- ggplot2::ggplot(df_qc, ggplot2::aes(x = nCount)) +
   ggplot2::geom_histogram(bins = 40, fill = "#2C3E50") + ggplot2::theme_minimal() + ggplot2::labs(title="nCount")
@@ -83,10 +110,48 @@ p3 <- ggplot2::ggplot(df_qc, ggplot2::aes(x = pct_mt)) +
   ggplot2::geom_histogram(bins = 40, fill = "#E74C3C") + ggplot2::theme_minimal() + ggplot2::labs(title="% MT")
 patchwork::wrap_plots(p1, p2, p3, ncol = 3)
 ```
-```{r, eval=qc_ready && !is.null(.ds_base_df)}
+```{r, eval=qc_ready && !is.null(res$qc_metrics) && !is.null(.ds_base_df)}
 m <- match(.ds_base_df$id, res$qc_metrics$id)
 df_map <- data.frame(x = .ds_base_df$x, y = .ds_base_df$y, value = res$qc_metrics$nCount[m])
 render_plot_spatial(df_map, title = "nCount (carte)", histology = ds$histology_overlay)
+```
+```{r, eval=qc_ready && .sketch_has_meta && is.data.frame(ds$sketch@meta.data) && nrow(ds$sketch@meta.data) > 0L}
+meta_sk <- ds$sketch@meta.data
+meta_sk <- cbind(id = rownames(meta_sk), meta_sk)
+.render_sp_tbl(meta_sk, caption = tr("Métadonnées (extrait)"))
+```
+
+```{r, eval=hotspot_ready, results='asis'}
+cat(sprintf("### %s\n\n", tr("Hotspots locaux (Getis-Ord Gi*)")))
+```
+```{r, eval=hotspot_ready && !is.null(ds$coords)}
+df_hs <- res$hotspot_result
+m_hs <- match(df_hs$id, ds$coords$id)
+df_hs$x <- ds$coords$x[m_hs]; df_hs$y <- ds$coords$y[m_hs]
+df_hs <- df_hs[stats::complete.cases(df_hs[, c("x", "y")]), , drop = FALSE]
+if (nrow(df_hs) > 0L) {
+  hs_cols <- c("Hotspot (chaud)" = "#D73027", "Coldspot (froid)" = "#4575B4", "NS" = "#CCCCCC")
+  print(
+    ggplot2::ggplot(df_hs, ggplot2::aes(x = x, y = -y, color = hotspot)) +
+      ggplot2::geom_point(size = 0.8, alpha = 0.85) +
+      ggplot2::scale_color_manual(values = hs_cols) +
+      ggplot2::coord_fixed() + ggplot2::theme_void() +
+      ggplot2::labs(color = NULL, title = tr("Hotspots locaux (Getis-Ord Gi*)"))
+  )
+}
+```
+```{r, eval=hotspot_ready, fig.height=4}
+df_hs_h <- res$hotspot_result
+hs_cols_h <- c("Hotspot (chaud)" = "#D73027", "Coldspot (froid)" = "#4575B4", "NS" = "#CCCCCC")
+ggplot2::ggplot(df_hs_h, ggplot2::aes(x = gi_star, fill = hotspot)) +
+  ggplot2::geom_histogram(bins = 50) +
+  ggplot2::geom_vline(xintercept = c(-1.96, 1.96), color = "grey30", linetype = "dashed") +
+  ggplot2::scale_fill_manual(values = hs_cols_h) +
+  ggplot2::theme_minimal() +
+  ggplot2::labs(x = "Gi* (z-score)", y = tr("Effectif"), fill = NULL, title = tr("Distribution du Gi*"))
+```
+```{r, eval=hotspot_ready}
+.render_sp_tbl(res$hotspot_result, caption = tr("Hotspots locaux (Getis-Ord Gi*)"))
 ```
 
 ```{r, eval=cluster_ready, results='asis'}
@@ -162,13 +227,44 @@ DT::datatable(utils::head(top_svg, 50), options = list(pageLength = 10), rowname
 top_svg <- res$moran_results[order(-res$moran_results$moran_i), ]
 knitr::kable(utils::head(top_svg, 25), digits = 4)
 ```
+```{r, eval=moran_ready && !is.null(ds$sketch) && !is.null(.ds_base_df), fig.height=7}
+tryCatch({
+  top_svg_g <- res$moran_results[order(-res$moran_results$moran_i), ]
+  gene_col <- intersect(c("gene", "feature"), colnames(top_svg_g))[1L]
+  emat <- NULL
+  if (isS4(ds$sketch) && inherits(ds$sketch, "Seurat")) {
+    lyr <- if ("data" %in% SeuratObject::Layers(ds$sketch)) "data" else SeuratObject::Layers(ds$sketch)[1L]
+    emat <- SeuratObject::LayerData(ds$sketch, layer = lyr)
+  } else if (is.matrix(ds$sketch) || inherits(ds$sketch, "Matrix")) {
+    emat <- ds$sketch
+  }
+  if (!is.na(gene_col) && !is.null(emat) && !is.null(rownames(emat)) && !is.null(colnames(emat))) {
+    top_g <- utils::head(intersect(as.character(top_svg_g[[gene_col]]), rownames(emat)), 9L)
+    if (length(top_g) > 0L && all(.ds_base_df$id %in% colnames(emat))) {
+      long_svg <- do.call(rbind, lapply(top_g, function(g) {
+        data.frame(.ds_base_df, gene = g, expr = as.numeric(emat[g, .ds_base_df$id]))
+      }))
+      long_svg$gene <- factor(long_svg$gene, levels = top_g)
+      p_svg <- ggplot2::ggplot(long_svg, ggplot2::aes(x = x, y = -y, color = expr)) +
+        ggplot2::geom_point(size = 0.6) +
+        ggplot2::facet_wrap(~gene, ncol = 3) +
+        ggplot2::scale_color_viridis_c(option = "magma") +
+        ggplot2::coord_fixed() + ggplot2::theme_void() +
+        ggplot2::labs(title = tr("Top gènes spatialement variables"), color = "Expr")
+      print(p_svg)
+    }
+  }
+}, error = function(e) NULL)
+```
 
 ```{r, eval=niche_ready, results='asis'}
 cat(sprintf("### %s\n\n", tr("Niches spatiales")))
-cat(sprintf("%s\n\n", tr_fmt(tr("**{n} niches** sur {total} elements."),
-                             n = length(unique(res$niche_labels)), total = length(res$niche_labels))))
+if (!is.null(res$niche_labels)) {
+  cat(sprintf("%s\n\n", tr_fmt(tr("**{n} niches** sur {total} elements."),
+                               n = length(unique(res$niche_labels)), total = length(res$niche_labels))))
+}
 ```
-```{r, eval=niche_ready && !is.null(.ds_base_df)}
+```{r, eval=niche_ready && !is.null(res$niche_labels) && !is.null(.ds_base_df)}
 df_map <- data.frame(x = .ds_base_df$x, y = .ds_base_df$y,
                      value = as.character(res$niche_labels[.ds_base_df$id]))
 render_plot_spatial(df_map, title = tr("Niches spatiales"), histology = ds$histology_overlay)
@@ -180,6 +276,111 @@ ggplot2::ggplot(long, ggplot2::aes(x = groupe, y = niche, fill = proportion)) +
   ggplot2::theme_minimal(base_size = 11) +
   ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)) +
   ggplot2::labs(x = NULL, y = NULL, fill = tr("Proportion\nmoyenne"), title = tr("Composition par niche"))
+```
+```{r, eval=niche_ready && !is.null(res$niche_composition)}
+.render_sp_tbl(res$niche_composition, caption = tr("Table de composition des niches"))
+```
+```{r, eval=niche_ready && !is.null(res$niche_labels)}
+tab_ns <- as.data.frame(table(Niche = res$niche_labels))
+.render_sp_tbl(tab_ns, caption = tr("Effectifs par niche"))
+```
+```{r, eval=niche_ready && !is.null(res$enrichment_result), fig.height=4.5}
+df_enr <- res$enrichment_result$enrichment
+ggplot2::ggplot(df_enr, ggplot2::aes(x = to, y = from, fill = z_score)) +
+  ggplot2::geom_tile() +
+  ggplot2::geom_text(ggplot2::aes(label = ifelse(is.na(z_score), "", sprintf("%.1f", z_score))), size = 2.8) +
+  ggplot2::scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0, na.value = "grey85") +
+  ggplot2::theme_minimal() +
+  ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)) +
+  ggplot2::labs(x = NULL, y = NULL, fill = "z-score", title = tr("Enrichissement de voisinage"))
+```
+```{r, eval=niche_ready && !is.null(res$enrichment_result)}
+df_enr_t <- res$enrichment_result$enrichment
+df_enr_t <- df_enr_t[order(-abs(df_enr_t$z_score)), , drop = FALSE]
+.render_sp_tbl(df_enr_t, caption = tr("Enrichissement de voisinage"))
+```
+```{r, eval=niche_ready && !is.null(res$ripley_result), fig.height=4}
+res_rip <- res$ripley_result
+df_rip <- res_rip$curve
+ggplot2::ggplot(df_rip, ggplot2::aes(x = r)) +
+  ggplot2::geom_ribbon(ggplot2::aes(ymin = k_perm_lo, ymax = k_perm_hi), fill = "grey80", alpha = 0.6) +
+  ggplot2::geom_line(ggplot2::aes(y = k_perm_mean), color = "grey40", linetype = "dashed") +
+  ggplot2::geom_line(ggplot2::aes(y = k_observed), color = "#D55E00", linewidth = 1) +
+  ggplot2::geom_point(ggplot2::aes(y = k_observed, color = signif), size = 2.5) +
+  ggplot2::theme_minimal() +
+  ggplot2::labs(x = "r", y = "K(r)", title = paste0(tr("Ripley's K"), " — ", res_rip$target_level %||% ""))
+```
+```{r, eval=niche_ready && !is.null(res$hoodscan_result), fig.height=4.5}
+tryCatch(print(plot_spatial_hoodscan_colocal(res$hoodscan_result$colocal_matrix,
+                                             title = tr("Co-localisation probabiliste (hoodscanR)"))),
+         error = function(e) NULL)
+tryCatch(print(plot_spatial_hoodscan_entropy(res$hoodscan_result$assignments,
+                                             title = tr("Entropie & perplexité de voisinage"))),
+         error = function(e) NULL)
+```
+```{r, eval=niche_ready && !is.null(res$hoodscan_result)}
+.render_sp_tbl(res$hoodscan_result$cluster_summary, caption = "hoodscanR")
+```
+```{r, eval=niche_ready && !is.null(res$voyager_result), fig.height=4.5}
+vr <- res$voyager_result
+tryCatch(
+  print(if (identical(vr$method, "localmoran")) plot_spatial_voyager_local(vr) else plot_spatial_voyager_global(vr)),
+  error = function(e) NULL
+)
+```
+```{r, eval=niche_ready && !is.null(res$voyager_result)}
+vr_t <- res$voyager_result
+df_vr <- if (identical(vr_t$method, "lee") && is.data.frame(vr_t$lee_df) && nrow(vr_t$lee_df) > 0L) {
+  vr_t$lee_df
+} else vr_t$global_stats
+.render_sp_tbl(df_vr, caption = tr("Autocorrélation spatiale (Voyager)"))
+```
+
+```{r, eval=lr_ready, results='asis'}
+cat(sprintf("### %s\n\n", tr("Ligand-Récepteur (spatial)")))
+```
+```{r, eval=lr_ready}
+ps_lr_tbl <- .normalize_lr_pair_scores(res$lr_result$pair_scores)
+.render_sp_tbl(ps_lr_tbl, caption = tr("Paires Ligand-Récepteur spatiales"))
+```
+```{r, eval=lr_ready && !is.null(ds$coords) && !is.null(res$lr_result$spot_scores)}
+sp_lr <- res$lr_result$spot_scores
+ps_lr <- .normalize_lr_pair_scores(res$lr_result$pair_scores)
+pair_cols <- setdiff(colnames(sp_lr), "id")
+if (length(pair_cols) > 0L) {
+  cand1 <- if (!is.null(ps_lr) && nrow(ps_lr) > 0L && "pair_name" %in% colnames(ps_lr)) {
+    as.character(ps_lr$pair_name[1L])
+  } else NA_character_
+  pair1 <- if (!is.na(cand1) && nzchar(cand1) && cand1 %in% pair_cols) cand1 else pair_cols[1L]
+  if (!is.na(pair1) && nzchar(pair1)) {
+    df_lr_p <- merge(ds$coords[, c("id", "x", "y"), drop = FALSE], sp_lr[, c("id", pair1), drop = FALSE], by = "id")
+    colnames(df_lr_p)[4] <- "lr_score"
+    df_lr_p <- df_lr_p[is.finite(df_lr_p$x) & is.finite(df_lr_p$y) & is.finite(df_lr_p$lr_score), , drop = FALSE]
+    if (nrow(df_lr_p) > 0L) {
+      print(
+        ggplot2::ggplot(df_lr_p, ggplot2::aes(x = x, y = -y, color = lr_score)) +
+          ggplot2::geom_point(size = 1.4, alpha = 0.9) +
+          ggplot2::scale_color_viridis_c() +
+          ggplot2::coord_fixed() + ggplot2::theme_minimal() +
+          ggplot2::labs(title = paste0(tr("Score spatial L-R"), " : ", pair1), color = "Score")
+      )
+    }
+  }
+}
+```
+```{r, eval=lr_ready && !is.null(res$lr_result$pair_scores), fig.height=4.5}
+df_lrz <- .normalize_lr_pair_scores(res$lr_result$pair_scores)
+if (is.data.frame(df_lrz) && all(c("pair_name", "z_score", "signif") %in% colnames(df_lrz))) {
+  top_lrz <- utils::head(df_lrz[is.finite(df_lrz$z_score), , drop = FALSE], 20L)
+  if (nrow(top_lrz) > 0L) {
+    top_lrz$pair_name <- factor(top_lrz$pair_name, levels = rev(top_lrz$pair_name))
+    ggplot2::ggplot(top_lrz, ggplot2::aes(x = pair_name, y = z_score, fill = signif)) +
+      ggplot2::geom_col(width = 0.72) +
+      ggplot2::geom_hline(yintercept = c(-1.96, 1.96), linetype = "dashed", color = "#475569") +
+      ggplot2::coord_flip() + ggplot2::theme_minimal() +
+      ggplot2::labs(x = NULL, y = "z-score", title = tr("Distribution z-score L-R"))
+  }
+}
 ```
 
 ```{r, eval=umap_ready, results='asis'}
