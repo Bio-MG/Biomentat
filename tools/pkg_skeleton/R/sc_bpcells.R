@@ -940,4 +940,55 @@ ts_import_h5ad_obsm <- function(seu, h5ad_path) {
   seu
 }
 
+#' Relink a Seurat object's on-disk BPCells matrix layer to a relocated directory
+#' after verifying its deterministic content checksum (Gate #20).
+#'
+#' @param obj Seurat object.
+#' @param new_dir Relocated BPCells matrix directory.
+#' @param expected_checksum Optional expected SHA-256 manifest checksum from
+#'   [ts_session_asset_checksum()]. When supplied, mismatches abort with
+#'   `sc_bpcells_error`.
+#' @param assay Assay name (default `"RNA"`).
+#' @param layer Layer name (default `"counts"`).
+#' @return list(object, dir, checksum, relinked = TRUE).
+sc_bpcells_relink_matrix_dir <- function(obj, new_dir, expected_checksum = NULL,
+                                         assay = "RNA", layer = "counts") {
+  if (!.bpcells_available()) {
+    stop(errorCondition(
+      "Package 'BPCells' non installé : impossible de relier le dossier matrice.",
+      class = "sc_bpcells_error"
+    ))
+  }
+  if (is.null(new_dir) || !is.character(new_dir) || length(new_dir) != 1L || !dir.exists(new_dir)) {
+    stop(errorCondition(
+      sprintf("Dossier BPCells introuvable pour relink : '%s'.", as.character(new_dir)[1]),
+      class = "sc_bpcells_error"
+    ))
+  }
+  if (is.null(obj) || !assay %in% names(obj@assays)) {
+    stop(errorCondition(
+      sprintf("Assay '%s' absent de l'objet Seurat pour relink BPCells.", assay),
+      class = "sc_bpcells_error"
+    ))
+  }
+  actual_cs <- if (exists("ts_session_asset_checksum", mode = "function")) {
+    ts_session_asset_checksum(new_dir, kind = "dir")
+  } else {
+    NULL
+  }
+  if (!is.null(expected_checksum) && nzchar(expected_checksum) &&
+      !identical(actual_cs, expected_checksum)) {
+    stop(errorCondition(
+      sprintf("BPCells relink refused: checksum mismatch for '%s' (expected %s, got %s).",
+              new_dir, expected_checksum, ifelse(is.null(actual_cs), "NULL", actual_cs)),
+      class = "sc_bpcells_error"
+    ))
+  }
+  disk_mat <- BPCells::open_matrix_dir(dir = new_dir)
+  SeuratObject::LayerData(obj, assay = assay, layer = layer) <- disk_mat
+  norm_dir <- normalizePath(new_dir, winslash = "/", mustWork = FALSE)
+  obj@misc$bpcells_cell_major_dir <- norm_dir
+  list(object = obj, dir = norm_dir, checksum = actual_cs, relinked = TRUE)
+}
+
 

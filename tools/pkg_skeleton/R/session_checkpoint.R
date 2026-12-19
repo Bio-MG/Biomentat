@@ -202,16 +202,135 @@ ts_session_checkpoint_layer2 <- function(pipeline_steps_completed = character(0)
   )
 }
 
+.sc_hash_file <- function(path) {
+  if (requireNamespace("digest", quietly = TRUE)) {
+    digest::digest(path, algo = "sha256", file = TRUE)
+  } else {
+    unname(tools::md5sum(path))
+  }
+}
+
+.sc_hash_text <- function(txt) {
+  if (requireNamespace("digest", quietly = TRUE)) {
+    digest::digest(txt, algo = "sha256", serialize = FALSE)
+  } else {
+    tf <- tempfile(pattern = "sc_cs_")
+    on.exit(unlink(tf, force = TRUE), add = TRUE)
+    writeBin(charToRaw(txt), tf)
+    unname(tools::md5sum(tf))
+  }
+}
+
+#' Compute a deterministic, path-independent checksum for a checkpoint asset.
+#'
+#' For files, returns the SHA-256 hex digest of the file bytes. For directories
+#' (e.g. BPCells on-disk matrix directories), hashes the sorted canonical
+#' manifest of `(relative_path, byte_size, file_sha256)` across all non-`.tmp`
+#' regular files; empty directories return `NULL` so unrelated empty stubs never
+#' collide.
+#'
+#' @param path File or directory path.
+#' @param kind Optional `"file"` or `"dir"` (auto-detected when NULL).
+#' @return Scalar hex string, or `NULL` when missing/empty.
+ts_session_asset_checksum <- function(path, kind = NULL) {
+  p <- .sc_scalar_text(path)
+  if (is.null(p) || (!file.exists(p) && !dir.exists(p))) return(NULL)
+  k <- .sc_scalar_text(kind)
+  if (is.null(k)) k <- if (dir.exists(p)) "dir" else "file"
+  if (identical(k, "dir")) {
+    if (!dir.exists(p)) return(NULL)
+    p_norm <- normalizePath(p, winslash = "/", mustWork = TRUE)
+    files <- list.files(p_norm, all.files = TRUE, full.names = TRUE,
+                        recursive = TRUE, include.dirs = FALSE)
+    files <- files[!grepl("\\.tmp$", basename(files), ignore.case = TRUE)]
+    files <- files[file.exists(files) & !dir.exists(files)]
+    if (!length(files)) return(NULL)
+    f_norm <- normalizePath(files, winslash = "/", mustWork = TRUE)
+    prefix <- paste0(sub("/+$", "", p_norm), "/")
+    rel <- ifelse(startsWith(f_norm, prefix),
+                  substring(f_norm, nchar(prefix) + 1L),
+                  basename(f_norm))
+    ord <- order(rel)
+    f_norm <- f_norm[ord]
+    rel <- rel[ord]
+    sizes <- as.character(file.info(f_norm)$size)
+    hashes <- vapply(f_norm, .sc_hash_file, character(1))
+    manifest_str <- paste(rel, sizes, hashes, sep = "\t", collapse = "\n")
+    return(.sc_hash_text(manifest_str))
+  }
+  if (!file.exists(p) || dir.exists(p)) return(NULL)
+  .sc_hash_file(p)
+}
+
+#' Locate a relocated asset by exact content checksum across search roots.
+#'
+#' Walks candidate directories (or files when `kind == "file"`) under each root
+#' in `search_dirs` up to `max_depth` levels, skipping `.building_*` staging
+#' directories, and returns the first normalized path matching `expected_checksum`.
+#'
+#' @param expected_checksum Scalar checksum produced by [ts_session_asset_checksum()].
+#' @param search_dirs Character vector of root directories to scan.
+#' @param kind `"dir"` (default, e.g. BPCells matrix dir) or `"file"`.
+#' @param max_depth Maximum directory depth to descend (default `3L`).
+#' @return Normalized path string on match, or `NULL` if not found.
+ts_session_find_asset_by_checksum <- function(expected_checksum, search_dirs,
+                                              kind = "dir", max_depth = 3L) {
+  cs <- .sc_scalar_text(expected_checksum)
+  if (is.null(cs) || !length(search_dirs)) return(NULL)
+  k <- .sc_default(.sc_scalar_text(kind), "dir")
+  max_depth <- suppressWarnings(as.integer(max_depth)[1])
+  if (is.na(max_depth) || max_depth < 0L) max_depth <- 3L
+  roots <- unique(as.character(search_dirs))
+  roots <- roots[!is.na(roots) & nzchar(trimws(roots))]
+  for (rt in roots) {
+    if (!dir.exists(rt)) next
+    queue <- list(list(path = normalizePath(rt, winslash = "/", mustWork = TRUE),
+                       depth = 0L))
+    idx <- 1L
+    while (idx <= length(queue)) {
+      cur <- queue[[idx]]
+      idx <- idx + 1L
+      if (grepl("^\\.building_", basename(cur$path))) next
+      if (identical(k, "dir")) {
+        cand_cs <- ts_session_asset_checksum(cur$path, kind = "dir")
+        if (identical(cand_cs, cs)) {
+          return(normalizePath(cur$path, winslash = "/", mustWork = FALSE))
+        }
+      } else {
+        files <- list.files(cur$path, all.files = TRUE, full.names = TRUE,
+                            recursive = FALSE, include.dirs = FALSE)
+        files <- files[!grepl("\\.tmp$", basename(files), ignore.case = TRUE)]
+        files <- files[file.exists(files) & !dir.exists(files)]
+        for (f in files) {
+          if (identical(ts_session_asset_checksum(f, kind = "file"), cs)) {
+            return(normalizePath(f, winslash = "/", mustWork = FALSE))
+          }
+        }
+      }
+      if (cur$depth < max_depth) {
+        subs <- list.dirs(cur$path, full.names = TRUE, recursive = FALSE)
+        subs <- subs[!grepl("^\\.building_", basename(subs))]
+        for (sd in subs) {
+          queue[[length(queue) + 1L]] <- list(path = sd, depth = cur$depth + 1L)
+        }
+      }
+    }
+  }
+  NULL
+}
+
 #' Package the layer-3 disk-asset paths (frozen shape, contract §2, fiche :64-67).
 #'
 #' Each asset records its path, its kind (file/dir), its existence AT BUILD
 #' TIME (fiche :66-67: "enregistrés avec leur existence au moment du
-#' checkpoint") and, when one exists, the source d'import d'origine the
-#' restoration can re-materialise from (contract §5.3).
+#' checkpoint"), its deterministic content checksum when present, and, when one
+#' exists, the source d'import d'origine the restoration can re-materialise from
+#' (contract §5.3).
 #'
 #' @param assets Named list of entry lists: path (required), kind
 #'   ("file"/"dir", auto-detected when absent), existed_at_checkpoint
-#'   (auto-stamped when absent), fallback_source (optional path string).
+#'   (auto-stamped when absent), fallback_source (optional path string),
+#'   checksum (optional precomputed checksum).
 #' @return Named list with one field `assets` (named entry lists, complete).
 ts_session_checkpoint_layer3 <- function(assets = list()) {
   out <- list()
@@ -222,12 +341,17 @@ ts_session_checkpoint_layer3 <- function(assets = list()) {
     kind <- .sc_scalar_text(a$kind)
     if (is.null(kind)) kind <- if (!is.null(p) && dir.exists(p)) "dir" else "file"
     existed <- if (!is.null(a$existed_at_checkpoint)) isTRUE(a$existed_at_checkpoint)
-               else (!is.null(p) && file.exists(p))
+               else (!is.null(p) && (if (identical(kind, "dir")) dir.exists(p) else file.exists(p)))
+    cs <- .sc_scalar_text(a$checksum)
+    if (is.null(cs) && isTRUE(existed) && !is.null(p)) {
+      cs <- ts_session_asset_checksum(p, kind = kind)
+    }
     out[[nm]] <- list(
       path = p,
       kind = kind,
       existed_at_checkpoint = existed,
-      fallback_source = .sc_scalar_text(a$fallback_source)
+      fallback_source = .sc_scalar_text(a$fallback_source),
+      checksum = cs
     )
   }
   list(assets = out)
@@ -812,10 +936,13 @@ ts_session_checkpoint_list <- function(dir = NULL, include_incomplete = FALSE) {
 #' @param expect_schema_version Expected schema version (default: the engine's).
 #' @param expect_env Expected environment fingerprint
 #'   (default: this session's, via [ts_session_checkpoint_env_fingerprint()]).
+#' @param search_dirs Optional character vector of directories to search when
+#'   relinking moved/copied layer-3 assets by exact checksum.
 #' @return list(valid, refused, reasons, losses, manifest, assets).
 ts_session_checkpoint_validate <- function(id, dir = NULL,
                                            expect_schema_version = TS_SESSION_CHECKPOINT_SCHEMA_VERSION,
-                                           expect_env = ts_session_checkpoint_env_fingerprint()) {
+                                           expect_env = ts_session_checkpoint_env_fingerprint(),
+                                           search_dirs = NULL) {
   store <- ts_session_checkpoint_dir(dir)
   m <- ts_session_checkpoint_read_manifest(id, dir = store)
   if (!isTRUE(m$ok)) {
@@ -848,18 +975,63 @@ ts_session_checkpoint_validate <- function(id, dir = NULL,
       } else {
         !is.null(p) && file.exists(p)
       }
-      status <- if (is.null(p)) "invalid" else if (exists_now) "present" else "missing"
+      expected_cs <- .sc_scalar_text(a$checksum)
+      relinked_path <- NULL
+      checksum_match <- NA
+      if (is.null(p)) {
+        status <- "invalid"
+      } else if (exists_now) {
+        if (!is.null(expected_cs)) {
+          actual_cs <- ts_session_asset_checksum(p, kind = a$kind)
+          if (identical(actual_cs, expected_cs)) {
+            status <- "present"
+            checksum_match <- TRUE
+          } else {
+            hit <- ts_session_find_asset_by_checksum(expected_cs, search_dirs, kind = a$kind)
+            if (!is.null(hit)) {
+              status <- "relinked"
+              relinked_path <- hit
+              checksum_match <- TRUE
+            } else {
+              status <- "checksum_mismatch"
+              checksum_match <- FALSE
+            }
+          }
+        } else {
+          status <- "present"
+        }
+      } else {
+        hit <- if (!is.null(expected_cs) && length(search_dirs)) {
+          ts_session_find_asset_by_checksum(expected_cs, search_dirs, kind = a$kind)
+        } else NULL
+        if (!is.null(hit)) {
+          status <- "relinked"
+          relinked_path <- hit
+          checksum_match <- TRUE
+        } else {
+          status <- "missing"
+        }
+      }
       fb <- .sc_scalar_text(a$fallback_source)
       fb_ok <- if (is.null(fb)) FALSE else file.exists(fb)
+      recoverable <- (status %in% c("present", "relinked")) || fb_ok
       assets_report[[nm]] <- list(
         path = p, kind = a$kind, status = status,
         existed_at_checkpoint = isTRUE(a$existed_at_checkpoint),
-        fallback_source = fb, recoverable = status != "missing" || fb_ok
+        fallback_source = fb, recoverable = recoverable,
+        checksum = expected_cs, checksum_match = checksum_match,
+        relinked_path = relinked_path
       )
-      if (status == "missing" && !fb_ok) {
-        losses <- c(losses, sprintf(
-          "asset '%s' (%s) is missing and its fallback source is gone too — unrecoverable from this checkpoint",
-          nm, .sc_default(p, "?")))
+      if (status %in% c("missing", "checksum_mismatch") && !fb_ok) {
+        if (identical(status, "checksum_mismatch")) {
+          losses <- c(losses, sprintf(
+            "asset '%s' (%s) failed checksum verification (checksum mismatch) and has no live fallback source — unrecoverable from this checkpoint",
+            nm, .sc_default(p, "?")))
+        } else {
+          losses <- c(losses, sprintf(
+            "asset '%s' (%s) is missing and its fallback source is gone too — unrecoverable from this checkpoint",
+            nm, .sc_default(p, "?")))
+        }
       }
     }
   }
@@ -1091,6 +1263,8 @@ TS_SESSION_CHECKPOINT_EPOCH_TARGETS <- c("sc_obj_epoch", "bulk_obj_epoch")
 #' @param expect_schema_version,expect_env Passed to
 #'   [ts_session_checkpoint_validate()].
 #' @param epoch_action "bump" (default, F08 decision) or "preserve".
+#' @param search_dirs Optional character vector of root directories for
+#'   relinking moved/copied layer-3 assets by exact checksum.
 #' @return list(ok = TRUE, refused = FALSE, id, dir, schema_version, manifest,
 #'   items, assets, assets_target, losses, epoch, banner) or
 #'   list(ok = FALSE, refused = TRUE, reasons, ...). Never throws, never
@@ -1098,13 +1272,15 @@ TS_SESSION_CHECKPOINT_EPOCH_TARGETS <- c("sc_obj_epoch", "bulk_obj_epoch")
 ts_session_checkpoint_restore_plan <- function(id, dir = NULL,
                                                expect_schema_version = TS_SESSION_CHECKPOINT_SCHEMA_VERSION,
                                                expect_env = ts_session_checkpoint_env_fingerprint(),
-                                               epoch_action = c("bump", "preserve")) {
+                                               epoch_action = c("bump", "preserve"),
+                                               search_dirs = NULL) {
   epoch_action <- match.arg(epoch_action)
   store <- ts_session_checkpoint_dir(dir)
   idc <- .sc_scalar_text(id)
   v <- ts_session_checkpoint_validate(idc, dir = store,
                                       expect_schema_version = expect_schema_version,
-                                      expect_env = expect_env)
+                                      expect_env = expect_env,
+                                      search_dirs = search_dirs)
   if (!isTRUE(v$valid)) {
     r <- .sc_restore_refusal(
       .sc_default(v$reasons, "checkpoint validation refused the restoration"),
@@ -1199,7 +1375,11 @@ ts_session_checkpoint_restore_plan <- function(id, dir = NULL,
     p <- .sc_scalar_text(a$path)
     st <- .sc_scalar_text(a$status)
     fb <- .sc_scalar_text(a$fallback_source)
+    rl <- .sc_scalar_text(a$relinked_path)
+    cs <- .sc_scalar_text(a$checksum)
+    cm <- if (is.null(a$checksum_match)) NA else a$checksum_match
     resolution <- if (identical(st, "present")) "as-is"
+                  else if (identical(st, "relinked")) "relinked"
                   else if (isTRUE(a$recoverable)) "fallback" else "lost"
     reason <- NULL
     if (identical(resolution, "lost")) {
@@ -1211,7 +1391,8 @@ ts_session_checkpoint_restore_plan <- function(id, dir = NULL,
       kind = "layer3", target = TS_SESSION_CHECKPOINT_ASSETS_TARGET, asset = nm,
       status = if (identical(resolution, "lost")) "lost" else "restored",
       resolution = resolution,
-      path = p, asset_kind = .sc_default(.sc_scalar_text(a$kind), "file"),
+      path = p, relinked_path = rl, checksum = cs, checksum_match = cm,
+      asset_kind = .sc_default(.sc_scalar_text(a$kind), "file"),
       asset_status = .sc_default(st, "missing"),
       existed_at_checkpoint = isTRUE(a$existed_at_checkpoint),
       rematerialize_from = if (identical(resolution, "fallback")) fb else NULL,
@@ -1219,7 +1400,8 @@ ts_session_checkpoint_restore_plan <- function(id, dir = NULL,
     if (!identical(resolution, "lost")) {
       n_restored_assets <- n_restored_assets + 1L
       assets_table[[nm]] <- list(
-        path = p, kind = .sc_default(.sc_scalar_text(a$kind), "file"),
+        path = p, relinked_path = rl, checksum = cs, checksum_match = cm,
+        kind = .sc_default(.sc_scalar_text(a$kind), "file"),
         status = .sc_default(st, "missing"), resolution = resolution,
         rematerialize_from = if (identical(resolution, "fallback")) fb else NULL,
         existed_at_checkpoint = isTRUE(a$existed_at_checkpoint))
@@ -1339,7 +1521,9 @@ ts_session_checkpoint_restore_apply <- function(plan, container) {
       }
     } else if (identical(it$kind, "layer3")) {
       asset_rows[[it$asset]] <- list(
-        path = it$path, kind = it$asset_kind, status = it$asset_status,
+        path = it$path, relinked_path = it$relinked_path,
+        checksum = it$checksum, checksum_match = it$checksum_match,
+        kind = it$asset_kind, status = it$asset_status,
         resolution = it$resolution, rematerialize_from = it$rematerialize_from,
         existed_at_checkpoint = it$existed_at_checkpoint)
       wrote_assets <- TRUE
