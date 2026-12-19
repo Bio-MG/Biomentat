@@ -610,3 +610,306 @@ plot_spatial_voyager_local <- function(res, feature = NULL, title = NULL) {
       title = title %||% sprintf("Voyager Local Moran (LISA) — %s", feat)
     )
 }
+
+# =============================================================================
+# H-19: Imaging Spatial QC (SpaceTrooper-style GLM / MAD / FOV border QC)
+# =============================================================================
+
+.pick_first_col <- function(df, candidates) {
+  hit <- intersect(candidates, colnames(df))
+  if (length(hit) > 0L) hit[1L] else NULL
+}
+
+.robust_z_vec <- function(x) {
+  ok <- is.finite(x)
+  out <- rep(0, length(x))
+  if (sum(ok) < 3L) return(out)
+  med <- stats::median(x[ok])
+  sc <- stats::mad(x[ok], constant = 1.4826)
+  if (!is.finite(sc) || sc <= 1e-8) sc <- stats::sd(x[ok])
+  if (!is.finite(sc) || sc <= 1e-8) return(out)
+  out[ok] <- (x[ok] - med) / sc
+  out
+}
+
+#' Imaging-spatial QC scoring (SpaceTrooper-style GLM + FOV border + density)
+#'
+#' Evaluates cell/spot quality for targeted imaging spatial transcriptomics
+#' (Xenium, CosMx, MERFISH) where droplet `%mito` is unavailable. Computes
+#' `log2_count`, `log2_area`, `count_density` (`count / area`), per-FOV border
+#' distance, and a bounded `[0, 1]` `qc_score` from standardized linear-model
+#' residuals (`log2_count ~ log2_area + log2_feature`).
+#'
+#' @param meta_df Cell/spot metadata `data.frame`, or a `SpatialExperiment`.
+#' @param coords Optional 2-column coordinate matrix/data.frame (`x`, `y`).
+#' @param area_col,count_col,feature_col,fov_col Optional column overrides.
+#' @param border_dist_min Minimum distance to per-FOV bounding box edge before
+#'   flagging `"BORDER_ARTIFACT"` (default `10`).
+#' @param mad_thresh Standardized residual threshold for `"OUTLIER_SCORE"` (default `3`).
+#' @param use_spacetrooper Logical: attempt `SpaceTrooper::computeQCScore()` when
+#'   `meta_df` is a `SpatialExperiment` and `SpaceTrooper` is installed.
+#' @return `list(scores, summary, params)`.
+ts_spatial_imaging_qc <- function(meta_df, coords = NULL, area_col = NULL,
+                                  count_col = NULL, feature_col = NULL,
+                                  fov_col = NULL, border_dist_min = 10,
+                                  mad_thresh = 3, use_spacetrooper = TRUE) {
+  engine <- "pure_r_glm"
+  if (inherits(meta_df, "SpatialExperiment")) {
+    if (isTRUE(use_spacetrooper) && requireNamespace("SpaceTrooper", quietly = TRUE)) {
+      st_res <- tryCatch(SpaceTrooper::computeQCScore(meta_df), error = function(e) NULL)
+      if (!is.null(st_res)) {
+        meta_df <- st_res
+        engine <- "SpaceTrooper"
+      }
+    }
+    if (is.null(coords) && requireNamespace("SpatialExperiment", quietly = TRUE)) {
+      coords <- tryCatch(as.data.frame(SpatialExperiment::spatialCoords(meta_df)),
+                         error = function(e) NULL)
+    }
+    if (requireNamespace("SummarizedExperiment", quietly = TRUE)) {
+      meta_df <- as.data.frame(SummarizedExperiment::colData(meta_df))
+    } else {
+      meta_df <- as.data.frame(meta_df@colData)
+    }
+  }
+  if (!is.data.frame(meta_df) || nrow(meta_df) == 0L) {
+    stop("ts_spatial_imaging_qc(): meta_df must be a non-empty data.frame or SpatialExperiment.",
+         call. = FALSE)
+  }
+
+  c_col <- count_col %||% .pick_first_col(
+    meta_df, c("nCount_Spatial", "nCount_RNA", "transcript_counts", "total_counts", "nCount")
+  )
+  if (is.null(c_col)) {
+    stop("ts_spatial_imaging_qc(): could not find a transcript count column.", call. = FALSE)
+  }
+  f_col <- feature_col %||% .pick_first_col(
+    meta_df, c("nFeature_Spatial", "nFeature_RNA", "n_genes", "nFeature")
+  )
+  a_col <- area_col %||% .pick_first_col(
+    meta_df, c("cell_area", "area", "Area", "Area.um2", "nucleus_area")
+  )
+  v_col <- fov_col %||% .pick_first_col(meta_df, c("fov", "FOV", "fov_id"))
+
+  counts <- suppressWarnings(as.numeric(meta_df[[c_col]]))
+  counts[!is.finite(counts) | counts < 0] <- 0
+  log2_count <- log2(counts + 1)
+
+  n <- nrow(meta_df)
+  log2_feature <- if (!is.null(f_col)) {
+    fv <- suppressWarnings(as.numeric(meta_df[[f_col]]))
+    fv[!is.finite(fv) | fv < 0] <- 0
+    log2(fv + 1)
+  } else {
+    rep(NA_real_, n)
+  }
+
+  area <- if (!is.null(a_col)) {
+    av <- suppressWarnings(as.numeric(meta_df[[a_col]]))
+    av[!is.finite(av) | av <= 0] <- NA_real_
+    av
+  } else {
+    rep(NA_real_, n)
+  }
+  log2_area <- ifelse(is.finite(area), log2(area + 1), NA_real_)
+  count_density <- ifelse(is.finite(area), counts / pmax(area, 1e-6), NA_real_)
+
+  x_coord <- rep(NA_real_, n)
+  y_coord <- rep(NA_real_, n)
+  if (!is.null(coords) && ncol(coords) >= 2L && nrow(coords) == n) {
+    x_coord <- suppressWarnings(as.numeric(coords[[1L]]))
+    y_coord <- suppressWarnings(as.numeric(coords[[2L]]))
+  } else if (all(c("x", "y") %in% colnames(meta_df))) {
+    x_coord <- suppressWarnings(as.numeric(meta_df$x))
+    y_coord <- suppressWarnings(as.numeric(meta_df$y))
+  } else if (all(c("x_centroid", "y_centroid") %in% colnames(meta_df))) {
+    x_coord <- suppressWarnings(as.numeric(meta_df$x_centroid))
+    y_coord <- suppressWarnings(as.numeric(meta_df$y_centroid))
+  }
+
+  fov_vec <- if (!is.null(v_col)) as.character(meta_df[[v_col]]) else rep("FOV_1", n)
+  fov_border_dist <- rep(NA_real_, n)
+  if (any(is.finite(x_coord)) && any(is.finite(y_coord))) {
+    for (fv in unique(fov_vec)) {
+      idx <- which(fov_vec == fv & is.finite(x_coord) & is.finite(y_coord))
+      if (length(idx) < 4L) next
+      xr <- range(x_coord[idx])
+      yr <- range(y_coord[idx])
+      if (diff(xr) <= 0 || diff(yr) <= 0) next
+      fov_border_dist[idx] <- pmin(
+        x_coord[idx] - xr[1L], xr[2L] - x_coord[idx],
+        y_coord[idx] - yr[1L], yr[2L] - y_coord[idx]
+      )
+    }
+  }
+
+  # Fit linear model on available predictors and score via robust residual z
+  pred_df <- data.frame(y = log2_count)
+  rhs <- character(0)
+  if (sum(is.finite(log2_area)) >= 5L && stats::sd(log2_area, na.rm = TRUE) > 0) {
+    pred_df$log2_area <- log2_area
+    rhs <- c(rhs, "log2_area")
+  }
+  if (sum(is.finite(log2_feature)) >= 5L && stats::sd(log2_feature, na.rm = TRUE) > 0) {
+    pred_df$log2_feature <- log2_feature
+    rhs <- c(rhs, "log2_feature")
+  }
+
+  resid_z <- rep(0, n)
+  if (length(rhs) >= 1L) {
+    complete_idx <- stats::complete.cases(pred_df)
+    if (sum(complete_idx) >= 5L) {
+      fml <- stats::as.formula(paste("y ~", paste(rhs, collapse = " + ")))
+      fit <- tryCatch(stats::lm(fml, data = pred_df[complete_idx, , drop = FALSE]),
+                      error = function(e) NULL)
+      if (!is.null(fit)) {
+        res_vals <- rep(NA_real_, n)
+        res_vals[complete_idx] <- log2_count[complete_idx] - stats::predict(fit, newdata = pred_df[complete_idx, , drop = FALSE])
+        resid_z <- .robust_z_vec(res_vals)
+      }
+    }
+  } else {
+    resid_z <- .robust_z_vec(log2_count)
+  }
+
+  # Flags (priority: LOW_COUNT > LOW_DENSITY > BORDER_ARTIFACT > OUTLIER_SCORE > PASS)
+  cnt_med <- stats::median(counts, na.rm = TRUE)
+  low_count_cut <- max(5, 0.1 * cnt_med)
+  dens_z <- if (sum(is.finite(count_density)) >= 5L) .robust_z_vec(log2(count_density + 1e-6)) else rep(0, n)
+
+  is_low_cnt <- counts < low_count_cut
+  is_low_dens <- is.finite(count_density) & (dens_z < -abs(mad_thresh))
+  is_border <- is.finite(fov_border_dist) & (fov_border_dist < border_dist_min)
+  is_outlier <- abs(resid_z) > abs(mad_thresh)
+
+  qc_flag <- rep("PASS", n)
+  qc_flag[is_outlier] <- "OUTLIER_SCORE"
+  qc_flag[is_border] <- "BORDER_ARTIFACT"
+  qc_flag[is_low_dens] <- "LOW_DENSITY"
+  qc_flag[is_low_cnt] <- "LOW_COUNT"
+
+  penalty <- ifelse(is_low_cnt, 1.8, 0) + ifelse(is_low_dens, 1.2, 0) + ifelse(is_border, 0.8, 0)
+  qc_score <- stats::plogis(2 - abs(resid_z) - penalty)
+  qc_score <- pmin(1, pmax(0, qc_score))
+
+  cell_id <- rownames(meta_df) %||% paste0("cell_", seq_len(n))
+  scores_df <- data.frame(
+    cell_id = cell_id,
+    x = x_coord,
+    y = y_coord,
+    fov = fov_vec,
+    count = counts,
+    log2_count = log2_count,
+    area = area,
+    log2_area = log2_area,
+    count_density = count_density,
+    fov_border_dist = fov_border_dist,
+    resid_z = resid_z,
+    qc_score = qc_score,
+    qc_flag = factor(qc_flag, levels = c("PASS", "OUTLIER_SCORE", "BORDER_ARTIFACT", "LOW_DENSITY", "LOW_COUNT")),
+    stringsAsFactors = FALSE
+  )
+
+  flag_tbl <- as.list(table(scores_df$qc_flag))
+  n_pass <- sum(qc_flag == "PASS")
+  list(
+    scores = scores_df,
+    summary = list(
+      n_cells = n,
+      n_pass = n_pass,
+      pass_rate = n_pass / n,
+      median_qc_score = stats::median(qc_score, na.rm = TRUE),
+      flag_counts = flag_tbl,
+      engine = engine
+    ),
+    params = list(
+      count_col = c_col, feature_col = f_col, area_col = a_col, fov_col = v_col,
+      border_dist_min = border_dist_min, mad_thresh = mad_thresh
+    )
+  )
+}
+
+#' Plot Imaging Spatial QC diagnostics (H-19)
+#'
+#' @param qc_res Result list from [ts_spatial_imaging_qc()].
+#' @param plot_type `"score_map"`, `"density_vs_area"`, or `"fov_summary"`.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_spatial_imaging_qc <- function(qc_res,
+                                       plot_type = c("score_map", "density_vs_area", "fov_summary"),
+                                       title = NULL) {
+  plot_type <- match.arg(plot_type)
+  df <- qc_res$scores
+  if (is.null(df) || nrow(df) == 0L) {
+    return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+             ggplot2::labs(title = title %||% "Imaging Spatial QC — no cells"))
+  }
+
+  flag_pal <- c(
+    "PASS" = "#16A34A",
+    "OUTLIER_SCORE" = "#F59E0B",
+    "BORDER_ARTIFACT" = "#8B5CF6",
+    "LOW_DENSITY" = "#EC4899",
+    "LOW_COUNT" = "#DC2626"
+  )
+
+  if (identical(plot_type, "score_map")) {
+    sub <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
+    if (nrow(sub) == 0L) {
+      return(ggplot2::ggplot() + ts_theme("minimal", 12) +
+               ggplot2::labs(title = title %||% "Imaging Spatial QC — coordinates unavailable"))
+    }
+    return(
+      ggplot2::ggplot(sub, ggplot2::aes(x = .data$x, y = .data$y, color = .data$qc_score)) +
+        ggplot2::geom_point(size = 1.6, alpha = 0.88) +
+        ggplot2::scale_color_gradientn(colors = c("#DC2626", "#F59E0B", "#16A34A"), limits = c(0, 1)) +
+        ggplot2::coord_fixed() +
+        ts_theme("minimal", 12) +
+        ggplot2::labs(
+          x = "x", y = "y", color = "QC Score",
+          title = title %||% sprintf("Spatial Imaging QC Score (pass %.1f%%)", 100 * qc_res$summary$pass_rate)
+        )
+    )
+  }
+
+  if (identical(plot_type, "density_vs_area")) {
+    sub <- df[is.finite(df$log2_area) & is.finite(df$log2_count), , drop = FALSE]
+    if (nrow(sub) == 0L) {
+      sub <- df
+      sub$log2_area <- seq_len(nrow(sub))
+    }
+    return(
+      ggplot2::ggplot(sub, ggplot2::aes(x = .data$log2_area, y = .data$log2_count, color = .data$qc_flag)) +
+        ggplot2::geom_point(size = 1.6, alpha = 0.82) +
+        ggplot2::scale_color_manual(values = flag_pal, drop = FALSE) +
+        ts_theme("minimal", 12) +
+        ggplot2::labs(
+          x = "log2(Area + 1)", y = "log2(Counts + 1)", color = "QC Flag",
+          title = title %||% "Imaging QC: Transcripts vs Cell Area"
+        )
+    )
+  }
+
+  # fov_summary
+  fov_agg <- stats::aggregate(
+    list(pass = as.numeric(df$qc_flag == "PASS")),
+    by = list(fov = df$fov),
+    FUN = function(v) c(pass_rate = mean(v), n = length(v))
+  )
+  fov_df <- data.frame(
+    fov = fov_agg$fov,
+    pass_rate = 100 * fov_agg$pass[, "pass_rate"],
+    n_cells = as.integer(fov_agg$pass[, "n"]),
+    stringsAsFactors = FALSE
+  )
+  fov_df$fov <- factor(fov_df$fov, levels = fov_df$fov[order(fov_df$pass_rate)])
+  ggplot2::ggplot(fov_df, ggplot2::aes(x = .data$fov, y = .data$pass_rate, fill = .data$pass_rate)) +
+    ggplot2::geom_col(width = 0.72) +
+    ggplot2::coord_flip() +
+    ggplot2::scale_fill_gradient(low = "#DC2626", high = "#16A34A", limits = c(0, 100)) +
+    ts_theme("minimal", 12) +
+    ggplot2::labs(
+      x = "FOV", y = "Pass Rate (%)", fill = "Pass %",
+      title = title %||% "Imaging QC: Per-FOV Pass Rate"
+    )
+}
