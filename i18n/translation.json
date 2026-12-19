@@ -17496,6 +17496,34 @@
     {
       "fr": "Export PDF 1M",
       "en": "Export 1M PDF"
+    },
+    {
+      "fr": "Export SpatialData OME-NGFF v0.4 (.zarr.zip) compatible Python spatialdata / Bioconductor / Rarr / anndataR, avec tables Parquet requêtables hors-ligne via DuckDB (filtrage spatial bbox sans charger la matrice X).",
+      "en": "SpatialData OME-NGFF v0.4 export (.zarr.zip) compatible with Python spatialdata / Bioconductor / Rarr / anndataR, including Parquet tables queryable offline via DuckDB (spatial bbox filtering without loading matrix X)."
+    },
+    {
+      "fr": "SpatialData OME-NGFF (.zarr.zip)",
+      "en": "SpatialData OME-NGFF (.zarr.zip)"
+    },
+    {
+      "fr": "Export SpatialData impossible : aucun objet spatial (coordonnées) dans cette session.",
+      "en": "SpatialData export unavailable: no spatial object (coordinates) in this session."
+    },
+    {
+      "fr": "Génération du store SpatialData OME-NGFF (.zarr.zip) en cours…",
+      "en": "Generating SpatialData OME-NGFF store (.zarr.zip)..."
+    },
+    {
+      "fr": "Export SpatialData OME-NGFF (.zarr)...",
+      "en": "Exporting SpatialData OME-NGFF (.zarr)..."
+    },
+    {
+      "fr": "Erreur export SpatialData :",
+      "en": "SpatialData export error:"
+    },
+    {
+      "fr": "Compression (.zarr.zip)...",
+      "en": "Compressing (.zarr.zip)..."
     }
   ]
 }

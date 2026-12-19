@@ -64,7 +64,14 @@ mod_spatial_export_controls_ui <- function(id) {
           bsicons::bs_icon("code-slash"),
           i18n$t("Le script reproduit UNIQUEMENT les étapes DEJA LANCEES dans l'app (QC/clustering/deconvolution RCTD/niches) avec les MEMES paramètres. Necessite que le dossier BPCells reste accessible au même chemin (voir README/commentaires inclus dans le script). Les statistiques spatiales avancees (enrichissement/hotspots/Ripley's K) ne sont PAS re-executees par ce script -- leurs résultats DEJA calculés restent disponibles en CSV dans le paquet complet ci-dessus.")),
       downloadButton(ns("dl_script"), i18n$t("\U0001F9FE Script R reproductible (.zip)"),
-                     class = "btn-outline-secondary w-100")
+                     class = "btn-outline-secondary w-100"),
+
+      hr(),
+      div(class = "alert alert-light", style = "font-size:0.8rem;",
+          bsicons::bs_icon("database"),
+          i18n$t("Export SpatialData OME-NGFF v0.4 (.zarr.zip) compatible Python spatialdata / Bioconductor / Rarr / anndataR, avec tables Parquet requêtables hors-ligne via DuckDB (filtrage spatial bbox sans charger la matrice X).")),
+      downloadButton(ns("dl_spatialdata_zarr"), i18n$t("SpatialData OME-NGFF (.zarr.zip)"),
+                     class = "btn-outline-primary w-100")
   )
 }
 
@@ -207,6 +214,50 @@ mod_spatial_export_server <- function(id, global_data, shared_rv) {
                      technology = global_data$spatial_obj$technology), context_path)
 
         zip::zip(file, files = c(script_path, context_path), mode = "cherry-pick")
+      }
+    )
+
+    output$dl_spatialdata_zarr <- downloadHandler(
+      filename = function() {
+        nm <- global_data$spatial_obj$project %||% "spatial"
+        paste0("spatialdata_", nm, "_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zarr.zip")
+      },
+      content = function(file) {
+        if (is.null(global_data$spatial_obj$coords)) {
+          showNotification(.tr("Export SpatialData impossible : aucun objet spatial (coordonnées) dans cette session."), type = "error", duration = 20)
+          validate(.tr("Aucun objet spatial (coordonnées) chargé."))
+          return()
+        }
+        nid <- showNotification(.tr("Génération du store SpatialData OME-NGFF (.zarr.zip) en cours…"), type = "message", duration = NULL, closeButton = FALSE)
+        on.exit(try(removeNotification(nid), silent = TRUE), add = TRUE)
+        tmp_dir <- tempfile("spatialdata_export_")
+        dir.create(tmp_dir, recursive = TRUE, showWarnings = FALSE)
+        on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
+
+        nm <- gsub("[^A-Za-z0-9_.-]+", "_", global_data$spatial_obj$project %||% "spatial")
+        sdata_dir <- file.path(tmp_dir, paste0(nm, ".zarr"))
+        withProgress(message = .tr("Export SpatialData OME-NGFF (.zarr)..."), value = 0.25, {
+          res <- tryCatch(
+            ts_export_spatialdata_zarr(
+              spatial_obj = global_data$spatial_obj,
+              out_dir = sdata_dir,
+              results = .snapshot_results(),
+              include_image = TRUE
+            ),
+            error = function(e) {
+              showNotification(paste(.tr("Erreur export SpatialData :"), conditionMessage(e)), type = "error", duration = 12)
+              NULL
+            }
+          )
+          if (is.null(res) || !isTRUE(res$ok)) {
+            fallback <- file.path(tmp_dir, "README.txt")
+            writeLines("Export SpatialData OME-NGFF impossible.", fallback)
+            zip::zip(file, files = basename(fallback), root = tmp_dir)
+            return()
+          }
+          incProgress(0.6, detail = .tr("Compression (.zarr.zip)..."))
+          zip::zip(file, files = basename(sdata_dir), root = tmp_dir)
+        })
       }
     )
   })
