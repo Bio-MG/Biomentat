@@ -101,6 +101,7 @@ tools/_drive/*.json
 tools/_drive/*.jsonl
 tools/_drive/*.jsonl.*
 tools/_drive/*.tmp
+tools/_drive/*.qmd
 # N3 biomentat-dock : etat runtime des satellites (pid+log), local only
 tools/_drive/satellites/
 
