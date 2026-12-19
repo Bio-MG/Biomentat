@@ -17352,6 +17352,46 @@
     {
       "fr": "Aucune fenêtre peptidique alignée disponible pour le logo de motif PTM.",
       "en": "No aligned peptide window available for the PTM motif logo."
+    },
+    {
+      "fr": "Trajectoire GLMM multi-sujets (scLANE)",
+      "en": "Multi-subject GLMM Trajectory (scLANE)"
+    },
+    {
+      "fr": "Gènes max (GLMM)",
+      "en": "Max genes (GLMM)"
+    },
+    {
+      "fr": "Degrés spline",
+      "en": "Spline degrees"
+    },
+    {
+      "fr": "Calculer GLMM",
+      "en": "Run GLMM"
+    },
+    {
+      "fr": "Export GLMM CSV",
+      "en": "Export GLMM CSV"
+    },
+    {
+      "fr": "Calculez d'abord une trajectoire (pseudotemps) pour lancer le GLMM.",
+      "en": "Compute a trajectory (pseudotime) first to run GLMM."
+    },
+    {
+      "fr": "Aucune colonne sujet/donneur (2–100 niveaux).",
+      "en": "No subject/donor column (2–100 levels)."
+    },
+    {
+      "fr": "Colonne sujet / donneur",
+      "en": "Subject / donor column"
+    },
+    {
+      "fr": "Calcul GLMM trajectoire multi-sujets...",
+      "en": "Running multi-subject trajectory GLMM..."
+    },
+    {
+      "fr": "Erreur GLMM trajectoire :",
+      "en": "Trajectory GLMM error:"
     }
   ]
 }

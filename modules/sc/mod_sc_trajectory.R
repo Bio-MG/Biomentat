@@ -357,6 +357,27 @@ mod_sc_trajectory_output_ui <- function(id) {
         plotOutput(ns("traj_de_plot"), height = "380px"),
         DT::DTOutput(ns("traj_de_table")),
         downloadButton(ns("dl_traj_de_csv"), i18n$t("Export TrajDETest CSV"), class = "btn-sm btn-info mt-2")
+      ),
+      nav_panel(
+        i18n$t("Trajectoire GLMM multi-sujets (scLANE)"),
+        fluidRow(
+          column(3, uiOutput(ns("traj_glmm_var_ui"))),
+          column(3, uiOutput(ns("traj_glmm_subject_ui"))),
+          column(2, numericInput(ns("traj_glmm_max_genes"), i18n$t("Gènes max (GLMM)"),
+                                 value = 200, min = 20, max = 1000, step = 20)),
+          column(2, numericInput(ns("traj_glmm_knots"), i18n$t("Degrés spline"),
+                                 value = 3, min = 2, max = 5, step = 1)),
+          column(2, div(style = "margin-top:25px;",
+                        actionButton(ns("run_traj_glmm"), i18n$t("Calculer GLMM"),
+                                     class = "btn-primary btn-sm w-100")))
+        ),
+        uiOutput(ns("traj_glmm_summary")),
+        fluidRow(
+          column(6, plotOutput(ns("traj_glmm_summary_plot"), height = "360px")),
+          column(6, plotOutput(ns("traj_glmm_dynamics_plot"), height = "360px"))
+        ),
+        DT::DTOutput(ns("traj_glmm_table")),
+        downloadButton(ns("dl_traj_glmm_csv"), i18n$t("Export GLMM CSV"), class = "btn-sm btn-info mt-2")
       )
     )
   )
@@ -387,6 +408,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
     # Feeds plot overlay/branching (method_type) and exports.
     traj_result    <- reactiveVal(NULL)
     traj_de_res    <- reactiveVal(NULL)
+    traj_glmm_res  <- reactiveVal(NULL)
 
     observeEvent(global_data$language, {
       updateSelectInput(session, "traj_method",
@@ -408,6 +430,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "traj_smooth", label = .tr("Lissage"))
       updateCheckboxInput(session, "traj_auto_root", label = .tr("Detection auto racine"))
       updateCheckboxInput(session, "traj_show_edges", label = .tr("Afficher le graphe (aretes echantillonnees)"))
+      updateActionButton(session, "run_traj_glmm", label = .tr("Calculer GLMM"))
     }, ignoreInit = TRUE)
 
     # ── 1C (O28) : synchronisation du sélecteur sur la réduction ACTIVE ────
@@ -462,6 +485,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
     cluster_cols_rv <- reactiveVal(c("seurat_clusters" = "seurat_clusters"))
     observeEvent(global_data$sc_obj, {
       traj_de_res(NULL)
+      traj_glmm_res(NULL)
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
       meta <- obj@meta.data
@@ -1161,6 +1185,123 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       filename = function() paste0("traj_de_test_", Sys.Date(), ".csv"),
       content = function(file) {
         res <- traj_de_res()
+        req(res, is.data.frame(res$table))
+        utils::write.csv(res$table, file, row.names = FALSE)
+      }
+    )
+
+    # ── H-21: Multi-subject GLMM-Spline Trajectory DE (scLANE hook + lme4) ──
+    output$traj_glmm_var_ui <- renderUI({
+      obj <- global_data$sc_obj
+      tr_res <- traj_result()
+      if (is.null(obj)) {
+        return(div(class = "text-muted small", .tr("Aucun objet Single-Cell chargé.")))
+      }
+      meta <- obj@meta.data
+      pt_cols <- names(meta)[grepl("^pseudotime", names(meta)) &
+                               vapply(meta, is.numeric, logical(1L))]
+      if (!length(pt_cols)) {
+        return(div(class = "text-muted small",
+                   .tr("Calculez d'abord une trajectoire (pseudotemps) pour lancer le GLMM.")))
+      }
+      selectInput(ns("traj_glmm_var"), .tr("Variable de pseudotemps"),
+                  choices = stats::setNames(pt_cols, pt_cols),
+                  selected = pt_cols[1L])
+    })
+
+    output$traj_glmm_subject_ui <- renderUI({
+      obj <- global_data$sc_obj
+      if (is.null(obj)) return(NULL)
+      meta <- obj@meta.data
+      is_cat <- vapply(meta, function(col) {
+        if (is.numeric(col)) return(FALSE)
+        n_u <- length(unique(stats::na.omit(as.character(col))))
+        n_u >= 2L && n_u <= 100L
+      }, logical(1L))
+      subj_cols <- names(meta)[is_cat]
+      if (!length(subj_cols)) {
+        return(div(class = "text-muted small",
+                   .tr("Aucune colonne sujet/donneur (2–100 niveaux).")))
+      }
+      pref <- c("donor", "subject", "patient", "sample", "orig.ident", "batch")
+      hit <- intersect(pref, subj_cols)
+      sel <- if (length(hit)) hit[1L] else subj_cols[1L]
+      selectInput(ns("traj_glmm_subject"), .tr("Colonne sujet / donneur"),
+                  choices = stats::setNames(subj_cols, subj_cols),
+                  selected = sel)
+    })
+
+    observeEvent(input$run_traj_glmm, {
+      req(global_data$sc_obj)
+      pt_col <- input$traj_glmm_var %||% "pseudotime"
+      subj_col <- input$traj_glmm_subject
+      withProgress(message = .tr("Calcul GLMM trajectoire multi-sujets..."), value = 0.25, {
+        res <- tryCatch(
+          sc_run_traj_glmm_test(
+            global_data$sc_obj,
+            traj_var = pt_col,
+            subject_var = subj_col,
+            max_genes = input$traj_glmm_max_genes %||% 200L,
+            n_knots = input$traj_glmm_knots %||% 3L
+          ),
+          error = function(e) {
+            showNotification(paste(.tr("Erreur GLMM trajectoire :"), conditionMessage(e)),
+                             type = "error", duration = 8)
+            NULL
+          }
+        )
+        incProgress(0.75)
+        if (!is.null(res)) {
+          traj_glmm_res(res)
+          state_set(shared_rv, "traj_glmm_result", res)
+          showNotification(
+            sprintf("%s : %d / %d sig (FDR < %.2g, %d sujets)",
+                    res$engine, res$n_sig, res$n_tested, res$fdr_thresh, res$n_subjects),
+            type = "message", duration = 5
+          )
+        }
+      })
+    })
+
+    output$traj_glmm_summary <- renderUI({
+      res <- traj_glmm_res()
+      if (is.null(res)) return(NULL)
+      div(class = "alert alert-info py-2 px-3 small mb-2",
+          sprintf("%s · %s | %s · %d cells · %d subjects · %d tested · %d significant (FDR < %.2g)",
+                  res$engine, res$traj_var, res$subject_var,
+                  res$n_cells, res$n_subjects, res$n_tested, res$n_sig, res$fdr_thresh))
+    })
+
+    output$traj_glmm_summary_plot <- renderPlot({
+      res <- traj_glmm_res()
+      req(res)
+      sc_plot_traj_glmm_summary(res)
+    })
+
+    output$traj_glmm_dynamics_plot <- renderPlot({
+      res <- traj_glmm_res()
+      req(res)
+      sc_plot_traj_glmm_dynamics(res)
+    })
+
+    output$traj_glmm_table <- DT::renderDT({
+      res <- traj_glmm_res()
+      req(res, nrow(res$table) > 0L)
+      df <- res$table
+      num_cols <- intersect(c("stat_lrt", "p_val", "adj_pval", "slope_mean",
+                              "slope_max", "slope_min", "effect_range", "peak_pt"),
+                            colnames(df))
+      dt <- ts_datatable(df, page_length = 10L, scroll_x = TRUE, filter = "none")
+      if (length(num_cols)) {
+        dt <- DT::formatSignif(dt, columns = num_cols, digits = 3)
+      }
+      dt
+    })
+
+    output$dl_traj_glmm_csv <- downloadHandler(
+      filename = function() paste0("traj_glmm_test_", Sys.Date(), ".csv"),
+      content = function(file) {
+        res <- traj_glmm_res()
         req(res, is.data.frame(res$table))
         utils::write.csv(res$table, file, row.names = FALSE)
       }
