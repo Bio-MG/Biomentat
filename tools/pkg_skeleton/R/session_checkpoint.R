@@ -1533,6 +1533,28 @@ ts_session_checkpoint_restore_apply <- function(plan, container) {
     restored <- c(restored, nm)
   }
   if (wrote_assets) assign(plan$assets_target, asset_rows, envir = work)
+  # Gate #20: automatically relink relocated BPCells matrix dir onto restored sc_obj
+  if (wrote_assets && exists("sc_obj", envir = work, inherits = FALSE) &&
+      exists("sc_bpcells_relink_matrix_dir", mode = "function")) {
+    sc_cur <- get("sc_obj", envir = work, inherits = FALSE)
+    if (!is.null(sc_cur)) {
+      for (anm in names(asset_rows)) {
+        a <- asset_rows[[anm]]
+        if (identical(a$resolution, "relinked") && identical(a$kind, "dir") &&
+            !is.null(a$relinked_path) && dir.exists(a$relinked_path)) {
+          rl <- tryCatch(
+            sc_bpcells_relink_matrix_dir(sc_cur, new_dir = a$relinked_path,
+                                         expected_checksum = a$checksum),
+            error = function(e) NULL
+          )
+          if (is.list(rl) && isTRUE(rl$relinked) && !is.null(rl$object)) {
+            sc_cur <- rl$object
+            assign("sc_obj", sc_cur, envir = work)
+          }
+        }
+      }
+    }
+  }
   lost <- as.character(.sc_default(plan$losses, character(0)))
   out <- if (is_env) work else as.list(work)
   list(ok = TRUE, refused = FALSE, id = plan$id,

@@ -686,9 +686,9 @@ TS_DRIVE_ALLOWLIST <- list(
   "bulk-de-group_target"      = list(kind = "select", module = "bulk_de", note = "mod_bulk_de_ui.R:33"),
   # MEASURED values (mod_bulk_de_engine.R:117): the choices are built from
   # requireNamespace(), so the values are the LOWERCASE engine keys, never the
-  # display labels — "deseq2", "edger", "limma" (DESeq2 yields only when
+  # display labels — "deseq2", "edger", "limma", "generic_omics", "mnar" (DESeq2 yields only when
   # installed; `eng[1]` is selected by default).
-  "bulk-de-de_engine"         = list(kind = "select", module = "bulk_de", note = "deseq2 | edger | limma (mod_bulk_de_engine.R:110)"),
+  "bulk-de-de_engine"         = list(kind = "select", module = "bulk_de", note = "deseq2 | edger | limma | generic_omics | mnar (mod_bulk_de_engine.R:110)"),
   "bulk-de-shrink_lfc"        = list(kind = "checkbox", module = "bulk_de", note = "mod_bulk_de_ui.R:39"),
   "bulk-de-lfc_thresh"        = list(kind = "numeric", module = "bulk_de", note = "mod_bulk_de_ui.R:49"),
   "bulk-de-padj_thresh"       = list(kind = "numeric", module = "bulk_de", note = "mod_bulk_de_ui.R:50"),

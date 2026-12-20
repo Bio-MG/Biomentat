@@ -112,6 +112,10 @@ render_plot <- function(p, allow_interactive = TRUE) {
   k
 }
 
+.bulk_not_run <- function(title_key, reason_key = "Section non exécutée — aucun résultat disponible au moment de l'export.") {
+  cat(paste0("\n\n# ", tr(title_key), "\n\n> *", tr(reason_key), "*\n\n"))
+}
+
 .render_tbl <- function(df, max_html = 200L, max_pdf = 40L, caption = NULL) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(invisible(NULL))
   if (knitr::is_html_output() && requireNamespace("DT", quietly = TRUE)) {
@@ -265,6 +269,9 @@ tryCatch(
 ```{r volcano_section, eval="volcano" %in% sections && !is.null(params$de_results), results='asis'}
 cat("\n\n#", tr("Volcano Plot & MA-Plot"), "\n\n")
 ```
+```{r volcano_not_run, eval="volcano" %in% sections && is.null(params$de_results), results='asis'}
+.bulk_not_run("Volcano Plot & MA-Plot")
+```
 ```{r volcano_plot, eval="volcano" %in% sections && !is.null(params$de_results)}
 rc <- params$role_colors %||% c(Up = "#E74C3C", Down = "#2980B9", NS = "#BDC3C7")
 render_plot(plot_volcano_bulk(params$de_results, lfc_thresh = params$lfc_thresh, padj_thresh = params$padj_thresh,
@@ -302,6 +309,9 @@ if (nrow(res_dd) > 0L) {
 
 ```{r heatmap_section, eval="heatmap" %in% sections && !is.null(params$de_results), results='asis'}
 cat("\n\n#", tr("Heatmap — Top Gènes Différentiels"), "\n\n")
+```
+```{r heatmap_not_run, eval="heatmap" %in% sections && is.null(params$de_results), results='asis'}
+.bulk_not_run("Heatmap — Top Gènes Différentiels")
 ```
 ```{r heatmap_plot, eval="heatmap" %in% sections && !is.null(params$de_results)}
 res <- params$de_results
@@ -401,6 +411,9 @@ cat(tr_fmt("Heatmaps par paire non affichées ({n} contrastes > 6) — changez l
 ```{r table_section, eval="table" %in% sections && !is.null(params$de_results), results='asis'}
 cat("\n\n#", tr("Table Complète — Expression Différentielle"), "\n\n")
 ```
+```{r table_not_run, eval="table" %in% sections && is.null(params$de_results), results='asis'}
+.bulk_not_run("Table Complète — Expression Différentielle")
+```
 ```{r table_render, eval="table" %in% sections && !is.null(params$de_results) && knitr::is_html_output()}
 # NOTE: interactive DT widgets cannot render in PDF -- for PDF output we fall
 # back to a plain, paginated-by-page static table further below.
@@ -422,6 +435,9 @@ knitr::kable(head(res_pdf_display, 100), caption = tr("Top 100 gènes (table com
 
 ```{r pathway_section, eval="pathway" %in% sections && (!is.null(params$pathway_results) || !is.null(params$pathway_scores) || !is.null(params$pathway_dir_results) || !is.null(params$pathway_comp_results)), results='asis'}
 cat("\n\n#", tr("Pathway Enrichment"), "--", params$pathway_db, "\n\n")
+```
+```{r pathway_not_run, eval="pathway" %in% sections && is.null(params$pathway_results) && is.null(params$pathway_scores) && is.null(params$pathway_dir_results) && is.null(params$pathway_comp_results), results='asis'}
+.bulk_not_run("Pathway Enrichment")
 ```
 ```{r pathway_barplot, eval="pathway" %in% sections && !is.null(params$pathway_results)}
 plot_pathway_barplot(params$pathway_results, db_label = params$pathway_db, top_n = 15, tr = tr,
@@ -548,6 +564,9 @@ cat("*", tr("Aucune comparaison multi-méthodes disponible — cliquez \"Compare
 ```{r signatures_section, eval="signatures" %in% sections && !is.null(params$signature_scores), results='asis'}
 cat("\n\n#", tr("Scores de signatures"), "\n\n")
 ```
+```{r signatures_not_run, eval="signatures" %in% sections && is.null(params$signature_scores), results='asis'}
+.bulk_not_run("Scores de signatures")
+```
 ```{r signatures_heatmap, eval="signatures" %in% sections && !is.null(params$signature_scores)}
 tryCatch(
   print(plot_pathway_scores_heatmap(params$signature_scores, top_n = 60, tr = tr)),
@@ -569,6 +588,9 @@ tryCatch(
 ```{r pattern_section, eval="pattern" %in% sections && !is.null(params$pattern_result), results='asis'}
 cat("\n\n#", tr("Clustering de patrons d'expression"), "\n\n")
 ```
+```{r pattern_not_run, eval="pattern" %in% sections && is.null(params$pattern_result), results='asis'}
+.bulk_not_run("Clustering de patrons d'expression")
+```
 ```{r pattern_plot, eval="pattern" %in% sections && !is.null(params$pattern_result)}
 tryCatch(
   render_plot(plot_pattern_profiles(params$pattern_result, tr = tr,
@@ -582,6 +604,9 @@ tryCatch(
 
 ```{r wgcna_section, eval="wgcna" %in% sections && (!is.null(params$wgcna_power) || !is.null(params$wgcna_modules)), results='asis'}
 cat("\n\n#", tr("WGCNA — Co-expression & Modules"), "\n\n")
+```
+```{r wgcna_not_run, eval="wgcna" %in% sections && is.null(params$wgcna_power) && is.null(params$wgcna_modules), results='asis'}
+.bulk_not_run("WGCNA — Co-expression & Modules")
 ```
 ```{r wgcna_power_plots, eval="wgcna" %in% sections && !is.null(params$wgcna_power)}
 tryCatch({
@@ -617,6 +642,9 @@ wgcna_tc2 <- tryCatch({
 ```{r network_section, eval="network" %in% sections && !is.null(params$network_result), results='asis'}
 cat("\n\n#", tr("Réseau de gènes PCSF"), "\n\n")
 ```
+```{r network_not_run, eval="network" %in% sections && is.null(params$network_result), results='asis'}
+.bulk_not_run("Réseau de gènes PCSF")
+```
 ```{r network_plot_base, eval="network" %in% sections && !is.null(params$network_result)}
 # Base graphics direct call (never wrap in render_plot / ggplotly)
 tryCatch(
@@ -649,6 +677,9 @@ if (is.list(qc_net)) {
 
 ```{r survival_section, eval="survival" %in% sections && (!is.null(params$survival_km) || !is.null(params$survival_cox)), results='asis'}
 cat("\n\n#", tr("Analyse de survie (Kaplan-Meier & Cox)"), "\n\n")
+```
+```{r survival_not_run, eval="survival" %in% sections && is.null(params$survival_km) && is.null(params$survival_cox), results='asis'}
+.bulk_not_run("Analyse de survie (Kaplan-Meier & Cox)")
 ```
 ```{r survival_km_plot, eval="survival" %in% sections && !is.null(params$survival_km)}
 # ggsurvplot direct print (never wrap in render_plot / ggplotly)
@@ -687,6 +718,9 @@ if (nrow(df_cox) > 0L) {
 ```{r dose_section, eval="dose" %in% sections && !is.null(params$dose_result), results='asis'}
 cat("\n\n#", tr("Courbes Dose-Réponse (IC50 / EC50)"), "\n\n")
 ```
+```{r dose_not_run, eval="dose" %in% sections && is.null(params$dose_result), results='asis'}
+.bulk_not_run("Courbes Dose-Réponse (IC50 / EC50)")
+```
 ```{r dose_plot, eval="dose" %in% sections && !is.null(params$dose_result)}
 conv_genes <- names(Filter(Negate(is.null), params$dose_result$curves %||% list()))
 if (length(conv_genes) > 0L) {
@@ -702,6 +736,9 @@ if (length(conv_genes) > 0L) {
 
 ```{r multi_section, eval="multi" %in% sections && ((!is.null(params$bulk_datasets) && length(params$bulk_datasets) > 0L) || !is.null(params$bulk_multi_comparison)), results='asis'}
 cat("\n\n#", tr("Comparaison multi-jeux Bulk"), "\n\n")
+```
+```{r multi_not_run, eval="multi" %in% sections && (is.null(params$bulk_datasets) || length(params$bulk_datasets) == 0L) && is.null(params$bulk_multi_comparison), results='asis'}
+.bulk_not_run("Comparaison multi-jeux Bulk")
 ```
 ```{r multi_ds_summary, eval="multi" %in% sections && !is.null(params$bulk_datasets) && length(params$bulk_datasets) > 0L}
 .render_tbl(bulk_multi_summary(params$bulk_datasets), caption = tr("Résumé des jeux de données"))
@@ -725,6 +762,9 @@ if (length(sets_mc) >= 2L) {
 
 ```{r generic_omics_section, eval="generic_omics" %in% sections && !is.null(params$filtered_counts) && anyNA(params$filtered_counts), results='asis'}
 cat("\n\n#", tr("Diagnostic Omics Générique (Missingness & Imputation)"), "\n\n")
+```
+```{r generic_omics_not_run, eval="generic_omics" %in% sections && (is.null(params$filtered_counts) || !anyNA(params$filtered_counts)), results='asis'}
+.bulk_not_run("Diagnostic Omics Générique (Missingness & Imputation)")
 ```
 ```{r generic_omics_qc, eval="generic_omics" %in% sections && !is.null(params$filtered_counts) && anyNA(params$filtered_counts)}
 mat_raw_go <- params$filtered_counts

@@ -763,6 +763,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
     })
     bslib::bind_task_button(voyager_task, "btn_voyager")
 
+    voyager_req_feats <- reactiveVal(character(0))
     observeEvent(input$btn_voyager, {
       req(global_data$spatial_obj$coords, global_data$spatial_obj$sketch)
       sk <- global_data$spatial_obj$sketch
@@ -781,6 +782,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       }
       req(length(feats) > 0L)
       sub_mat <- as.matrix(mat_full[intersect(feats, rownames(mat_full)), , drop = FALSE])
+      voyager_req_feats(as.character(feats))
       reset_log(voyager_log_file)
       voyager_task$invoke(
         coords = global_data$spatial_obj$coords,
@@ -794,7 +796,24 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
 
     observeEvent(voyager_task$status(), {
       if (voyager_task$status() == "success") {
-        shared_rv$voyager_result <- voyager_task$result()
+        res <- voyager_task$result()
+        shared_rv$voyager_result <- res
+        req_f <- isolate(voyager_req_feats())
+        analysed_f <- if (is.data.frame(res$summary) && "feature" %in% names(res$summary)) {
+          unique(as.character(res$summary$feature))
+        } else if (is.list(res$local_results)) {
+          names(res$local_results)
+        } else {
+          character(0)
+        }
+        dropped <- setdiff(req_f, analysed_f)
+        if (length(dropped) > 0L) {
+          showNotification(
+            sprintf(.tr("Voyager : %d gène(s) ignoré(s) (absent ou variance nulle) : %s"),
+                    length(dropped), paste(utils::head(dropped, 5L), collapse = ", ")),
+            type = "warning", duration = 8
+          )
+        }
         showNotification(.tr("Analyse Voyager terminée."), type = "message", duration = 4)
       } else if (voyager_task$status() == "error") {
         if (exists("ts_async_reset_on_timeout", mode = "function")) ts_async_reset_on_timeout(voyager_task)

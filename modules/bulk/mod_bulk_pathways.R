@@ -136,7 +136,7 @@ mod_bulk_pathways_output_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE, max_height = "900px",
-    card_header("Pathway Enrichment"),
+    card_header(i18n$t("Pathway Enrichment")),
     navset_tab(
       id = ns("pathways_tabs"),
       nav_panel(i18n$t("Barplot Top 15"), plotOutput(ns("pathway_barplot"), height = "580px")),

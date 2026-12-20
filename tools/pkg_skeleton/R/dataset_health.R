@@ -201,41 +201,55 @@ ts_dataset_health_severities <- function() {
 #' @param mat Matrice numérique (gènes x échantillons) ou NULL.
 #' @param text Contenu texte brut (character, lignes) ou NULL.
 #' @param mt_patterns Motifs regex des gènes mitochondriaux (paramétrable).
+#' @param modality Modalité du jeu (défaut `"rnaseq"`). Les contrôles RNA-seq
+#'   (échelle counts bruts / TPM et gènes mitochondriaux) ne sont exécutés que
+#'   pour les modalités transcriptomiques ; les doublons et anomalies texte
+#'   restent actifs pour toutes les modalités.
 #' @return list(findings = data.frame(id, severity, label, message, verdict),
 #'   verdict = "ok"|"warn"|"error", scale_verdict = verdict O16 délégué ou NA).
 ts_dataset_health <- function(mat = NULL, text = NULL,
-                              mt_patterns = c("^MT-", "^mt-")) {
+                              mt_patterns = c("^MT-", "^mt-"),
+                              modality = "rnaseq") {
   findings <- .ts_health_empty_findings()
   scale_verdict <- NA_character_
 
+  mod_low <- tolower(trimws(as.character(
+    if (is.null(modality) || length(modality) == 0L) "rnaseq" else modality[1L]
+  )))
+  is_rnaseq <- !nzchar(mod_low) || mod_low %in% c("rnaseq", "rna-seq", "bulk_rnaseq", "transcriptomics")
+
   # 1) ÉCHELLE — DÉLÉGATION O16 (fiche S2 §1 : reuse, zéro ré-implémentation)
   if (!is.null(mat)) {
-    sig <- tryCatch(bulk_counts_transformed_signature(mat),
-                    error = function(e) NULL)
-    if (!is.null(sig) && !identical(sig$verdict, "unknown")) {
-      scale_verdict <- sig$verdict
-      if (identical(sig$verdict, "raw")) {
-        findings <- rbind(findings, data.frame(
-          id       = "scale",
-          severity = "ok",
-          label    = .ts_health_scale_label("raw"),
-          message  = paste0("✓ ", sig$message, " — aucune conversion à faire."),
-          verdict  = sig$verdict,
-          stringsAsFactors = FALSE
-        ))
-      } else {
-        findings <- rbind(findings, data.frame(
-          id       = "scale",
-          severity = "warn",
-          label    = .ts_health_scale_label(sig$verdict),
-          message  = sig$message,   # message FR actionnable délégué, verbatim
-          verdict  = sig$verdict,
-          stringsAsFactors = FALSE
-        ))
+    if (is_rnaseq) {
+      sig <- tryCatch(bulk_counts_transformed_signature(mat),
+                      error = function(e) NULL)
+      if (!is.null(sig) && !identical(sig$verdict, "unknown")) {
+        scale_verdict <- sig$verdict
+        if (identical(sig$verdict, "raw")) {
+          findings <- rbind(findings, data.frame(
+            id       = "scale",
+            severity = "ok",
+            label    = .ts_health_scale_label("raw"),
+            message  = paste0("✓ ", sig$message, " — aucune conversion à faire."),
+            verdict  = sig$verdict,
+            stringsAsFactors = FALSE
+          ))
+        } else {
+          findings <- rbind(findings, data.frame(
+            id       = "scale",
+            severity = "warn",
+            label    = .ts_health_scale_label(sig$verdict),
+            message  = sig$message,   # message FR actionnable délégué, verbatim
+            verdict  = sig$verdict,
+            stringsAsFactors = FALSE
+          ))
+        }
       }
     }
     findings <- rbind(findings, .ts_health_dup_rownames_finding(mat))
-    findings <- rbind(findings, .ts_health_mt_finding(mat, mt_patterns))
+    if (is_rnaseq) {
+      findings <- rbind(findings, .ts_health_mt_finding(mat, mt_patterns))
+    }
   }
 
   # 2) TEXTE BRUT (indépendant de la matrice : un fichier peut être inspecté seul)

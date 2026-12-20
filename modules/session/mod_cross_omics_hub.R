@@ -658,12 +658,20 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       return(div(class = "alert alert-light border small mb-2",
                  .tr("Chargez au moins une modalité (Bulk DE, Single-Cell ou Spatial) pour générer la heatmap composable Marsilea.")))
     }
-    div(
-      class = "d-flex flex-wrap gap-2 mb-2",
-      tags$span(class = "badge text-bg-primary",
-                sprintf("%d gènes × %d colonnes", b$n_genes, b$n_cols)),
-      tags$span(class = "badge text-bg-light border",
-                paste(b$modalities_used, collapse = " · "))
+    fin_vals <- if (is.matrix(b$mat)) b$mat[is.finite(b$mat)] else numeric(0)
+    all_zero <- length(fin_vals) > 0L && all(abs(fin_vals) < 1e-8)
+    tagList(
+      div(
+        class = "d-flex flex-wrap gap-2 mb-2",
+        tags$span(class = "badge text-bg-primary",
+                  sprintf(.tr("%d gènes × %d colonnes"), b$n_genes, b$n_cols)),
+        tags$span(class = "badge text-bg-light border",
+                  paste(b$modalities_used, collapse = " · "))
+      ),
+      if (isTRUE(all_zero)) {
+        div(class = "alert alert-warning py-1 px-2 small mb-2",
+            .tr("Corps de matrice nul (z-score = 0) : un seul cluster/groupe détecté par modalité — lancez le clustering (>= 2 groupes) pour révéler les contrastes."))
+      }
     )
   })
 

@@ -257,6 +257,11 @@ mod_spatial_export_server <- function(id, global_data, shared_rv) {
           }
           incProgress(0.6, detail = .tr("Compression (.zarr.zip)..."))
           zip::zip(file, files = basename(sdata_dir), root = tmp_dir)
+          showNotification(
+            sprintf(.tr("✓ Export SpatialData OME-NGFF (.zarr.zip) terminé (%d observations)."),
+                    as.integer(res$n_obs %||% 0L)),
+            type = "message", duration = 6
+          )
         })
       }
     )

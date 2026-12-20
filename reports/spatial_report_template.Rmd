@@ -62,6 +62,10 @@ render_plot <- function(p, allow_interactive = TRUE) {
   p
 }
 
+.sp_not_run <- function(title_key, reason_key = "Section non exécutée — aucun résultat disponible au moment de l'export.") {
+  cat(sprintf("### %s\n\n> *%s*\n\n", tr(title_key), tr(reason_key)))
+}
+
 .render_sp_tbl <- function(df, max_html = 100L, max_pdf = 25L, caption = NULL) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(invisible(NULL))
   if (knitr::is_html_output() && requireNamespace("DT", quietly = TRUE)) {
@@ -128,7 +132,7 @@ render_plot_spatial <- function(df, title = NULL, histology = NULL) {
 cat("> ", gsub("\n", "\n> ", params$report_notes), "\n\n", sep = "")
 ```
 
-# `r tr("Apercu")`
+# `r tr("Aperçu")`
 
 ```{r overview_table_build, eval="overview" %in% sections}
 ov <- do.call(rbind, lapply(names(params$datasets), function(nm) {
@@ -140,7 +144,7 @@ ov <- do.call(rbind, lapply(names(params$datasets), function(nm) {
     check.names = FALSE, stringsAsFactors = FALSE
   )
 }))
-colnames(ov) <- tr(c("Echantillon", "Technologie", "Elements (total)", "Sketch (RAM)"))
+colnames(ov) <- tr(c("Échantillon", "Technologie", "Elements (total)", "Sketch (RAM)"))
 ```
 ```{r overview_table_html, eval="overview" %in% sections && knitr::is_html_output()}
 DT::datatable(ov, options = list(pageLength = 10, dom = "t"), rownames = FALSE)
@@ -152,16 +156,16 @@ knitr::kable(ov)
 ---
 
 ```{r multi_missing_notice, eval="multi" %in% sections && is.null(params$multi_integration), results='asis'}
-cat(sprintf("# %s\n\n", tr("Multi-echantillons")))
-cat(sprintf("*%s*\n\n", tr("Aucune integration conjointe calculee pour cette session (onglet \"5. Multi-echantillons\").")))
+cat(sprintf("# %s\n\n", tr("Multi-échantillons")))
+cat(sprintf("*%s*\n\n", tr("Aucune integration conjointe calculee pour cette session (onglet \"5. Multi-échantillons\").")))
 cat("---\n\n")
 ```
 
 ```{r multi_title, eval="multi" %in% sections && !is.null(params$multi_integration), results='asis'}
-cat(sprintf("# %s\n\n", tr("Multi-echantillons - Integration conjointe")))
+cat(sprintf("# %s\n\n", tr("Multi-échantillons - Integration conjointe")))
 mi <- params$multi_integration
 cat(sprintf(
-  paste0(tr("Reduction utilisee : **%s** - %s elements sur %d echantillon(s) : %s."), "\n\n"),
+  paste0(tr("Reduction utilisee : **%s** - %s elements sur %d échantillon(s) : %s."), "\n\n"),
   mi$reduction_used %||% "?", format(nrow(mi$embeddings), big.mark = ","),
   length(unique(mi$embeddings$dataset)), paste(mi$datasets %||% character(0), collapse = ", ")
 ))
@@ -170,7 +174,7 @@ cat(sprintf(
 emb <- params$multi_integration$embeddings
 p <- ggplot2::ggplot(emb, ggplot2::aes(x = dim1, y = dim2, color = dataset)) +
   ggplot2::geom_point(size = 0.7, alpha = 0.7) + ggplot2::theme_minimal() +
-  ggplot2::labs(title = tr("Colore par echantillon (effet de lot)"), x = "UMAP_1", y = "UMAP_2")
+  ggplot2::labs(title = tr("Colore par échantillon (effet de lot)"), x = "UMAP_1", y = "UMAP_2")
 render_plot(p)
 ```
 ```{r multi_umap_by_cluster, eval="multi" %in% sections && !is.null(params$multi_integration)}
@@ -182,7 +186,7 @@ render_plot(p)
 ```
 ```{r multi_sizes_table, eval="multi" %in% sections && !is.null(params$multi_integration)}
 tab <- as.data.frame(table(Echantillon = params$multi_integration$embeddings$dataset))
-colnames(tab) <- tr(c("Echantillon", "Elements (sketch)"))
+colnames(tab) <- tr(c("Échantillon", "Elements (sketch)"))
 .render_sp_tbl(tab)
 ```
 ```{r multi_diffcomp_plots, eval="multi" %in% sections && !is.null(params$multi_integration)}
@@ -219,7 +223,7 @@ if (!is.null(diff_comp_t) && !is.null(diff_comp_t$contingency)) {
 cat("\n\n---\n\n")
 ```
 
-# `r tr("Par echantillon")`
+# `r tr("Par échantillon")`
 
 ```{r dataset_loop, results='asis'}
 # Canonical R Markdown "child-per-item" loop (knitr::knit_child): each

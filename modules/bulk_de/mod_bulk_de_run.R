@@ -364,6 +364,7 @@
     if (!is.null(out$dds)) shared_rv$dds_full <- out$dds
     shared_rv$de_bypass <- ctx$bypass_info
     helpers$register_contrast(ctx$cname, res, engine = ctx$engine)
+    global_data$bulk_de_method <- as.character(ctx$engine %||% "none")[1L]
     shared_rv$active_contrast <- ctx$cname
     shared_rv$de_decl_valid <- TRUE
     if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {
@@ -791,6 +792,7 @@
   .de_adhoc_commit <- function(out, ctx) {
     res <- out$res
     helpers$register_contrast(ctx$cname, res, engine = ctx$engine)
+    global_data$bulk_de_method <- as.character(ctx$engine %||% "none")[1L]
     shared_rv$active_contrast <- ctx$cname
     shared_rv$de_decl_valid <- TRUE
     if (exists("provenance_append", mode = "function") && exists("new_provenance_entry", mode = "function")) {

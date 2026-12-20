@@ -599,8 +599,16 @@ sc_run_traj_de_test <- function(obj, traj_var = "pseudotime", features = NULL,
                         class = "sc_trajectory_error"))
   }
 
+  cnt_layer <- SeuratObject::LayerData(obj, layer = "counts")
+  obj_traj <- obj
+  if (inherits(cnt_layer, "IterableMatrix")) {
+    sub_cnt <- methods::as(cnt_layer[feat_sel, valid_cells, drop = FALSE], "dgCMatrix")
+    meta_sub <- obj@meta.data[valid_cells, , drop = FALSE]
+    obj_traj <- SeuratObject::CreateSeuratObject(counts = sub_cnt, meta.data = meta_sub)
+  }
+
   res_df <- Seurat::TrajDETest(
-    object = obj,
+    object = obj_traj,
     layer = "counts",
     traj.var = traj_var,
     samples = valid_cells,

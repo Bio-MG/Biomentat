@@ -30,7 +30,12 @@ ts_collect_session_provenance <- function(global_data) {
   bk_feats <- if (!is.null(bk_mat)) tryCatch(as.integer(nrow(bk_mat)) %||% 0L, error = function(e) 0L) else 0L
   bk_samps <- if (!is.null(bk_mat)) tryCatch(as.integer(ncol(bk_mat)) %||% 0L, error = function(e) 0L) else 0L
 
-  de_method <- as.character(gd$bulk_de_method %||% gd$active_de_method %||% "limma-voom")[1L]
+  de_method <- as.character(
+    gd$bulk_de_method %||%
+      gd$active_de_method %||%
+      (if (is.list(gd$bulk_obj)) gd$bulk_obj$de_method else NULL) %||%
+      "none"
+  )[1L]
   pal <- as.character(gd$global_palette %||% "default")[1L]
   lang <- as.character(gd$language %||% "en")[1L]
 

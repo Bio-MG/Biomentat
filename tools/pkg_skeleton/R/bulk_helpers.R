@@ -78,7 +78,8 @@ filter_bulk_counts <- function(counts_matrix, min_count = 10,
 
 build_dds <- function(counts_matrix, metadata, design_formula = "~ condition",
 
-                       run_deseq = TRUE, allow_non_integer = FALSE) {
+                       run_deseq = TRUE, allow_non_integer = FALSE,
+                       ref_col = NULL, ref_level = NULL) {
 
   if (!requireNamespace("DESeq2", quietly = TRUE)) {
 
@@ -116,6 +117,21 @@ build_dds <- function(counts_matrix, metadata, design_formula = "~ condition",
 
     }
 
+  }
+
+  # D2 (2026-12-20): enforce user-declared reference level before DESeqDataSetFromMatrix()
+  # so factor order never depends on alphabetical sorting (e.g., "CoV2" before "mock").
+  if (!is.null(ref_col) && !is.null(ref_level) &&
+      length(ref_col) >= 1L && length(ref_level) >= 1L &&
+      nzchar(as.character(ref_col)[1L]) && nzchar(as.character(ref_level)[1L])) {
+    rc <- as.character(ref_col)[1L]
+    rl <- as.character(ref_level)[1L]
+    if (rc %in% colnames(metadata)) {
+      if (!is.factor(metadata[[rc]])) metadata[[rc]] <- factor(metadata[[rc]])
+      if (rl %in% levels(metadata[[rc]])) {
+        metadata[[rc]] <- stats::relevel(metadata[[rc]], ref = rl)
+      }
+    }
   }
 
 
@@ -254,13 +270,31 @@ extract_deseq2_contrast <- function(dds, condition_col, group_target, group_ref,
 
   if (shrink) {
 
-    coef_name    <- paste0(condition_col, "_", group_target, "_vs_", group_ref)
+    coef_name_raw <- paste0(condition_col, "_", group_target, "_vs_", group_ref)
+    coef_name_san <- paste0(make.names(condition_col), "_",
+                            make.names(group_target), "_vs_",
+                            make.names(group_ref))
 
     avail_coefs  <- DESeq2::resultsNames(dds)
+
+    coef_name <- if (coef_name_raw %in% avail_coefs) {
+      coef_name_raw
+    } else if (coef_name_san %in% avail_coefs) {
+      coef_name_san
+    } else {
+      coef_name_raw
+    }
 
     use_coef     <- coef_name %in% avail_coefs
 
     shrink_method <- if (use_coef) "apeglm" else "normal"
+
+    if (!use_coef) {
+      message(sprintf(
+        "DESeq2 lfcShrink: coef '%s' not in resultsNames(dds) [%s]; falling back to type='normal'.",
+        coef_name_raw, paste(avail_coefs, collapse = ", ")
+      ))
+    }
 
     # ── Le shrinker est une DÉPENDANCE OPTIONNELLE ─────────────────────────
     # `apeglm` n'est PAS requis par DESeq2 : il est SUGGÉRÉ, donc absent d'une
@@ -1125,7 +1159,7 @@ run_de_core <- function(counts_matrix, metadata, engine,
   dds_out <- dds
   if (is.null(dds_out) && identical(engine, "deseq2")) {
     dds_out <- build_dds(counts_matrix, metadata, design_formula = design_formula,
-                         run_deseq = TRUE)
+                         run_deseq = TRUE, ref_col = condition_col, ref_level = group_ref)
   }
   res <- run_bulk_de_dispatch(engine, counts_matrix, metadata, condition_col,
                               group_target, group_ref, dds = dds_out,

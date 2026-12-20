@@ -289,7 +289,10 @@ run_sc_auto_pipeline_core <- function(obj, params = list(), log_file = NULL) {
   }
 
   # ── Step 1b: Backend disque (BPCells) ──────────────────────────────────────
-  if (isTRUE(p_norm$sc_ap_bpcells) && ncol(obj) > 10000L &&
+  bp_thresh <- suppressWarnings(as.integer(p_norm$bpcells_threshold %||%
+    (if (exists("TS_BPCELLS_AUTO_THRESHOLD")) TS_BPCELLS_AUTO_THRESHOLD else 100000L)))
+  if (length(bp_thresh) != 1L || is.na(bp_thresh) || bp_thresh < 1000L) bp_thresh <- 100000L
+  if (isTRUE(p_norm$sc_ap_bpcells) && ncol(obj) > bp_thresh &&
       exists("sc_backend_status", mode = "function") && sc_backend_status(obj) == "memory") {
     if (exists(".bpcells_available", mode = "function") && .bpcells_available() &&
         exists("convert_seurat_to_bpcells", mode = "function")) {

@@ -74,20 +74,44 @@ ts_sc_scrapper_markers <- function(obj,
                         class = "sc_scrapper_error"))
   }
 
-  if (length(groups) != ncol(mat) || length(unique(groups[!is.na(groups)])) < 2L) {
+  if (length(groups) != ncol(mat)) {
     stop(errorCondition("At least 2 groups matching columns are required.",
                         class = "sc_scrapper_error"))
   }
 
-  res <- scrapper::scoreMarkers(
-    mat,
-    groups = groups,
-    num.threads = max(1L, as.integer(num_threads)[1L])
+  keep_cells <- !is.na(groups) & nzchar(trimws(groups))
+  if (!all(keep_cells)) {
+    mat <- mat[, keep_cells, drop = FALSE]
+    groups <- groups[keep_cells]
+  }
+  if (length(unique(groups)) < 2L) {
+    stop(errorCondition("At least 2 groups matching columns are required.",
+                        class = "sc_scrapper_error"))
+  }
+
+  if (inherits(mat, "IterableMatrix")) {
+    mat <- methods::as(mat, "dgCMatrix")
+  }
+
+  res <- tryCatch(
+    scrapper::scoreMarkers(
+      mat,
+      groups = groups,
+      num.threads = max(1L, as.integer(num_threads)[1L])
+    ),
+    error = function(e) {
+      stop(errorCondition(
+        sprintf("scrapper::scoreMarkers() failed on %s (%d x %d): %s",
+                class(mat)[1L], nrow(mat), ncol(mat), conditionMessage(e)),
+        class = "sc_scrapper_error"
+      ))
+    }
   )
 
   genes <- as.character(res$row.names %||% rownames(mat))
   gids <- as.character(res$group.ids %||% colnames(res$detected))
   det_mat <- res$detected
+  grp_counts <- table(groups)
 
   rows <- lapply(gids, function(cl) {
     d_mean <- as.numeric(res$delta.mean[[cl]][["mean"]])
@@ -101,6 +125,17 @@ ts_sc_scrapper_markers <- function(obj,
     }
     auc_v <- as.numeric(res$auc[[cl]][["mean"]])
     cd_v <- as.numeric(res$cohens.d[[cl]][["mean"]])
+
+    n1 <- as.numeric(grp_counts[[cl]])
+    n2 <- as.numeric(length(groups) - n1)
+    p_v <- if (is.finite(n1) && is.finite(n2) && n1 > 0 && n2 > 0) {
+      se_d <- sqrt(1 / n1 + 1 / n2 + (cd_v^2) / (2 * (n1 + n2)))
+      raw_p <- 2 * stats::pnorm(-abs(cd_v / se_d))
+      pmin(1, pmax(0, ifelse(is.finite(raw_p), raw_p, 1)))
+    } else {
+      rep(1, length(genes))
+    }
+    padj_v <- stats::p.adjust(p_v, method = "BH")
 
     keep <- is.finite(lfc2) & is.finite(pct1) & (pct1 >= min_pct)
     if (isTRUE(only_pos)) {
@@ -118,8 +153,8 @@ ts_sc_scrapper_markers <- function(obj,
       pct.2 = round(pct2[keep], 4L),
       auc = round(auc_v[keep], 4L),
       cohens_d = round(cd_v[keep], 4L),
-      p_val = NA_real_,
-      p_val_adj = NA_real_,
+      p_val = p_v[keep],
+      p_val_adj = padj_v[keep],
       stringsAsFactors = FALSE
     )
   })

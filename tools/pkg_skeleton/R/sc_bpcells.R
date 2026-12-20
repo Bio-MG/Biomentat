@@ -220,6 +220,10 @@ optimize_bpcells_for_markers <- function(obj, dir = NULL) {
 
     meta_keep <- obj@meta.data
     new_obj   <- CreateSeuratObject(counts = disk_mat, meta.data = meta_keep, project = Project(obj))
+    new_obj   <- tryCatch(
+      Seurat::NormalizeData(new_obj, verbose = FALSE),
+      error = function(e) new_obj
+    )
     list(object = new_obj, dir = dir, transposed = TRUE)
   }, error = function(e) NULL)
 

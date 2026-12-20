@@ -45,14 +45,17 @@ mod_spatial_report_controls_ui <- function(id) {
       checkboxGroupInput(ns("sections"), i18n$t("Sections a inclure"),
         choices = stats::setNames(
           c("overview", "qc", "cluster", "deconv", "moran",
-            "niche", "lr", "hotspot", "umap", "custom_viz", "multi"),
+            "niche", "hoodscan", "voyager", "lr", "hotspot", "umap", "custom_viz", "multi"),
           c(.tr_plain("Aperçu"), .tr_plain("QC"), .tr_plain("Clustering"),
             .tr_plain("Deconvolution"), .tr_plain("Moran's I / SVG"),
-            .tr_plain("Niches"), .tr_plain("Ligand-Récepteur (spatial)"),
+            .tr_plain("Niches"),
+            .tr_plain("Co-localisation probabiliste (hoodscanR)"),
+            .tr_plain("Autocorrélation spatiale (Voyager)"),
+            .tr_plain("Ligand-Récepteur (spatial)"),
             .tr_plain("Hotspots (Gi*)"), .tr_plain("UMAP (sketch)"),
             .tr_plain("Vues sauvegardees (onglet 4)"),
             .tr_plain("Multi-échantillons (intégration conjointe)"))),
-        selected = c("overview", "qc", "cluster", "deconv", "moran", "niche", "lr", "hotspot", "umap", "custom_viz", "multi")),
+        selected = c("overview", "qc", "cluster", "deconv", "moran", "niche", "hoodscan", "voyager", "lr", "hotspot", "umap", "custom_viz", "multi")),
 
       checkboxInput(ns("interactive_plots"), i18n$t("Graphiques interactifs (HTML uniquement, plus lourd)"), value = TRUE),
 
@@ -102,10 +105,13 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
                                label = .tr("Sections a inclure"),
                                choices = stats::setNames(
                                  c("overview", "qc", "cluster", "deconv", "moran",
-                                   "niche", "lr", "hotspot", "umap", "custom_viz", "multi"),
+                                   "niche", "hoodscan", "voyager", "lr", "hotspot", "umap", "custom_viz", "multi"),
                                  c(.tr("Aperçu"), .tr("QC"), .tr("Clustering"),
                                    .tr("Deconvolution"), .tr("Moran's I / SVG"),
-                                   .tr("Niches"), .tr("Ligand-Récepteur (spatial)"),
+                                   .tr("Niches"),
+                                   .tr("Co-localisation probabiliste (hoodscanR)"),
+                                   .tr("Autocorrélation spatiale (Voyager)"),
+                                   .tr("Ligand-Récepteur (spatial)"),
                                    .tr("Hotspots (Gi*)"), .tr("UMAP (sketch)"),
                                    .tr("Vues sauvegardees (onglet 4)"),
                                    .tr("Multi-échantillons (intégration conjointe)"))))
@@ -201,6 +207,7 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
         tags$tr(
           tags$td(strong(nm)), tags$td(ok(r$qc_pass_idx)), tags$td(ok(r$cluster_labels)),
           tags$td(ok(r$deconv_props)), tags$td(ok(r$moran_results)), tags$td(ok(r$niche_labels)),
+          tags$td(ok(r$hoodscan_result)), tags$td(ok(r$voyager_result)),
           tags$td(ok(r$umap_df)), tags$td(ok(r$saved_viz_list))
         )
       })
@@ -208,7 +215,8 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
         h6(.tr("Aperçu (ce qui sera inclus dans le rapport)"), style = "font-weight:bold;"),
         tags$table(class = "table table-sm table-striped",
           tags$thead(tags$tr(tags$th(.tr("Échantillon")), tags$th(.tr("QC")), tags$th(.tr("Cluster")),
-                              tags$th(.tr("Deconv")), tags$th(.tr("Moran")), tags$th(.tr("Niches")), tags$th(.tr("UMAP")),
+                              tags$th(.tr("Deconv")), tags$th(.tr("Moran")), tags$th(.tr("Niches")),
+                              tags$th("hoodscanR"), tags$th("Voyager"), tags$th(.tr("UMAP")),
                               tags$th(.tr("Vues sauv.")))),
           tags$tbody(rows)
         ),
@@ -331,10 +339,42 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
                       "Autocorrélation spatiale (Voyager)", "Paires Ligand-Récepteur spatiales",
                       "Score spatial L-R", "Distribution z-score L-R",
                       "Hotspots locaux (Getis-Ord Gi*)", "Distribution du Gi*",
-                      "Composition différentielle multi-échantillons")
+                      "Composition différentielle multi-échantillons",
+                      "Section non exécutée — aucun résultat disponible au moment de l'export.")
         i18n_strings <- stats::setNames(
           vapply(rmd_keys, .tr, character(1)), rmd_keys
         )
+        # D10 i18n parity: clean English fallbacks for keys not yet translated in translation.json
+        if (identical(report_lang, "en")) {
+          .en_fallback <- c(
+            "Aperçu" = "Overview",
+            "Multi-échantillons" = "Multi-sample",
+            "Par échantillon" = "Per sample",
+            "Multi-échantillons - Integration conjointe" = "Multi-sample — Joint integration",
+            "Reduction utilisee : **%s** - %s elements sur %d échantillon(s) : %s." = "Reduction used: **%s** — %s elements across %d sample(s): %s.",
+            "Colore par échantillon (effet de lot)" = "Colored by sample (batch effect)",
+            "Colore par cluster integre" = "Colored by integrated cluster",
+            "Échantillon" = "Sample",
+            "Technologie" = "Technology",
+            "Elements (total)" = "Elements (total)",
+            "Elements (sketch)" = "Elements (sketch)",
+            "Effectif" = "Count",
+            "*{tech} -- {n} elements (total) -- {sk} en sketch RAM*" = "*{tech} -- {n} elements (total) -- {sk} in RAM sketch*",
+            "Aucune integration conjointe calculee pour cette session (onglet \"5. Multi-échantillons\")." = "No joint integration computed for this session (tab \"5. Multi-sample\").",
+            "Aucune section calculée pour cet échantillon au moment de l'export." = "No section computed for this sample at export time.",
+            "Seuils appliques :" = "Applied thresholds:",
+            "non enregistrés" = "not recorded",
+            "elements retenus" = "elements retained",
+            "Méthode :" = "Method:",
+            "gènes testes" = "genes tested",
+            "Visualisations sauvegardees" = "Saved visualizations",
+            "Section non exécutée — aucun résultat disponible au moment de l'export." = "Not run — no results available at export time.",
+            "Rapport genere automatiquement par Biomentat - module Spatial." = "Report automatically generated by Biomentat — Spatial module."
+          )
+          for (k in intersect(names(.en_fallback), names(i18n_strings))) {
+            if (identical(i18n_strings[[k]], k)) i18n_strings[[k]] <- .en_fallback[[k]]
+          }
+        }
 
         render_params <- list(
           datasets           = ds_list,

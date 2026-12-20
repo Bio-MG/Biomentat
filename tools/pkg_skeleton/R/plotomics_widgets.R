@@ -150,3 +150,134 @@ ts_plotomics_embedding <- function(coords_df,
     height = height
   )
 }
+
+#' Render a faithful GPU/WebGL2 Volcano plot via Plotly `scattergl`.
+#'
+#' Replacement for the lossy `plotomics 0.1.0` canvas volcano (D5 / F-03):
+#' preserves real `log2FoldChange` / `-log10(padj)` axes, Up/Down/NS colors,
+#' legend, dashed threshold lines, hover tooltips, and top-gene labels.
+#'
+#' @param res Data frame of differential expression results.
+#' @param lfc_thresh Numeric log2FC threshold (default `1`).
+#' @param padj_thresh Numeric adjusted p-value threshold (default `0.05`).
+#' @param colors Optional named vector/list (`Up`/`Down`/`NS` or `up`/`down`/`ns`).
+#' @param label_top_n Integer count of top Up and top Down genes to label (default `12L`).
+#' @param height Widget height in pixels (default `650L`).
+#' @return A `plotly` `htmlwidget` with WebGL2 `scattergl` traces.
+ts_webgl_volcano_plotly <- function(res,
+                                    lfc_thresh = 1,
+                                    padj_thresh = 0.05,
+                                    colors = NULL,
+                                    label_top_n = 12L,
+                                    height = 650L) {
+  if (!requireNamespace("plotly", quietly = TRUE)) {
+    stop(errorCondition("Package 'plotly' is required for WebGL2 volcano rendering.",
+                        class = "plotomics_widget_error"))
+  }
+
+  df <- ts_plotomics_volcano_df(res)
+  lfc_t <- suppressWarnings(as.numeric(lfc_thresh)[1L])
+  if (!is.finite(lfc_t) || lfc_t < 0) lfc_t <- 1
+  p_t <- suppressWarnings(as.numeric(padj_thresh)[1L])
+  if (!is.finite(p_t) || p_t <= 0 || p_t > 1) p_t <- 0.05
+  y_t <- -log10(pmax(p_t, 1e-300))
+
+  default_cols <- c(Up = "#D55E00", Down = "#0072B2", NS = "#9E9E9E")
+  pick_col <- function(keys, fallback) {
+    if (is.null(colors)) return(fallback)
+    for (k in keys) {
+      if (k %in% names(colors)) {
+        val <- as.character(colors[[k]])[1L]
+        if (!is.na(val) && nzchar(val)) return(val)
+      }
+    }
+    fallback
+  }
+  col_map <- c(
+    Up   = pick_col(c("Up", "up"), default_cols[["Up"]]),
+    Down = pick_col(c("Down", "down"), default_cols[["Down"]]),
+    NS   = pick_col(c("NS", "ns"), default_cols[["NS"]])
+  )
+
+  df$status <- ifelse(
+    df$y >= y_t & df$x >= lfc_t, "Up",
+    ifelse(df$y >= y_t & df$x <= -lfc_t, "Down", "NS")
+  )
+  df$hover <- sprintf(
+    "<b>%s</b><br>log2FC: %.3f<br>-log10(padj): %.3f<br>%s",
+    df$label, df$x, df$y, df$status
+  )
+
+  p <- plotly::plot_ly(height = as.integer(height)[1L])
+  for (st in c("NS", "Down", "Up")) {
+    sub_df <- df[df$status == st, , drop = FALSE]
+    if (nrow(sub_df) == 0L) next
+    p <- plotly::add_trace(
+      p,
+      data = sub_df,
+      x = ~x,
+      y = ~y,
+      type = "scattergl",
+      mode = "markers",
+      name = sprintf("%s (%d)", st, nrow(sub_df)),
+      marker = list(
+        color = col_map[[st]],
+        size = if (identical(st, "NS")) 4 else 6,
+        opacity = if (identical(st, "NS")) 0.45 else 0.85,
+        line = list(width = 0)
+      ),
+      hovertext = ~hover,
+      hoverinfo = "text"
+    )
+  }
+
+  # Top gene label annotations (up to label_top_n Up and label_top_n Down)
+  n_lbl <- suppressWarnings(as.integer(label_top_n)[1L])
+  annots <- list()
+  if (is.finite(n_lbl) && n_lbl > 0L) {
+    up_df <- df[df$status == "Up", , drop = FALSE]
+    dn_df <- df[df$status == "Down", , drop = FALSE]
+    if (nrow(up_df) > 0L) up_df <- utils::head(up_df[order(-up_df$y), , drop = FALSE], n_lbl)
+    if (nrow(dn_df) > 0L) dn_df <- utils::head(dn_df[order(-dn_df$y), , drop = FALSE], n_lbl)
+    lbl_df <- rbind(up_df, dn_df)
+    if (!is.null(lbl_df) && nrow(lbl_df) > 0L) {
+      annots <- lapply(seq_len(nrow(lbl_df)), function(i) {
+        list(
+          x = lbl_df$x[i],
+          y = lbl_df$y[i],
+          text = lbl_df$label[i],
+          showarrow = TRUE,
+          arrowhead = 0,
+          arrowwidth = 0.7,
+          arrowcolor = "#64748b",
+          ax = 0,
+          ay = -14,
+          font = list(size = 10, color = "#1e293b")
+        )
+      })
+    }
+  }
+
+  x_lim <- max(abs(range(df$x, na.rm = TRUE)), lfc_t, 1) * 1.05
+  y_max <- max(max(df$y, na.rm = TRUE), y_t, 1) * 1.08
+
+  thresh_shapes <- list(
+    list(type = "line", x0 = -lfc_t, x1 = -lfc_t, y0 = 0, y1 = y_max,
+         line = list(color = "#64748b", width = 1, dash = "dash")),
+    list(type = "line", x0 = lfc_t, x1 = lfc_t, y0 = 0, y1 = y_max,
+         line = list(color = "#64748b", width = 1, dash = "dash")),
+    list(type = "line", x0 = -x_lim, x1 = x_lim, y0 = y_t, y1 = y_t,
+         line = list(color = "#64748b", width = 1, dash = "dash"))
+  )
+
+  plotly::layout(
+    p,
+    xaxis = list(title = "log2FoldChange", range = c(-x_lim, x_lim), zeroline = FALSE),
+    yaxis = list(title = "-log10(padj)", range = c(0, y_max), zeroline = TRUE),
+    shapes = thresh_shapes,
+    annotations = annots,
+    showlegend = TRUE,
+    legend = list(orientation = "h", x = 0.5, xanchor = "center", y = 1.06),
+    hovermode = "closest"
+  )
+}

@@ -56,16 +56,18 @@ hotspot_ready <- "hotspot" %in% params$sections && !is.null(res$hotspot_result)
 cluster_ready <- "cluster" %in% params$sections && !is.null(res$cluster_labels)
 deconv_ready  <- "deconv" %in% params$sections && !is.null(res$deconv_props)
 moran_ready   <- "moran" %in% params$sections && !is.null(res$moran_results)
-niche_ready   <- "niche" %in% params$sections && (
+niche_ready    <- "niche" %in% params$sections && (
   !is.null(res$niche_labels) || !is.null(res$niche_composition) ||
-  !is.null(res$enrichment_result) || !is.null(res$ripley_result) ||
-  !is.null(res$hoodscan_result) || !is.null(res$voyager_result)
+  !is.null(res$enrichment_result) || !is.null(res$ripley_result)
 )
-lr_ready      <- "lr" %in% params$sections && !is.null(res$lr_result)
-umap_ready    <- "umap" %in% params$sections && !is.null(res$umap_df)
-viz_ready     <- "custom_viz" %in% params$sections && length(res$saved_viz_list %||% list()) > 0
-any_ready     <- qc_ready || hotspot_ready || cluster_ready || deconv_ready ||
-  moran_ready || niche_ready || lr_ready || umap_ready || viz_ready
+hoodscan_ready <- ("hoodscan" %in% params$sections || "niche" %in% params$sections) && !is.null(res$hoodscan_result)
+voyager_ready  <- ("voyager" %in% params$sections || "niche" %in% params$sections) && !is.null(res$voyager_result)
+lr_ready       <- "lr" %in% params$sections && !is.null(res$lr_result)
+umap_ready     <- "umap" %in% params$sections && !is.null(res$umap_df)
+viz_ready      <- "custom_viz" %in% params$sections && length(res$saved_viz_list %||% list()) > 0
+any_ready      <- qc_ready || hotspot_ready || cluster_ready || deconv_ready ||
+  moran_ready || niche_ready || hoodscan_ready || voyager_ready ||
+  lr_ready || umap_ready || viz_ready
 
 # Base spot/cell table (id, x, y) for this dataset -- used by every spatial
 # map below. NULL-safe: a dataset with no coords simply skips every map.
@@ -84,17 +86,17 @@ cat(sprintf("%s\n\n",
 ```
 
 ```{r, eval=!any_ready, results='asis'}
-cat(sprintf("*%s*\n\n---\n\n", tr("Aucune section calculee pour cet echantillon au moment de l'export.")))
+cat(sprintf("*%s*\n\n---\n\n", tr("Aucune section calculée pour cet échantillon au moment de l'export.")))
 ```
 
 ```{r, eval=qc_ready, results='asis'}
 cat(sprintf("### %s\n\n", tr("QC")))
 if (!is.null(res$qc_params)) {
-  cat(paste0(tr("Seuils appliques : "),
+  cat(paste0(tr("Seuils appliques :"), " ",
              sprintf("nCount >= %s, nFeature >= %s, %%MT <= %s", res$qc_params$min_count,
                      res$qc_params$min_features, res$qc_params$max_pct_mt), "\n\n"))
 } else {
-  cat(paste0(tr("Seuils appliques : "), tr("non enregistres"), "\n\n"))
+  cat(paste0(tr("Seuils appliques :"), " ", tr("non enregistrés"), "\n\n"))
 }
   if (!is.null(res$qc_pass_idx) && !is.null(res$qc_metrics)) {
     cat(sprintf("**%d / %d** %s\n\n", length(res$qc_pass_idx), nrow(res$qc_metrics), tr("elements retenus")))
@@ -119,6 +121,10 @@ render_plot_spatial(df_map, title = "nCount (carte)", histology = ds$histology_o
 meta_sk <- ds$sketch@meta.data
 meta_sk <- cbind(id = rownames(meta_sk), meta_sk)
 .render_sp_tbl(meta_sk, caption = tr("Métadonnées (extrait)"))
+```
+
+```{r, eval="qc" %in% params$sections && !qc_ready, results='asis'}
+.sp_not_run("QC")
 ```
 
 ```{r, eval=hotspot_ready, results='asis'}
@@ -154,6 +160,10 @@ ggplot2::ggplot(df_hs_h, ggplot2::aes(x = gi_star, fill = hotspot)) +
 .render_sp_tbl(res$hotspot_result, caption = tr("Hotspots locaux (Getis-Ord Gi*)"))
 ```
 
+```{r, eval="hotspot" %in% params$sections && !hotspot_ready, results='asis'}
+.sp_not_run("Hotspots locaux (Getis-Ord Gi*)")
+```
+
 ```{r, eval=cluster_ready, results='asis'}
 cat(sprintf("### %s\n\n", tr("Clustering (BANKSY-lite)")))
 extra <- if (!is.null(res$cluster_params)) sprintf(" (lambda=%s, resolution=%s)",
@@ -178,7 +188,7 @@ colnames(tab) <- tr(c("Cluster", "Effectif"))
 knitr::kable(tab)
 ```
 ```{r, eval=cluster_ready && !is.null(res$cluster_markers) && nrow(res$cluster_markers) > 0, results='asis'}
-cat(sprintf("\n\n**%s**\n\n", tr("Marqueurs differentiels (top 30, |log2FC| decroissant) :")))
+cat(sprintf("\n\n**%s**\n\n", tr("Marqueurs différentiels (top 30, |log2FC| decroissant) :")))
 ```
 ```{r, eval=cluster_ready && !is.null(res$cluster_markers) && nrow(res$cluster_markers) > 0 && knitr::is_html_output()}
 top_m <- res$cluster_markers[order(-abs(res$cluster_markers$avg_log2FC)), ]
@@ -189,11 +199,15 @@ top_m <- res$cluster_markers[order(-abs(res$cluster_markers$avg_log2FC)), ]
 knitr::kable(utils::head(top_m[, c("cluster","gene","avg_log2FC","p_val_adj")], 30))
 ```
 
+```{r, eval="cluster" %in% params$sections && !cluster_ready, results='asis'}
+.sp_not_run("Clustering (BANKSY-lite)")
+```
+
 ```{r, eval=deconv_ready, results='asis'}
 cat(sprintf("### %s\n\n", tr("Deconvolution")))
 meth_lbl <- res$deconv_params$mode %||% "?"
 src_lbl <- if (!is.null(res$deconv_params$ref_source_label)) sprintf(" (%s)", res$deconv_params$ref_source_label) else ""
-cat(sprintf("%s **%s**%s\n\n", tr("Methode :"), meth_lbl, src_lbl))
+cat(sprintf("%s **%s**%s\n\n", tr("Méthode :"), meth_lbl, src_lbl))
 ```
 ```{r, eval=deconv_ready, fig.height=5}
 long <- reshape2::melt(res$deconv_props, id.vars = "id", variable.name = "cell_type", value.name = "proportion")
@@ -201,7 +215,7 @@ ids_show <- utils::head(unique(long$id), 60)
 ggplot2::ggplot(long[long$id %in% ids_show, ], ggplot2::aes(x = id, y = proportion, fill = cell_type)) +
   ggplot2::geom_col() + ggplot2::theme_minimal() +
   ggplot2::theme(axis.text.x = ggplot2::element_blank(), legend.text = ggplot2::element_text(size = 8)) +
-  ggplot2::labs(x = tr("Spots/cellules (echantillon)"), y = tr("Proportion"), fill = tr("Type"))
+  ggplot2::labs(x = tr("Spots/cellules (échantillon)"), y = tr("Proportion"), fill = tr("Type"))
 ```
 ```{r, eval=deconv_ready && knitr::is_html_output()}
 DT::datatable(res$deconv_props, options = list(pageLength = 8, scrollX = TRUE), rownames = FALSE) |>
@@ -211,12 +225,16 @@ DT::datatable(res$deconv_props, options = list(pageLength = 8, scrollX = TRUE), 
 knitr::kable(utils::head(res$deconv_props, 20), digits = 3)
 ```
 
+```{r, eval="deconv" %in% params$sections && !deconv_ready, results='asis'}
+.sp_not_run("Deconvolution")
+```
+
 ```{r, eval=moran_ready, results='asis'}
-cat(sprintf("### %s\n\n", tr("Moran's I / Genes spatialement variables")))
+cat(sprintf("### %s\n\n", tr("Moran's I / Gènes spatialement variables")))
 meth <- res$moran_params$method %||% "moransi"
-cat(sprintf("%s **%s** -- %d %s\n\n", tr("Methode :"),
+cat(sprintf("%s **%s** -- %d %s\n\n", tr("Méthode :"),
             tr(if (identical(meth, "markvariogram")) "mark variogram" else "indice de Moran"),
-            nrow(res$moran_results), tr("genes testes")))
+            nrow(res$moran_results), tr("gènes testes")))
 ```
 ```{r, eval=moran_ready && knitr::is_html_output()}
 top_svg <- res$moran_results[order(-res$moran_results$moran_i), ]
@@ -255,6 +273,10 @@ tryCatch({
     }
   }
 }, error = function(e) NULL)
+```
+
+```{r, eval="moran" %in% params$sections && !moran_ready, results='asis'}
+.sp_not_run("Moran's I / Gènes spatialement variables")
 ```
 
 ```{r, eval=niche_ready, results='asis'}
@@ -310,7 +332,14 @@ ggplot2::ggplot(df_rip, ggplot2::aes(x = r)) +
   ggplot2::theme_minimal() +
   ggplot2::labs(x = "r", y = "K(r)", title = paste0(tr("Ripley's K"), " — ", res_rip$target_level %||% ""))
 ```
-```{r, eval=niche_ready && !is.null(res$hoodscan_result), fig.height=4.5}
+```{r, eval="niche" %in% params$sections && !niche_ready, results='asis'}
+.sp_not_run("Niches spatiales")
+```
+
+```{r, eval=hoodscan_ready, results='asis'}
+cat(sprintf("### %s\n\n", tr("Co-localisation probabiliste (hoodscanR)")))
+```
+```{r, eval=hoodscan_ready, fig.height=4.5}
 tryCatch(print(plot_spatial_hoodscan_colocal(res$hoodscan_result$colocal_matrix,
                                              title = tr("Co-localisation probabiliste (hoodscanR)"))),
          error = function(e) NULL)
@@ -318,22 +347,32 @@ tryCatch(print(plot_spatial_hoodscan_entropy(res$hoodscan_result$assignments,
                                              title = tr("Entropie & perplexité de voisinage"))),
          error = function(e) NULL)
 ```
-```{r, eval=niche_ready && !is.null(res$hoodscan_result)}
-.render_sp_tbl(res$hoodscan_result$cluster_summary, caption = "hoodscanR")
+```{r, eval=hoodscan_ready}
+.render_sp_tbl(res$hoodscan_result$cluster_summary, caption = tr("Co-localisation probabiliste (hoodscanR)"))
 ```
-```{r, eval=niche_ready && !is.null(res$voyager_result), fig.height=4.5}
+```{r, eval="hoodscan" %in% params$sections && !hoodscan_ready, results='asis'}
+.sp_not_run("Co-localisation probabiliste (hoodscanR)")
+```
+
+```{r, eval=voyager_ready, results='asis'}
+cat(sprintf("### %s\n\n", tr("Autocorrélation spatiale (Voyager)")))
+```
+```{r, eval=voyager_ready, fig.height=4.5}
 vr <- res$voyager_result
 tryCatch(
   print(if (identical(vr$method, "localmoran")) plot_spatial_voyager_local(vr) else plot_spatial_voyager_global(vr)),
   error = function(e) NULL
 )
 ```
-```{r, eval=niche_ready && !is.null(res$voyager_result)}
+```{r, eval=voyager_ready}
 vr_t <- res$voyager_result
 df_vr <- if (identical(vr_t$method, "lee") && is.data.frame(vr_t$lee_df) && nrow(vr_t$lee_df) > 0L) {
   vr_t$lee_df
 } else vr_t$global_stats
 .render_sp_tbl(df_vr, caption = tr("Autocorrélation spatiale (Voyager)"))
+```
+```{r, eval="voyager" %in% params$sections && !voyager_ready, results='asis'}
+.sp_not_run("Autocorrélation spatiale (Voyager)")
 ```
 
 ```{r, eval=lr_ready, results='asis'}
@@ -383,6 +422,10 @@ if (is.data.frame(df_lrz) && all(c("pair_name", "z_score", "signif") %in% colnam
 }
 ```
 
+```{r, eval="lr" %in% params$sections && !lr_ready, results='asis'}
+.sp_not_run("Ligand-Récepteur (spatial)")
+```
+
 ```{r, eval=umap_ready, results='asis'}
 cat(sprintf("### %s\n\n", tr("UMAP (sketch, non-spatial)")))
 ```
@@ -393,6 +436,10 @@ p <- ggplot2::ggplot(emb, ggplot2::aes(x = dim1, y = dim2, color = cluster)) +
   ggplot2::geom_point(size = 0.8, alpha = 0.75) + ggplot2::theme_minimal() +
   ggplot2::labs(x = "UMAP_1", y = "UMAP_2", color = tr("Cluster"))
 render_plot(p)
+```
+
+```{r, eval="umap" %in% params$sections && !umap_ready, results='asis'}
+.sp_not_run("UMAP (sketch, non-spatial)")
 ```
 
 ```{r, eval=viz_ready, results='asis'}
@@ -412,7 +459,7 @@ for (nm in names(viz_list)) {
               tr_fmt(tr("colore par : {x}"), x = cfg$color_by %||% "?")))
   df_v <- tryCatch(build_saved_viz_df(ds$sketch, ds$coords, cfg, res), error = function(e) NULL)
   if (is.null(df_v)) {
-    cat(sprintf("%s\n\n", tr("*(donnees indisponibles pour reconstruire cette vue -- relancez le calcul correspondant puis re-sauvegardez la vue depuis l'onglet 4)*")))
+    cat(sprintf("%s\n\n", tr("*(données indisponibles pour reconstruire cette vue -- relancez le calcul correspondant puis re-sauvegardez la vue depuis l'onglet 4)*")))
     next
   }
   interactive_ok <- isTRUE(params$interactive) && knitr::is_html_output() && requireNamespace("plotly", quietly = TRUE)
@@ -425,6 +472,10 @@ for (nm in names(viz_list)) {
     cat(sprintf("\n\n![%s](%s)\n\n", nm, tmp_png))
   }
 }
+```
+
+```{r, eval="custom_viz" %in% params$sections && !viz_ready, results='asis'}
+.sp_not_run("Visualisations sauvegardees")
 ```
 
 ```{r, eval=any_ready, results='asis'}

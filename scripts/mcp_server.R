@@ -706,6 +706,11 @@ ts_drive_boot(.project_root)
     dirname(ts_drive_path("agent_audit.jsonl")),
     winslash = "/", mustWork = FALSE
   ))
+  is_abs <- grepl("^(/|\\\\|[A-Za-z]:[/\\\\])", path)
+  if (!is_abs) {
+    rel <- sub("^tools[/\\\\]_drive[/\\\\]", "", path)
+    path <- file.path(drive_root, rel)
+  }
   norm_p <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
   if (dir.exists(norm_p)) {
     return(list(ok = FALSE, err = .ts_tool_err(
@@ -1820,7 +1825,7 @@ TS_MCP_INPUT_SCHEMA <- list(
   "bulk-de-covariates"              = list(type = "index_list", max_items = 8L, allow_empty = TRUE),
   "bulk-de-group_ref"               = list(type = "index"),
   "bulk-de-group_target"            = list(type = "index"),
-  "bulk-de-de_engine"               = list(type = "enum", values = c("deseq2", "edger", "limma")),
+  "bulk-de-de_engine"               = list(type = "enum", values = c("deseq2", "edger", "limma", "generic_omics", "mnar")),
   "bulk-de-shrink_lfc"              = list(type = "boolean"),
   "bulk-de-lfc_thresh"              = list(type = "number", min = -100, max = 100),
   "bulk-de-padj_thresh"             = list(type = "number", min = 0, max = 1),

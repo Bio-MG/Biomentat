@@ -181,6 +181,17 @@ register_session_io_server <- function(input, output, session, global_data, .tr)
 
         gene_scratchpad = global_data$gene_scratchpad,
 
+        bpcells_asset   = local({
+          sc_cur <- global_data$sc_obj
+          bp_dir <- tryCatch(sc_cur@misc$bpcells_cell_major_dir, error = function(e) NULL)
+          if (is.character(bp_dir) && length(bp_dir) == 1L && nzchar(bp_dir) && dir.exists(bp_dir)) {
+            cs <- if (exists("ts_session_asset_checksum", mode = "function")) {
+              tryCatch(ts_session_asset_checksum(bp_dir, kind = "dir"), error = function(e) NULL)
+            } else NULL
+            list(dir = bp_dir, checksum = cs)
+          } else NULL
+        }),
+
         app_version     = "Biomentat v1.5"
 
       )
@@ -256,7 +267,52 @@ register_session_io_server <- function(input, output, session, global_data, .tr)
       
       
       
-      global_data$sc_obj      <- snapshot$sc_obj
+      # Gate #20: attempt checksum-verified BPCells relink if on-disk matrix dir moved
+      sc_restored <- snapshot$sc_obj
+      bp_meta <- snapshot$bpcells_asset
+      bp_dir <- if (is.list(bp_meta) && is.character(bp_meta$dir) && length(bp_meta$dir) == 1L) {
+        bp_meta$dir
+      } else {
+        tryCatch(sc_restored@misc$bpcells_cell_major_dir, error = function(e) NULL)
+      }
+      if (!is.null(sc_restored) && is.character(bp_dir) && length(bp_dir) == 1L &&
+          nzchar(bp_dir) && !dir.exists(bp_dir)) {
+        bp_cs <- if (is.list(bp_meta)) bp_meta$checksum else NULL
+        found_dir <- NULL
+        if (!is.null(bp_cs) && nzchar(bp_cs) &&
+            exists("ts_session_find_asset_by_checksum", mode = "function")) {
+          found_dir <- tryCatch(
+            ts_session_find_asset_by_checksum(
+              expected_checksum = bp_cs,
+              search_dirs = c(dirname(input$load_session_file$datapath), tempdir(), getwd()),
+              kind = "dir"
+            ),
+            error = function(e) NULL
+          )
+        }
+        if (!is.null(found_dir) && dir.exists(found_dir) &&
+            exists("sc_bpcells_relink_matrix_dir", mode = "function")) {
+          rl <- tryCatch(
+            sc_bpcells_relink_matrix_dir(sc_restored, new_dir = found_dir,
+                                         expected_checksum = bp_cs),
+            error = function(e) NULL
+          )
+          if (is.list(rl) && isTRUE(rl$relinked) && !is.null(rl$object)) {
+            sc_restored <- rl$object
+            showNotification(
+              sprintf("✓ Dossier BPCells retrouvé et relié via SHA-256 : %s", basename(found_dir)),
+              type = "message", duration = 8
+            )
+          }
+        } else {
+          showNotification(
+            sprintf("⚠️ Dossier BPCells introuvable (%s) — certaines opérations disque nécessiteront une reconversion.",
+                    bp_dir),
+            type = "warning", duration = 10
+          )
+        }
+      }
+      global_data$sc_obj      <- sc_restored
 
       # MD-4 : conteneur absent des snapshots antérieurs — repli list() propre.
       global_data$sc_datasets <- snapshot$sc_datasets %||% list()

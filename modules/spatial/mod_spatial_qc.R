@@ -196,7 +196,13 @@ spatial_hotspot_store <- function(res, params, shared_rv) {
 #' S2 — the ONE serialiser for the hotspot table. Shared by the human
 #' `downloadHandler` and the drive export route so the two files are
 #' byte-identical; two serialisations would drift invisibly.
-spatial_hotspot_csv_write <- function(df, file) {
+spatial_hotspot_csv_write <- function(df, file, tr = NULL) {
+  if (is.data.frame(df) && "hotspot" %in% names(df) && is.function(tr)) {
+    hs <- as.character(df$hotspot)
+    hs[hs == "Hotspot (chaud)"] <- tr("Hotspot (chaud)")
+    hs[hs == "Coldspot (froid)"] <- tr("Coldspot (froid)")
+    df$hotspot <- hs
+  }
   utils::write.csv(df, file, row.names = FALSE)
   invisible(file)
 }
@@ -759,16 +765,18 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
       med_score <- round(stats::median(sc$qc_score, na.rm = TRUE), 3)
       n_border <- sum(sc$qc_flag == "BORDER_ARTIFACT", na.rm = TRUE)
       n_outlier <- sum(sc$qc_flag %in% c("OUTLIER_SCORE", "LOW_DENSITY", "LOW_COUNT"), na.rm = TRUE)
+      eng <- as.character(res$engine %||% sm$engine %||% "pure_r_glm")[1L]
       div(
         class = "alert alert-info py-2 mb-2", style = "font-size:0.85rem;",
         sprintf(
-          "%s: %d | %s: %d (%.1f%%) | %s: %d | %s: %.3f | %s: %d | %s: %d",
+          "%s: %d | %s: %d (%.1f%%) | %s: %d | %s: %.3f | %s: %d | %s: %d | %s: %s",
           .tr("Cellules"), n_tot,
           .tr("Valides"), n_pass, pct_pass,
           .tr("Signalées"), n_flag,
           .tr("Score médian"), med_score,
           .tr("Bordure FOV"), n_border,
-          .tr("Outliers"), n_outlier
+          .tr("Outliers"), n_outlier,
+          .tr("Moteur"), eng
         )
       )
     })
@@ -1338,7 +1346,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
                       .tr("Aucun resultat de hotspots a exporter.")))
         # Through the shared serialiser, so this file and the drive export route's
         # file are byte-identical.
-        spatial_hotspot_csv_write(df, file)
+        spatial_hotspot_csv_write(df, file, tr = .tr)
       }
     )
 

@@ -1111,8 +1111,19 @@ mod_import_bulk_server <- function(id, global_data) {
     # proceed immédiat (l'import reste utilisable après le warn).
     ds_health_rv <- shiny::reactiveVal(NULL)
     .dataset_health_report <- function(obj) {
+      mod <- if (is.null(obj)) {
+        "rnaseq"
+      } else {
+        obj$modality %||%
+          if (identical(obj$data_type, "generic_omics") || isFALSE(obj$is_count_matrix)) {
+            "generic_omics"
+          } else {
+            "rnaseq"
+          }
+      }
       health <- tryCatch(
-        ts_dataset_health(mat = if (is.null(obj)) NULL else obj$counts),
+        ts_dataset_health(mat = if (is.null(obj)) NULL else obj$counts,
+                          modality = mod),
         error = function(e) NULL)
       if (is.null(health)) return(invisible(NULL))
       ds_health_rv(health)

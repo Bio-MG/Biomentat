@@ -1414,17 +1414,8 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     # --------------------------------------------------------------------------
     
     # --------------------------------------------------------------------------
-    # Mise à jour de la liste des gènes
+    # Mise à jour de la liste des gènes (fusionné dans observeEvent line ~2265)
     # --------------------------------------------------------------------------
-    observeEvent(global_data$spatial_obj, {
-      req(global_data$spatial_obj$sketch)
-      updateSelectizeInput(
-        session,
-        "gene",
-        choices = rownames(global_data$spatial_obj$sketch),
-        server = TRUE
-      )
-    }, ignoreInit = TRUE)
 
     # --------------------------------------------------------------------------
     # Raccourci "genes spatialement variables (Moran's I)" -- alimente le
@@ -2261,11 +2252,28 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         session,
         "highlight_clusters",
         choices = sort_cluster_labels(shared_rv$cluster_labels),
+        selected = character(0),
         server = FALSE
       )
     }, ignoreInit = FALSE)
-    
+
     linked_selection <- reactiveVal(character(0))
+
+    # D11 (2026-12-20): always reset lasso/linked selection when loading or switching
+    # a spatial dataset so no phantom spot selection carries over; also refresh gene list.
+    observeEvent(global_data$spatial_obj, {
+      spatial_lasso_ids_rv(character(0))
+      umap_lasso_ids_rv(character(0))
+      linked_selection(character(0))
+      if (!is.null(global_data$spatial_obj$sketch)) {
+        updateSelectizeInput(
+          session,
+          "gene",
+          choices = rownames(global_data$spatial_obj$sketch),
+          server = TRUE
+        )
+      }
+    }, ignoreInit = FALSE)
 
     # BK-80: Bridge local linked_selection with global_data$selection_bus
     observeEvent(linked_selection(), {
@@ -2340,14 +2348,17 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     })
 
     observeEvent(
-      suppressWarnings(plotly::event_data(
-        event = "plotly_selected",
-        source = ns("combined_spatial_src"),
-        session = session,
-        priority = "event"
-      )),
+      tryCatch(
+        suppressWarnings(plotly::event_data(
+          event = "plotly_selected",
+          source = ns("combined_spatial_src"),
+          session = session,
+          priority = "event"
+        )),
+        error = function(e) NULL
+      ),
       {
-        req(output$combined_spatial_plot)
+        req(output$combined_spatial_plot, nrow(combined_spatial_binned_df()) > 0L)
 
         raw_ids <- selected_event_ids(ns("combined_spatial_src"))
         if (length(raw_ids) > 0L) {
@@ -2367,14 +2378,17 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     )
     
     observeEvent(
-      suppressWarnings(plotly::event_data(
-        event = "plotly_selected",
-        source = ns("combined_umap_src"),
-        session = session,
-        priority = "event"
-      )),
+      tryCatch(
+        suppressWarnings(plotly::event_data(
+          event = "plotly_selected",
+          source = ns("combined_umap_src"),
+          session = session,
+          priority = "event"
+        )),
+        error = function(e) NULL
+      ),
       {
-        req(output$combined_umap_plot)
+        req(output$combined_umap_plot, nrow(combined_umap_df()) > 0L)
 
         ids <- selected_event_ids(ns("combined_umap_src"))
         if (length(ids) > 0L) {
@@ -2600,9 +2614,32 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       )
       
       trace_type <- if (show_hist) "scatter" else "scattergl"
-      
+
+      # D11: strip list-column `member_ids` and non-finite coordinates before plotly serialization
+      df <- df[is.finite(df$x) & is.finite(df$y_display), , drop = FALSE]
+      req(nrow(df) > 0L)
+      plot_df <- data.frame(
+        id = as.character(df$id),
+        x = as.numeric(df$x),
+        y_display = as.numeric(df$y_display),
+        colour = as.character(df$colour),
+        marker_size = as.numeric(df$marker_size),
+        hover_text = paste0(
+          "ID : ", df$id,
+          "<br>Valeur : ",
+          ifelse(
+            is.na(df$value),
+            "NA",
+            if (is.numeric(df$value)) round(df$value, 3) else as.character(df$value)
+          ),
+          "<br>Cluster : ",
+          ifelse(is.na(df$cluster), "NA", as.character(df$cluster))
+        ),
+        stringsAsFactors = FALSE
+      )
+
       p <- plotly::plot_ly(
-        data = df,
+        data = plot_df,
         x = ~x,
         y = ~y_display,
         key = ~id,
@@ -2613,17 +2650,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           size = ~marker_size,
           opacity = 1
         ),
-        text = ~paste0(
-          "ID : ", id,
-          "<br>Valeur : ",
-          ifelse(
-            is.na(value),
-            "NA",
-            if (is.numeric(value)) round(value, 3) else as.character(value)
-          ),
-          "<br>Cluster : ",
-          ifelse(is.na(cluster), "NA", cluster)
-        ),
+        text = ~hover_text,
         hoverinfo = "text",
         source = ns("combined_spatial_src")
       ) |>
@@ -2710,8 +2737,12 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           yaxis = list(title = "UMAP_2", zeroline = FALSE, showgrid = FALSE)
         )
       
+      df <- df[is.finite(df$dim1) & is.finite(df$dim2), , drop = FALSE]
+      req(nrow(df) > 0L)
+
       for (cl in sort_cluster_labels(df$cluster)) {
-        df_cl <- df[df$cluster == cl, , drop = FALSE]
+        df_cl <- df[!is.na(df$cluster) & as.character(df$cluster) == cl, , drop = FALSE]
+        if (nrow(df_cl) == 0L) next
         p <- p |>
           plotly::add_trace(
             data = df_cl,

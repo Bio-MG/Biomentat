@@ -88,6 +88,10 @@ render_plot <- function(p, allow_interactive=TRUE) {
   p
 }
 
+.sc_not_run <- function(title_key, reason_key = "Section non exécutée — aucun résultat disponible au moment de l'export.") {
+  cat(paste0("\n\n# ", tr(title_key), "\n\n> *", tr(reason_key), "*\n\n"))
+}
+
 .render_sc_tbl <- function(df, max_html = 100L, max_pdf = 25L, caption = NULL) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(invisible(NULL))
   if (knitr::is_html_output() && requireNamespace("DT", quietly = TRUE)) {
@@ -252,6 +256,9 @@ if (!is.null(red_ms)) {
 ```{r annot_section, eval="annotation" %in% sections && .has_singler, results='asis'}
 cat(paste0("# ", tr("Annotation Automatique (SingleR)"), "\n\n"))
 ```
+```{r annot_not_run, eval="annotation" %in% sections && !.has_singler, results='asis'}
+.sc_not_run("Annotation Automatique (SingleR)")
+```
 ```{r annot_plot, eval="annotation" %in% sections && .has_singler}
 col_use <- tail(grep("^SingleR_", colnames(obj@meta.data), value=TRUE), 1)
 red_a   <- .pick_red("umap")
@@ -297,6 +304,9 @@ if (length(score_cols) > 0L) {
 ```{r rarity_section, eval="rarity" %in% sections && .has_rarity, results='asis'}
 cat(paste0("# ", tr("Rareté par population (descriptif)"), "\n\n"))
 ```
+```{r rarity_not_run, eval="rarity" %in% sections && !.has_rarity, results='asis'}
+.sc_not_run("Rareté par population (descriptif)")
+```
 
 ```{r rarity_note, eval="rarity" %in% sections && .has_rarity, results='asis'}
 cat(paste0("*Analyse descriptive, mono-condition : aucune comparaison entre ",
@@ -340,6 +350,9 @@ if (is.data.frame(tab_rar) && nrow(tab_rar) > 0L) {
 ```{r markers_section, eval="markers" %in% sections && .has_markers, results='asis'}
 cat(paste0("# ", tr("Marqueurs Différentiels"), "\n\n"))
 ```
+```{r markers_not_run, eval="markers" %in% sections && !.has_markers, results='asis'}
+.sc_not_run("Marqueurs Différentiels")
+```
 ```{r markers_table_html, eval="markers" %in% sections && .has_markers && knitr::is_html_output()}
 build_markers_dt(params$markers_data)
 ```
@@ -358,6 +371,9 @@ knitr::kable(
 
 ```{r corr_section, eval="correlation" %in% sections && .has_corr, results='asis'}
 cat(paste0("# ", tr("Réseau de Corrélation"), " — ", params$corr_target_gene %||% "", "\n\n"))
+```
+```{r corr_not_run, eval="correlation" %in% sections && !.has_corr, results='asis'}
+.sc_not_run("Réseau de Corrélation")
 ```
 ```{r corr_plot, eval="correlation" %in% sections && .has_corr}
 plot_gene_correlation_network(params$correlated_genes, params$corr_target_gene, top_n=20)
@@ -384,6 +400,9 @@ knitr::kable(
 
 ```{r pathway_section, eval="pathway" %in% sections && .has_pathway, results='asis'}
 cat(paste0("# ", tr("Pathway Enrichment"), " — ", params$pathway_db %||% "", "\n\n"))
+```
+```{r pathway_not_run, eval="pathway" %in% sections && !.has_pathway, results='asis'}
+.sc_not_run("Pathway Enrichment")
 ```
 ```{r pathway_barplot, eval="pathway" %in% sections && .has_pathway}
 plot_pathway_barplot(params$pathway_results, db_label=params$pathway_db %||% "", top_n=15,
@@ -418,7 +437,6 @@ knitr::kable(head(params$pathway_results[, cols, drop=FALSE], 20))
 
 ```{r traj_section, eval="trajectory" %in% sections && .has_traj, results='asis'}
 cat(paste0("# ", tr("Trajectory Analysis"), " — ", .traj_method_label, "\n\n"))
-```
 if (.is_slingshot_traj) {
   cat(sprintf("*(Slingshot — inférence de lignées : courbes ajustées dans l'espace **%s** à partir des clusters. ",
               toupper(.traj_comp_red)))
@@ -431,6 +449,9 @@ if (.is_slingshot_traj) {
   cat("ce n'est ni Slingshot ni Monocle ni un pseudotemps de diffusion ; aucune inférence de lignées validée ; ",
       "unités sans dimension, à interpréter prudemment.)*\n\n")
 }
+```
+```{r traj_not_run, eval="trajectory" %in% sections && !.has_traj, results='asis'}
+.sc_not_run("Trajectory Analysis")
 ```
 ```{r traj_provenance, eval="trajectory" %in% sections && .has_traj, results='asis'}
 pt_finite <- sum(is.finite(obj@meta.data$pseudotime))
@@ -529,6 +550,9 @@ tryCatch(
 ```{r velocity_section, eval="velocity" %in% sections && !is.null(params$velocity_result), results='asis'}
 cat(paste0("# ", tr("Vitesse ARN (import validé)"), "\n\n"))
 ```
+```{r velocity_not_run, eval="velocity" %in% sections && is.null(params$velocity_result), results='asis'}
+.sc_not_run("Vitesse ARN (import validé)")
+```
 ```{r velocity_summary, eval="velocity" %in% sections && !is.null(params$velocity_result), results='asis'}
 vr <- params$velocity_result
 dims_v <- vr$dimensions %||% NULL
@@ -544,6 +568,9 @@ cat("\n\n*Aucune re-exécution dans ce rapport : les flèches et visualisations 
 
 ```{r communication_section, eval="communication" %in% sections && (!is.null(params$communication_result) || !is.null(params$communication_collection)), results='asis'}
 cat(paste0("# ", tr("Communication cellulaire"), "\n\n"))
+```
+```{r communication_not_run, eval="communication" %in% sections && is.null(params$communication_result) && is.null(params$communication_collection), results='asis'}
+.sc_not_run("Communication cellulaire")
 ```
 ```{r communication_summary, eval="communication" %in% sections && (!is.null(params$communication_result) || !is.null(params$communication_collection)), results='asis'}
 cr <- params$communication_result
@@ -665,6 +692,9 @@ cdiff_df2 <- tryCatch(
 ```{r da_section, eval="da" %in% sections && (!is.null(params$da_design_result) || !is.null(params$da_milo_result) || !is.null(params$da_sccoda_result)), results='asis'}
 cat(paste0("# ", tr("Abondance différentielle"), "\n\n"))
 ```
+```{r da_not_run, eval="da" %in% sections && is.null(params$da_design_result) && is.null(params$da_milo_result) && is.null(params$da_sccoda_result), results='asis'}
+.sc_not_run("Abondance différentielle")
+```
 ```{r da_design_summary, eval="da" %in% sections && !is.null(params$da_design_result), results='asis'}
 dd <- params$da_design_result
 cat(paste0("\n\n## ", tr("Design expérimental"), "\n\n"))
@@ -753,6 +783,9 @@ conc_df <- tryCatch(build_da_cross_concordance_export(params$da_milo_result, par
 ```{r pseudobulk_section, eval="pseudobulk" %in% sections && (!is.null(params$pseudobulk_agg_meta) || !is.null(params$pseudobulk_result) || !is.null(params$prop_de_result)), results='asis'}
 cat(paste0("# ", tr("Pseudobulk DE"), "\n\n"))
 ```
+```{r pseudobulk_not_run, eval="pseudobulk" %in% sections && is.null(params$pseudobulk_agg_meta) && is.null(params$pseudobulk_result) && is.null(params$prop_de_result), results='asis'}
+.sc_not_run("Pseudobulk DE")
+```
 ```{r pseudobulk_meta_tbl, eval="pseudobulk" %in% sections && !is.null(params$pseudobulk_agg_meta)}
 .render_sc_tbl(params$pseudobulk_agg_meta, caption = "Design pseudobulk agrégé")
 ```
@@ -779,6 +812,9 @@ tryCatch(print(sc_prop_de_plot(params$prop_de_result)), error = function(e) NULL
 ```{r datasets_section, eval="datasets" %in% sections && !is.null(params$sc_datasets) && length(params$sc_datasets) > 0L, results='asis'}
 cat(paste0("# ", tr("Multi-jeux SC"), "\n\n"))
 ```
+```{r datasets_not_run, eval="datasets" %in% sections && (is.null(params$sc_datasets) || length(params$sc_datasets) == 0L), results='asis'}
+.sc_not_run("Multi-jeux SC")
+```
 ```{r datasets_summary_tbl, eval="datasets" %in% sections && !is.null(params$sc_datasets) && length(params$sc_datasets) > 0L}
 ds_df <- tryCatch(sc_multi_summary(params$sc_datasets), error = function(e) NULL)
 .render_sc_tbl(ds_df, caption = "Résumé des jeux Single-Cell")
@@ -791,9 +827,11 @@ ds_df <- tryCatch(sc_multi_summary(params$sc_datasets), error = function(e) NULL
 ```
 ```{r custom_viz_section, eval=.show_viz, results='asis'}
 cat(paste0("# ", tr("Visualisations Sauvegardées"), "\n\n"))
-```
 cat(sprintf("*%d visualisation(s) exportée(s) depuis l'onglet Graphiques.*\n\n",
             length(params$saved_viz_list)))
+```
+```{r custom_viz_not_run, eval="custom_viz" %in% sections && !.has_viz, results='asis'}
+.sc_not_run("Visualisations Sauvegardées")
 ```
 ```{r custom_viz_loop, eval=.show_viz, results='asis'}
 # build_sc_viz_plot() is defined in mod_sc_viz.R (sourced into globalenv by app.R)

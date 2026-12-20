@@ -17524,6 +17524,26 @@
     {
       "fr": "Compression (.zarr.zip)...",
       "en": "Compressing (.zarr.zip)..."
+    },
+    {
+      "fr": "%d gènes × %d colonnes",
+      "en": "%d genes × %d columns"
+    },
+    {
+      "fr": "Diagnostics Omiques Génériques",
+      "en": "Generic Omics Diagnostics"
+    },
+    {
+      "fr": "Voyager : %d gène(s) ignoré(s) (absent ou variance nulle) : %s",
+      "en": "Voyager: %d gene(s) skipped (missing or zero variance): %s"
+    },
+    {
+      "fr": "✓ Export SpatialData OME-NGFF (.zarr.zip) terminé (%d observations).",
+      "en": "✓ SpatialData OME-NGFF (.zarr.zip) export complete (%d observations)."
+    },
+    {
+      "fr": "Corps de matrice nul (z-score = 0) : un seul cluster/groupe détecté par modalité — lancez le clustering (>= 2 groupes) pour révéler les contrastes.",
+      "en": "Matrix body is all-zero (z-score = 0): only a single cluster/group detected per modality — run clustering (>= 2 groups) to reveal contrasts."
     }
   ]
 }

@@ -1247,12 +1247,19 @@ ts_ptm_parse_sites <- function(ids) {
   position <- rep(NA_integer_, n)
   site_id <- rep(NA_character_, n)
 
-  pat <- "^([A-Za-z0-9.-]+?)[_(-]+([STYsty])([0-9]+)\\)?$"
+  pat <- "^([A-Za-z0-9._-]+?)[_(-]+([STYsty])([0-9]+)\\)?$"
   for (i in seq_len(n)) {
     s <- trimws(ids_chr[i])
     m <- regmatches(s, regexec(pat, s, perl = TRUE))[[1L]]
     if (length(m) == 4L) {
-      gene[i] <- toupper(m[2L])
+      raw_gene <- toupper(m[2L])
+      if (grepl("_", raw_gene, fixed = TRUE)) {
+        parts <- strsplit(raw_gene, "_", fixed = TRUE)[[1L]]
+        parts <- parts[nzchar(parts)]
+        gene[i] <- if (length(parts) > 0L) parts[length(parts)] else raw_gene
+      } else {
+        gene[i] <- raw_gene
+      }
       residue[i] <- toupper(m[3L])
       position[i] <- suppressWarnings(as.integer(m[4L]))
       site_id[i] <- paste0(gene[i], "_", residue[i], position[i])
@@ -1377,8 +1384,10 @@ ts_plot_ptm_volcano <- function(de_df, ptm_meta = NULL, padj_cutoff = 0.05,
     return(ggplot2::ggplot() + ts_theme("minimal", 12) +
              ggplot2::labs(title = title %||% "PTM Volcano — no data"))
   }
-  lfc_col <- .pick_first_col(de_df, c("log2FoldChange", "logFC"))
-  p_col <- .pick_first_col(de_df, c("padj", "adj.P.Val", "FDR", "pvalue", "P.Value"))
+  lfc_hits <- intersect(c("log2FoldChange", "logFC"), names(de_df))
+  lfc_col <- if (length(lfc_hits) > 0L) lfc_hits[1L] else NULL
+  p_hits <- intersect(c("padj", "adj.P.Val", "FDR", "pvalue", "P.Value"), names(de_df))
+  p_col <- if (length(p_hits) > 0L) p_hits[1L] else NULL
   if (is.null(lfc_col) || is.null(p_col)) {
     stop("ts_plot_ptm_volcano(): de_df requires fold-change and adjusted p-value columns.", call. = FALSE)
   }

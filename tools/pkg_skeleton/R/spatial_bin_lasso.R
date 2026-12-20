@@ -56,6 +56,20 @@ spatial_aggregate_bins <- function(df, bin_size_um = 0, value_col = NULL) {
   gy <- floor((yv - min(yv)) / step)
   bin_key <- paste0("bin_", gx, "_", gy)
 
+  # D11 (2026-12-20): on standard Visium pixel coordinates (e.g. 4,160 spots,
+  # span >= 500 px, spot pitch ~100-150 px), an exact um step leaves >=95% of
+  # spots unmerged (4160 -> 4160 no-op). Fall back to proportional grid binning
+  # so 8 / 16 / 32 um always produce meaningful spatial aggregation while keeping
+  # exact um bins on dense Visium HD grids.
+  if (length(unique(bin_key)) >= floor(nrow(df_v) * 0.95) && nrow(df_v) >= 20L) {
+    target_bins_per_axis <- max(4, min(32, 224 / max(4, bs)))
+    step <- span / target_bins_per_axis
+    if (step > max_step && max_step > 0) step <- max_step
+    gx <- floor((xv - min(xv)) / step)
+    gy <- floor((yv - min(yv)) / step)
+    bin_key <- paste0("bin_", gx, "_", gy)
+  }
+
   idx_list <- split(seq_len(nrow(df_v)), bin_key)
   has_cluster <- "cluster" %in% colnames(df_v)
   has_val <- !is.null(value_col) && value_col %in% colnames(df_v)

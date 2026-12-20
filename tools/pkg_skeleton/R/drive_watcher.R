@@ -2204,13 +2204,19 @@ ts_drive_read_audit <- function(audit_path = ts_drive_path("agent_audit.jsonl"),
     ))
   }
 
-  norm_path <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
   drive_dir_raw <- tryCatch(
     dirname(ts_drive_path("agent_audit.jsonl")),
     error = function(e) file.path(ts_drive_root(), "tools", "_drive")
   )
   drive_root <- sub("/+$", "", normalizePath(drive_dir_raw, winslash = "/", mustWork = FALSE))
   tmp_root <- sub("/+$", "", normalizePath(tempdir(), winslash = "/", mustWork = FALSE))
+
+  is_abs <- grepl("^(/|\\\\|[A-Za-z]:[/\\\\])", path)
+  if (!is_abs) {
+    rel <- sub("^tools[/\\\\]_drive[/\\\\]", "", path)
+    path <- file.path(drive_root, rel)
+  }
+  norm_path <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
 
   p_low <- tolower(norm_path)
   in_root <- function(r) {
@@ -5099,7 +5105,13 @@ ts_drive_error_ring_push <- ts_drive_record_error
   v <- ts_drive_validate_scenario(scn_raw, token, last_seq)
 
   if (identical(v$status, "invalid")) {
-    inv_seq <- if (is.null(v$scenario)) last_seq else v$scenario$seq
+    inv_seq <- if (!is.null(v$scenario)) {
+      v$scenario$seq
+    } else if (!is.na(raw_seq) && is.finite(raw_seq) && raw_seq > last_seq) {
+      raw_seq
+    } else {
+      last_seq
+    }
     inv_sig <- paste(inv_seq %||% "", paste(v$errors %||% character(0), collapse = "|"), sep = "::")
     ts_drive_write_result(inv_seq,
                           "invalid", NA_character_, out$armed,
@@ -5118,6 +5130,7 @@ ts_drive_error_ring_push <- ts_drive_record_error
     }
     out$consumed <- TRUE
     out$new_scenario <- TRUE
+    out$last_seq <- inv_seq
     # `invalid` is CONSUMED but deliberately NOT reported as an error badge:
     # "the payload was refused, nothing ran" is not an app failure, and a red
     # badge there would teach the operator to ignore red.

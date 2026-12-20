@@ -163,10 +163,10 @@ mod_sc_markers_ui <- function(id) {
     fluidRow(
       column(6,
         selectInput(ns("marker_test"), i18n$t("Test"),
-                    choices  = c("Wilcoxon" = "wilcox",
-                                 "scrapper C++ (rapide)" = "scrapper",
-                                 "t-test" = "t",
-                                 "LRT" = "LR"),
+                    choices  = stats::setNames(
+                      c("wilcox", "scrapper", "t", "LR"),
+                      c("Wilcoxon", .tr_plain("scrapper C++ (rapide)"), "t-test", "LRT")
+                    ),
                     selected = "wilcox")
       ),
       column(6,
@@ -271,7 +271,15 @@ mod_sc_markers_server <- function(id, global_data, shared_rv) {
     marker_log_rv    <- reactiveVal(NULL)
 
     observeEvent(global_data$language, {
-      # Re-translate dynamic labels on language switch
+      cur_test <- isolate(input$marker_test) %||% "wilcox"
+      updateSelectInput(
+        session, "marker_test",
+        choices = stats::setNames(
+          c("wilcox", "scrapper", "t", "LR"),
+          c("Wilcoxon", .tr("scrapper C++ (rapide)"), "t-test", "LRT")
+        ),
+        selected = cur_test
+      )
     }, ignoreInit = TRUE)
     # ── Step-3.7 BUG1 fix: keep the local table in sync with shared_rv,
     #    whichever module wrote it (this one's button, OR the auto-pipeline

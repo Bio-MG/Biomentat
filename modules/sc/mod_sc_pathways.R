@@ -198,7 +198,7 @@ mod_sc_pathways_output_ui <- function(id) {
   card(
     full_screen=TRUE,
     card_header(div(style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:0.75rem;",
-                    h5("Pathway Enrichment", class="mb-0"),
+                    h5(i18n$t("Pathway Enrichment"), class="mb-0"),
                     downloadButton(ns("dl_pathway_header"), "Export", class="btn-sm btn-info"))),
     navset_tab(
       nav_panel(i18n$t("Barplot Top 15"), plotOutput(ns("pathway_barplot"), height="500px")),

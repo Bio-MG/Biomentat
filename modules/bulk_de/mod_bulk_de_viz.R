@@ -88,6 +88,7 @@
     if (is.null(tr)) return(key)
     tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key)
   }
+  .trl <- .tr
 
 
   # Reactive accessor for the currently displayed DE result (local to this
@@ -238,8 +239,12 @@
 
   output$volcano_container <- renderUI({
     if (isTRUE(input$volcano_gpu_canvas) &&
-        exists("ts_plotomics_available", mode = "function") &&
-        ts_plotomics_available()) {
+        exists("ts_webgl_volcano_plotly", mode = "function") &&
+        requireNamespace("plotly", quietly = TRUE)) {
+      plotly::plotlyOutput(ns("plot_volcano_gpu_gl"), height = "650px")
+    } else if (isTRUE(input$volcano_gpu_canvas) &&
+               exists("ts_plotomics_available", mode = "function") &&
+               ts_plotomics_available()) {
       plotomics::volcanoOutput(ns("plot_volcano_gpu"), height = "650px")
     } else if (isTRUE(input$volcano_interactive)) {
       plotly::plotlyOutput(ns("plot_volcano_ly"), height = "650px")
@@ -247,6 +252,21 @@
       plotOutput(ns("plot_volcano"), height = "650px", click = ns("volcano_click"))
     }
   })
+
+  if (requireNamespace("plotly", quietly = TRUE)) {
+    output$plot_volcano_gpu_gl <- plotly::renderPlotly({
+      req(isTRUE(input$volcano_gpu_canvas), active_de_results())
+      rc <- volcano_role_colors()
+      ts_webgl_volcano_plotly(
+        active_de_results(),
+        lfc_thresh = input$lfc_thresh %||% 1,
+        padj_thresh = input$padj_thresh %||% 0.05,
+        colors = rc,
+        label_top_n = 12L,
+        height = 650L
+      )
+    })
+  }
 
   if (requireNamespace("plotomics", quietly = TRUE)) {
     output$plot_volcano_gpu <- plotomics::renderVolcano({
@@ -816,6 +836,7 @@
            sum(!is.na(ts_parse_lipid_species(res_ids)$total_carbons)) >= 3L)
     )
     has_ptm <- has_res && (
+      !is.null(bo$ptm_data) ||
       tolower(bo$modality %||% "") %in% c("ptm", "phosphoproteomics", "phospho") ||
         (exists("ts_ptm_parse_sites", mode = "function") &&
            sum(!is.na(ts_ptm_parse_sites(res_ids)$position)) >= 3L)
@@ -847,7 +868,7 @@
     div(
       class = "mt-3 border rounded p-2 bg-light",
       tags$h6(class = "fw-bold mb-2",
-              paste("Generic Omics Diagnostics —", bo$modality %||% "generic")),
+              paste(.trl("Diagnostics Omiques Génériques"), "—", bo$modality %||% "generic")),
       if (has_lipid) tagList(
         plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
         plotOutput(ns("lipid_lion_enrichment_plot"), height = "420px"),
