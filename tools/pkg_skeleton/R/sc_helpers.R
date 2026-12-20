@@ -1544,6 +1544,233 @@ standardize_sketch_reductions <- function(obj, full_pca_name = "pca.full") {
   obj
 }
 
+# ── Gate #12 (P1) : Quantitative Sketch vs Full fidelity & disclosure ───────
+
+#' Adjusted Rand Index (Hubert-Arabie) in pure R
+#'
+#' @param labels_a Vector of cluster/label assignments.
+#' @param labels_b Vector of cluster/label assignments (same length).
+#' @return Numeric scalar in [-1, 1] (1 = identical partition up to relabeling).
+ts_adjusted_rand_index <- function(labels_a, labels_b) {
+  if (length(labels_a) != length(labels_b)) {
+    stop("ts_adjusted_rand_index(): labels_a and labels_b must have equal length.", call. = FALSE)
+  }
+  ok <- !is.na(labels_a) & !is.na(labels_b)
+  if (sum(ok) < 2L) return(NA_real_)
+  a <- as.character(labels_a[ok])
+  b <- as.character(labels_b[ok])
+  n <- length(a)
+
+  tab <- table(a, b)
+  sum_comb <- sum(choose(tab, 2))
+  sum_rows <- sum(choose(rowSums(tab), 2))
+  sum_cols <- sum(choose(colSums(tab), 2))
+  total_comb <- choose(n, 2)
+
+  expected <- (sum_rows * sum_cols) / total_comb
+  max_idx <- 0.5 * (sum_rows + sum_cols)
+  denom <- max_idx - expected
+  if (denom == 0) {
+    return(if (identical(length(unique(a)), 1L) && identical(length(unique(b)), 1L)) 1.0 else 0.0)
+  }
+  as.numeric((sum_comb - expected) / denom)
+}
+
+#' Format a human-readable FR/EN disclosure badge for subsampled (sketch) analyses
+#'
+#' @param n_sketch Integer number of cells used to fit the sketch model.
+#' @param n_total Integer total number of cells in the full dataset.
+#' @param fidelity Optional list returned by `ts_sketch_fidelity_metrics()`.
+#' @param lang Character language code (`"fr"` or `"en"`).
+#' @return Named list with `is_subsampled`, `sampling_fraction`,
+#'   `max_proportion_se_95`, `min_detectable_prevalence_95`, and `text`.
+ts_sketch_disclosure_badge <- function(n_sketch, n_total, fidelity = NULL, lang = "fr") {
+  nt <- as.integer(n_total)
+  ns <- as.integer(min(n_sketch, n_total))
+  if (is.na(nt) || nt <= 0L || is.na(ns) || ns <= 0L) {
+    stop("ts_sketch_disclosure_badge(): n_sketch and n_total must be positive integers.", call. = FALSE)
+  }
+  is_sub <- ns < nt
+  frac <- ns / nt
+  max_se_95 <- if (!is_sub) 0 else 1.96 * sqrt((1 - frac) * 0.25 / ns)
+  min_prev_95 <- if (!is_sub) 0 else 1 - 0.05^(1 / ns)
+
+  ari_part_fr <- ""
+  ari_part_en <- ""
+  if (is.list(fidelity) && !is.null(fidelity$ari) && is.finite(fidelity$ari)) {
+    grade_val <- if (!is.null(fidelity$grade)) as.character(fidelity$grade) else "NA"
+    ari_part_fr <- sprintf(" | ARI=%0.3f (%s)", fidelity$ari, grade_val)
+    ari_part_en <- sprintf(" | ARI=%0.3f (%s)", fidelity$ari, grade_val)
+  }
+
+  if (identical(tolower(lang), "fr")) {
+    text <- if (!is_sub) {
+      sprintf("Analyse compl\u00e8te : %d/%d cellules (100%%) | erreur d'\u00e9chantillonnage : 0%%%s",
+              ns, nt, ari_part_fr)
+    } else {
+      sprintf(
+        "Sous-\u00e9chantillonnage (Sketch) : %d/%d cellules (%.1f%%) | borne 95%% proportion : \u00b1%.2f%% | pr\u00e9valence min. d\u00e9tectable (95%%) : %.2f%%%s",
+        ns, nt, frac * 100, max_se_95 * 100, min_prev_95 * 100, ari_part_fr
+      )
+    }
+  } else {
+    text <- if (!is_sub) {
+      sprintf("Full analysis: %d/%d cells (100%%) | sampling error: 0%%%s",
+              ns, nt, ari_part_en)
+    } else {
+      sprintf(
+        "Subsampled (Sketch): %d/%d cells (%.1f%%) | 95%% proportion bound: \u00b1%.2f%% | min. detectable prevalence (95%%): %.2f%%%s",
+        ns, nt, frac * 100, max_se_95 * 100, min_prev_95 * 100, ari_part_en
+      )
+    }
+  }
+
+  list(
+    is_subsampled = is_sub,
+    sampling_fraction = as.numeric(frac),
+    max_proportion_se_95 = as.numeric(max_se_95),
+    min_detectable_prevalence_95 = as.numeric(min_prev_95),
+    text = text
+  )
+}
+
+#' Quantitative fidelity comparison between a full clustering/embedding and a sketch projection
+#'
+#' @param full_labels Vector of reference full-dataset cluster labels.
+#' @param projected_labels Vector of sketch-projected cluster labels.
+#' @param full_embeddings Optional numeric matrix of full-dataset embeddings (cells x dims).
+#' @param projected_embeddings Optional numeric matrix of projected embeddings (cells x dims).
+#' @param n_sketch Optional integer sketch size (defaults to `n_total`).
+#' @param n_total Optional integer full dataset size (defaults to `length(full_labels)`).
+#' @param rare_threshold Numeric prevalence threshold defining rare clusters (default `0.05`).
+#' @param max_dist_cells Integer max cells sampled for pairwise distance Spearman correlation.
+#' @param seed Integer RNG seed for deterministic distance subsampling.
+#' @return Named list with `ari`, `nmi`, `max_prop_drift`, `rare_cluster_recall`,
+#'   `n_clusters_full`, `n_clusters_projected`, `embedding_dist_spearman`,
+#'   `sampling_fraction`, `max_proportion_se_95`, `min_detectable_prevalence_95`,
+#'   `grade`, and `disclosure_text`.
+ts_sketch_fidelity_metrics <- function(full_labels,
+                                       projected_labels,
+                                       full_embeddings = NULL,
+                                       projected_embeddings = NULL,
+                                       n_sketch = NULL,
+                                       n_total = NULL,
+                                       rare_threshold = 0.05,
+                                       max_dist_cells = 400L,
+                                       seed = 42L) {
+  if (length(full_labels) != length(projected_labels)) {
+    stop("ts_sketch_fidelity_metrics(): full_labels and projected_labels must have equal length.", call. = FALSE)
+  }
+  ok <- !is.na(full_labels) & !is.na(projected_labels)
+  fa <- as.character(full_labels[ok])
+  pr <- as.character(projected_labels[ok])
+  n_valid <- length(fa)
+
+  ari <- ts_adjusted_rand_index(fa, pr)
+
+  # Normalized Mutual Information (2 * MI / (H_a + H_b))
+  nmi <- NA_real_
+  if (n_valid >= 2L) {
+    tab <- table(fa, pr)
+    p_ij <- as.matrix(tab) / n_valid
+    p_i <- rowSums(p_ij)
+    p_j <- colSums(p_ij)
+    h_a <- -sum(ifelse(p_i > 0, p_i * log(p_i), 0))
+    h_b <- -sum(ifelse(p_j > 0, p_j * log(p_j), 0))
+    if (h_a + h_b == 0) {
+      nmi <- 1.0
+    } else {
+      denom_mat <- outer(p_i, p_j)
+      nz <- p_ij > 0 & denom_mat > 0
+      mi <- sum(p_ij[nz] * log(p_ij[nz] / denom_mat[nz]))
+      nmi <- as.numeric(2 * mi / (h_a + h_b))
+    }
+  }
+
+  prop_full <- as.numeric(table(fa)) / max(n_valid, 1L)
+  prop_proj <- as.numeric(table(pr)) / max(n_valid, 1L)
+  n_cf <- length(prop_full)
+  n_cp <- length(prop_proj)
+  max_prop_drift <- if (n_cf == n_cp && n_cf > 0L) {
+    as.numeric(max(abs(sort(prop_full) - sort(prop_proj))))
+  } else {
+    pf <- c(sort(prop_full, decreasing = TRUE), rep(0, max(0L, n_cp - n_cf)))
+    pp <- c(sort(prop_proj, decreasing = TRUE), rep(0, max(0L, n_cf - n_cp)))
+    as.numeric(max(abs(pf - pp)))
+  }
+
+  # Rare cluster recall: fraction of full clusters with prevalence < rare_threshold
+  # whose majority projected cluster has >= 50% purity for that rare cluster
+  tab_full <- table(fa)
+  rare_names <- names(tab_full)[(as.numeric(tab_full) / max(n_valid, 1L)) < rare_threshold]
+  rare_recall <- NA_real_
+  if (length(rare_names) > 0L) {
+    tab_fp <- table(fa, pr)
+    preserved <- vapply(rare_names, function(cl) {
+      row_counts <- tab_fp[cl, ]
+      best_proj <- names(row_counts)[which.max(row_counts)]
+      proj_total <- sum(tab_fp[, best_proj])
+      purity <- if (proj_total > 0) row_counts[best_proj] / proj_total else 0
+      isTRUE(purity >= 0.5)
+    }, logical(1))
+    rare_recall <- as.numeric(mean(preserved))
+  }
+
+  # Finite-population subsampling error bounds
+  nt <- as.integer(if (is.null(n_total)) length(full_labels) else n_total)
+  ns <- as.integer(min(if (is.null(n_sketch)) nt else n_sketch, nt))
+  sampling_fraction <- ns / nt
+  max_proportion_se_95 <- if (ns >= nt) 0 else 1.96 * sqrt((1 - sampling_fraction) * 0.25 / ns)
+  min_detectable_prevalence_95 <- if (ns >= nt) 0 else 1 - 0.05^(1 / ns)
+
+  # Optional embedding pairwise-distance Spearman correlation
+  emb_spearman <- NA_real_
+  if (!is.null(full_embeddings) && !is.null(projected_embeddings) &&
+      is.matrix(full_embeddings) && is.matrix(projected_embeddings) &&
+      is.numeric(full_embeddings) && is.numeric(projected_embeddings) &&
+      nrow(full_embeddings) == nrow(projected_embeddings) &&
+      nrow(full_embeddings) >= 10L) {
+    m <- min(nrow(full_embeddings), as.integer(max_dist_cells))
+    sample_fn <- function() sample.int(nrow(full_embeddings), m)
+    idx <- if (requireNamespace("withr", quietly = TRUE)) {
+      withr::with_seed(as.integer(seed), sample_fn())
+    } else {
+      set.seed(as.integer(seed))
+      sample_fn()
+    }
+    d_full <- stats::dist(full_embeddings[idx, , drop = FALSE])
+    d_proj <- stats::dist(projected_embeddings[idx, , drop = FALSE])
+    emb_spearman <- as.numeric(suppressWarnings(stats::cor(as.numeric(d_full), as.numeric(d_proj), method = "spearman")))
+  }
+
+  grade <- if (is.na(ari) || !is.finite(ari)) {
+    "LOW"
+  } else if (ari >= 0.85) {
+    "HIGH"
+  } else if (ari >= 0.65) {
+    "MODERATE"
+  } else {
+    "LOW"
+  }
+
+  out <- list(
+    ari = as.numeric(ari),
+    nmi = as.numeric(nmi),
+    max_prop_drift = as.numeric(max_prop_drift),
+    rare_cluster_recall = as.numeric(rare_recall),
+    n_clusters_full = as.integer(n_cf),
+    n_clusters_projected = as.integer(n_cp),
+    embedding_dist_spearman = as.numeric(emb_spearman),
+    sampling_fraction = as.numeric(sampling_fraction),
+    max_proportion_se_95 = as.numeric(max_proportion_se_95),
+    min_detectable_prevalence_95 = as.numeric(min_detectable_prevalence_95),
+    grade = grade
+  )
+  badge <- ts_sketch_disclosure_badge(ns, nt, fidelity = out, lang = "fr")
+  out$disclosure_text <- badge$text
+  out
+}
+
 #' Map Ensembl gene IDs to gene symbols in an expression matrix, collapsing duplicates
 #'
 #' Used for the SingleR cluster-aggregate ("pseudobulk") path: applied to the
