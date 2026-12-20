@@ -1,0 +1,79 @@
+name: Bug Report
+description: Report a reproducible bug, crash, or incorrect scientific result in Biomentat.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please provide enough detail to reproduce it offline.
+
+  - type: input
+    id: version
+    attributes:
+      label: Biomentat Version / Commit SHA
+      placeholder: "e.g., v1.5.6+ / b4de348"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: domain
+    attributes:
+      label: Affected Domain
+      options:
+        - Bulk RNA-seq
+        - Generic Omics (Proteomics / PTM / Lipidomics / Metabolomics)
+        - Single-Cell
+        - Spatial Transcriptomics
+        - Cross-Omics / Session IO / Checkpoints
+        - Reports / Provenance
+        - MCP / Drive Automation / Plugins
+        - UI / i18n (FR/EN)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Memory Backend
+      options:
+        - in_memory
+        - BPCells (disk-backed)
+        - Not sure / N/A
+    validations:
+      required: true
+
+  - type: input
+    id: dataset_size
+    attributes:
+      label: Dataset Size
+      placeholder: "e.g., 16,171 genes × 6 samples / 29,065 cells / 4,160 spots"
+    validations:
+      required: false
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Load dataset ...
+        2. Click ...
+        3. See error ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: session_info
+    attributes:
+      label: Output of sessionInfo() / Console Errors
+      description: Paste any R stack trace, browser JS console errors, or sessionInfo() output.
+      render: text
+    validations:
+      required: false

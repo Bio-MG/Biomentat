@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use Biomentat in your research, please cite it using the metadata below."
+title: "Biomentat: An Offline-Strict, Multi-Omics R/Shiny Workbench with Million-Cell Scaling"
+type: software
+authors:
+  - name: "Bio-MG"
+    email: "mastermarcg@gmail.com"
+    # Replace with individual author metadata (given-names, family-names, affiliation, orcid) before Zenodo release.
+repository-code: "https://github.com/Bio-MG/Biomentat"
+url: "https://github.com/Bio-MG/Biomentat"
+license: GPL-3.0
+version: "1.5.6"
+date-released: "2026-12-20"
+keywords:
+  - bioinformatics
+  - multi-omics
+  - transcriptomics
+  - single-cell
+  - spatial-transcriptomics
+  - proteomics
+  - lipidomics
+  - metabolomics
+  - shiny
+  - reproducibility
+abstract: >-
+  Biomentat is an open-source (GPL-3.0), offline-strict R/Shiny multi-omics
+  workbench unifying Bulk RNA-seq, Generic Omics (proteomics, PTM/phosphoproteomics,
+  lipidomics, and metabolomics), Single-Cell analysis with disk-backed BPCells
+  scaling and GPU/WebGL2 visualization, Spatial Transcriptomics with OME-NGFF Zarr
+  interoperability, and automated reproducible report and provenance export.

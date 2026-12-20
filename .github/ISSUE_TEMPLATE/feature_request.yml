@@ -1,0 +1,67 @@
+name: Feature Request
+description: Propose a new scientific method, visualization, workflow, or plugin for Biomentat.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Biomentat follows a **clean-room `GPL-3.0`** policy and targets **offline-strict** reproducibility.
+
+  - type: textarea
+    id: scientific_need
+    attributes:
+      label: Scientific Problem / Need
+      description: What analysis or visualization gap does this address?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: domain
+    attributes:
+      label: Target Domain
+      options:
+        - Bulk RNA-seq
+        - Generic Omics (Proteomics / PTM / Lipidomics / Metabolomics)
+        - Single-Cell
+        - Spatial Transcriptomics
+        - Cross-Omics / Reports / Provenance
+        - Plugins / Interoperability
+        - Performance / GPU / WebGL2
+    validations:
+      required: true
+
+  - type: input
+    id: source_license
+    attributes:
+      label: Reference Paper / Upstream License (Clean-Room Check)
+      placeholder: "e.g., Paper DOI or MIT/GPL-3.0 package name (never copy proprietary code)"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: offline_compat
+    attributes:
+      label: Offline-Strict Compatibility
+      options:
+        - Fully offline (no network required)
+        - Offline with pre-bundled/cached reference DB
+        - Requires optional online lookup (graceful offline fallback needed)
+    validations:
+      required: true
+
+  - type: input
+    id: ram_estimate
+    attributes:
+      label: Estimated RAM / Scale Impact
+      placeholder: "e.g., < 500 MB on 30k cells, or supports BPCells disk-backed matrices"
+    validations:
+      required: false
+
+  - type: textarea
+    id: proposed_design
+    attributes:
+      label: Proposed Solution / UI Sketch
+      description: Describe expected inputs, outputs, exports, and validation checks.
+    validations:
+      required: false
