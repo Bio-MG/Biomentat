@@ -260,3 +260,40 @@ ts_async_handle_clear <- function(handle) {
   }
   invisible(handle)
 }
+
+ts_async_handle_generation <- function(handle) {
+  if (is.null(handle) || !is.environment(handle) || is.null(handle$generation)) {
+    return(0L)
+  }
+  as.integer(handle$generation)
+}
+
+ts_async_handle_is_stale <- function(handle, run_gen) {
+  if (is.null(handle) || !is.environment(handle)) return(TRUE)
+  rg <- suppressWarnings(as.integer(run_gen))
+  if (length(rg) != 1L || is.na(rg)) return(TRUE)
+  cur_gen <- ts_async_handle_generation(handle)
+  if (!identical(rg, cur_gen)) return(TRUE)
+  ts_async_handle_is_cancelled(handle)
+}
+
+ts_async_handle_accept <- function(handle, run_gen, value = NULL) {
+  rg <- suppressWarnings(as.integer(run_gen))
+  if (is.null(handle) || !is.environment(handle)) {
+    return(list(accepted = FALSE, reason = "invalid_handle",
+                run_gen = if (length(rg) == 1L) rg else NA_integer_,
+                generation = 0L, value = NULL))
+  }
+  cur_gen <- ts_async_handle_generation(handle)
+  if (length(rg) != 1L || is.na(rg) || !identical(rg, cur_gen)) {
+    return(list(accepted = FALSE, reason = "superseded",
+                run_gen = if (length(rg) == 1L) rg else NA_integer_,
+                generation = cur_gen, value = NULL))
+  }
+  if (ts_async_handle_is_cancelled(handle)) {
+    return(list(accepted = FALSE, reason = "cancelled",
+                run_gen = rg, generation = cur_gen, value = NULL))
+  }
+  list(accepted = TRUE, reason = "ok",
+       run_gen = rg, generation = cur_gen, value = value)
+}
