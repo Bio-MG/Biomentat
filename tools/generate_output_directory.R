@@ -642,6 +642,29 @@ suppressPackageStartupMessages({
   miss_hm_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("ts_plot_missingness_heatmap"))
   imp_diag_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("ts_plot_imputation_diagnostic"))
 
+  viz_path <- "modules/bulk_de/mod_bulk_de_viz.R"
+  viz_txt <- if (file.exists(viz_path)) paste(readLines(viz_path, warn = FALSE), collapse = "\n") else ""
+
+  ptm_ui_ok <- grepl("output\\$ptm_(volcano_plot|ksea_plot|motif_logo_plot)", viz_txt)
+  ptm_rpt_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("ptm_volcano_plot", "ptm_ksea_plot", "ptm_motif_logo_plot"))
+  ptm_status <- if (ptm_rpt_ok) "In Report" else if (ptm_ui_ok) "UI-only" else "Missing (Blind Spot)"
+  ptm_src <- if (ptm_rpt_ok || ptm_ui_ok) viz_path else "—"
+
+  lipid_chain_ui_ok <- grepl("output\\$lipid_chain_heatmap", viz_txt)
+  lipid_chain_rpt_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("lipid_chain_heatmap"))
+  lipid_chain_status <- if (lipid_chain_rpt_ok) "In Report" else if (lipid_chain_ui_ok) "UI-only" else "Missing (Blind Spot)"
+  lipid_chain_src <- if (lipid_chain_rpt_ok || lipid_chain_ui_ok) viz_path else "—"
+
+  lipid_lion_ui_ok <- grepl("output\\$lipid_lion_enrichment_plot", viz_txt)
+  lipid_lion_rpt_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("lipid_lion_enrichment_plot"))
+  lipid_lion_status <- if (lipid_lion_rpt_ok) "In Report" else if (lipid_lion_ui_ok) "UI-only" else "Missing (Blind Spot)"
+  lipid_lion_src <- if (lipid_lion_rpt_ok || lipid_lion_ui_ok) viz_path else "—"
+
+  metab_msea_ui_ok <- grepl("output\\$metab_msea_bubble_plot", viz_txt)
+  metab_msea_rpt_ok <- .has_rpt_tokens(rpt$bulk_sections, rpt$bulk_text, "generic_omics", c("metab_msea_bubble_plot"))
+  metab_msea_status <- if (metab_msea_rpt_ok) "In Report" else if (metab_msea_ui_ok) "UI-only" else "Missing (Blind Spot)"
+  metab_msea_src <- if (metab_msea_rpt_ok || metab_msea_ui_ok) viz_path else "—"
+
   specs <- list(
     # Proteomics & PTM
     c("Generic Omics — Proteomics & PTM", "0. Import & MNAR Detection", "proteo_mnar_audit", "UI/Metric", "In Report", "UPSTREAM / mod_import_bulk", "modules/import/mod_import_bulk.R", "Detects MAR vs MNAR missingness (e.g. 76.4% NA in PTM)"),
@@ -650,21 +673,21 @@ suppressPackageStartupMessages({
     c("Generic Omics — Proteomics & PTM", "1. QC & Imputation", "proteo_imputation_diag", "Plot", if (imp_diag_ok) "In Report" else "Missing (Blind Spot)", "ggplot2", if (imp_diag_ok) "modules/bulk_de/mod_bulk_de_viz.R" else "—", "Pre/post-imputation intensity distribution shift"),
     c("Generic Omics — Proteomics & PTM", "2. Differential Abundance", "proteo_polystest_de", "Table", if (de_tbl_ok) "In Report" else "UI-only", "PolySTest / limma", "modules/bulk_de/mod_bulk_de_engine.R", "Ranked protein/PTM DE table"),
     c("Generic Omics — Proteomics & PTM", "2. Differential Abundance", "proteo_volcano_ma", "Plot", if (vol_ma_ok) "In Report" else "UI-only", "ggplot2 / plotly", "modules/bulk_de/mod_bulk_de_viz.R", "Volcano & MA plots"),
-    c("Generic Omics — Proteomics & PTM", "2b. PTM Site-Level", "ptm_site_table_volcano", "Plot", "Missing (Blind Spot)", "ptm_sites.tsv", "—", "Dedicated PTM site motif / kinase-substrate enrichment (KSEA) & protein-normalized site view"),
+    c("Generic Omics — Proteomics & PTM", "2b. PTM Site-Level", "ptm_site_table_volcano", "Plot", ptm_status, "ggplot2 / KSEA", ptm_src, "PTM site volcano, KSEA enrichment & motif logo (ptm_volcano_plot, ptm_ksea_plot, ptm_motif_logo_plot)"),
     c("Generic Omics — Proteomics & PTM", "3. Pathways", "proteo_ora_gsea", "Plot", if (pw_ok) "In Report" else "UI-only", "clusterProfiler / fgsea", "modules/bulk/mod_bulk_pathways.R", "Gene-mapped pathway enrichment"),
 
     # Lipidomics
     c("Generic Omics — Lipidomics", "0. Import & Lipid Parser", "lipid_class_import", "Table", "UI-only (Staging)", "UPSTREAM / mod_import_bulk", "modules/import/mod_import_bulk.R", "Lipid species matrix + class/chain metadata"),
     c("Generic Omics — Lipidomics", "1. QC & PCA", "lipid_pca_qc", "Plot", if (pca_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
     c("Generic Omics — Lipidomics", "2. Differential Abundance", "lipid_de_volcano_table", "Plot", if (vol_ma_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk_de/mod_bulk_de_viz.R", "Lipid species DE volcano, MA, heatmap & table"),
-    c("Generic Omics — Lipidomics", "2b. Lipid Class & Chain", "lipid_class_bar_bubble", "Plot", "Missing (Blind Spot)", "ggplot2", "—", "Lipid class enrichment & acyl-chain length vs unsaturation heatmap"),
-    c("Generic Omics — Lipidomics", "3. Lipid Pathways", "lipid_pathway_reactome", "Plot", "Missing (Blind Spot)", "Reactome / LION", "—", "Lipid ontology (LION) / headgroup-specific enrichment"),
+    c("Generic Omics — Lipidomics", "2b. Lipid Class & Chain", "lipid_class_bar_bubble", "Plot", lipid_chain_status, "ggplot2", lipid_chain_src, "Lipid acyl-chain length vs unsaturation heatmap (lipid_chain_heatmap)"),
+    c("Generic Omics — Lipidomics", "3. Lipid Pathways", "lipid_pathway_reactome", "Plot", lipid_lion_status, "Reactome / LION", lipid_lion_src, "Lipid ontology (LION) enrichment bubble & table (lipid_lion_enrichment_plot)"),
 
     # Metabolomics
     c("Generic Omics — Metabolomics", "0. Import & Validation", "metab_import_preview", "Table", "UI-only (Staging)", "UPSTREAM / mod_import_bulk", "modules/import/mod_import_bulk.R", "biomentat-metabolomics-v1 (HMDB/KEGG IDs)"),
     c("Generic Omics — Metabolomics", "1. QC & PCA", "metab_pca_qc", "Plot", if (pca_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk/mod_bulk_filter.R", "Adapted Bulk PCA & sample correlation"),
     c("Generic Omics — Metabolomics", "2. Differential Abundance", "metab_de_volcano_table", "Plot", if (vol_ma_ok) "In Report" else "UI-only", "limma / ggplot2", "modules/bulk_de/mod_bulk_de_viz.R", "Metabolite DE volcano, MA, heatmap & table"),
-    c("Generic Omics — Metabolomics", "3. Metabolite Pathways", "metab_kegg_msea", "Plot", "Missing (Blind Spot)", "KEGG / MSEA", "—", "Metabolite Set Enrichment Analysis (MSEA) & HMDB/KEGG topology map (RNA-only GMTs miss small molecules)")
+    c("Generic Omics — Metabolomics", "3. Metabolite Pathways", "metab_kegg_msea", "Plot", metab_msea_status, "KEGG / MSEA", metab_msea_src, "Metabolite Set Enrichment Analysis (MSEA) bubble & table (metab_msea_bubble_plot)")
   )
   do.call(rbind, lapply(specs, function(s) {
     data.frame(

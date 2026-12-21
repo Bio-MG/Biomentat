@@ -281,17 +281,25 @@
     })
   }
 
+  volcano_data <- reactive({
+    req(active_de_results())
+    res <- active_de_results()
+    res <- res[!is.na(res$padj), , drop = FALSE]
+    lfc <- input$lfc_thresh
+    pval <- input$padj_thresh
+    res$status <- dplyr::case_when(
+      res$padj < pval & res$log2FoldChange >  lfc ~ "Up",
+      res$padj < pval & res$log2FoldChange < -lfc ~ "Down",
+      TRUE ~ "NS"
+    )
+    res
+  })
+
   if (requireNamespace("plotly", quietly = TRUE)) {
     output$plot_volcano_ly <- plotly::renderPlotly({
-      req(active_de_results())
-      res <- active_de_results()
-      res <- res[!is.na(res$padj), ]
+      req(volcano_data())
+      res <- volcano_data()
       lfc <- input$lfc_thresh; pval <- input$padj_thresh
-      res$status <- dplyr::case_when(
-        res$padj < pval & res$log2FoldChange >  lfc ~ "Up",
-        res$padj < pval & res$log2FoldChange < -lfc ~ "Down",
-        TRUE ~ "NS"
-      )
       color_map <- volcano_role_colors()
 
       # STAT-Q2 : texte de survol (ajoute SE: <lfcSE> quand DESeq2 l'a fourni —
@@ -516,18 +524,28 @@
     else plotOutput(ns("plot_ma"), height = "650px")
   })
 
+  ma_data <- reactive({
+    req(active_de_results())
+    res <- active_de_results()
+    res <- res[!is.na(res$padj) & !is.na(res$baseMean), , drop = FALSE]
+    lfc <- input$lfc_thresh
+    pval <- input$padj_thresh
+    res$sig <- res$padj < pval & abs(res$log2FoldChange) > lfc
+    res
+  })
+
   if (requireNamespace("plotly", quietly = TRUE)) {
     output$plot_ma_ly <- plotly::renderPlotly({
-      req(active_de_results())
-      res <- active_de_results()
-      res <- res[!is.na(res$padj) & !is.na(res$baseMean), ]
-      lfc <- input$lfc_thresh; pval <- input$padj_thresh
-      res$sig <- res$padj < pval & abs(res$log2FoldChange) > lfc
+      global_data$language                     # i18n trigger
+      req(ma_data())
+      tr <- .tr_fn(global_data)
+      res <- ma_data()
+      rc <- volcano_role_colors()
 
       plotly::plot_ly(
         data = res, x = ~log10(baseMean + 1), y = ~log2FoldChange,
         type = "scatter", mode = "markers",
-        marker = list(color = ~ifelse(sig, "#E74C3C", "#BDC3C7"), size = 6, opacity = 0.7, line = list(width = 0)),
+        marker = list(color = ~ifelse(sig, rc[["Up"]], rc[["NS"]]), size = 6, opacity = 0.7, line = list(width = 0)),
         hovertext = ~paste0("<b>", gene, "</b><br>BaseMean: ", round(baseMean, 1),
                             "<br>Log2FC: ", round(log2FoldChange, 3),
                             "<br>padj: ", format(padj, scientific = TRUE, digits = 2)),
@@ -535,8 +553,8 @@
       ) |>
         plotly::layout(
           title = paste("MA-Plot —", shared_rv$active_contrast %||% ""),
-          xaxis = list(title = "Log10(Expression Moyenne + 1)"),
-          yaxis = list(title = "Log2 Fold Change"),
+          xaxis = list(title = tr("Log10(Expression Moyenne + 1)")),
+          yaxis = list(title = tr("Log2 Fold Change")),
           shapes = list(list(type = "line", x0 = 0, x1 = max(log10(res$baseMean + 1)), y0 = 0, y1 = 0,
                              line = list(color = "grey30", width = 1))),
           showlegend = FALSE
@@ -748,6 +766,22 @@
       write_table_excel_or_csv(active_de_results(), file)
     }
   )
+  output$dl_de_parquet <- downloadHandler(
+    filename = function() paste0("DE_", shared_rv$active_contrast, "_", Sys.Date(), ".parquet"),
+    content  = function(file) {
+      df <- active_de_results()
+      req(df, is.data.frame(df))
+      if (requireNamespace("nanoparquet", quietly = TRUE)) {
+        nanoparquet::write_parquet(df, file)
+      } else if (requireNamespace("arrow", quietly = TRUE)) {
+        arrow::write_parquet(df, file)
+      } else {
+        showNotification(.trl("Export Parquet indisponible : installez nanoparquet ou arrow."),
+                         type = "error", duration = 6)
+        req(FALSE)
+      }
+    }
+  )
 
   # ── BH-28 : Send top DE genes to Global Gene Scratchpad ───────────────────
   observeEvent(input$send_de_to_scratchpad, {
@@ -870,11 +904,18 @@
       tags$h6(class = "fw-bold mb-2",
               paste(.trl("Diagnostics Omiques Génériques"), "—", bo$modality %||% "generic")),
       if (has_lipid) tagList(
+        div(class = "d-flex justify-content-end gap-1 mb-1",
+            downloadButton(ns("dl_lipid_chain_plot"), "Chain PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_lipid_lion_plot"), "LION PNG", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
         plotOutput(ns("lipid_lion_enrichment_plot"), height = "420px"),
         DT::DTOutput(ns("lipid_lion_table"))
       ),
       if (has_ptm) tagList(
+        div(class = "d-flex justify-content-end gap-1 mb-1",
+            downloadButton(ns("dl_ptm_volcano_plot"), "Volcano PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_ptm_ksea_plot"), "KSEA PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_ptm_motif_plot"), "Motif PNG", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("ptm_volcano_plot"), height = "420px"),
         plotOutput(ns("ptm_ksea_plot"), height = "380px"),
         DT::DTOutput(ns("ptm_ksea_table")),
@@ -894,7 +935,12 @@
           ),
           column(
             4,
-            class = "d-flex align-items-center justify-content-end",
+            class = "d-flex align-items-center justify-content-end gap-1",
+            downloadButton(
+              ns("dl_metab_msea_plot"),
+              "MSEA PNG",
+              class = "btn-sm btn-outline-secondary"
+            ),
             downloadButton(
               ns("dl_metab_msea_csv"),
               .trl("Exporter MSEA (.csv)"),
@@ -924,6 +970,17 @@
     )
   })
 
+  output$dl_lipid_chain_plot <- downloadHandler(
+    filename = function() paste0("lipid_chain_heatmap_", Sys.Date(), ".png"),
+    content = function(file) {
+      res <- active_de_results()
+      req(res, exists("ts_plot_lipid_chain_heatmap", mode = "function"))
+      p <- ts_plot_lipid_chain_heatmap(res, feature_meta = global_data$bulk_obj$feature_meta,
+                                       padj_thresh = shared_rv$padj_thresh %||% 0.05)
+      ts_export_plot(file, p, width = 8, height = 5.5, dpi = 300, format = "png")
+    }
+  )
+
   lipid_lion_res <- reactive({
     res <- .prepare_t9_de_df(active_de_results())
     req(res, exists("ts_lipid_lion_enrichment", mode = "function"))
@@ -943,6 +1000,16 @@
     req(exists("ts_plot_lipid_lion_enrichment", mode = "function"))
     ts_plot_lipid_lion_enrichment(df)
   })
+
+  output$dl_lipid_lion_plot <- downloadHandler(
+    filename = function() paste0("lipid_lion_enrichment_", Sys.Date(), ".png"),
+    content = function(file) {
+      df <- lipid_lion_res()
+      req(!inherits(df, "error"), is.data.frame(df), nrow(df) > 0L,
+          exists("ts_plot_lipid_lion_enrichment", mode = "function"))
+      ts_export_plot(file, ts_plot_lipid_lion_enrichment(df), width = 8, height = 5.5, dpi = 300, format = "png")
+    }
+  )
 
   output$lipid_lion_table <- DT::renderDT({
     df <- lipid_lion_res()
@@ -970,6 +1037,18 @@
     )
   })
 
+  output$dl_ptm_volcano_plot <- downloadHandler(
+    filename = function() paste0("ptm_volcano_", Sys.Date(), ".png"),
+    content = function(file) {
+      res <- .prepare_t9_de_df(active_de_results())
+      req(res, exists("ts_plot_ptm_volcano", mode = "function"))
+      p <- ts_plot_ptm_volcano(res, ptm_meta = global_data$bulk_obj$feature_meta,
+                               padj_cutoff = shared_rv$padj_thresh %||% 0.05,
+                               lfc_cutoff = shared_rv$lfc_thresh %||% 1)
+      ts_export_plot(file, p, width = 8, height = 5.5, dpi = 300, format = "png")
+    }
+  )
+
   output$ptm_ksea_plot <- renderPlot({
     df <- ptm_ksea_res()
     validate(need(!inherits(df, "error"),
@@ -979,6 +1058,16 @@
     req(exists("ts_plot_ptm_ksea", mode = "function"))
     ts_plot_ptm_ksea(df)
   })
+
+  output$dl_ptm_ksea_plot <- downloadHandler(
+    filename = function() paste0("ptm_ksea_", Sys.Date(), ".png"),
+    content = function(file) {
+      df <- ptm_ksea_res()
+      req(!inherits(df, "error"), is.data.frame(df), nrow(df) > 0L,
+          exists("ts_plot_ptm_ksea", mode = "function"))
+      ts_export_plot(file, ts_plot_ptm_ksea(df), width = 8, height = 5.5, dpi = 300, format = "png")
+    }
+  )
 
   output$ptm_ksea_table <- DT::renderDT({
     df <- ptm_ksea_res()
@@ -1015,6 +1104,33 @@
     ts_plot_ptm_motif_logo(seqs)
   })
 
+  output$dl_ptm_motif_plot <- downloadHandler(
+    filename = function() paste0("ptm_motif_logo_", Sys.Date(), ".png"),
+    content = function(file) {
+      res <- .prepare_t9_de_df(active_de_results())
+      req(res, exists("ts_plot_ptm_motif_logo", mode = "function"))
+      bo <- global_data$bulk_obj
+      seq_candidates <- c("sequence", "peptide_window", "window", "motif",
+                          "seq_window", "Sequence.window")
+      seqs <- character(0)
+      col_res <- intersect(seq_candidates, names(res))
+      if (length(col_res) > 0L) {
+        seqs <- as.character(res[[col_res[1L]]])
+      } else if (is.data.frame(bo$feature_meta)) {
+        col_fm <- intersect(seq_candidates, names(bo$feature_meta))
+        if (length(col_fm) > 0L) seqs <- as.character(bo$feature_meta[[col_fm[1L]]])
+      }
+      seqs <- trimws(seqs[!is.na(seqs) & nzchar(trimws(seqs))])
+      if (length(seqs) >= 2L) {
+        lens <- nchar(seqs)
+        top_len <- as.integer(names(sort(table(lens), decreasing = TRUE))[1L])
+        seqs <- seqs[lens == top_len]
+      }
+      req(length(seqs) >= 2L)
+      ts_export_plot(file, ts_plot_ptm_motif_logo(seqs), width = 8, height = 4.5, dpi = 300, format = "png")
+    }
+  )
+
   metab_msea_res <- reactive({
     res <- .prepare_t9_de_df(active_de_results())
     req(res, exists("ts_metabolomics_msea", mode = "function"))
@@ -1038,6 +1154,16 @@
     req(exists("ts_plot_metabolomics_msea_bubble", mode = "function"))
     ts_plot_metabolomics_msea_bubble(out)
   })
+
+  output$dl_metab_msea_plot <- downloadHandler(
+    filename = function() paste0("metabolomics_msea_", Sys.Date(), ".png"),
+    content = function(file) {
+      out <- metab_msea_res()
+      req(!inherits(out, "error"), is.list(out), is.data.frame(out$table), nrow(out$table) > 0L,
+          exists("ts_plot_metabolomics_msea_bubble", mode = "function"))
+      ts_export_plot(file, ts_plot_metabolomics_msea_bubble(out), width = 8, height = 5.5, dpi = 300, format = "png")
+    }
+  )
 
   output$metab_msea_table <- DT::renderDT({
     out <- metab_msea_res()

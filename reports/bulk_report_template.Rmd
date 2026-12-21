@@ -59,6 +59,8 @@ params:
   active_condition_col: NULL
   bulk_data_type: NULL
   bulk_modality: NULL
+  bulk_feature_meta: NULL
+  bulk_ptm_data: NULL
 ---
 
 ```{r setup, include=FALSE}
@@ -815,6 +817,106 @@ if (exists("ts_plot_imputation_diagnostic", mode = "function")) {
     print(ts_plot_imputation_diagnostic(mat_raw = mat_raw_go, mat_imputed = mat_imp_go, groups = grp_opt)),
     error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
   )
+}
+```
+
+```{r generic_omics_lipid, eval="generic_omics" %in% sections && !is.null(params$de_results)}
+.go_res <- params$de_results
+.go_ids <- if ("gene" %in% colnames(.go_res)) as.character(.go_res$gene) else rownames(.go_res)
+.go_has_lipid <- identical(params$bulk_modality, "lipidomics") ||
+  (exists("ts_parse_lipid_species", mode = "function") &&
+     sum(!is.na(ts_parse_lipid_species(.go_ids)$total_carbons)) >= 3L)
+if (.go_has_lipid) {
+  if (exists("ts_plot_lipid_chain_heatmap", mode = "function")) {
+    tryCatch(
+      print(ts_plot_lipid_chain_heatmap(.go_res, feature_meta = params$bulk_feature_meta,
+                                        padj_thresh = params$padj_thresh %||% 0.05)),
+      error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+    )
+  }
+  if (exists("ts_lipid_lion_enrichment", mode = "function") &&
+      exists("ts_plot_lipid_lion_enrichment", mode = "function")) {
+    .lion_df <- tryCatch(
+      ts_lipid_lion_enrichment(.go_res, feature_meta = params$bulk_feature_meta),
+      error = function(e) NULL
+    )
+    if (is.data.frame(.lion_df) && nrow(.lion_df) > 0L) {
+      tryCatch(
+        print(ts_plot_lipid_lion_enrichment(.lion_df)),
+        error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+      )
+      .render_tbl(.lion_df, caption = "Lipid LION Enrichment")
+    }
+  }
+}
+```
+
+```{r generic_omics_ptm, eval="generic_omics" %in% sections && !is.null(params$de_results)}
+.go_res <- params$de_results
+.go_ids <- if ("gene" %in% colnames(.go_res)) as.character(.go_res$gene) else rownames(.go_res)
+.go_has_ptm <- !is.null(params$bulk_ptm_data) ||
+  identical(params$bulk_modality, "phospho") ||
+  (exists("ts_ptm_parse_sites", mode = "function") &&
+     sum(!is.na(ts_ptm_parse_sites(.go_ids)$position)) >= 3L)
+if (.go_has_ptm) {
+  if (exists("ts_plot_ptm_volcano", mode = "function")) {
+    tryCatch(
+      print(ts_plot_ptm_volcano(.go_res, ptm_meta = params$bulk_feature_meta,
+                                padj_cutoff = params$padj_thresh %||% 0.05,
+                                lfc_cutoff = params$lfc_thresh %||% 1)),
+      error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+    )
+  }
+  if (exists("ts_ptm_ksea", mode = "function") &&
+      exists("ts_plot_ptm_ksea", mode = "function")) {
+    .ksea_df <- tryCatch(ts_ptm_ksea(.go_res), error = function(e) NULL)
+    if (is.data.frame(.ksea_df) && nrow(.ksea_df) > 0L) {
+      tryCatch(
+        print(ts_plot_ptm_ksea(.ksea_df)),
+        error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+      )
+      .render_tbl(.ksea_df, caption = "PTM KSEA")
+    }
+  }
+  if (exists("ts_plot_ptm_motif_logo", mode = "function")) {
+    .seq_cands <- c("sequence", "peptide_window", "window", "motif",
+                    "seq_window", "Sequence.window")
+    .seqs <- character(0)
+    .col_r <- intersect(.seq_cands, names(.go_res))
+    if (length(.col_r) > 0L) {
+      .seqs <- as.character(.go_res[[.col_r[1L]]])
+    } else if (is.data.frame(params$bulk_feature_meta)) {
+      .col_m <- intersect(.seq_cands, names(params$bulk_feature_meta))
+      if (length(.col_m) > 0L) .seqs <- as.character(params$bulk_feature_meta[[.col_m[1L]]])
+    }
+    .seqs <- trimws(.seqs[!is.na(.seqs) & nzchar(trimws(.seqs))])
+    if (length(.seqs) >= 2L) {
+      .lens <- nchar(.seqs)
+      .top_l <- as.integer(names(sort(table(.lens), decreasing = TRUE))[1L])
+      .seqs <- .seqs[.lens == .top_l]
+    }
+    if (length(.seqs) >= 2L) {
+      tryCatch(
+        print(ts_plot_ptm_motif_logo(.seqs)),
+        error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+      )
+    }
+  }
+}
+```
+
+```{r generic_omics_metab, eval="generic_omics" %in% sections && !is.null(params$de_results)}
+if (identical(params$bulk_modality, "metabolomics") &&
+    exists("ts_metabolomics_msea", mode = "function") &&
+    exists("ts_plot_metabolomics_msea_bubble", mode = "function")) {
+  .msea_out <- tryCatch(ts_metabolomics_msea(params$de_results), error = function(e) NULL)
+  if (is.list(.msea_out) && is.data.frame(.msea_out$table) && nrow(.msea_out$table) > 0L) {
+    tryCatch(
+      print(ts_plot_metabolomics_msea_bubble(.msea_out)),
+      error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+    )
+    .render_tbl(.msea_out$table, caption = "Metabolomics MSEA")
+  }
 }
 ```
 

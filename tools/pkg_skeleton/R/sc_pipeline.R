@@ -1433,4 +1433,382 @@ summarize_merge_gene_loss <- function(gene_lists, merged_genes = NULL) {
   )
 }
 
+# =============================================================================
+# Wave 3 — Mission 1 Candidate #4: Multi-Resolution Clustering Ladder &
+# Embedding Layout-Quality Diagnostics (kept / torn / crushed / trustworthiness)
+# =============================================================================
+
+#' Parse a multi-resolution clustering ladder specification string.
+#'
+#' @param spec Character scalar (comma/semicolon/whitespace separated numbers) or numeric vector.
+#' @param fallback Numeric fallback vector when `spec` has no valid entries in (0, 5].
+#' @return Sorted unique numeric vector of valid resolutions in (0, 5].
+sc_parse_resolution_ladder <- function(spec, fallback = 0.5) {
+  if (is.null(spec) || length(spec) == 0L) return(as.numeric(fallback))
+  vals <- if (is.numeric(spec)) {
+    as.numeric(spec)
+  } else {
+    raw_txt <- paste(as.character(spec), collapse = ",")
+    parts <- trimws(unlist(strsplit(raw_txt, "[,;\\s]+", perl = TRUE)))
+    parts <- parts[nzchar(parts)]
+    suppressWarnings(as.numeric(parts))
+  }
+  vals <- vals[is.finite(vals) & vals > 0 & vals <= 5]
+  if (length(vals) == 0L) return(as.numeric(fallback))
+  sort(unique(round(vals, 4)))
+}
+
+.sc_knn_indices <- function(mat, k) {
+  n <- nrow(mat)
+  k_use <- max(1L, min(as.integer(k), n - 1L))
+  if (requireNamespace("FNN", quietly = TRUE)) {
+    return(FNN::get.knn(mat, k = k_use)$nn.index)
+  }
+  d <- as.matrix(stats::dist(mat, method = "euclidean"))
+  diag(d) <- Inf
+  t(apply(d, 1L, function(row) order(row)[seq_len(k_use)]))
+}
+
+#' Compute embedding layout-quality metrics (kept, torn, crushed, trustworthiness, continuity).
+#'
+#' Compares k-nearest neighborhoods in a high-dimensional representation (e.g., PCA)
+#' against a 2D embedding (e.g., UMAP or t-SNE) on a deterministic subsample.
+#'
+#' @param high_d Numeric matrix (cells x dims) for the reference space.
+#' @param low_d Numeric matrix (cells x 2+) for the projected space.
+#' @param k Integer neighborhood size (default 15L).
+#' @param max_cells Maximum cells evaluated (deterministic subsample if exceeded).
+#' @param seed Integer RNG seed for subsampling (global RNG state is restored).
+#' @return Named list with `n_total`, `n_eval`, `k`, `kept`, `torn`, `crushed`,
+#'   `trustworthiness`, and `continuity` (all metrics in [0, 1]).
+sc_compute_layout_quality <- function(high_d, low_d, k = 15L, max_cells = 1500L, seed = 42L) {
+  high_m <- as.matrix(high_d)
+  low_m <- as.matrix(low_d)
+  if (!is.numeric(high_m) || !is.numeric(low_m)) {
+    stop("high_d and low_d must be numeric matrices.", call. = FALSE)
+  }
+  if (nrow(high_m) != nrow(low_m)) {
+    stop("high_d and low_d must have the same number of rows.", call. = FALSE)
+  }
+  keep_rows <- apply(high_m, 1L, function(r) all(is.finite(r))) &
+    apply(low_m, 1L, function(r) all(is.finite(r)))
+  high_m <- high_m[keep_rows, , drop = FALSE]
+  low_m <- low_m[keep_rows, , drop = FALSE]
+  n_total <- nrow(high_m)
+  if (n_total < 5L) {
+    stop("At least 5 finite rows are required to compute layout quality.", call. = FALSE)
+  }
+
+  max_c <- max(5L, as.integer(max_cells %||% 1500L))
+  if (n_total > max_c) {
+    has_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    old_seed <- if (has_seed) get(".Random.seed", envir = globalenv()) else NULL
+    on.exit({
+      if (has_seed) assign(".Random.seed", old_seed, envir = globalenv())
+      else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+        rm(".Random.seed", envir = globalenv())
+      }
+    }, add = TRUE)
+    set.seed(as.integer(seed %||% 42L))
+    idx <- sort(sample.int(n_total, size = max_c))
+    high_m <- high_m[idx, , drop = FALSE]
+    low_m <- low_m[idx, , drop = FALSE]
+  }
+  n_eval <- nrow(high_m)
+  k_use <- max(1L, min(as.integer(k %||% 15L), n_eval - 2L))
+
+  d_high <- as.matrix(stats::dist(high_m, method = "euclidean"))
+  d_low <- as.matrix(stats::dist(low_m, method = "euclidean"))
+  diag(d_high) <- Inf
+  diag(d_low) <- Inf
+
+  nn_high <- if (requireNamespace("FNN", quietly = TRUE) && n_eval > 500L) {
+    FNN::get.knn(high_m, k = k_use)$nn.index
+  } else {
+    t(apply(d_high, 1L, function(r) order(r)[seq_len(k_use)]))
+  }
+  nn_low <- if (requireNamespace("FNN", quietly = TRUE) && n_eval > 500L) {
+    FNN::get.knn(low_m, k = k_use)$nn.index
+  } else {
+    t(apply(d_low, 1L, function(r) order(r)[seq_len(k_use)]))
+  }
+
+  kept_vec <- numeric(n_eval)
+  crushed_vec <- numeric(n_eval)
+  trust_pen <- 0
+  cont_pen <- 0
+
+  for (i in seq_len(n_eval)) {
+    hi <- nn_high[i, ]
+    lo <- nn_low[i, ]
+    inter_len <- length(intersect(hi, lo))
+    kept_vec[i] <- inter_len / k_use
+    false_nb <- setdiff(lo, hi)
+    missing_nb <- setdiff(hi, lo)
+    crushed_vec[i] <- length(false_nb) / k_use
+
+    if (length(false_nb) > 0L) {
+      rk_hi <- rank(d_high[i, ], ties.method = "average")
+      trust_pen <- trust_pen + sum(pmax(0, rk_hi[false_nb] - k_use))
+    }
+    if (length(missing_nb) > 0L) {
+      rk_lo <- rank(d_low[i, ], ties.method = "average")
+      cont_pen <- cont_pen + sum(pmax(0, rk_lo[missing_nb] - k_use))
+    }
+  }
+
+  denom <- n_eval * k_use * (2 * n_eval - 3 * k_use - 1)
+  trust <- if (denom > 0) 1 - (2 / denom) * trust_pen else NA_real_
+  cont <- if (denom > 0) 1 - (2 / denom) * cont_pen else NA_real_
+  kept <- mean(kept_vec)
+  crushed <- mean(crushed_vec)
+
+  list(
+    n_total         = as.integer(n_total),
+    n_eval          = as.integer(n_eval),
+    k               = as.integer(k_use),
+    kept            = kept,
+    torn            = 1 - kept,
+    crushed         = crushed,
+    trustworthiness = if (is.finite(trust)) max(0, min(1, trust)) else NA_real_,
+    continuity      = if (is.finite(cont)) max(0, min(1, cont)) else NA_real_
+  )
+}
+
+#' Run a multi-resolution clustering ladder on a Seurat object.
+#'
+#' @param obj Seurat object with an existing neighbor graph.
+#' @param resolutions Numeric vector of clustering resolutions.
+#' @param algorithm Seurat clustering algorithm (1=Louvain, 2=Louvain ML, 3=SLM, 4=Leiden).
+#' @param graph.name Optional graph name passed to `Seurat::FindClusters`.
+#' @return List with updated `object` and `summary` data.frame.
+sc_run_resolution_ladder <- function(obj, resolutions = c(0.2, 0.5, 0.8, 1.2),
+                                     algorithm = 1L, graph.name = NULL) {
+  res_vec <- sc_parse_resolution_ladder(resolutions, fallback = c(0.2, 0.5, 0.8, 1.2))
+  algo <- suppressWarnings(as.integer(algorithm %||% 1L))
+  if (!is.finite(algo) || !(algo %in% 1:4)) algo <- 1L
+
+  rows <- vector("list", length(res_vec))
+  cur <- obj
+  for (i in seq_along(res_vec)) {
+    r <- res_vec[i]
+    col_nm <- paste0("ladder_res_", format(r, trim = TRUE))
+    args <- list(object = cur, resolution = r, algorithm = algo, verbose = FALSE)
+    if (!is.null(graph.name) && nzchar(as.character(graph.name))) {
+      args$graph.name <- as.character(graph.name)
+    }
+    cur <- tryCatch(
+      do.call(Seurat::FindClusters, args),
+      error = function(e) {
+        if (algo == 4L) {
+          args$algorithm <- 1L
+          do.call(Seurat::FindClusters, args)
+        } else {
+          stop(e)
+        }
+      }
+    )
+    cl_vals <- as.character(Seurat::Idents(cur))
+    cur@meta.data[[col_nm]] <- factor(cl_vals)
+    tbl <- table(cl_vals)
+    rows[[i]] <- data.frame(
+      resolution  = r,
+      n_clusters  = as.integer(length(tbl)),
+      min_size    = as.integer(min(tbl)),
+      max_size    = as.integer(max(tbl)),
+      median_size = as.numeric(stats::median(as.numeric(tbl))),
+      col_name    = col_nm,
+      stringsAsFactors = FALSE
+    )
+  }
+  list(
+    object  = cur,
+    summary = do.call(rbind, rows)
+  )
+}
+
+#' Build lightweight PAGA cluster-graph & RNA velocity overlay payloads for WebGL2.
+#'
+#' Pure-R helper (clean-room Wave 5) consumed by `mod_sc_viz.R` and
+#' `www/js/biomentat_webgl2_scatter.js`. Computes cluster centroids plus either
+#' user-supplied `paga_matrix` edges or an exploratory kNN centroid proximity
+#' graph, and deterministically subsamples precomputed velocity vectors for
+#' LOD-synchronized rendering.
+#'
+#' @param coords_df data.frame with numeric `x`, `y` columns (and optional `group_col`).
+#' @param group_col Optional discrete grouping column name in `coords_df`.
+#' @param velocity_df Optional data.frame with `(x, y, vx, vy)` or `(umap_1, umap_2, v_1, v_2)`.
+#' @param paga_matrix Optional square numeric connectivity matrix with matching dimnames.
+#' @param max_vectors Integer maximum number of velocity vectors to emit (default 2500L).
+#' @param min_edge_weight Minimum edge weight in `[0, 1]` to retain (default 0.05).
+#' @return Named list `list(paga_nodes, paga_edges, velocity_vectors, sync_with_lod)`.
+#' @export
+sc_build_webgl2_overlay_payload <- function(coords_df,
+                                            group_col = NULL,
+                                            velocity_df = NULL,
+                                            paga_matrix = NULL,
+                                            max_vectors = 2500L,
+                                            min_edge_weight = 0.05) {
+  empty_out <- list(
+    paga_nodes = list(),
+    paga_edges = list(),
+    velocity_vectors = NULL,
+    sync_with_lod = TRUE
+  )
+  if (!is.data.frame(coords_df) || nrow(coords_df) == 0L ||
+      !all(c("x", "y") %in% colnames(coords_df)) ||
+      !is.numeric(coords_df$x) || !is.numeric(coords_df$y)) {
+    return(empty_out)
+  }
+
+  min_w <- as.numeric(min_edge_weight)[1L]
+  if (is.na(min_w) || !is.finite(min_w)) min_w <- 0.05
+  max_v <- as.integer(max_vectors)[1L]
+  if (is.na(max_v) || max_v < 1L) max_v <- 2500L
+
+  paga_nodes <- list()
+  paga_edges <- list()
+
+  if (!is.null(group_col) && length(group_col) == 1L && nzchar(group_col) &&
+      group_col %in% colnames(coords_df) && !is.numeric(coords_df[[group_col]])) {
+    grp <- as.character(coords_df[[group_col]])
+    ok <- is.finite(coords_df$x) & is.finite(coords_df$y) & !is.na(grp) & nzchar(grp)
+    if (any(ok)) {
+      xv <- coords_df$x[ok]
+      yv <- coords_df$y[ok]
+      gv <- grp[ok]
+      lvls <- unique(gv)
+      if (is.factor(coords_df[[group_col]])) {
+        fac_lvls <- levels(coords_df[[group_col]])
+        lvls <- fac_lvls[fac_lvls %in% lvls]
+      }
+      nodes_df <- do.call(rbind, lapply(seq_along(lvls), function(i) {
+        lbl <- lvls[i]
+        idx <- which(gv == lbl)
+        data.frame(
+          id = i - 1L,
+          label = lbl,
+          x = as.numeric(stats::median(xv[idx], na.rm = TRUE)),
+          y = as.numeric(stats::median(yv[idx], na.rm = TRUE)),
+          n = as.integer(length(idx)),
+          stringsAsFactors = FALSE
+        )
+      }))
+      paga_nodes <- lapply(seq_len(nrow(nodes_df)), function(i) {
+        list(
+          id = as.integer(nodes_df$id[i]),
+          label = as.character(nodes_df$label[i]),
+          x = as.numeric(nodes_df$x[i]),
+          y = as.numeric(nodes_df$y[i]),
+          n = as.integer(nodes_df$n[i])
+        )
+      })
+
+      nn <- nrow(nodes_df)
+      if (nn >= 2L) {
+        used_matrix <- FALSE
+        if (is.matrix(paga_matrix) && is.numeric(paga_matrix) &&
+            nrow(paga_matrix) == ncol(paga_matrix) &&
+            !is.null(rownames(paga_matrix)) && !is.null(colnames(paga_matrix))) {
+          common <- intersect(nodes_df$label, rownames(paga_matrix))
+          common <- intersect(common, colnames(paga_matrix))
+          if (length(common) >= 2L) {
+            used_matrix <- TRUE
+            for (a in seq_len(length(common) - 1L)) {
+              for (b in (a + 1L):length(common)) {
+                la <- common[a]
+                lb <- common[b]
+                w <- as.numeric(paga_matrix[la, lb])
+                if (is.na(w) || !is.finite(w)) next
+                w <- max(0, min(1, w))
+                if (w >= min_w) {
+                  ia <- match(la, nodes_df$label) - 1L
+                  ib <- match(lb, nodes_df$label) - 1L
+                  paga_edges[[length(paga_edges) + 1L]] <- list(
+                    source = as.integer(ia),
+                    target = as.integer(ib),
+                    weight = w
+                  )
+                }
+              }
+            }
+          }
+        }
+        if (!used_matrix) {
+          k <- min(2L, nn - 1L)
+          dist_mat <- as.matrix(stats::dist(nodes_df[, c("x", "y"), drop = FALSE]))
+          pos_d <- dist_mat[upper.tri(dist_mat)]
+          med_d <- stats::median(pos_d[is.finite(pos_d) & pos_d > 0], na.rm = TRUE)
+          if (is.na(med_d) || !is.finite(med_d) || med_d <= 0) med_d <- 1.0
+          seen <- character(0)
+          for (i in seq_len(nn)) {
+            di <- dist_mat[i, ]
+            di[i] <- Inf
+            nbrs <- order(di)[seq_len(k)]
+            for (j in nbrs) {
+              lo <- min(i, j)
+              hi <- max(i, j)
+              key <- paste0(lo, "_", hi)
+              if (key %in% seen) next
+              seen <- c(seen, key)
+              d <- dist_mat[lo, hi]
+              if (!is.finite(d)) next
+              w <- max(0, min(1, exp(-d / med_d)))
+              if (w >= min_w) {
+                paga_edges[[length(paga_edges) + 1L]] <- list(
+                  source = as.integer(lo - 1L),
+                  target = as.integer(hi - 1L),
+                  weight = as.numeric(w)
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  velocity_vectors <- NULL
+  if (is.data.frame(velocity_df) && nrow(velocity_df) > 0L) {
+    vcols <- NULL
+    if (all(c("x", "y", "vx", "vy") %in% colnames(velocity_df))) {
+      vcols <- c("x", "y", "vx", "vy")
+    } else if (all(c("umap_1", "umap_2", "v_1", "v_2") %in% colnames(velocity_df))) {
+      vcols <- c("umap_1", "umap_2", "v_1", "v_2")
+    }
+    if (!is.null(vcols)) {
+      vx_df <- data.frame(
+        x = suppressWarnings(as.numeric(velocity_df[[vcols[1L]]])),
+        y = suppressWarnings(as.numeric(velocity_df[[vcols[2L]]])),
+        vx = suppressWarnings(as.numeric(velocity_df[[vcols[3L]]])),
+        vy = suppressWarnings(as.numeric(velocity_df[[vcols[4L]]]))
+      )
+      keep <- is.finite(vx_df$x) & is.finite(vx_df$y) & is.finite(vx_df$vx) & is.finite(vx_df$vy)
+      vx_df <- vx_df[keep, , drop = FALSE]
+      n_total <- nrow(vx_df)
+      if (n_total > 0L) {
+        if (n_total > max_v) {
+          sel <- unique(as.integer(round(seq.int(1L, n_total, length.out = max_v))))
+          vx_df <- vx_df[sel, , drop = FALSE]
+        }
+        velocity_vectors <- list(
+          x = as.numeric(vx_df$x),
+          y = as.numeric(vx_df$y),
+          vx = as.numeric(vx_df$vx),
+          vy = as.numeric(vx_df$vy),
+          n_total = as.integer(n_total)
+        )
+      }
+    }
+  }
+
+  list(
+    paga_nodes = paga_nodes,
+    paga_edges = paga_edges,
+    velocity_vectors = velocity_vectors,
+    sync_with_lod = TRUE
+  )
+}
+
+
 

@@ -143,7 +143,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       div(
         class = "p-1",
         tags$style(shiny::HTML(
-          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img, #conc_me_plot img { max-width: 100% !important; height: auto !important; display: block; }"
+          "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img, #conc_me_plot img, #conc_chord_plot img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
         bslib::navset_card_pill(
           id = "conc_modal_tabs",
@@ -222,10 +222,30 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                   selected = "auto",
                   inline = TRUE
                 ),
-                downloadButton("conc_alluvial_csv_dl", .tr("Export CSV"),
-                               class = "btn-sm btn-outline-secondary")
+                div(
+                  class = "d-flex gap-1",
+                  downloadButton("conc_alluvial_png_dl", .tr("Export PNG"),
+                                 class = "btn-sm btn-outline-primary"),
+                  downloadButton("conc_alluvial_csv_dl", .tr("Export CSV"),
+                                 class = "btn-sm btn-outline-secondary")
+                )
               ),
               plotOutput("conc_alluvial_plot", height = "430px")
+            )
+          ),
+          bslib::nav_panel(
+            title = .tr("⭕ Chord / Circos Cross-Omics"),
+            value = "chord",
+            div(
+              class = "p-2",
+              div(
+                class = "d-flex flex-wrap justify-content-end align-items-center gap-2 mb-2 pb-2 border-bottom",
+                downloadButton("conc_chord_png_dl", .tr("Export PNG"),
+                               class = "btn-sm btn-outline-primary"),
+                downloadButton("conc_chord_csv_dl", .tr("Export CSV"),
+                               class = "btn-sm btn-outline-secondary")
+              ),
+              plotOutput("conc_chord_plot", height = "440px")
             )
           ),
           bslib::nav_panel(
@@ -267,8 +287,13 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 div(
                   class = "col-md-2 d-flex flex-column gap-1 align-items-end",
                   checkboxInput("conc_marsilea_cluster_rows", .tr("Clustering lignes"), value = TRUE),
-                  downloadButton("conc_marsilea_csv_dl", .tr("Export CSV"),
-                                 class = "btn-sm btn-outline-secondary")
+                  div(
+                    class = "d-flex gap-1",
+                    downloadButton("conc_marsilea_png_dl", .tr("Export PNG"),
+                                   class = "btn-sm btn-outline-primary"),
+                    downloadButton("conc_marsilea_csv_dl", .tr("Export CSV"),
+                                   class = "btn-sm btn-outline-secondary")
+                  )
                 )
               ),
               uiOutput("conc_marsilea_status_ui"),
@@ -339,6 +364,8 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                   checkboxInput("conc_me_interactive_svg", .tr("SVG interactif (ggiraph + brand.yml)"), value = FALSE),
                   actionButton("conc_me_pin_top", .tr("📌 Épingler Top 10 au Study Cart"),
                                class = "btn-sm btn-outline-primary"),
+                  downloadButton("conc_me_png_dl", .tr("Export PNG"), class = "btn-sm btn-outline-primary"),
+                  downloadButton("conc_me_dl_parquet", "Parquet", class = "btn-sm btn-outline-secondary"),
                   downloadButton("conc_me_dl_csv", .tr("CSV"), class = "btn-sm btn-outline-secondary")
                 )
               ),
@@ -632,6 +659,24 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     }
   )
 
+  output$conc_alluvial_png_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_alluvial_flows_%s.png", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_alluvial_data())
+      pal <- isolate(.conc_palette_info())
+      grDevices::png(file, width = 10, height = 6.5, units = "in", res = 300)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      p <- ts_cross_omics_alluvial_plot(
+        res,
+        palette_colors = pal$colors,
+        title = "Cross-Omics Alluvial Flow"
+      )
+      if (!is.null(p)) print(p)
+    }
+  )
+
   # ── v1.6 F-05 : Composable Marsilea Multi-Omics Heatmap ───────────────────
   conc_marsilea_bundle <- reactive({
     scope <- input$conc_marsilea_scope %||% "auto"
@@ -707,6 +752,29 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       }
       df_out <- cbind(b$row_tracks, as.data.frame(b$mat))
       utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
+
+  output$conc_marsilea_png_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_marsilea_heatmap_%s.png", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      b <- isolate(conc_marsilea_bundle())
+      req(!is.null(b))
+      pal <- isolate(.conc_palette_info())
+      ht <- plot_cross_omics_marsilea_heatmap(
+        bundle = b,
+        tracks = isolate(input$conc_marsilea_tracks) %||% c("bulk_lfc", "sc_pct", "spatial_mean"),
+        cluster_rows = isTRUE(isolate(input$conc_marsilea_cluster_rows)),
+        split_by_modality = TRUE,
+        palette = pal$name,
+        title = sprintf("Marsilea Cross-Omics (%d × %d)", b$n_genes, b$n_cols)
+      )
+      req(!is.null(ht))
+      grDevices::png(file, width = 11, height = 7.5, units = "in", res = 300)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      ComplexHeatmap::draw(ht, merge_legend = TRUE)
     }
   )
 
@@ -856,6 +924,77 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     content = function(file) {
       res <- isolate(conc_me_res())
       utils::write.csv(res$table, file, row.names = FALSE)
+    }
+  )
+
+  output$conc_me_dl_parquet <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_meta_enrichment_%s.parquet", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_me_res())
+      ts_write_parquet_safe(res$table, file)
+    }
+  )
+
+  output$conc_me_png_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_meta_enrichment_%s.png", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_me_res())
+      pal <- isolate(.conc_palette_info()$colors)
+      grDevices::png(file, width = 9, height = 6, units = "in", res = 300)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      p <- ts_multiomics_plot_consensus(
+        res,
+        top_n = isolate(input$conc_me_top_n) %||% 20L,
+        palette = pal[seq_len(min(2L, length(pal)))]
+      )
+      if (!is.null(p)) print(p)
+    }
+  )
+
+  conc_chord_res <- reactive({
+    bulk_df <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
+    sc_mk <- global_data$sc_markers
+    if (is.null(sc_mk) && !is.null(global_data$sc_obj)) {
+      sc_mk <- tryCatch(utils::head(rownames(global_data$sc_obj), 200L), error = function(e) NULL)
+    }
+    sp_mk <- global_data$spatial_markers
+    if (is.null(sp_mk) && is.list(global_data$spatial_obj)) {
+      sp_o <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
+      sp_mk <- tryCatch(utils::head(rownames(sp_o), 200L), error = function(e) NULL)
+    }
+    ts_cross_omics_chord_matrix(bulk_de = bulk_df, sc_markers = sc_mk, spatial_markers = sp_mk)
+  })
+
+  output$conc_chord_plot <- renderPlot({
+    res <- conc_chord_res()
+    pal <- isolate(.conc_palette_info()$colors)
+    ts_plot_cross_omics_chord(res$matrix, palette = pal)
+  }, res = 110)
+
+  output$conc_chord_png_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_cross_omics_chord_%s.png", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_chord_res())
+      pal <- isolate(.conc_palette_info()$colors)
+      grDevices::png(file, width = 8, height = 8, units = "in", res = 300)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      ts_plot_cross_omics_chord(res$matrix, palette = pal)
+    }
+  )
+
+  output$conc_chord_csv_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_cross_omics_chord_%s.csv", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      res <- isolate(conc_chord_res())
+      utils::write.csv(res$links, file, row.names = FALSE)
     }
   )
 

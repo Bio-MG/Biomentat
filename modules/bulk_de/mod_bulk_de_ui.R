@@ -304,8 +304,9 @@ mod_bulk_de_table_ui <- function(id) {
     div(
       style = "display:flex;justify-content:flex-end;gap:5px;margin-bottom:5px;",
       actionButton(ns("send_de_to_scratchpad"), i18n$t("🧬 Top DE -> Panier"), class = "btn-sm btn-outline-info"),
-      downloadButton(ns("dl_de_csv"),   "CSV",   class = "btn-sm btn-primary"),
-      downloadButton(ns("dl_de_excel"), "Excel", class = "btn-sm btn-success")
+      downloadButton(ns("dl_de_csv"),     "CSV",     class = "btn-sm btn-primary"),
+      downloadButton(ns("dl_de_excel"),   "Excel",   class = "btn-sm btn-success"),
+      downloadButton(ns("dl_de_parquet"), "Parquet", class = "btn-sm btn-outline-secondary")
     ),
     DTOutput(ns("table_de"))
   )
@@ -402,6 +403,11 @@ mod_bulk_de_multimethod_ui <- function(id) {
                       selected = "upset", inline = TRUE),
           plotOutput(ns("mm_venn_plot"), height = "480px"),
           downloadButton(ns("dl_mm_venn_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
+        ),
+        nav_panel(
+          i18n$t("Alluvial (DESeq2 / edgeR / limma)"),
+          plotOutput(ns("mm_alluvial_plot"), height = "480px"),
+          downloadButton(ns("dl_mm_alluvial_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
         ),
         nav_panel(
           i18n$t("Table consensus"),

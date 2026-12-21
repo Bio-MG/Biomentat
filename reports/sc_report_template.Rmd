@@ -33,6 +33,7 @@ params:
   da_sccoda_result: NULL
   population_rarity_result: NULL
   traj_de_result: NULL
+  traj_glmm_result: NULL
   pseudobulk_result: NULL
   pseudobulk_agg_meta: NULL
   prop_de_result: NULL
@@ -543,6 +544,25 @@ tryCatch(
 ```
 ```{r traj_de_table, eval="trajectory" %in% sections && !is.null(params$traj_de_result) && is.data.frame(params$traj_de_result$table)}
 .render_sc_tbl(params$traj_de_result$table, caption = "TrajDETest")
+```
+```{r traj_glmm_summary_plot, eval="trajectory" %in% sections && !is.null(params$traj_glmm_result)}
+if (exists("sc_plot_traj_glmm_summary", mode = "function")) {
+  tryCatch(
+    render_plot(sc_plot_traj_glmm_summary(params$traj_glmm_result)),
+    error = function(e) cat("TrajGLMM summary plot non disponible :", conditionMessage(e))
+  )
+}
+```
+```{r traj_glmm_dynamics_plot, eval="trajectory" %in% sections && !is.null(params$traj_glmm_result)}
+if (exists("sc_plot_traj_glmm_dynamics", mode = "function")) {
+  tryCatch(
+    render_plot(sc_plot_traj_glmm_dynamics(params$traj_glmm_result)),
+    error = function(e) cat("TrajGLMM dynamics plot non disponible :", conditionMessage(e))
+  )
+}
+```
+```{r traj_glmm_table, eval="trajectory" %in% sections && !is.null(params$traj_glmm_result) && is.data.frame(params$traj_glmm_result$table)}
+.render_sc_tbl(params$traj_glmm_result$table, caption = "Trajectory GLMM")
 ```
 
 ---

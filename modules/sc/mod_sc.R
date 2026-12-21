@@ -2875,6 +2875,7 @@ mod_sc_server <- function(id, global_data) {
           # (table descriptive, aucune re-exécution).
           population_rarity_result = state_get(shared_rv, "population_rarity_result"),
           traj_de_result       = state_get(shared_rv, "traj_de_result"),
+          traj_glmm_result     = state_get(shared_rv, "traj_glmm_result"),
           pseudobulk_result    = state_get(shared_rv, "pseudobulk_result"),
           pseudobulk_agg_meta  = state_get(shared_rv, "pseudobulk_agg_meta"),
           prop_de_result       = state_get(shared_rv, "prop_de_result"),

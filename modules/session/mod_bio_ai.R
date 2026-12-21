@@ -140,7 +140,11 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       mode = "idle",
       provider = "local_offline",
       model = "deterministic-summary",
-      error = NULL
+      error = NULL,
+      history = bio_ai_history_new(),
+      turn_seq = 0L,
+      methods_md = "",
+      taint_flags = character(0)
     )
 
     observeEvent(input$provider, {
@@ -197,10 +201,21 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           placeholder = .tr("Ex. : Quelles voies biologiques expliquent les gènes de tête du contraste actif ?")
         ),
         div(
-          class = "d-flex gap-2 mb-3",
+          class = "d-flex flex-wrap gap-2 mb-3",
           actionButton(ns("ask"), .tr("Analyser avec l'assistant"), icon = icon("paper-plane"), class = "btn-primary"),
+          if (length(rv$history$turns) > 0L) {
+            actionButton(ns("undo_turn"), .tr("Annuler dernier tour"), icon = icon("rotate-left"), class = "btn-outline-warning")
+          },
           actionButton(ns("clear"), .tr("Effacer"), icon = icon("eraser"), class = "btn-outline-secondary")
         ),
+        if (length(rv$taint_flags) > 0L) {
+          div(
+            class = "alert alert-warning py-2 small",
+            icon("shield-halved"), " ",
+            .tr("Garde de données activée : motifs sensibles neutralisés avant envoi."),
+            " (", paste(rv$taint_flags, collapse = ", "), ")"
+          )
+        },
         if (!is.null(rv$error) && nzchar(rv$error)) {
           div(class = "alert alert-danger", rv$error)
         },
@@ -212,6 +227,23 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         },
         bslib::accordion(
           open = FALSE,
+          bslib::accordion_panel(
+            .tr("Journal d'analyse & Methods (auto)"),
+            div(
+              class = "d-flex flex-wrap gap-2 mb-2",
+              tags$button(
+                type = "button",
+                class = "btn btn-outline-primary btn-sm",
+                onclick = sprintf(
+                  "var el = document.getElementById('%s'); if (el && navigator.clipboard) { navigator.clipboard.writeText(el.innerText || el.textContent || ''); }",
+                  ns("methods_preview")
+                ),
+                icon("copy"), " ", .tr("Copier Methods")
+              ),
+              downloadButton(ns("dl_methods_md"), .tr("Exporter Methods (.md)"), class = "btn-outline-secondary btn-sm")
+            ),
+            verbatimTextOutput(ns("methods_preview"))
+          ),
           bslib::accordion_panel(
             .tr("Aperçu du contexte JSON agrégé (lecture seule)"),
             verbatimTextOutput(ns("context_preview"))
@@ -226,6 +258,27 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       jsonlite::toJSON(ctx, auto_unbox = TRUE, pretty = TRUE, null = "null")
     })
 
+    output$methods_preview <- renderText({
+      if (!nzchar(rv$methods_md %||% "")) {
+        return(.tr("Aucun tour enregistré pour le moment."))
+      }
+      rv$methods_md
+    })
+
+    output$dl_methods_md <- downloadHandler(
+      filename = function() {
+        paste0("biomentat_ai_methods_", format(Sys.Date(), "%Y%m%d"), ".md")
+      },
+      content = function(file) {
+        txt <- if (nzchar(rv$methods_md %||% "")) {
+          rv$methods_md
+        } else {
+          bio_ai_history_export_methods(rv$history, lang = tryCatch(global_data$lang %||% "fr", error = function(e) "fr"))
+        }
+        writeLines(enc2utf8(txt), file, useBytes = TRUE)
+      }
+    )
+
     observeEvent(input$quick_bulk, {
       updateTextAreaInput(session, "prompt", value = .tr("Interprète les gènes différentiellement exprimés de tête du contraste Bulk actif et propose des vérifications."))
     })
@@ -236,10 +289,27 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       updateTextAreaInput(session, "prompt", value = .tr("Synthétise les métriques du jeu Spatial actif et les domaines détectés."))
     })
 
+    observeEvent(input$undo_turn, {
+      res_undo <- bio_ai_history_undo_turn(rv$history)
+      rv$history <- res_undo$history
+      lang_now <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
+      n_left <- length(rv$history$turns)
+      if (n_left > 0L) {
+        rv$reply <- rv$history$turns[[n_left]]$reply %||% ""
+      } else {
+        rv$reply <- ""
+        rv$mode <- "idle"
+      }
+      rv$methods_md <- bio_ai_history_export_methods(rv$history, lang = lang_now)
+    })
+
     observeEvent(input$clear, {
       rv$reply <- ""
       rv$error <- NULL
       rv$mode <- "idle"
+      rv$history <- bio_ai_history_new()
+      rv$methods_md <- ""
+      rv$taint_flags <- character(0)
       updateTextAreaInput(session, "prompt", value = "")
     })
 
@@ -252,6 +322,13 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       }
       rv$error <- NULL
       ctx <- isolate(current_context())
+      if (exists("bio_ai_taint_check", mode = "function")) {
+        tc <- bio_ai_taint_check(ctx)
+        rv$taint_flags <- tc$flags %||% character(0)
+        ctx <- tc$sanitized_context
+      } else {
+        rv$taint_flags <- character(0)
+      }
       lang_now <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
       runner <- if (is.function(ask_fn)) ask_fn else bio_ai_ask
       res <- runner(
@@ -268,6 +345,15 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       if (isTRUE(res$ok)) {
         rv$reply <- res$text %||% ""
         rv$error <- NULL
+        rv$turn_seq <- as.integer(rv$turn_seq) + 1L
+        rv$history <- bio_ai_history_push(
+          rv$history,
+          turn_id = paste0("t", rv$turn_seq),
+          user_prompt = q,
+          reply = rv$reply,
+          action_meta = list(provider = rv$provider, model = rv$model)
+        )
+        rv$methods_md <- bio_ai_history_export_methods(rv$history, lang = lang_now)
       } else {
         rv$reply <- ""
         rv$error <- res$error %||% .tr("Erreur inconnue de l'assistant.")

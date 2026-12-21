@@ -154,7 +154,9 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
         ripley_result = shared_rv$ripley_result, ripley_params = shared_rv$ripley_params,
         hoodscan_result = shared_rv$hoodscan_result, voyager_result = shared_rv$voyager_result,
         lr_result = shared_rv$lr_result, lr_params = shared_rv$lr_params,
-        hotspot_result = shared_rv$hotspot_result, hotspot_params = shared_rv$hotspot_params
+        hotspot_result = shared_rv$hotspot_result, hotspot_params = shared_rv$hotspot_params,
+        imaging_qc_result = shared_rv$imaging_qc_result,
+        rankmap_result = shared_rv$rankmap_result
       )
     }
 

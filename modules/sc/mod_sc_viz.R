@@ -336,10 +336,23 @@ mod_sc_viz_output_ui <- function(id) {
                           TS_THEME_CHOICES,
                           c(.tr_plain("Minimal"), .tr_plain("Classique"),
                             .tr_plain("BW"), .tr_plain("Vide")))),
-            numericInput(ns("plot_width"),  i18n$t("Largeur"), 800, min=400, max=2000),
-            numericInput(ns("plot_height"), i18n$t("Hauteur"), 600, min=300, max=1500),
+            selectInput(ns("export_journal_preset"), i18n$t("Preset journal"),
+                        choices = sc_journal_preset_choices_ui(),
+                        selected = "custom"),
+            numericInput(ns("plot_width"),  i18n$t("Largeur"), 800, min=200, max=2000),
+            numericInput(ns("plot_height"), i18n$t("Hauteur"), 600, min=200, max=1500),
             selectInput(ns("export_format"), i18n$t("Format"),
                         choices = ts_export_format_choices_ui()),
+            selectInput(ns("cvd_sim_mode"), i18n$t("Simulation daltonisme"),
+                        choices = c("Normal" = "none",
+                                    "Deut\u00e9ranopie" = "deuteranopia",
+                                    "Protanopie" = "protanopia",
+                                    "Tritanopie" = "tritanopia",
+                                    "Niveaux de gris" = "achromatopsia"),
+                        selected = "none"),
+            checkboxInput(ns("export_embed_provenance"),
+                          i18n$t("M\u00e9tadonn\u00e9es de provenance (SVG/PNG)"),
+                          value = TRUE),
             uiOutput(ns("export_fidelity_note")),
             downloadButton(ns("export_plot"), i18n$t("Exporter"))
           ),
@@ -366,6 +379,7 @@ mod_sc_viz_output_ui <- function(id) {
     # imbriquée sur les petits viewports (1280×720 mesuré).
     card_body(
       fillable = TRUE,
+      HTML(sc_cvd_svg_filters_html()),
       uiOutput(ns("preview_badge")),
       uiOutput(ns("viz_category_badge")),
       div(class = "sc-viz-plot-slot", style = "flex:1 1 auto;display:flex;",
@@ -1144,12 +1158,31 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       } else {
         c("#440154", "#3B528B", "#21908C", "#5DC863", "#FDE725")
       }
+      overlay_payload <- if (exists("sc_build_webgl2_overlay_payload", mode = "function")) {
+        vel_df <- tryCatch(state_get(shared_rv, "velocity_umap_vectors"), error = function(e) NULL)
+        if (!is.data.frame(vel_df) || nrow(vel_df) == 0L) vel_df <- NULL
+        tryCatch(
+          sc_build_webgl2_overlay_payload(
+            coords_df = df,
+            group_col = if (is_disc && !is.null(col_name) && col_name %in% colnames(df)) col_name else NULL,
+            velocity_df = vel_df
+          ),
+          error = function(e) NULL
+        )
+      } else {
+        NULL
+      }
       payload_msg <- list(
         targetId = session$ns("plot_webgl2_canvas"),
         payload_b64 = enc$payload_b64,
         paletteColors = as.list(pal_hex),
         isDiscrete = is_disc,
-        fallbackInputId = session$ns("webgl2_unavailable")
+        fallbackInputId = session$ns("webgl2_unavailable"),
+        colorLabel = col_name %||% "",
+        categoryLabels = if (is_disc && !is.null(col_name) && col_name %in% colnames(df)) as.list(levels(factor(df[[col_name]]))) else list(),
+        reductionName = toupper(red),
+        nTotalCells = as.integer(ncol(obj)),
+        overlay = overlay_payload
       )
       session$onFlushed(function() {
         session$sendCustomMessage("biomentat_webgl2_scatter", payload_msg)
@@ -1200,7 +1233,45 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         y_lab = paste0(toupper(red), "_2"),
         legend_title = col_name
       )
+      if (isTRUE(input$export_embed_provenance %||% TRUE) && identical(fmt, "svg") &&
+          exists("sc_inject_svg_provenance", mode = "function")) {
+        tryCatch(
+          sc_inject_svg_provenance(file, list(
+            preset    = input$export_journal_preset %||% "custom",
+            plot_type = input$viz_type %||% "dim",
+            reduction = red,
+            color_by  = col_name %||% "",
+            n_cells   = ncol(obj),
+            palette   = pal_name
+          )),
+          error = function(e) NULL
+        )
+      }
     }
+
+    observeEvent(input$export_journal_preset, {
+      preset_key <- input$export_journal_preset %||% "custom"
+      if (identical(preset_key, "custom") || !exists("sc_journal_figure_presets", mode = "function")) {
+        return()
+      }
+      presets <- sc_journal_figure_presets()
+      p_info <- presets[[preset_key]]
+      if (!is.null(p_info) && is.finite(p_info$width_in) && is.finite(p_info$height_in)) {
+        updateNumericInput(session, "plot_width",  value = round(p_info$width_in * 100))
+        updateNumericInput(session, "plot_height", value = round(p_info$height_in * 100))
+      }
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$cvd_sim_mode, {
+      if (!exists("sc_cvd_filter_css", mode = "function")) return()
+      css_val <- sc_cvd_filter_css(input$cvd_sim_mode %||% "none")
+      target_id <- ns("plot_container")
+      shinyjs::runjs(sprintf(
+        "(function(){var el=document.getElementById(%s);if(!el)return;var slot=el.closest('.sc-viz-plot-slot')||el;slot.style.filter=%s;})();",
+        jsonlite::toJSON(target_id, auto_unbox = TRUE),
+        jsonlite::toJSON(css_val, auto_unbox = TRUE)
+      ))
+    }, ignoreInit = TRUE)
 
     output$dl_webgl_vector_svg <- downloadHandler(
       filename = function() {
@@ -1483,18 +1554,34 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                     format(n_cells, big.mark=" "))
           else "Export...",
           value = 0.3, {
+            preset_key <- input$export_journal_preset %||% "custom"
+            p_info <- if (!identical(preset_key, "custom") &&
+                          exists("sc_journal_figure_presets", mode = "function")) {
+              sc_journal_figure_presets()[[preset_key]]
+            } else NULL
+            exp_w_in <- if (!is.null(p_info) && is.finite(p_info$width_in))  p_info$width_in  else (input$plot_width  %||% 800) / 100
+            exp_h_in <- if (!is.null(p_info) && is.finite(p_info$height_in)) p_info$height_in else (input$plot_height %||% 600) / 100
+            exp_dpi  <- if (!is.null(p_info) && is.finite(p_info$dpi))       as.integer(p_info$dpi) else 300L
+            fmt <- input$export_format %||% "png"
+            prov_meta <- list(
+              preset    = preset_key,
+              plot_type = type,
+              reduction = cfg$reduction %||% "umap",
+              color_by  = cfg$color_by %||% "",
+              n_cells   = n_cells,
+              palette   = cfg$sc_palette %||% input$sc_palette %||% "default"
+            )
             if (type %in% c("heatmap_hier", "heatmap_annotated")) {
               incProgress(0.3, detail = "Rendu de la heatmap...")
               # PLOT-S5 — device ouvert a la main (ComplexHeatmap n'est pas un
               # ggplot). `svg` rejoint `pdf` (vectoriel, dimensions en pouces) ;
               # `png` reste en pixels. Branches png/pdf inchangees.
-              fmt <- input$export_format %||% "png"
               if (identical(fmt, "svg")) {
-                svglite::svglite(file, width = (input$plot_width %||% 800)/100, height = (input$plot_height %||% 600)/100)
+                svglite::svglite(file, width = exp_w_in, height = exp_h_in)
               } else if (identical(fmt, "pdf")) {
-                pdf(file, width = (input$plot_width %||% 800)/100, height = (input$plot_height %||% 600)/100)
+                pdf(file, width = exp_w_in, height = exp_h_in)
               } else {
-                png(file, width = input$plot_width %||% 800, height = input$plot_height %||% 600, res = 100)
+                png(file, width = round(exp_w_in * 100), height = round(exp_h_in * 100), res = 100)
               }
               tryCatch({
                 build_sc_viz_plot(global_data$sc_obj, cfg, cfg$sc_palette %||% input$sc_palette,
@@ -1511,12 +1598,23 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
                   stop(e)
                 }
               )
+              if (!is.null(p_info) && is.finite(p_info$base_size_pt) &&
+                  (inherits(p, "gg") || inherits(p, "patchwork"))) {
+                p <- p + ggplot2::theme(text = ggplot2::element_text(size = p_info$base_size_pt))
+              }
               incProgress(0.6, detail = "Écriture du fichier...")
               ts_export_plot(file, p,
-                     width  = (input$plot_width  %||% 800) / 100,
-                     height = (input$plot_height %||% 600) / 100,
-                     dpi    = 300,
-                     format = input$export_format %||% "png")
+                     width  = exp_w_in,
+                     height = exp_h_in,
+                     dpi    = exp_dpi,
+                     format = fmt)
+            }
+            if (isTRUE(input$export_embed_provenance %||% TRUE)) {
+              if (identical(fmt, "svg") && exists("sc_inject_svg_provenance", mode = "function")) {
+                tryCatch(sc_inject_svg_provenance(file, prov_meta), error = function(e) NULL)
+              } else if (identical(fmt, "png") && exists("sc_inject_png_provenance", mode = "function")) {
+                tryCatch(sc_inject_png_provenance(file, prov_meta), error = function(e) NULL)
+              }
             }
           }
         )

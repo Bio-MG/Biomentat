@@ -51,10 +51,11 @@ res <- ds$results %||% list()
   }
   ps
 }
-qc_ready      <- "qc" %in% params$sections && (!is.null(res$qc_metrics) || .sketch_has_meta)
+qc_ready      <- "qc" %in% params$sections && (!is.null(res$qc_metrics) || !is.null(res$imaging_qc_result) || .sketch_has_meta)
 hotspot_ready <- "hotspot" %in% params$sections && !is.null(res$hotspot_result)
 cluster_ready <- "cluster" %in% params$sections && !is.null(res$cluster_labels)
 deconv_ready  <- "deconv" %in% params$sections && !is.null(res$deconv_props)
+rankmap_ready <- ("deconv" %in% params$sections || "cluster" %in% params$sections) && !is.null(res$rankmap_result)
 moran_ready   <- "moran" %in% params$sections && !is.null(res$moran_results)
 niche_ready    <- "niche" %in% params$sections && (
   !is.null(res$niche_labels) || !is.null(res$niche_composition) ||
@@ -66,7 +67,7 @@ lr_ready       <- "lr" %in% params$sections && !is.null(res$lr_result)
 umap_ready     <- "umap" %in% params$sections && !is.null(res$umap_df)
 viz_ready      <- "custom_viz" %in% params$sections && length(res$saved_viz_list %||% list()) > 0
 any_ready      <- qc_ready || hotspot_ready || cluster_ready || deconv_ready ||
-  moran_ready || niche_ready || hoodscan_ready || voyager_ready ||
+  rankmap_ready || moran_ready || niche_ready || hoodscan_ready || voyager_ready ||
   lr_ready || umap_ready || viz_ready
 
 # Base spot/cell table (id, x, y) for this dataset -- used by every spatial
@@ -121,6 +122,14 @@ render_plot_spatial(df_map, title = "nCount (carte)", histology = ds$histology_o
 meta_sk <- ds$sketch@meta.data
 meta_sk <- cbind(id = rownames(meta_sk), meta_sk)
 .render_sp_tbl(meta_sk, caption = tr("Métadonnées (extrait)"))
+```
+```{r, eval=qc_ready && !is.null(res$imaging_qc_result)}
+if (exists("ts_plot_spatial_imaging_qc", mode = "function")) {
+  tryCatch(
+    print(ts_plot_spatial_imaging_qc(res$imaging_qc_result, plot_type = "score_map")),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
 ```
 
 ```{r, eval="qc" %in% params$sections && !qc_ready, results='asis'}
@@ -227,6 +236,36 @@ knitr::kable(utils::head(res$deconv_props, 20), digits = 3)
 
 ```{r, eval="deconv" %in% params$sections && !deconv_ready, results='asis'}
 .sp_not_run("Deconvolution")
+```
+
+```{r, eval=rankmap_ready, results='asis'}
+cat(sprintf("### %s\n\n", tr("RankMap (SC -> Spatial)")))
+```
+```{r, eval=rankmap_ready && !is.null(res$rankmap_result$spot_predictions)}
+if (exists("plot_spatial_rankmap_map", mode = "function")) {
+  tryCatch(
+    print(plot_spatial_rankmap_map(
+      res$rankmap_result$spot_predictions,
+      color_by = "assigned_label",
+      title = tr("RankMap — Annotation spatiale (SC -> Spatial)")
+    )),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
+```
+```{r, eval=rankmap_ready && !is.null(res$rankmap_result$type_summary), fig.height=4.5}
+if (exists("plot_spatial_rankmap_confidence", mode = "function")) {
+  tryCatch(
+    print(plot_spatial_rankmap_confidence(
+      res$rankmap_result$type_summary,
+      title = tr("RankMap — Distribution & confiance par type cellulaire")
+    )),
+    error = function(e) cat(tr("Diagramme non disponible :"), conditionMessage(e))
+  )
+}
+```
+```{r, eval=rankmap_ready && is.data.frame(res$rankmap_result$type_summary) && nrow(res$rankmap_result$type_summary) > 0L}
+.render_sp_tbl(res$rankmap_result$type_summary, caption = tr("RankMap — Résumé par type cellulaire"))
 ```
 
 ```{r, eval=moran_ready, results='asis'}

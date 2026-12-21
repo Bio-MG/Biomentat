@@ -177,6 +177,8 @@ mod_spatial_niche_ui <- function(id) {
                   fillable = FALSE,
                   div(class = "alert alert-light small mb-2",
                       i18n$t("Composition moyenne (proportion de chaque cluster/type cellulaire) au sein du voisinage de chaque niche — utilisez ceci pour interpreter biologiquement chaque niche (ex: \"Niche 2 = frontiere tumeur/immun\").")),
+                  div(class = "d-flex justify-content-end mb-2",
+                      downloadButton(ns("dl_niche_comp_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary")),
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("niche_composition_plot"), height = "420px"))),
                   DT::DTOutput(ns("niche_composition_table"))
@@ -190,6 +192,8 @@ mod_spatial_niche_ui <- function(id) {
                   fillable = FALSE,
                   div(class = "alert alert-light small mb-2",
                       i18n$t("z-score de co-occurrence spatiale par paire de labels -- positif = co-occurrence (voisinage frequent), negatif = exclusion mutuelle.")),
+                  div(class = "d-flex justify-content-end mb-2",
+                      downloadButton(ns("dl_enrichment_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary")),
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("enrichment_heatmap"), height = "500px"))),
                   DT::DTOutput(ns("enrichment_table"))
@@ -200,6 +204,8 @@ mod_spatial_niche_ui <- function(id) {
                   fillable = FALSE,
                   div(class = "alert alert-light small mb-2",
                       i18n$t("Ligne + points = K(r) observe pour le label cible (couleur = significativite). Bande grise = enveloppe a 95% sous etiquetage aleatoire. Au-dessus = agregation spatiale ; en-dessous = dispersion.")),
+                  div(class = "d-flex justify-content-end mb-2",
+                      downloadButton(ns("dl_ripley_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary")),
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("ripley_plot"), height = "500px")))
                 )),
@@ -219,7 +225,8 @@ mod_spatial_niche_ui <- function(id) {
       nav_panel(i18n$t("Autocorrélation spatiale (Voyager)"),
                 card_body(
                   fillable = FALSE,
-                  div(class = "d-flex justify-content-end mb-2",
+                  div(class = "d-flex justify-content-end gap-1 mb-2",
+                      downloadButton(ns("dl_voyager_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary"),
                       downloadButton(ns("dl_voyager_csv"), i18n$t("Exporter CSV"), class = "btn-sm btn-outline-secondary")),
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("voyager_plot"), height = "460px"))),
@@ -373,8 +380,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
     })
 
     # ── Composition heatmap (niche x groupe, proportion moyenne) ──────────
-    output$niche_composition_plot <- renderPlot({
-      global_data$language  # i18n: re-render on language switch
+    .make_niche_comp_plot <- function() {
       req(shared_rv$niche_composition)
       df <- shared_rv$niche_composition
       long <- reshape2::melt(df, id.vars = "niche", variable.name = "groupe", value.name = "proportion")
@@ -384,7 +390,18 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         ts_theme("minimal", 12) +
         ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)) +
         ggplot2::labs(x = NULL, y = NULL, fill = .tr("Proportion\nmoyenne"))
+    }
+    output$niche_composition_plot <- renderPlot({
+      global_data$language  # i18n: re-render on language switch
+      .make_niche_comp_plot()
     })
+    output$dl_niche_comp_png <- downloadHandler(
+      filename = function() sprintf("spatial_niche_composition_%s.png", format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        p <- .make_niche_comp_plot()
+        ggplot2::ggsave(file, plot = p, width = 9, height = 6, dpi = 300)
+      }
+    )
 
     output$niche_composition_table <- DT::renderDT({
       req(shared_rv$niche_composition)
@@ -502,8 +519,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       paste(lines, collapse = "\n")
     })
 
-    output$enrichment_heatmap <- renderPlot({
-      global_data$language  # i18n: re-render on language switch
+    .make_enrichment_heatmap <- function() {
       req(shared_rv$enrichment_result)
       df <- shared_rv$enrichment_result$enrichment
       ggplot2::ggplot(df, ggplot2::aes(x = to, y = from, fill = z_score)) +
@@ -516,7 +532,18 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
                       title = sprintf(.tr("Enrichissement de voisinage (k=%d, %d permutations)"),
                                        shared_rv$enrichment_result$k_neighbors,
                                        shared_rv$enrichment_result$n_perm))
+    }
+    output$enrichment_heatmap <- renderPlot({
+      global_data$language  # i18n: re-render on language switch
+      .make_enrichment_heatmap()
     })
+    output$dl_enrichment_png <- downloadHandler(
+      filename = function() sprintf("spatial_niche_enrichment_%s.png", format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        p <- .make_enrichment_heatmap()
+        ggplot2::ggsave(file, plot = p, width = 9, height = 7, dpi = 300)
+      }
+    )
 
     output$enrichment_table <- DT::renderDT({
       req(shared_rv$enrichment_result)
@@ -609,8 +636,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       paste(lines, collapse = "\n")
     })
 
-    output$ripley_plot <- renderPlot({
-      global_data$language  # i18n: re-render on language switch
+    .make_ripley_plot <- function() {
       req(shared_rv$ripley_result)
       res <- shared_rv$ripley_result
       df  <- res$curve
@@ -628,7 +654,18 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         ts_theme("minimal", 12) +
         ggplot2::labs(x = .tr("Rayon r"), y = "K(r)", color = .tr("Significativite"), title = title_txt,
                       subtitle = .tr("Bande grise = enveloppe 95% (etiquetage aleatoire)"))
+    }
+    output$ripley_plot <- renderPlot({
+      global_data$language  # i18n: re-render on language switch
+      .make_ripley_plot()
     })
+    output$dl_ripley_png <- downloadHandler(
+      filename = function() sprintf("spatial_ripley_k_%s.png", format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        p <- .make_ripley_plot()
+        ggplot2::ggsave(file, plot = p, width = 9, height = 6, dpi = 300)
+      }
+    )
 
     # ── H-10 : hoodscanR Probabilistic Neighborhood Scanning ─────────────────
     output$group_by_hood_ui <- renderUI({
@@ -830,8 +867,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       paste(lines, collapse = "\n")
     })
 
-    output$voyager_plot <- renderPlot({
-      global_data$language
+    .make_voyager_plot <- function() {
       req(shared_rv$voyager_result)
       res <- shared_rv$voyager_result
       if (identical(res$method, "localmoran")) {
@@ -839,7 +875,20 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       } else {
         plot_spatial_voyager_global(res)
       }
+    }
+    output$voyager_plot <- renderPlot({
+      global_data$language
+      .make_voyager_plot()
     })
+    output$dl_voyager_png <- downloadHandler(
+      filename = function() sprintf("voyager_%s_%s.png",
+                                    shared_rv$voyager_result$method %||% "stats",
+                                    format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        p <- .make_voyager_plot()
+        ggplot2::ggsave(file, plot = p, width = 9, height = 6, dpi = 300)
+      }
+    )
 
     output$voyager_table <- DT::renderDT({
       req(shared_rv$voyager_result)

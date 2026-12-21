@@ -184,8 +184,13 @@ mod_bulk_network_output_ui <- function(id) {
     fill = FALSE,
     card_header(div(style = "display:flex;justify-content:space-between;align-items:center;width:100%;gap:0.75rem;",
                     h5(i18n$t("Sous-réseau PCSF (heuristique)"), class = "mb-0"),
-                    downloadButton(ns("dl_network"), i18n$t("Export CSV"),
-                                   class = "btn-sm btn-info"))),
+                    div(class = "d-flex gap-1",
+                        downloadButton(ns("dl_network"), i18n$t("Export CSV"),
+                                       class = "btn-sm btn-info"),
+                        downloadButton(ns("dl_network_graphml"), "GraphML",
+                                       class = "btn-sm btn-outline-info"),
+                        downloadButton(ns("dl_network_sif"), "SIF",
+                                       class = "btn-sm btn-outline-info")))),
     card_body(
       fillable = FALSE,
       navset_tab(
@@ -453,6 +458,26 @@ mod_bulk_network_server <- function(id, global_data, shared_rv) {
         req(shared_rv$network_result)
         utils::write.csv(build_bulk_network_table_export(shared_rv$network_result),
                          file, row.names = FALSE)
+      }
+    )
+    output$dl_network_graphml <- downloadHandler(
+      filename = function() {
+        req(shared_rv$network_result)
+        paste0("pcsf_network_", Sys.Date(), ".graphml")
+      },
+      content = function(file) {
+        req(shared_rv$network_result)
+        write_bulk_network_graphml(shared_rv$network_result, file)
+      }
+    )
+    output$dl_network_sif <- downloadHandler(
+      filename = function() {
+        req(shared_rv$network_result)
+        paste0("pcsf_network_", Sys.Date(), ".sif")
+      },
+      content = function(file) {
+        req(shared_rv$network_result)
+        write_bulk_network_sif(shared_rv$network_result, file)
       }
     )
     # Slice 2.3: publish THIS module's drive export route — the node table

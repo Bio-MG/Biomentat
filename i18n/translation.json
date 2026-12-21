@@ -17544,6 +17544,102 @@
     {
       "fr": "Corps de matrice nul (z-score = 0) : un seul cluster/groupe détecté par modalité — lancez le clustering (>= 2 groupes) pour révéler les contrastes.",
       "en": "Matrix body is all-zero (z-score = 0): only a single cluster/group detected per modality — run clustering (>= 2 groups) to reveal contrasts."
+    },
+    {
+      "fr": "Preset journal",
+      "en": "Journal preset"
+    },
+    {
+      "fr": "Simulation daltonisme",
+      "en": "Colorblindness simulation"
+    },
+    {
+      "fr": "Métadonnées de provenance (SVG/PNG)",
+      "en": "Provenance metadata (SVG/PNG)"
+    },
+    {
+      "fr": "Aucun graphe de voisins trouvé — lancez d'abord le pipeline.",
+      "en": "No neighbor graph found — run the pipeline first."
+    },
+    {
+      "fr": "Aucune réduction 2D (UMAP/t-SNE) trouvée.",
+      "en": "No 2D reduction (UMAP/t-SNE) found."
+    },
+    {
+      "fr": "Échelle multi-résolutions (optionnel)",
+      "en": "Multi-resolution ladder (optional)"
+    },
+    {
+      "fr": "Échelle résolutions",
+      "en": "Resolution ladder"
+    },
+    {
+      "fr": "Erreur échelle résolutions:",
+      "en": "Resolution ladder error:"
+    },
+    {
+      "fr": "Erreur qualité embedding:",
+      "en": "Embedding quality error:"
+    },
+    {
+      "fr": "Export GraphML (Cytoscape)",
+      "en": "Export GraphML (Cytoscape)"
+    },
+    {
+      "fr": "Export Parquet",
+      "en": "Export Parquet"
+    },
+    {
+      "fr": "Export SIF (Cytoscape)",
+      "en": "Export SIF (Cytoscape)"
+    },
+    {
+      "fr": "Exporter reseau (GraphML)",
+      "en": "Export network (GraphML)"
+    },
+    {
+      "fr": "Exporter reseau (SIF)",
+      "en": "Export network (SIF)"
+    },
+    {
+      "fr": "Qualité embedding",
+      "en": "Embedding quality"
+    },
+    {
+      "fr": "Réduction PCA requise pour évaluer la qualité de l'embedding.",
+      "en": "PCA reduction is required to evaluate embedding quality."
+    },
+    {
+      "fr": "Alluvial (DESeq2 / edgeR / limma)",
+      "en": "Alluvial (DESeq2 / edgeR / limma)"
+    },
+    {
+      "fr": "⭕ Chord / Circos Cross-Omics",
+      "en": "⭕ Cross-Omics Chord / Circos"
+    },
+    {
+      "fr": "Annuler dernier tour",
+      "en": "Undo last turn"
+    },
+    {
+      "fr": "Garde de données activée : motifs sensibles neutralisés avant envoi.",
+      "en": "Data guard active: sensitive patterns were sanitized before sending."
+    },
+    {
+      "fr": "Journal d'analyse & Methods (auto)",
+      "en": "Analysis Log & Methods (auto)"
+    },
+    {
+      "fr": "Copier Methods",
+      "en": "Copy Methods"
+    },
+    {
+      "fr": "Exporter Methods (.md)",
+      "en": "Export Methods (.md)"
+    },
+    {
+      "fr": "Aucun tour enregistré pour le moment.",
+      "en": "No turns recorded yet."
     }
   ]
 }

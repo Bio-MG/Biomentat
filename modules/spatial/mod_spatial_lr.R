@@ -133,15 +133,19 @@ mod_spatial_lr_ui <- function(id) {
     nav_panel(
       i18n$t("Carte spatiale L-R"),
       value = "lr_map_tab",
-      div(class = "mb-2", uiOutput(ns("slot_pair_selector"))),
+      div(class = "d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2",
+          uiOutput(ns("slot_pair_selector")),
+          downloadButton(ns("dl_lr_spot_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary")),
       card(full_screen = TRUE, fill = FALSE,
            card_body(fillable = FALSE, plotOutput(ns("lr_spot_map"), height = "520px")))
     ),
     nav_panel(
       i18n$t("Distribution z-score"),
       value = "lr_hist_tab",
-      div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
-          i18n$t("Top 20 paires ligand-récepteur colorées selon le verdict Hotspot / Coldspot / NS.")),
+      div(class = "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2",
+          div(class = "alert alert-light small mb-0", style = "font-size:0.8rem;",
+              i18n$t("Top 20 paires ligand-récepteur colorées selon le verdict Hotspot / Coldspot / NS.")),
+          downloadButton(ns("dl_lr_hist_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary")),
       card(full_screen = TRUE, fill = FALSE,
            card_body(fillable = FALSE, plotOutput(ns("lr_signif_hist"), height = "460px")))
     )
@@ -349,8 +353,7 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
       DT::formatSignif(dt, columns = "p_value", digits = 3)
     })
 
-    output$lr_spot_map <- renderPlot({
-      global_data$language
+    .make_lr_spot_map <- function() {
       req(shared_rv$lr_result, input$slot_lr_pair, global_data$spatial_obj$coords)
       sp <- shared_rv$lr_result$spot_scores
       coords <- global_data$spatial_obj$coords
@@ -394,10 +397,20 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
         p <- p + spatial_continuous_scale(shared_rv, aesthetic = "color")
       }
       p
-    })
-
-    output$lr_signif_hist <- renderPlot({
+    }
+    output$lr_spot_map <- renderPlot({
       global_data$language
+      .make_lr_spot_map()
+    })
+    output$dl_lr_spot_png <- downloadHandler(
+      filename = function() sprintf("spatial_lr_map_%s.png", format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        p <- .make_lr_spot_map()
+        ggplot2::ggsave(file, plot = p, width = 8.5, height = 7, dpi = 300)
+      }
+    )
+
+    .make_lr_signif_hist <- function() {
       req(shared_rv$lr_result)
       df <- shared_rv$lr_result$pair_scores
       req(!is.null(df) && nrow(df) > 0L)
@@ -424,6 +437,17 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
           title = .tr("Top 20 paires L-R par z-score spatial"),
           x = NULL, y = "z-score", fill = .tr("Signification")
         )
+    }
+    output$lr_signif_hist <- renderPlot({
+      global_data$language
+      .make_lr_signif_hist()
     })
+    output$dl_lr_hist_png <- downloadHandler(
+      filename = function() sprintf("spatial_lr_zscore_%s.png", format(Sys.Date(), "%Y-%m-%d")),
+      content = function(file) {
+        p <- .make_lr_signif_hist()
+        ggplot2::ggsave(file, plot = p, width = 9, height = 6, dpi = 300)
+      }
+    )
   })
 }

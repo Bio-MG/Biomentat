@@ -290,6 +290,17 @@ mod_sc_pipeline_ui <- function(id) {
         i18n$t("Leiden est souvent plus rapide/qualitatif sur les gros datasets, mais"),
         i18n$t(" nécessite un environnement Python (reticulate + leidenalg/igraph)"),
         i18n$t(" installé séparément — repli automatique sur Louvain si indisponible.")),
+    textInput(ns("clust_res_ladder"),
+              i18n$t("Échelle multi-résolutions (optionnel)"),
+              value = "", placeholder = "0.2, 0.5, 0.8, 1.2"),
+    layout_columns(
+      col_widths = c(6, 6),
+      actionButton(ns("run_res_ladder"), i18n$t("Échelle résolutions"),
+                   class = "btn-outline-secondary btn-sm w-100", icon = icon("layer-group")),
+      actionButton(ns("run_layout_quality"), i18n$t("Qualité embedding"),
+                   class = "btn-outline-info btn-sm w-100", icon = icon("bullseye"))
+    ),
+    uiOutput(ns("layout_quality_badge")),
     actionButton(ns("run_pipeline"), i18n$t("Lancer Pipeline"),
                  class="btn-danger w-100", icon=icon("play")),
     # P1-10 (fix 2026-11-07, plan post-E2E #10) : timeline PERSISTANTE des
@@ -491,6 +502,104 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
 
     qc_summary_rv <- shiny::reactiveVal(NULL)
     last_params_rv <- shiny::reactiveVal(NULL)
+    layout_quality_rv <- shiny::reactiveVal(NULL)
+    res_ladder_rv <- shiny::reactiveVal(NULL)
+
+    output$layout_quality_badge <- renderUI({
+      lq <- layout_quality_rv()
+      rl <- res_ladder_rv()
+      if (is.null(lq) && is.null(rl)) return(NULL)
+      shiny::tagList(
+        if (!is.null(lq)) {
+          shiny::div(
+            class = "alert alert-light border mt-1 py-1 px-2 small",
+            shiny::div(
+              class = "fw-semibold mb-1",
+              sprintf("Embedding (%s, k=%d, n=%d)", lq$reduction %||% "2D", lq$k, lq$n_eval)
+            ),
+            shiny::div(
+              class = "d-flex flex-wrap gap-1",
+              shiny::tags$span(class = "badge text-bg-success", sprintf("Kept %.0f%%", 100 * lq$kept)),
+              shiny::tags$span(class = "badge text-bg-warning", sprintf("Torn %.0f%%", 100 * lq$torn)),
+              shiny::tags$span(class = "badge text-bg-secondary", sprintf("Crushed %.0f%%", 100 * lq$crushed)),
+              if (is.finite(lq$trustworthiness)) {
+                shiny::tags$span(class = "badge text-bg-info", sprintf("Trust %.2f", lq$trustworthiness))
+              }
+            )
+          )
+        },
+        if (!is.null(rl) && is.data.frame(rl) && nrow(rl) > 0L) {
+          lbls <- paste0("r=", rl$resolution, ": ", rl$n_clusters, " cl.")
+          shiny::div(
+            class = "alert alert-light border mt-1 py-1 px-2 small",
+            shiny::tags$strong("Ladder: "), paste(lbls, collapse = " · ")
+          )
+        }
+      )
+    })
+
+    observeEvent(input$run_res_ladder, {
+      req(global_data$sc_obj)
+      obj <- shiny::isolate(global_data$sc_obj)
+      if (length(Seurat::Graphs(obj)) == 0L) {
+        showNotification(.tr("Aucun graphe de voisins trouvé — lancez d'abord le pipeline."),
+                         type = "warning", duration = 6)
+        return(invisible())
+      }
+      spec <- input$clust_res_ladder %||% ""
+      res_vec <- sc_parse_resolution_ladder(spec, fallback = c(0.2, 0.5, 0.8, 1.2))
+      algo <- suppressWarnings(as.integer(input$cluster_algo %||% 1L))
+      out <- tryCatch(
+        sc_run_resolution_ladder(obj, resolutions = res_vec, algorithm = algo),
+        error = function(e) {
+          showNotification(paste(.tr("Erreur échelle résolutions:"), conditionMessage(e)),
+                           type = "error", duration = 8)
+          NULL
+        }
+      )
+      if (!is.null(out)) {
+        global_data$sc_obj <- out$object
+        res_ladder_rv(out$summary)
+        showNotification(
+          sprintf("Multi-resolution ladder: %d levels added (ladder_res_*).", nrow(out$summary)),
+          type = "message", duration = 5
+        )
+      }
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$run_layout_quality, {
+      req(global_data$sc_obj)
+      obj <- shiny::isolate(global_data$sc_obj)
+      reds <- Seurat::Reductions(obj)
+      if (!("pca" %in% reds)) {
+        showNotification(.tr("Réduction PCA requise pour évaluer la qualité de l'embedding."),
+                         type = "warning", duration = 6)
+        return(invisible())
+      }
+      low_red <- intersect(c(input$reduction_method %||% "umap", "umap", "tsne"), reds)[1L]
+      if (is.na(low_red) || identical(low_red, "pca")) {
+        showNotification(.tr("Aucune réduction 2D (UMAP/t-SNE) trouvée."),
+                         type = "warning", duration = 6)
+        return(invisible())
+      }
+      hi <- Seurat::Embeddings(obj, reduction = "pca")
+      n_pcs <- min(ncol(hi), as.integer(input$pca_dim %||% 20L))
+      lo <- Seurat::Embeddings(obj, reduction = low_red)
+      lq <- tryCatch(
+        sc_compute_layout_quality(hi[, seq_len(n_pcs), drop = FALSE],
+                                  lo[, seq_len(min(2L, ncol(lo))), drop = FALSE],
+                                  k = 15L, max_cells = 1500L),
+        error = function(e) {
+          showNotification(paste(.tr("Erreur qualité embedding:"), conditionMessage(e)),
+                           type = "error", duration = 8)
+          NULL
+        }
+      )
+      if (!is.null(lq)) {
+        lq$reduction <- toupper(low_red)
+        layout_quality_rv(lq)
+      }
+    }, ignoreInit = TRUE)
     output$qc_summary_label <- renderUI({
       info <- qc_summary_rv()
       if (is.null(info) || !identical(info$status, "applied")) return(NULL)

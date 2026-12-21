@@ -221,7 +221,9 @@ mod_sc_communication_ui <- function(id) {
     downloadButton(ns("dl_comm_liana_manifest"), i18n$t("Exporter manifeste des echantillons (CSV)"), class = "btn-sm btn-info w-100 mt-1"),
     downloadButton(ns("dl_comm_liana_condition_summary"), i18n$t("Exporter resume des conditions (CSV)"), class = "btn-sm btn-info w-100 mt-1"),
     downloadButton(ns("dl_comm_centrality"), i18n$t("Exporter centralite (CSV)"), class = "btn-sm btn-info w-100 mt-1"),
-    downloadButton(ns("dl_comm_rds"), i18n$t("Exporter résultat valide (RDS)"), class = "btn-sm btn-info w-100 mt-1")
+    downloadButton(ns("dl_comm_rds"), i18n$t("Exporter résultat valide (RDS)"), class = "btn-sm btn-info w-100 mt-1"),
+    downloadButton(ns("dl_comm_graphml"), i18n$t("Exporter reseau (GraphML)"), class = "btn-sm btn-outline-info w-100 mt-1"),
+    downloadButton(ns("dl_comm_sif"), i18n$t("Exporter reseau (SIF)"), class = "btn-sm btn-outline-info w-100 mt-1")
   )
 }
 
@@ -2976,6 +2978,28 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
           comm_state$result, fs$table, fs$description
         )
         utils::write.csv(df, file, row.names = FALSE)
+      }
+    )
+
+    output$dl_comm_graphml <- downloadHandler(
+      filename = function() communication_export_filename(comm_state$result, "communication_network", "graphml"),
+      content = function(file) {
+        req(comm_state$result)
+        .check_fingerprint()
+        fs <- comm_filtered()
+        .append_filter_provenance()
+        write_sc_comm_graphml(fs$table, file)
+      }
+    )
+
+    output$dl_comm_sif <- downloadHandler(
+      filename = function() communication_export_filename(comm_state$result, "communication_network", "sif"),
+      content = function(file) {
+        req(comm_state$result)
+        .check_fingerprint()
+        fs <- comm_filtered()
+        .append_filter_provenance()
+        write_sc_comm_sif(fs$table, file)
       }
     )
 

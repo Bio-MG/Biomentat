@@ -123,6 +123,7 @@ if ("--check" %in% .args) {
   .ts_stderr("                 transcripto_drive_read (R1: bounded read of the CURRENT export verdict)")
   .ts_stderr("                 transcripto_drive_abort_inflight (W6.3: deadlock recovery, clears scenario.json)")
   .ts_stderr("                 transcripto_capabilities, transcripto_query_s3_store (F-11 typed, read-only)")
+  .ts_stderr("                 transcripto_sc_summary, transcripto_cross_omics_summary (Wave 4 read-only)")
   .ts_stderr("  dependencies : mcptools/btw/ellmer NOT required")
   # The tool-schema and reader checks need the drive files SOURCED, so they run
   # in a SECOND phase further down (section 1b). Everything above is
@@ -866,6 +867,97 @@ ts_drive_boot(.project_root)
   text <- sprintf("S3 store obs query (%s): %d rows x %d columns",
                   res$backend, res$n_rows, length(res$columns))
   .ts_tool_ok(res, text)
+}
+
+.ts_read_drive_json_ro <- function(filename) {
+  p <- file.path(.project_root, "tools", "_drive", filename)
+  if (!file.exists(p)) return(NULL)
+  tryCatch(jsonlite::fromJSON(p, simplifyVector = FALSE), error = function(e) NULL)
+}
+
+.ts_tool_sc_summary <- function(path = NULL) {
+  if (!is.null(path) && nzchar(trimws(as.character(path)[1L]))) {
+    p <- as.character(path)[1L]
+    if (!file.exists(p)) {
+      return(.ts_tool_err("FILE_NOT_FOUND", sprintf("Path does not exist: %s", p)))
+    }
+    ext <- tolower(tools::file_ext(p))
+    if (ext == "json") {
+      obj <- tryCatch(jsonlite::fromJSON(p, simplifyVector = FALSE), error = function(e) NULL)
+      if (is.null(obj)) {
+        return(.ts_tool_err("READ_FAILED", "Could not parse JSON SC summary."))
+      }
+      sc <- obj$single_cell %||% obj$sc %||% obj
+      out <- list(
+        has_sc = TRUE,
+        n_cells = as.integer(sc$n_cells %||% NA_integer_),
+        n_genes = as.integer(sc$n_genes %||% NA_integer_),
+        clusters = sc$clusters %||% list(),
+        reductions = sc$reductions %||% character(0),
+        source = "file_json"
+      )
+      return(.ts_tool_ok(out, sprintf("SC summary (file_json): n_cells=%s, n_genes=%s",
+                                      out$n_cells, out$n_genes)))
+    }
+    if (ext %in% c("parquet", "zarr", "h5ad") && exists("ts_duckdb_query_s3_obs", mode = "function")) {
+      res <- tryCatch(ts_duckdb_query_s3_obs(store_path = p, limit = 50L),
+                      error = function(e) list(ok = FALSE, error = conditionMessage(e)))
+      if (!isTRUE(res$ok)) {
+        return(.ts_tool_err("S3_QUERY_ERROR", res$error %||% "Could not summarize store."))
+      }
+      out <- list(
+        has_sc = TRUE,
+        n_cells = as.integer(res$n_rows %||% NA_integer_),
+        n_genes = NA_integer_,
+        clusters = list(),
+        reductions = character(0),
+        columns = res$columns %||% character(0),
+        source = paste0("store_", res$backend %||% ext)
+      )
+      return(.ts_tool_ok(out, sprintf("SC summary (%s): %d obs rows x %d cols",
+                                      out$source, out$n_cells, length(out$columns))))
+    }
+    return(.ts_tool_err("UNSUPPORTED_FORMAT", sprintf("Unsupported SC summary path extension: .%s", ext)))
+  }
+
+  st <- .ts_read_drive_json_ro("state.json")
+  rv <- .ts_read_drive_json_ro("result.json")
+  snap <- (rv$snapshot %||% list())
+  mods <- (snap$modules %||% list())
+  sc_mod <- mods$single_cell %||% mods$sc %||% st$sc %||% list()
+  has_sc <- isTRUE(sc_mod$has_data) || isTRUE(sc_mod$loaded) || (!is.null(sc_mod$n_cells) && sc_mod$n_cells > 0)
+  out <- list(
+    has_sc = has_sc,
+    n_cells = as.integer(sc_mod$n_cells %||% 0L),
+    n_genes = as.integer(sc_mod$n_genes %||% 0L),
+    clusters = sc_mod$clusters %||% list(),
+    reductions = sc_mod$reductions %||% character(0),
+    source = if (!is.null(rv) || !is.null(st)) "drive_state" else "none"
+  )
+  .ts_tool_ok(out, sprintf("SC summary (%s): has_sc=%s, n_cells=%d, n_genes=%d",
+                          out$source, if (isTRUE(out$has_sc)) "yes" else "no", out$n_cells, out$n_genes))
+}
+
+.ts_tool_cross_omics_summary <- function() {
+  st <- .ts_read_drive_json_ro("state.json")
+  rv <- .ts_read_drive_json_ro("result.json")
+  snap <- (rv$snapshot %||% list())
+  mods <- (snap$modules %||% list())
+  has_bulk <- isTRUE((mods$bulk %||% st$bulk)$has_data) || isTRUE(snap$has_data)
+  has_sc <- isTRUE((mods$single_cell %||% mods$sc %||% st$sc)$has_data)
+  has_sp <- isTRUE((mods$spatial %||% st$spatial)$has_data)
+  pad <- st$gene_scratchpad %||% snap$gene_scratchpad %||% list()
+  pad_genes <- as.character(unlist(pad$genes %||% character(0)))
+  n_active <- sum(c(has_bulk, has_sc, has_sp))
+  out <- list(
+    modalities = list(bulk = has_bulk, sc = has_sc, spatial = has_sp),
+    ready_for_concordance = n_active >= 2L,
+    shared_gene_count = as.integer(snap$shared_gene_count %||% 0L),
+    scratchpad_genes = utils::head(pad_genes, 50L),
+    source = if (!is.null(rv) || !is.null(st)) "drive_state" else "none"
+  )
+  .ts_tool_ok(out, sprintf("Cross-omics summary (%s): bulk=%s, sc=%s, spatial=%s, ready=%s",
+                          out$source, has_bulk, has_sc, has_sp, out$ready_for_concordance))
 }
 
 # --- 7a2. PoC datasets (P2, 2026-11-03) — the SECOND passive tool ------------
@@ -4819,6 +4911,65 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
     )
   )
 
+  # 19. transcripto_sc_summary (Wave 4 read-only SC summary)
+  .ts_register_tool(
+    name = "transcripto_sc_summary",
+    description = paste0(
+      "Return a structured read-only Single-Cell summary (n_cells, n_genes, clusters, ",
+      "reductions) from a local .json/.parquet/.zarr/.h5ad file or from drive state. ",
+      "READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        path = list(type = "string")
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_sc_summary,
+    annotations = list(
+      title = "Read-Only Single-Cell Summary",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("sc"),
+      intents = c("summarize_sc_dataset", "inspect_sc_clusters"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
+  # 20. transcripto_cross_omics_summary (Wave 4 read-only cross-omics summary)
+  .ts_register_tool(
+    name = "transcripto_cross_omics_summary",
+    description = paste0(
+      "Return a structured read-only Cross-Omics availability summary (Bulk, SC, Spatial, ",
+      "concordance readiness, scratchpad genes) from drive state. READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = empty_obj,
+      additionalProperties = FALSE),
+    handler = .ts_tool_cross_omics_summary,
+    annotations = list(
+      title = "Read-Only Cross-Omics Summary",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("bulk", "sc", "spatial", "session"),
+      intents = c("summarize_cross_omics", "check_concordance_readiness"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
   invisible(.ts_tool_order)
 }
 
@@ -4856,8 +5007,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
 #' Audit semantic tool registry completeness and consistency
 .ts_mcp_semantic_problems <- function() {
   problems <- character(0L)
-  if (length(.ts_tool_order) != 18L) {
-    problems <- c(problems, sprintf("expected 18 registered tools, got %d", length(.ts_tool_order)))
+  if (length(.ts_tool_order) != 20L) {
+    problems <- c(problems, sprintf("expected 20 registered tools, got %d", length(.ts_tool_order)))
   }
   for (nm in .ts_tool_order) {
     if (!exists(nm, envir = .ts_tool_registry, inherits = FALSE)) {
@@ -5412,6 +5563,20 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         group_by = args$group_by,
         limit = args$limit %||% 100L
       )))
+    }
+    if (nm %in% c("transcripto_sc_summary", "transcripto_cross_omics_summary")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      spec <- get(nm, envir = .ts_tool_registry, inherits = FALSE)
+      if (exists("ts_mcp_validate_typed_args", mode = "function")) {
+        chk <- ts_mcp_validate_typed_args(args, spec$inputSchema)
+        if (!isTRUE(chk$ok)) {
+          return(.ts_error(id, -32602, sprintf("Invalid params: %s", paste(chk$errors, collapse = " "))))
+        }
+      }
+      if (identical(nm, "transcripto_sc_summary")) {
+        return(.ts_result(id, .ts_tool_sc_summary(path = args$path)))
+      }
+      return(.ts_result(id, .ts_tool_cross_omics_summary()))
     }
     return(.ts_error(id, -32602, sprintf("Unknown tool: %s", nm)))
 }

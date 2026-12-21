@@ -651,6 +651,7 @@ ui_static <- page_navbar(
         });
       })();"
     ))),
+    tags$head(tags$script(src = "js/biomentat_shortcuts.js")),
     uiOutput("drive_badge"),
     # Chantier 6 (2026-11-08) : bannière last-wins multi-onglets — quand le
     # protocole drive vit mais que CETTE page n'est pas la session nommée par

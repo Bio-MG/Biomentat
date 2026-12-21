@@ -82,7 +82,7 @@ test_that("local MCP keeps the TWELVE declared tools and resolves the three SC a
   # deadlock recovery clearing an orphaned scenario.json (ANTIGRAVITY_PROPOSALS).
   # SIXTEEN since W8 audit/CMAP (7aa020d) : transcripto_drive_read_audit,
   # transcripto_drive_export_audit, transcripto_analyze_cmap.
-  expect_length(tools, 18L)
+  expect_length(tools, 20L)
   expect_setequal(vapply(tools, function(x) x$name, character(1)), c(
     "transcripto_drive_status", "transcripto_drive_read_result",
     "transcripto_drive_snapshot", "transcripto_drive_set_inputs",
@@ -92,7 +92,8 @@ test_that("local MCP keeps the TWELVE declared tools and resolves the three SC a
     "transcripto_drive_state", "transcripto_drive_datasets",
     "transcripto_drive_abort_inflight", "transcripto_drive_read_audit",
     "transcripto_drive_export_audit", "transcripto_analyze_cmap",
-    "transcripto_capabilities", "transcripto_query_s3_store"
+    "transcripto_capabilities", "transcripto_query_s3_store",
+    "transcripto_sc_summary", "transcripto_cross_omics_summary"
   ))
   # THE RULE, enforced where it can be: every module in the app's own table must be
   # reachable through the EXISTING tools, so a new module is a new entry in
@@ -100,7 +101,7 @@ test_that("local MCP keeps the TWELVE declared tools and resolves the three SC a
   nms <- vapply(tools, function(x) x$name, character(1))
   expect_false(any(grepl("^(sc|bulk|spatial)[_-]", nms)))
   # ... and every tool name is verb-shaped, never module-shaped.
-  expect_true(all(grepl("^transcripto_(drive_[a-z_]+|analyze_cmap|capabilities|query_s3_store)$", nms)))
+  expect_true(all(grepl("^transcripto_(drive_[a-z_]+|analyze_cmap|capabilities|query_s3_store|sc_summary|cross_omics_summary)$", nms)))
   expect_length(e$.ts_mcp_run_problems(), 0L)
   expect_identical(e$TS_MCP_RUN_ACTIONS, "run_pipeline")
 
@@ -1140,7 +1141,7 @@ test_that("indexed inputs are validated against the published vocabulary, and th
   # 7. Les cinq ids restent des ENTRÉES : le compte d'outils ne bouge pas.
   # (Re-basage 13 -> 16, W8 audit/CMAP 7aa020d.)
   tools <- e$.ts_tools()
-  expect_length(tools, 18L)
+  expect_length(tools, 20L)
 })
 
 # =============================================================================

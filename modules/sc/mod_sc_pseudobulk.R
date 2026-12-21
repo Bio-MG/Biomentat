@@ -220,6 +220,7 @@ mod_sc_pseudobulk_ui <- function(id) {
     div(class = "small text-muted mt-1", textOutput(ns("pb_send_status"))),
     hr(),
     downloadButton(ns("dl_pb_csv"), i18n$t("Export CSV"), class = "btn-sm btn-info w-100"),
+    downloadButton(ns("dl_pb_parquet"), i18n$t("Export Parquet"), class = "btn-sm btn-outline-secondary w-100 mt-1"),
     div(class = "small text-muted mt-2", textOutput(ns("de_status")))
   )
 }
@@ -635,6 +636,13 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
       content = function(file) {
         req(pb$de_result)
         write.csv(pb$de_result, file, row.names = FALSE)
+      }
+    )
+    output$dl_pb_parquet <- downloadHandler(
+      filename = function() paste0("pseudobulk_DE_", input$group_target, "_vs_", input$group_ref, "_", Sys.Date(), ".parquet"),
+      content = function(file) {
+        req(pb$de_result)
+        ts_write_parquet_safe(pb$de_result, file)
       }
     )
 

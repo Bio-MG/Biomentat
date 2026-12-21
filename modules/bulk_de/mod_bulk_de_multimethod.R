@@ -31,6 +31,117 @@
 #           shared_rv$dds_full               — reused/refit as needed
 # =============================================================================
 
+# =============================================================================
+# Wave 4 (Mission 2 Backlog #8): ggalluvial DE Multi-Method Concordance
+# =============================================================================
+
+#' Plot a multi-method DE concordance alluvial diagram (DESeq2 / edgeR / limma).
+#'
+#' @param de_list Named list of >= 2 DE result data.frames.
+#' @param lfc_thresh Numeric absolute log2 fold-change threshold.
+#' @param padj_thresh Numeric adjusted p-value threshold.
+#' @return A `ggplot2` object.
+plot_multimethod_alluvial <- function(de_list, lfc_thresh = 1, padj_thresh = 0.05) {
+  if (!requireNamespace("ggplot2", quietly = TRUE)) {
+    stop("ggplot2 package is required for plot_multimethod_alluvial()", call. = FALSE)
+  }
+  empty_plot <- function(msg) {
+    ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0, y = 0, label = msg, size = 4.2, color = "grey35") +
+      ggplot2::theme_void()
+  }
+  if (!is.list(de_list) || length(de_list) < 2L) {
+    return(empty_plot("At least 2 DE method tables are required."))
+  }
+  de_list <- de_list[vapply(de_list, function(df) is.data.frame(df) && nrow(df) > 0L, logical(1))]
+  if (length(de_list) < 2L) {
+    return(empty_plot("At least 2 non-empty DE method tables are required."))
+  }
+  if (!requireNamespace("ggalluvial", quietly = TRUE)) {
+    return(empty_plot("Package 'ggalluvial' is not installed."))
+  }
+
+  lfc_thr <- suppressWarnings(as.numeric(lfc_thresh)[1L])
+  padj_thr <- suppressWarnings(as.numeric(padj_thresh)[1L])
+  if (is.na(lfc_thr) || lfc_thr < 0) lfc_thr <- 1
+  if (is.na(padj_thr) || padj_thr <= 0) padj_thr <- 0.05
+
+  methods <- names(de_list)
+  if (is.null(methods) || any(!nzchar(methods))) {
+    methods <- paste0("Method_", seq_along(de_list))
+    names(de_list) <- methods
+  }
+
+  classify_df <- function(df) {
+    gcol <- intersect(c("gene", "symbol", "Gene", "gene_id"), colnames(df))[1L]
+    genes <- if (!is.na(gcol)) as.character(df[[gcol]]) else rownames(df)
+    if (is.null(genes) || !length(genes)) return(NULL)
+    lcol <- intersect(c("log2FoldChange", "logFC", "avg_log2FC"), colnames(df))[1L]
+    pcol <- intersect(c("padj", "adj.P.Val", "FDR", "p_val_adj"), colnames(df))[1L]
+    if (is.na(lcol) || is.na(pcol)) return(NULL)
+    lfc <- suppressWarnings(as.numeric(df[[lcol]]))
+    pv <- suppressWarnings(as.numeric(df[[pcol]]))
+    st <- ifelse(!is.na(pv) & !is.na(lfc) & pv < padj_thr & lfc >= lfc_thr, "Up",
+                 ifelse(!is.na(pv) & !is.na(lfc) & pv < padj_thr & lfc <= -lfc_thr, "Down", "NS"))
+    ok <- !is.na(genes) & nzchar(genes)
+    res <- stats::setNames(st[ok], genes[ok])
+    res[!duplicated(names(res))]
+  }
+
+  cls_list <- lapply(de_list, classify_df)
+  cls_list <- cls_list[!vapply(cls_list, is.null, logical(1))]
+  if (length(cls_list) < 2L) {
+    return(empty_plot("Could not find gene / logFC / padj columns in >= 2 tables."))
+  }
+  methods <- names(cls_list)
+  all_genes <- unique(unlist(lapply(cls_list, names), use.names = FALSE))
+  mat <- as.data.frame(lapply(cls_list, function(v) {
+    out <- unname(v[all_genes])
+    out[is.na(out)] <- "NS"
+    out
+  }), stringsAsFactors = FALSE)
+  keep <- apply(mat, 1L, function(row) any(row != "NS"))
+  mat <- mat[keep, , drop = FALSE]
+  if (nrow(mat) == 0L) {
+    return(empty_plot("No significant DE genes across methods at current thresholds."))
+  }
+
+  key <- do.call(paste, c(mat, sep = "||"))
+  freq_tbl <- as.data.frame(table(key), stringsAsFactors = FALSE)
+  parts <- strsplit(freq_tbl$key, "||", fixed = TRUE)
+  agg <- as.data.frame(do.call(rbind, parts), stringsAsFactors = FALSE)
+  colnames(agg) <- methods
+  agg$Freq <- as.integer(freq_tbl$Freq)
+  agg$Direction <- agg[[methods[1L]]]
+  for (m in methods) {
+    agg[[m]] <- factor(agg[[m]], levels = c("Up", "Down", "NS"))
+  }
+  agg$Direction <- factor(agg$Direction, levels = c("Up", "Down", "NS"))
+
+  aes_args <- stats::setNames(lapply(seq_along(methods), function(i) as.name(paste0("axis", i))),
+                              paste0("axis", seq_along(methods)))
+  df_plot <- agg
+  for (i in seq_along(methods)) {
+    df_plot[[paste0("axis", i)]] <- agg[[methods[i]]]
+  }
+  mapping <- do.call(ggplot2::aes, c(list(y = quote(Freq)), aes_args))
+
+  dir_cols <- c(Up = "#D55E00", Down = "#0072B2", NS = "#BDBDBD")
+  ggplot2::ggplot(df_plot, mapping) +
+    ggalluvial::geom_alluvium(ggplot2::aes(fill = Direction), width = 1 / 12, alpha = 0.78) +
+    ggalluvial::geom_stratum(width = 1 / 6, fill = "white", color = "grey30", linewidth = 0.4) +
+    ggplot2::geom_text(stat = ggalluvial::StatStratum, ggplot2::aes(label = ggplot2::after_stat(stratum)), size = 3.2) +
+    ggplot2::scale_x_discrete(limits = methods, expand = c(0.08, 0.08)) +
+    ggplot2::scale_fill_manual(values = dir_cols, drop = FALSE) +
+    ggplot2::labs(
+      title = "Multi-method DE concordance",
+      subtitle = sprintf("lfc >= %.2f | padj < %.3g | n = %d DE genes", lfc_thr, padj_thr, sum(agg$Freq)),
+      x = "Method", y = "Genes", fill = methods[1L]
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(legend.position = "bottom")
+}
+
 .de_multimethod_server <- function(input, output, session, ns, global_data, shared_rv, helpers) {
 
   .tr <- function(key) {
@@ -199,6 +310,34 @@
       png(file, width = 9, height = 7, units = "in", res = 300)
       if (input$mm_venn_type == "venn") plot_venn_contrasts(sets, palette = shared_rv$bulk_palette %||% "default") else plot_upset_contrasts(sets)
       dev.off()
+    }
+  )
+
+  output$mm_alluvial_plot <- renderPlot({
+    global_data$language
+    de_list <- shared_rv$multimethod_de
+    validate(need(is.list(de_list) && length(de_list) >= 2L,
+                  .tr("Lancez d'abord la comparaison multi-m\u00e9thodes.")))
+    plot_multimethod_alluvial(
+      de_list,
+      lfc_thresh = input$lfc_thresh %||% 1,
+      padj_thresh = input$padj_thresh %||% 0.05
+    )
+  }, res = 110)
+
+  output$dl_mm_alluvial_png <- downloadHandler(
+    filename = function() paste0("alluvial_methodes_", Sys.Date(), ".png"),
+    content = function(file) {
+      de_list <- isolate(shared_rv$multimethod_de)
+      req(is.list(de_list) && length(de_list) >= 2L)
+      p <- plot_multimethod_alluvial(
+        de_list,
+        lfc_thresh = isolate(input$lfc_thresh) %||% 1,
+        padj_thresh = isolate(input$padj_thresh) %||% 0.05
+      )
+      grDevices::png(file, width = 9, height = 6, units = "in", res = 300)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      print(p)
     }
   )
 

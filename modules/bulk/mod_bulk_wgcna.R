@@ -51,7 +51,11 @@ mod_bulk_wgcna_ui <- function(id) {
     downloadButton(ns("dl_wgcna_genes"), i18n$t("Export CSV (g\u00e8nes -> modules)"),
                    class = "btn-sm btn-info w-100"),
     downloadButton(ns("dl_wgcna_rds"), i18n$t("Export RDS (r\u00e9sultats complets)"),
-                   class = "btn-sm btn-secondary w-100 mt-2")
+                   class = "btn-sm btn-secondary w-100 mt-2"),
+    downloadButton(ns("dl_wgcna_graphml"), i18n$t("Export GraphML (Cytoscape)"),
+                   class = "btn-sm btn-outline-secondary w-100 mt-1"),
+    downloadButton(ns("dl_wgcna_sif"), i18n$t("Export SIF (Cytoscape)"),
+                   class = "btn-sm btn-outline-secondary w-100 mt-1")
   )
 }
 
@@ -655,6 +659,22 @@ mod_bulk_wgcna_output_ui <- function(id) {
                     trait_cor = tryCatch(wgcna_trait_cor(), error = function(e) NULL),
                     timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
         saveRDS(out, file)
+      }
+    )
+    output$dl_wgcna_graphml <- downloadHandler(
+      filename = function() paste0("wgcna_network_", Sys.Date(), ".graphml"),
+      content  = function(file) {
+        md <- shared_rv$wgcna_modules; req(md)
+        tc <- tryCatch(wgcna_trait_cor(), error = function(e) NULL)
+        write_wgcna_network_graphml(md, file, trait_cor = tc)
+      }
+    )
+    output$dl_wgcna_sif <- downloadHandler(
+      filename = function() paste0("wgcna_network_", Sys.Date(), ".sif"),
+      content  = function(file) {
+        md <- shared_rv$wgcna_modules; req(md)
+        tc <- tryCatch(wgcna_trait_cor(), error = function(e) NULL)
+        write_wgcna_network_sif(md, file, trait_cor = tc)
       }
     )
 
