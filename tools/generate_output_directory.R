@@ -18,13 +18,22 @@ suppressPackageStartupMessages({
   readLines(path, warn = FALSE, encoding = "UTF-8")
 }
 
-# Write UTF-8 text file with pure LF line endings.
+# Write UTF-8 text file with pure LF line endings and anti-truncation guard.
 .write_lines_lf <- function(lines, path) {
+  txt <- paste0(paste(lines, collapse = "\n"), "\n")
+  raw_bytes <- charToRaw(enc2utf8(txt))
+  expected_bytes <- nchar(txt, type = "bytes")
+  if (length(raw_bytes) < expected_bytes) {
+    stop(sprintf(
+      ".write_lines_lf(): UTF-8 encoding truncation detected for '%s' (%d/%d bytes; check LC_CTYPE locale, e.g. fr_FR.UTF-8).",
+      path, length(raw_bytes), expected_bytes
+    ), call. = FALSE)
+  }
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   con <- file(path, open = "wb")
   on.exit(close(con), add = TRUE)
-  txt <- paste0(paste(lines, collapse = "\n"), "\n")
-  writeBin(charToRaw(enc2utf8(txt)), con)
+  writeBin(raw_bytes, con)
+  invisible(length(raw_bytes))
 }
 
 # Escape HTML special characters.
@@ -588,6 +597,7 @@ suppressPackageStartupMessages({
         engine = engines,
         source = paste0(rel, "#L", i),
         notes = "",
+        provenance = "scanned",
         stringsAsFactors = FALSE
       )
     }
@@ -627,6 +637,7 @@ suppressPackageStartupMessages({
       engine = m[5],
       source = "modules/sc/mod_sc_viz.R#L59",
       notes = m[6],
+      provenance = "spec",
       stringsAsFactors = FALSE
     )
   }))
@@ -699,6 +710,7 @@ suppressPackageStartupMessages({
       engine = s[6],
       source = s[7],
       notes = s[8],
+      provenance = "spec",
       stringsAsFactors = FALSE
     )
   }))
@@ -816,10 +828,12 @@ suppressPackageStartupMessages({
 }
 
 # Build self-contained interactive HTML tree in docs/OUTPUT_DIRECTORY.html.
-.render_html <- function(df, summary_df) {
+.render_html <- function(df, summary_df, scorecard) {
   analyt_df <- df[df$type != "UI/Metric", , drop = FALSE]
   payload_json <- toJSON(analyt_df, auto_unbox = TRUE)
   summary_json <- toJSON(summary_df, auto_unbox = TRUE)
+  sc_rows_json <- toJSON(scorecard$rows, auto_unbox = TRUE)
+  sc_branch_json <- toJSON(scorecard$by_branch, auto_unbox = TRUE)
 
   html <- paste0(
 '<!DOCTYPE html>
@@ -833,10 +847,11 @@ suppressPackageStartupMessages({
     --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b;
     --border: #e2e8f0; --accent: #0ea5e9; --ok: #10b981; --warn: #f59e0b;
     --bad: #ef4444; --consol: #8b5cf6; --export: #64748b;
+    --surface: #f1f5f9;
   }
   body.dark {
     --bg: #0b1120; --card: #111827; --text: #f1f5f9; --muted: #94a3b8;
-    --border: #1f2937;
+    --border: #1f2937; --surface: #1e293b;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
@@ -848,12 +863,27 @@ suppressPackageStartupMessages({
   input[type="search"] { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); min-width: 260px; }
   .pill { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; font-size: 0.84rem; }
   .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 18px; }
   .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
   .kpi-title { font-weight: 600; font-size: 0.92rem; margin-bottom: 6px; }
   .kpi-meta { font-size: 0.8rem; color: var(--muted); margin-bottom: 8px; }
   .bar { height: 7px; background: var(--border); border-radius: 999px; overflow: hidden; }
   .bar > span { display: block; height: 100%; background: var(--ok); }
+  .charts-grid { display: grid; grid-template-columns: minmax(340px, 1.4fr) minmax(260px, 0.9fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 20px; }
+  @media (max-width: 1080px) { .charts-grid { grid-template-columns: 1fr; } }
+  .chart-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow: hidden; }
+  .chart-title { font-weight: 600; font-size: 0.9rem; margin: 0 0 2px 0; }
+  .chart-sub { font-size: 0.76rem; color: var(--muted); margin-bottom: 10px; }
+  .hm-table { width: 100%; border-collapse: collapse; font-size: 0.75rem; }
+  .hm-table th, .hm-table td { padding: 4px 6px; border: 1px solid var(--border); text-align: center; }
+  .hm-table th { background: var(--surface); color: var(--muted); font-weight: 600; font-size: 0.7rem; text-transform: uppercase; }
+  .hm-table td.hm-br { text-align: left; font-weight: 500; white-space: nowrap; }
+  .hm-spec { font-size: 0.66rem; color: var(--muted); margin-left: 4px; }
+  .hm-cell { font-weight: 600; border-radius: 2px; color: #0f172a; }
+  body.dark .hm-cell { color: #0f172a; }
+  .treemap-svg text { pointer-events: none; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+  .tm-tile { cursor: pointer; transition: opacity 0.15s; }
+  .tm-tile:hover { opacity: 0.85; stroke-width: 2; }
   details.branch { background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; overflow: hidden; }
   summary.branch-hdr { padding: 12px 16px; cursor: pointer; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
   table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
@@ -866,6 +896,10 @@ suppressPackageStartupMessages({
   .b-ui { background: var(--warn); color: #111; }
   .b-miss { background: var(--bad); }
   .b-exp { background: var(--export); }
+  .b-prov { background: var(--surface); color: var(--muted); border: 1px solid var(--border); font-size: 0.7rem; padding: 1px 6px; border-radius: 6px; }
+  .b-score-hi { background: #10b981; }
+  .b-score-mid { background: #f59e0b; color: #111; }
+  .b-score-lo { background: #ef4444; }
 </style>
 </head>
 <body>
@@ -878,6 +912,11 @@ suppressPackageStartupMessages({
     <button class="pill" onclick="document.body.classList.toggle(\'dark\')">Toggle Dark</button>
   </header>
   <div class="grid" id="kpis"></div>
+  <section class="charts-grid">
+    <div class="chart-card" id="chart-heatmap"></div>
+    <div class="chart-card" id="chart-histogram"></div>
+    <div class="chart-card" id="chart-treemap"></div>
+  </section>
   <div class="toolbar">
     <input type="search" id="search" placeholder="Search output_id, step, engine, note...">
     <button class="pill active" data-filter="ALL">All</button>
@@ -893,6 +932,10 @@ suppressPackageStartupMessages({
 <script>
 const ROWS = ', payload_json, ';
 const SUMMARY = ', summary_json, ';
+const SCORECARD_ROWS = ', sc_rows_json, ';
+const SCORECARD_BRANCH = ', sc_branch_json, ';
+const SCORECARD_MAP = Object.create(null);
+SCORECARD_ROWS.forEach(s => { SCORECARD_MAP[s.output_key] = s; });
 let activeFilter = "ALL";
 
 function badgeClass(status) {
@@ -903,21 +946,171 @@ function badgeClass(status) {
   return "b-exp";
 }
 
+function pctColor(pct) {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  if (p < 50) {
+    const t = p / 50;
+    const r = Math.round(254 - (254 - 253) * t);
+    const g = Math.round(202 + (230 - 202) * t);
+    const b = Math.round(202 - (202 - 138) * t);
+    return `rgb(${r},${g},${b})`;
+  }
+  const t = (p - 50) / 50;
+  const r = Math.round(253 - (253 - 167) * t);
+  const g = Math.round(230 + (243 - 230) * t);
+  const b = Math.round(138 + (208 - 138) * t);
+  return `rgb(${r},${g},${b})`;
+}
+
+function scoreColor(score) {
+  return pctColor((Number(score) / 7) * 100);
+}
+
+function scoreBadgeClass(score) {
+  if (score >= 6) return "b-score-hi";
+  if (score >= 4) return "b-score-mid";
+  return "b-score-lo";
+}
+
+function escHtml(x) {
+  return String(x == null ? "" : x)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function shortBranch(b) {
+  return String(b).replace("Generic Omics — ", "GO: ").replace(" Transcriptomics", "").replace(" RNA-seq", "");
+}
+
 function renderKPIs() {
   const el = document.getElementById("kpis");
   el.innerHTML = SUMMARY.map(s => `
     <div class="kpi">
-      <div class="kpi-title">${s.branch}</div>
+      <div class="kpi-title">${escHtml(s.branch)}</div>
       <div class="kpi-meta">${s.plots} Plots · ${s.tables} Tables · ${s.exports} Exports · <b>${s.coverage_pct}%</b> in Report (${s.ui_only} UI-only, ${s.blind_spots} blind spots)</div>
       <div class="bar"><span style="width:${s.coverage_pct}%"></span></div>
     </div>
   `).join("");
 }
 
+function renderHeatmap() {
+  const el = document.getElementById("chart-heatmap");
+  const rowsHtml = SCORECARD_BRANCH.map(b => {
+    const specBadge = b.n_spec > 0 ? `<span class="hm-spec">(${b.n_spec} spec)</span>` : "";
+    return `<tr>
+      <td class="hm-br" title="${escHtml(b.branch)}">${escHtml(shortBranch(b.branch))} <span class="hm-spec">n=${b.n_outputs}</span>${specBadge}</td>
+      <td class="hm-cell" style="background:${pctColor(b.fig_export_pct)}">${b.fig_export_pct.toFixed(0)}%</td>
+      <td class="hm-cell" style="background:${pctColor(b.data_export_pct)}">${b.data_export_pct.toFixed(0)}%</td>
+      <td class="hm-cell" style="background:${pctColor(b.report_pct)}">${b.report_pct.toFixed(0)}%</td>
+      <td class="hm-cell" style="background:${pctColor(b.mcp_pct)}">${b.mcp_pct.toFixed(0)}%</td>
+      <td class="hm-cell" style="background:${pctColor(b.test_pct)}">${b.test_pct.toFixed(0)}%</td>
+      <td class="hm-cell" style="background:${scoreColor(b.mean_score_7)}">${b.mean_score_7.toFixed(2)}</td>
+    </tr>`;
+  }).join("");
+  el.innerHTML = `
+    <div class="chart-title">Branch × Criteria Maturity Heatmap</div>
+    <div class="chart-sub">7-criteria audit matrix · red &lt; 50% · amber 50% · green &gt; 80%</div>
+    <div style="overflow-x:auto">
+      <table class="hm-table">
+        <thead><tr><th style="text-align:left">Branch</th><th>Fig Exp</th><th>Data Exp</th><th>Report</th><th>MCP/Drv</th><th>Tested</th><th>Avg /7</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderHistogram() {
+  const el = document.getElementById("chart-histogram");
+  const counts = Array(8).fill(0);
+  SCORECARD_ROWS.forEach(r => {
+    const s = Math.max(0, Math.min(7, Number(r.score_7) || 0));
+    counts[s]++;
+  });
+  const total = SCORECARD_ROWS.length || 1;
+  const maxC = Math.max(...counts, 1);
+  const avg = (SCORECARD_ROWS.reduce((acc, r) => acc + (Number(r.score_7) || 0), 0) / total).toFixed(2);
+  const lowCount = counts[0] + counts[1] + counts[2] + counts[3];
+  const W = 320, H = 175, padL = 18, padR = 12, padT = 22, padB = 26;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const step = innerW / 8, barW = step * 0.68;
+  const bars = counts.map((c, s) => {
+    const bh = (c / maxC) * innerH;
+    const x = padL + s * step + (step - barW) / 2;
+    const y = padT + innerH - bh;
+    const fill = s <= 3 ? "#ef4444" : (s <= 5 ? "#f59e0b" : "#10b981");
+    return `
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}"></rect>
+      <text x="${(x + barW / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-size="10" fill="currentColor">${c}</text>
+      <text x="${(x + barW / 2).toFixed(1)}" y="${(H - 8).toFixed(1)}" text-anchor="middle" font-size="10" fill="var(--muted)">${s}/7</text>
+    `;
+  }).join("");
+  el.innerHTML = `
+    <div class="chart-title">Maturity Score Distribution</div>
+    <div class="chart-sub">${SCORECARD_ROWS.length} analytical outputs · avg ${avg}/7 · ${lowCount} at ≤3/7</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="180" role="img" aria-label="Maturity score histogram">
+      <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--border)" stroke-width="1"></line>
+      ${bars}
+    </svg>
+  `;
+}
+
+function renderTreemap() {
+  const el = document.getElementById("chart-treemap");
+  const sorted = [...SCORECARD_BRANCH].sort((a, b) => b.n_outputs - a.n_outputs);
+  const total = sorted.reduce((acc, b) => acc + b.n_outputs, 0) || 1;
+  const W = 340, H = 180;
+  const row1 = [], row2 = [];
+  let sum1 = 0;
+  sorted.forEach(b => {
+    if (sum1 < total * 0.58 || row1.length === 0) { row1.push(b); sum1 += b.n_outputs; }
+    else { row2.push(b); }
+  });
+  const rows = row2.length ? [row1, row2] : [row1];
+  let y = 0;
+  const tiles = [];
+  rows.forEach(rw => {
+    const rwSum = rw.reduce((acc, b) => acc + b.n_outputs, 0) || 1;
+    const rh = (rwSum / total) * H;
+    let x = 0;
+    rw.forEach(b => {
+      const tw = (b.n_outputs / rwSum) * W;
+      const fill = scoreColor(b.mean_score_7);
+      const label = tw > 58 && rh > 34 ? escHtml(shortBranch(b.branch)) : "";
+      const sub = tw > 42 && rh > 46 ? `${b.n_outputs} · ${b.mean_score_7.toFixed(1)}/7` : (tw > 30 && rh > 22 ? `${b.n_outputs}` : "");
+      tiles.push(`
+        <g class="tm-tile" data-branch="${escHtml(b.branch)}">
+          <rect x="${(x + 1).toFixed(1)}" y="${(y + 1).toFixed(1)}" width="${Math.max(1, tw - 2).toFixed(1)}" height="${Math.max(1, rh - 2).toFixed(1)}" rx="5" fill="${fill}" stroke="var(--card)" stroke-width="1.5">
+            <title>${escHtml(b.branch)}: ${b.n_outputs} outputs, avg ${b.mean_score_7.toFixed(2)}/7</title>
+          </rect>
+          ${label ? `<text x="${(x + 6).toFixed(1)}" y="${(y + 16).toFixed(1)}" font-size="10" font-weight="600" fill="#0f172a">${label}</text>` : ""}
+          ${sub ? `<text x="${(x + 6).toFixed(1)}" y="${(y + (label ? 30 : 16)).toFixed(1)}" font-size="9" fill="#0f172a">${sub}</text>` : ""}
+        </g>
+      `);
+      x += tw;
+    });
+    y += rh;
+  });
+  el.innerHTML = `
+    <div class="chart-title">Branch Output Treemap</div>
+    <div class="chart-sub">Area = output count · color = mean score /7 · click to filter</div>
+    <svg class="treemap-svg" viewBox="0 0 ${W} ${H}" width="100%" height="180" role="img" aria-label="Branch output treemap">${tiles.join("")}</svg>
+  `;
+  el.querySelectorAll(".tm-tile").forEach(tile => {
+    tile.addEventListener("click", () => {
+      const inp = document.getElementById("search");
+      inp.value = tile.dataset.branch || "";
+      renderTree();
+      inp.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  });
+}
+
 function renderTree() {
   const q = document.getElementById("search").value.toLowerCase();
   const filtered = ROWS.filter(r => {
-    const matchText = !q || [r.branch, r.step, r.output_id, r.engine, r.source, r.notes].join(" ").toLowerCase().includes(q);
+    const matchText = !q || [r.branch, r.step, r.output_id, r.engine, r.source, r.notes, r.provenance].join(" ").toLowerCase().includes(q);
     if (!matchText) return false;
     if (activeFilter === "ALL") return true;
     if (["Plot", "Table", "Export"].includes(activeFilter)) return r.type === activeFilter;
@@ -934,22 +1127,29 @@ function renderTree() {
     return `
       <details class="branch" open>
         <summary class="branch-hdr">
-          <span>${b}</span>
+          <span>${escHtml(b)}</span>
           <span class="sub">${items.length} outputs</span>
         </summary>
         <table>
-          <thead><tr><th>Step</th><th>Output ID</th><th>Type</th><th>Report Status</th><th>Engine</th><th>Source / Notes</th></tr></thead>
+          <thead><tr><th>Step</th><th>Output ID</th><th>Type</th><th>Report Status</th><th>Score /7</th><th>Provenance</th><th>Engine</th><th>Source / Notes</th></tr></thead>
           <tbody>
-            ${items.map(r => `
+            ${items.map(r => {
+              const sc = SCORECARD_MAP[r.output_key];
+              const scCell = sc ? `<span class="badge ${scoreBadgeClass(sc.score_7)}">${sc.score_7}/7</span>` : `<span class="sub">—</span>`;
+              const provCell = `<span class="b-prov">${escHtml(r.provenance || "scanned")}</span>`;
+              return `
               <tr>
-                <td>${r.step}</td>
-                <td><code>${r.output_id}</code></td>
-                <td>${r.type}</td>
-                <td><span class="badge ${badgeClass(r.report_status)}">${r.report_status}</span></td>
-                <td>${r.engine}</td>
-                <td><code>${r.source}</code>${r.notes ? " — " + r.notes : ""}</td>
+                <td>${escHtml(r.step)}</td>
+                <td><code>${escHtml(r.output_id)}</code></td>
+                <td>${escHtml(r.type)}</td>
+                <td><span class="badge ${badgeClass(r.report_status)}">${escHtml(r.report_status)}</span></td>
+                <td>${scCell}</td>
+                <td>${provCell}</td>
+                <td>${escHtml(r.engine)}</td>
+                <td><code>${escHtml(r.source)}</code>${r.notes ? " — " + escHtml(r.notes) : ""}</td>
               </tr>
-            `).join("")}
+            `;
+            }).join("")}
           </tbody>
         </table>
       </details>
@@ -967,6 +1167,9 @@ document.querySelectorAll(".pill[data-filter]").forEach(btn => {
 });
 document.getElementById("search").addEventListener("input", renderTree);
 renderKPIs();
+renderHeatmap();
+renderHistogram();
+renderTreemap();
 renderTree();
 </script>
 </body>
@@ -987,13 +1190,19 @@ renderTree();
   test_files <- if (dir.exists("tests/testthat")) {
     list.files("tests/testthat", pattern = "\\.R$", full.names = TRUE)
   } else character(0)
-  test_txt <- paste(unlist(lapply(test_files, .read_lines_utf8), use.names = FALSE), collapse = "\n")
+  test_texts <- vapply(test_files, function(tf) {
+    paste(.read_lines_utf8(tf), collapse = "\n")
+  }, character(1))
+  names(test_texts) <- basename(test_files)
 
-  # Precompute per-(branch, step) export flags.
+  # Precompute per-(branch, step) and stem export flags.
   key_all <- paste(all_rows$branch, all_rows$step, sep = " || ")
   key_exp <- paste(exports$branch, exports$step, sep = " || ")
+  exp_stems <- sub("#L[0-9]+$", "", exports$source)
   is_fig_exp <- grepl("png|svg|pdf|plot|fig|img|html", exports$output_id, ignore.case = TRUE)
   is_dat_exp <- grepl("csv|tsv|xlsx|parquet|rds|table|data|gmt|json|zip|bundle", exports$output_id, ignore.case = TRUE) | !is_fig_exp
+
+  oid_counts <- table(analyt$output_id)
 
   n_a <- nrow(analyt)
   has_plot <- logical(n_a)
@@ -1010,29 +1219,61 @@ renderTree();
     has_plot[i] <- (analyt$type[i] == "Plot") || ("Plot" %in% step_types)
     has_table[i] <- (analyt$type[i] == "Table") || ("Table" %in% step_types)
     exp_idx <- which(key_exp == k)
+    stem <- sub("#L[0-9]+$", "", analyt$source[i])
+    if (length(exp_idx) == 0L && identical(analyt$provenance[i], "spec") &&
+        nzchar(stem) && stem != "\u2014") {
+      bs_map <- .map_branch_step(stem)
+      map_k <- paste(bs_map$branch, bs_map$step, sep = " || ")
+      alt_stem <- sub("\\.R$", "_export.R", stem)
+      exp_idx <- which(exp_stems == stem | exp_stems == alt_stem | key_exp == map_k)
+    }
     has_fig_export[i] <- any(is_fig_exp[exp_idx])
     has_data_export[i] <- any(is_dat_exp[exp_idx])
     in_report[i] <- analyt$report_status[i] %in% c("In Report", "In Consolidated")
     oid <- analyt$output_id[i]
-    stem <- sub("#L[0-9]+$", "", analyt$source[i])
     mod_base <- sub("\\.R$", "", basename(stem))
     has_mcp_tool[i] <- nzchar(mcp_txt) && (
       grepl(oid, mcp_txt, fixed = TRUE) ||
-      (nzchar(mod_base) && mod_base != "—" && grepl(mod_base, mcp_txt, fixed = TRUE))
+      (nzchar(mod_base) && mod_base != "\u2014" && grepl(mod_base, mcp_txt, fixed = TRUE))
     )
-    has_test[i] <- nzchar(test_txt) && (
-      grepl(oid, test_txt, fixed = TRUE) ||
-      (nzchar(mod_base) && mod_base != "—" && grepl(mod_base, test_txt, fixed = TRUE))
-    )
+    if (length(test_texts) > 0L) {
+      if (grepl("^viz_mode:", oid)) {
+        tok <- sub("^viz_mode:", "", oid)
+        pat_tok <- paste0("\\b", tok, "\\b")
+        has_test[i] <- nzchar(mod_base) && mod_base != "\u2014" && any(
+          grepl(mod_base, test_texts, fixed = TRUE) &
+          grepl(pat_tok, test_texts, perl = TRUE)
+        )
+      } else {
+        pat_oid <- paste0("\\b", oid, "\\b")
+        if (as.integer(oid_counts[[oid]]) == 1L) {
+          has_test[i] <- any(grepl(pat_oid, test_texts, perl = TRUE))
+        } else {
+          has_test[i] <- nzchar(mod_base) && mod_base != "\u2014" && any(
+            grepl(pat_oid, test_texts, perl = TRUE) &
+            grepl(mod_base, test_texts, fixed = TRUE)
+          )
+        }
+      }
+    }
   }
 
   score <- as.integer(has_plot) + as.integer(has_table) + as.integer(has_fig_export) +
     as.integer(has_data_export) + as.integer(in_report) + as.integer(has_mcp_tool) + as.integer(has_test)
 
+  out_keys <- if ("output_key" %in% names(analyt)) {
+    analyt$output_key
+  } else {
+    paste(analyt$branch, analyt$step, analyt$output_id, analyt$source, sep = " || ")
+  }
+
   sc_df <- data.frame(
+    output_key = out_keys,
     branch = analyt$branch,
     step = analyt$step,
     output_id = analyt$output_id,
+    source = analyt$source,
+    provenance = analyt$provenance,
     type = analyt$type,
     report_status = analyt$report_status,
     has_plot = has_plot,
@@ -1052,6 +1293,7 @@ renderTree();
     data.frame(
       branch = b,
       n_outputs = nrow(sub_b),
+      n_spec = sum(sub_b$provenance == "spec"),
       mean_score_7 = round(mean(sub_b$score_7), 2),
       fig_export_pct = round(100 * mean(sub_b$has_fig_export), 1),
       data_export_pct = round(100 * mean(sub_b$has_data_export), 1),
@@ -1062,13 +1304,16 @@ renderTree();
     )
   }))
 
-  # Detect static + _ly plotly duplicate pairs.
-  ly_ids <- analyt$output_id[grepl("_ly$", analyt$output_id)]
+  # Detect static + _ly plotly duplicate pairs strictly within the same module file.
+  mod_file <- sub("#L[0-9]+$", "", analyt$source)
+  ly_idx <- which(grepl("_ly$", analyt$output_id))
   dual_pairs <- character(0)
-  for (ly in ly_ids) {
+  for (i in ly_idx) {
+    ly <- analyt$output_id[i]
     base_id <- sub("_ly$", "", ly)
-    if (base_id %in% analyt$output_id) {
-      dual_pairs <- c(dual_pairs, paste0(base_id, " <-> ", ly))
+    mf <- mod_file[i]
+    if (any(analyt$output_id == base_id & mod_file == mf)) {
+      dual_pairs <- c(dual_pairs, paste0(basename(mf), ": ", base_id, " <-> ", ly))
     }
   }
 
@@ -1089,8 +1334,8 @@ renderTree();
     "",
     "## 1. Branch Maturity Scorecard (0–7)",
     "",
-    "| Branch | Outputs | Avg Score /7 | Fig Export | Data Export | In Report | MCP Wired | Tested | Report Delta |",
-    "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+    "| Branch | Outputs | Spec | Avg Score /7 | Fig Export | Data Export | In Report | MCP / Drive Ref | Tested | Report Delta |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
   )
 
   for (i in seq_len(nrow(by_b))) {
@@ -1103,8 +1348,8 @@ renderTree();
       delta_str <- if (dval == 0) "0.0%" else sprintf("%+.1f%%", dval)
     }
     lines <- c(lines, sprintf(
-      "| %s | %d | **%.2f** | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %s |",
-      r$branch, r$n_outputs, r$mean_score_7, r$fig_export_pct, r$data_export_pct,
+      "| %s | %d | %d | **%.2f** | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %s |",
+      r$branch, r$n_outputs, r$n_spec, r$mean_score_7, r$fig_export_pct, r$data_export_pct,
       r$report_pct, r$mcp_pct, r$test_pct, delta_str
     ))
   }
@@ -1170,16 +1415,23 @@ generate_output_directory <- function() {
   viz_modes <- .expand_sc_viz_modes()
   gen_omics <- .build_generic_omics_rows(rpt)
   all_rows <- rbind(scanned, viz_modes, gen_omics)
+  all_rows$output_key <- paste(all_rows$branch, all_rows$step, all_rows$output_id, all_rows$source, sep = " || ")
+  if (anyDuplicated(all_rows$output_key)) {
+    dups <- unique(all_rows$output_key[duplicated(all_rows$output_key)])
+    stop(sprintf("Duplicate output_key detected in generate_output_directory(): %s",
+                 paste(head(dups, 5L), collapse = "; ")), call. = FALSE)
+  }
   summary_df <- .summarize_branches(all_rows)
   scorecard <- .build_output_scorecard(all_rows)
 
   md_lines <- .render_markdown(all_rows, summary_df, rpt)
-  html_lines <- .render_html(all_rows, summary_df)
+  html_lines <- .render_html(all_rows, summary_df, scorecard)
   sc_lines <- .render_scorecard_md(scorecard, prev_summary, summary_df)
   json_txt <- toJSON(list(
     generated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
     summary = summary_df,
     scorecard_by_branch = scorecard$by_branch,
+    scorecard_rows = scorecard$rows,
     dual_static_plotly_pairs = scorecard$dual_pairs,
     report_sections = list(
       bulk = rpt$bulk_sections,
