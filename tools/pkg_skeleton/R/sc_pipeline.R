@@ -1627,6 +1627,54 @@ sc_run_resolution_ladder <- function(obj, resolutions = c(0.2, 0.5, 0.8, 1.2),
   )
 }
 
+#' Map canonical velocity vectors onto the active Seurat embedding for WebGL2.
+#'
+#' `mod_sc_velocity.R` stores validated velocity vectors as a 2-column numeric
+#' matrix keyed by cell name (`shared_rv$velocity_result$velocity_vectors`),
+#' while `sc_build_webgl2_overlay_payload()` expects `(x, y, vx, vy)` positions
+#' plus components. This helper is the single bridge between the two shapes;
+#' it aligns cells by name to the active reduction so the Flow overlay can be
+#' rendered from real velocity results instead of an unwritten state key.
+#'
+#' @param velocity_vectors 2-column numeric matrix (rows = cell names) with
+#'   velocity components in embedding space, or an already-positioned data.frame
+#'   with `(x, y, vx, vy)` / `(umap_1, umap_2, v_1, v_2)`.
+#' @param obj Seurat object carrying the active reduction.
+#' @param red Reduction name (e.g. `"umap"`).
+#' @return data.frame `(x, y, vx, vy)` aligned to `colnames(obj)`, or NULL.
+sc_webgl2_velocity_df <- function(velocity_vectors, obj, red = "umap") {
+  if (is.data.frame(velocity_vectors) &&
+      (all(c("x", "y", "vx", "vy") %in% colnames(velocity_vectors)) ||
+       all(c("umap_1", "umap_2", "v_1", "v_2") %in% colnames(velocity_vectors)))) {
+    return(velocity_vectors)
+  }
+  if (!is.matrix(velocity_vectors) || ncol(velocity_vectors) != 2L ||
+      nrow(velocity_vectors) == 0L || is.null(rownames(velocity_vectors))) {
+    return(NULL)
+  }
+  emb <- tryCatch({
+    if (requireNamespace("SeuratObject", quietly = TRUE) &&
+        methods::is(obj, "Seurat")) {
+      SeuratObject::Embeddings(obj, reduction = red)
+    } else {
+      attr(obj, "embeddings", exact = TRUE)
+    }
+  }, error = function(e) NULL)
+  if (is.null(emb) || !is.matrix(emb) || ncol(emb) < 2L ||
+      is.null(rownames(emb))) return(NULL)
+  cells <- rownames(emb)
+  if (length(cells) == 0L || !all(cells %in% rownames(velocity_vectors))) return(NULL)
+  uv <- velocity_vectors[cells, , drop = FALSE]
+  emb <- emb[cells, , drop = FALSE]
+  data.frame(
+    x = suppressWarnings(as.numeric(emb[, 1L])),
+    y = suppressWarnings(as.numeric(emb[, 2L])),
+    vx = suppressWarnings(as.numeric(uv[, 1L])),
+    vy = suppressWarnings(as.numeric(uv[, 2L])),
+    stringsAsFactors = FALSE
+  )
+}
+
 #' Build lightweight PAGA cluster-graph & RNA velocity overlay payloads for WebGL2.
 #'
 #' Pure-R helper (clean-room Wave 5) consumed by `mod_sc_viz.R` and

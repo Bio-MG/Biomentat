@@ -541,7 +541,7 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
     observeEvent(input$run_res_ladder, {
       req(global_data$sc_obj)
       obj <- shiny::isolate(global_data$sc_obj)
-      if (length(Seurat::Graphs(obj)) == 0L) {
+      if (length(SeuratObject::Graphs(obj)) == 0L) {
         showNotification(.tr("Aucun graphe de voisins trouvé — lancez d'abord le pipeline."),
                          type = "warning", duration = 6)
         return(invisible())

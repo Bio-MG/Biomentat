@@ -125,6 +125,20 @@ test_that("ts_cross_omics_chord_matrix and ts_plot_cross_omics_chord work cleanl
   expect_true(file.exists(tf) && file.info(tf)$size > 1000)
 })
 
+test_that("Cross-Omics Chord resolves SC/Spatial gene sets from canonical sources", {
+  source_project_file("tools/pkg_skeleton/R/gene_scratchpad.R")
+  source_project_file("modules/session/mod_cross_omics_hub.R")
+  expect_true(exists("ts_cross_omics_chord_gene_sets", mode = "function"))
+  gd <- list(
+    sc_obj = matrix(1, nrow = 3L, ncol = 2L,
+                    dimnames = list(c("TP53", "MYC", "SOX2"), NULL))
+  )
+  gs <- ts_cross_omics_chord_gene_sets(gd)
+  expect_true(is.list(gs))
+  expect_true(all(c("sc", "spatial") %in% names(gs)))
+  expect_true(length(gs$sc) >= 3L)
+})
+
 test_that("MCP server registers transcripto_sc_summary and transcripto_cross_omics_summary", {
   root <- ts_project_root()
   mcp_path <- file.path(root, "scripts", "mcp_server.R")

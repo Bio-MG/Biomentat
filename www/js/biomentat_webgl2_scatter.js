@@ -206,10 +206,12 @@
       .bmnt-hud-toolbar {
         top: 10px;
         left: 10px;
+        right: 214px;
         padding: 4px 8px;
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 6px;
+        gap: 4px 6px;
       }
       .bmnt-hud-btn {
         border: 1px solid rgba(100, 116, 139, 0.28);
@@ -392,8 +394,8 @@
           col = viridis(v_norm);
         }
         if (u_densityMode > 0.5) {
-          float g = exp(-r2 * 8.0);
-          alpha = (alpha < 0.2) ? 0.03 * g : 0.22 * g;
+          float g = exp(-r2 * 4.0);
+          alpha = (alpha < 0.2) ? 0.06 * g : 0.36 * g;
         }
         alpha *= clamp(v_selected, 0.0, 1.0);
         outColor = vec4(col, alpha);
@@ -592,6 +594,9 @@
     function updateLegend() {
       if (!state.hud || !state.hud.legend) return;
       state.hud.legend.style.display = state.legendOpen ? "block" : "none";
+      if (state.hud.toolbar) {
+        state.hud.toolbar.style.right = state.legendOpen ? "214px" : "10px";
+      }
       if (!state.legendOpen) return;
 
       const title = state.colorLabel ? escapeHtml(state.colorLabel) : "Value";

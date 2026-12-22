@@ -1159,7 +1159,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         c("#440154", "#3B528B", "#21908C", "#5DC863", "#FDE725")
       }
       overlay_payload <- if (exists("sc_build_webgl2_overlay_payload", mode = "function")) {
-        vel_df <- tryCatch(state_get(shared_rv, "velocity_umap_vectors"), error = function(e) NULL)
+        vel_src <- tryCatch(state_get(shared_rv, "velocity_umap_vectors"), error = function(e) NULL)
+        if (is.null(vel_src) || (!is.matrix(vel_src) && !is.data.frame(vel_src))) {
+          vel_res <- tryCatch(state_get(shared_rv, "velocity_result"), error = function(e) NULL)
+          if (is.list(vel_res)) vel_src <- vel_res$velocity_vectors
+        }
+        vel_df <- tryCatch(sc_webgl2_velocity_df(vel_src, obj, red), error = function(e) NULL)
         if (!is.data.frame(vel_df) || nrow(vel_df) == 0L) vel_df <- NULL
         tryCatch(
           sc_build_webgl2_overlay_payload(

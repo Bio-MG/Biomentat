@@ -7,6 +7,35 @@
 #   - v1.5 H-01 : Cross-Omics Alluvial Flow (Bulk -> SC -> Spatial)
 # ==============================================================================
 
+#' Resolve SC and Spatial gene sets for the Cross-Omics Chord from the same
+#' canonical sources used by the UpSet view (ts_cross_omics_gene_sets).
+#'
+#' The Chord previously read `global_data$sc_markers` / `spatial_markers`,
+#' which no module ever assigns — so it fell back to the first 200 rownames
+#' and showed an empty diagram on the bundled demos. Reusing the canonical
+#' extractor keeps one source of truth across all concordance views.
+#'
+#' @param global_data App-wide reactiveValues (or a plain list in tests).
+#' @return Named list with `sc` and `spatial` uppercase gene vectors.
+ts_cross_omics_chord_gene_sets <- function(global_data) {
+  empty <- list(sc = character(0), spatial = character(0))
+  gs <- tryCatch(
+    ts_cross_omics_gene_sets(
+      bulk_de = NULL,
+      sc_markers = if (is.list(global_data$sc_shared)) global_data$sc_shared$markers_data else NULL,
+      sc_obj = global_data$sc_obj,
+      spatial_obj = global_data$spatial_obj,
+      spatial_cache = global_data$spatial_results_cache
+    ),
+    error = function(e) NULL
+  )
+  if (!is.list(gs) || !is.list(gs$sets)) return(empty)
+  list(
+    sc = gs$sets[["SC Markers"]] %||% gs$sets[["SC Variable"]] %||% character(0),
+    spatial = gs$sets[["Spatial Niche"]] %||% gs$sets[["Spatial Variable"]] %||% character(0)
+  )
+}
+
 register_cross_omics_hub_server <- function(input, output, session, global_data,
                                             .tr, pip_manual_colors_rv,
                                             resolve_bulk_de_df) {
@@ -957,16 +986,12 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
 
   conc_chord_res <- reactive({
     bulk_df <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
-    sc_mk <- global_data$sc_markers
-    if (is.null(sc_mk) && !is.null(global_data$sc_obj)) {
-      sc_mk <- tryCatch(utils::head(rownames(global_data$sc_obj), 200L), error = function(e) NULL)
-    }
-    sp_mk <- global_data$spatial_markers
-    if (is.null(sp_mk) && is.list(global_data$spatial_obj)) {
-      sp_o <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
-      sp_mk <- tryCatch(utils::head(rownames(sp_o), 200L), error = function(e) NULL)
-    }
-    ts_cross_omics_chord_matrix(bulk_de = bulk_df, sc_markers = sc_mk, spatial_markers = sp_mk)
+    gene_sets <- ts_cross_omics_chord_gene_sets(global_data)
+    ts_cross_omics_chord_matrix(
+      bulk_de = bulk_df,
+      sc_markers = gene_sets$sc,
+      spatial_markers = gene_sets$spatial
+    )
   })
 
   output$conc_chord_plot <- renderPlot({

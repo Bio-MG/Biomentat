@@ -10,6 +10,24 @@ source_project_file("tools/pkg_skeleton/R/sc_pipeline.R")
 source_project_file("tools/pkg_skeleton/R/bio_ai_assistant.R")
 source_project_file("modules/session/mod_bio_ai.R")
 
+test_that("sc_webgl2_velocity_df maps canonical velocity vectors onto the active embedding", {
+  cells <- c("c1", "c2", "c3")
+  emb <- matrix(c(0, 1, 2, 0, 2, 1), nrow = 3L, dimnames = list(cells, c("umap_1", "umap_2")))
+  obj <- list()
+  attr(obj, "embeddings") <- emb
+  # 2-column velocity matrix keyed by cell name (canonical velocity_result shape)
+  uv <- matrix(c(0.1, 0.2, 0.3, -0.1, 0.4, -0.2), nrow = 3L, dimnames = list(cells, c("v_1", "v_2")))
+  df <- sc_webgl2_velocity_df(uv, obj, "umap")
+  expect_true(is.data.frame(df))
+  expect_equal(names(df), c("x", "y", "vx", "vy"))
+  expect_equal(df$x, c(0, 1, 2))
+  expect_equal(df$y, c(0, 2, 1))
+  expect_equal(df$vx, c(0.1, 0.2, 0.3))
+  expect_equal(df$vy, c(-0.1, 0.4, -0.2))
+  expect_null(sc_webgl2_velocity_df(NULL, obj, "umap"))
+  expect_null(sc_webgl2_velocity_df(uv[c("c1", "c2"), ], obj, "umap"))
+})
+
 test_that("sc_build_webgl2_overlay_payload handles empty and invalid inputs gracefully", {
   empty_res <- sc_build_webgl2_overlay_payload(data.frame())
   expect_true(is.list(empty_res))
@@ -154,4 +172,16 @@ test_that("mod_bio_ai_server wires taint check, multi-turn history, undo, method
       expect_equal(rv$reply, "")
     }
   )
+})
+
+test_that("Resolution ladder guard uses an exported Graphs accessor", {
+  root <- ts_project_root()
+  src <- paste(
+    readLines(file.path(root, "modules/sc/mod_sc_pipeline.R"), encoding = "UTF-8", warn = FALSE),
+    collapse = "\n"
+  )
+  expect_false(grepl("Seurat::Graphs\\(", src, fixed = FALSE))
+  expect_true(grepl("SeuratObject::Graphs\\(", src, fixed = FALSE))
+  expect_true("Graphs" %in% getNamespaceExports("SeuratObject"))
+  expect_false("Graphs" %in% getNamespaceExports("Seurat"))
 })

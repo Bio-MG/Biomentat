@@ -60,6 +60,22 @@ test_that("WebGL2 density ink mode and D shortcut are wired in JS assets", {
   expect_match(sh_js, 'key: "D"', fixed = TRUE)
 })
 
+test_that("WebGL2 density ink stays visible on light background and HUD toolbar never overlaps legend", {
+  root <- ts_project_root()
+  gl_js <- paste(readLines(file.path(root, "www/js/biomentat_webgl2_scatter.js"),
+                           encoding = "UTF-8", warn = FALSE), collapse = "\n")
+
+  # Additive blending on a near-white canvas washes colored points out to white:
+  # additive is valid on dark only; light must use standard alpha compositing.
+  expect_match(gl_js, "gl.blendFunc(gl.SRC_ALPHA, dark ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA)", fixed = TRUE)
+  expect_match(gl_js, "0.36 * g", fixed = TRUE)
+
+  # Toolbar wraps inside the space left of the 196px legend, never under it.
+  expect_match(gl_js, "flex-wrap: wrap;", fixed = TRUE)
+  expect_match(gl_js, "right: 214px;", fixed = TRUE)
+  expect_match(gl_js, 'state.legendOpen ? "214px" : "10px"', fixed = TRUE)
+})
+
 test_that("WGCNA and SC Communication GraphML/SIF exporters produce valid outputs", {
   skip_if_not_installed("igraph")
   root <- ts_project_root()
