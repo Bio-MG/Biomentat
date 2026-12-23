@@ -318,7 +318,16 @@ suppressPackageStartupMessages({
         table_de                   = list(section = "table",         tokens = c("build_de_results_dt")),
         proteo_missingness_heatmap = list(section = "generic_omics", tokens = c("ts_plot_missingness_heatmap")),
         proteo_imputation_diag     = list(section = "generic_omics", tokens = c("ts_plot_imputation_diagnostic")),
-        mnar_missingness_plot      = list(section = "generic_omics", tokens = c("ts_plot_mnar_missingness"))
+        mnar_missingness_plot      = list(section = "generic_omics", tokens = c("ts_plot_mnar_missingness")),
+        lipid_chain_heatmap        = list(section = "generic_omics", tokens = c("ts_plot_lipid_chain_heatmap")),
+        lipid_lion_enrichment_plot = list(section = "generic_omics", tokens = c("ts_plot_lipid_lion_enrichment")),
+        lipid_lion_table           = list(section = "generic_omics", tokens = c("ts_lipid_lion_enrichment", "Lipid LION Enrichment")),
+        ptm_volcano_plot           = list(section = "generic_omics", tokens = c("ts_plot_ptm_volcano")),
+        ptm_ksea_plot              = list(section = "generic_omics", tokens = c("ts_plot_ptm_ksea")),
+        ptm_ksea_table             = list(section = "generic_omics", tokens = c("ts_ptm_ksea", "PTM KSEA")),
+        ptm_motif_logo_plot        = list(section = "generic_omics", tokens = c("ts_plot_ptm_motif_logo")),
+        metab_msea_bubble_plot     = list(section = "generic_omics", tokens = c("ts_plot_metabolomics_msea_bubble")),
+        metab_msea_table           = list(section = "generic_omics", tokens = c("ts_metabolomics_msea", "Metabolomics MSEA"))
       ),
       mod_bulk_de_summary.R = list(
         plot_updown  = list(section = NULL, tokens = c("plot_updown_barchart")),
