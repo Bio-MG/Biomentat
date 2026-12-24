@@ -62,6 +62,15 @@ mod_bulk_multi_output_ui <- function(id) {
               div(class = "alert alert-light", style = "font-size:0.8rem;",
                   i18n$t("Combinaison horizontale inter-études sans fusion des matrices brutes (Stouffer / Fisher / maxP / minP).")),
               verbatimTextOutput(ns("meta_summary"), placeholder = TRUE),
+              fluidRow(
+                column(4, selectInput(ns("meta_plot_gene"),
+                                      i18n$t("Gène (Forest / Funnel)"),
+                                      choices = NULL))
+              ),
+              fluidRow(
+                column(6, plotOutput(ns("meta_forest_plot"), height = "320px")),
+                column(6, plotOutput(ns("meta_funnel_plot"), height = "320px"))
+              ),
               DTOutput(ns("meta_table"))),
     nav_panel(i18n$t("Intégration multi-blocs"), value = "tab_multiblock",
               div(class = "alert alert-light", style = "font-size:0.8rem;",
@@ -343,6 +352,57 @@ mod_bulk_multi_server <- function(id, global_data) {
       ts_datatable(m$table, page_length = 15L,
                    filename_base = "bulk_multi_meta_analysis")
     })
+
+    observeEvent(meta_result(), {
+      m <- meta_result()
+      if (is.list(m) && is.data.frame(m$table) && nrow(m$table) > 0L) {
+        g_col <- intersect(c("gene", "symbol", "Gene"), names(m$table))[1L]
+        if (!is.na(g_col)) {
+          gs <- utils::head(as.character(m$table[[g_col]]), 100L)
+          updateSelectInput(session, "meta_plot_gene", choices = gs, selected = gs[1L])
+        }
+      }
+    })
+
+    .meta_gene_fit <- reactive({
+      m <- req(meta_result())
+      res <- req(last_result())
+      gene <- req(input$meta_plot_gene)
+      ds <- global_data$bulk_datasets
+      rows <- list()
+      for (nm in res$datasets) {
+        tab <- ds[[nm]]$pipeline$contrasts[[res$contrast]]
+        if (!is.data.frame(tab) || nrow(tab) == 0L) next
+        lfc_col <- intersect(c("log2FoldChange", "log2FC", "logFC"), names(tab))[1L]
+        se_col  <- intersect(c("lfcSE", "se", "SE"), names(tab))[1L]
+        g_col   <- intersect(c("gene", "symbol", "Gene"), names(tab))[1L]
+        if (is.na(lfc_col) || is.na(se_col)) next
+        r_genes <- if (!is.na(g_col)) as.character(tab[[g_col]]) else rownames(tab)
+        idx <- which(r_genes == gene)[1L]
+        if (!is.na(idx)) {
+          rows[[length(rows) + 1L]] <- data.frame(
+            study = nm,
+            log2FC = as.numeric(tab[[lfc_col]][idx]),
+            se = as.numeric(tab[[se_col]][idx]),
+            stringsAsFactors = FALSE
+          )
+        }
+      }
+      if (length(rows) < 2L) return(NULL)
+      tryCatch(ts_meta_fit_gene(do.call(rbind, rows)), error = function(e) NULL)
+    })
+
+    output$meta_forest_plot <- renderPlot({
+      fit <- .meta_gene_fit()
+      validate(need(!is.null(fit), "Forest plot: >= 2 studies with log2FC and lfcSE required."))
+      ts_meta_forest_plot(fit, gene_label = input$meta_plot_gene %||% "Gene")
+    }, res = 100)
+
+    output$meta_funnel_plot <- renderPlot({
+      fit <- .meta_gene_fit()
+      validate(need(!is.null(fit), "Funnel plot: >= 2 studies with log2FC and lfcSE required."))
+      ts_meta_funnel_plot(fit, gene_label = input$meta_plot_gene %||% "Gene")
+    }, res = 100)
 
     # ── BK-06 Multi-Block Integration (DIABLO / NEMO) ─────────────────────
     multiblock_result <- reactiveVal(NULL)

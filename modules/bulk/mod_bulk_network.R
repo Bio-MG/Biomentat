@@ -190,11 +190,18 @@ mod_bulk_network_output_ui <- function(id) {
                         downloadButton(ns("dl_network_graphml"), "GraphML",
                                        class = "btn-sm btn-outline-info"),
                         downloadButton(ns("dl_network_sif"), "SIF",
-                                       class = "btn-sm btn-outline-info")))),
+                                       class = "btn-sm btn-outline-info"),
+                        downloadButton(ns("dl_network_vis_html"), "HTML (visNetwork)",
+                                       class = "btn-sm btn-outline-primary")))),
     card_body(
       fillable = FALSE,
       navset_tab(
-        nav_panel(i18n$t("Réseau"), plotOutput(ns("network_plot"), height = "600px")),
+        nav_panel(i18n$t("Réseau"),
+                  div(class = "d-flex justify-content-end mb-2",
+                      selectInput(ns("network_layout"), i18n$t("Layout réseau"),
+                                  choices = c("default", "stress", "backbone", "hive"),
+                                  selected = "default", width = "170px")),
+                  plotOutput(ns("network_plot"), height = "600px")),
         nav_panel(i18n$t("Nœuds"), DTOutput(ns("network_table"))),
         nav_panel(i18n$t("Paramètres & QC"), DTOutput(ns("network_qc")))
       )
@@ -416,7 +423,15 @@ mod_bulk_network_server <- function(id, global_data, shared_rv) {
     output$network_plot <- renderPlot({
       global_data$language
       req(shared_rv$network_result)
-      plot_bulk_network(shared_rv$network_result, tr = .tr)
+      lay <- input$network_layout %||% "default"
+      r <- shared_rv$network_result
+      if (lay %in% c("stress", "backbone", "hive") &&
+          is.data.frame(r$edges) && nrow(r$edges) > 0L && ncol(r$edges) >= 2L) {
+        g <- ts_network_build_tbl_graph(r$edges, from_col = names(r$edges)[1L], to_col = names(r$edges)[2L])
+        ts_network_plot_layout(g, layout = lay)
+      } else {
+        plot_bulk_network(r, tr = .tr)
+      }
     })
 
     output$network_table <- renderDT({
@@ -478,6 +493,23 @@ mod_bulk_network_server <- function(id, global_data, shared_rv) {
       content = function(file) {
         req(shared_rv$network_result)
         write_bulk_network_sif(shared_rv$network_result, file)
+      }
+    )
+    output$dl_network_vis_html <- downloadHandler(
+      filename = function() {
+        req(shared_rv$network_result)
+        paste0("pcsf_network_", Sys.Date(), ".html")
+      },
+      content = function(file) {
+        r <- req(shared_rv$network_result)
+        ed <- r$edges
+        if (is.data.frame(ed) && nrow(ed) > 0L && ncol(ed) >= 2L) {
+          f_col <- names(ed)[1L]
+          t_col <- names(ed)[2L]
+          g <- ts_network_build_tbl_graph(ed, from_col = f_col, to_col = t_col)
+          w <- ts_network_visnetwork_widget(g)
+          ts_export_visnetwork_html(w, file)
+        }
       }
     )
     # Slice 2.3: publish THIS module's drive export route — the node table

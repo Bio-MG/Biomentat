@@ -10,6 +10,50 @@
       "en": "Language"
     },
     {
+      "fr": "📊 Table S1 (.xlsx)",
+      "en": "📊 Table S1 (.xlsx)"
+    },
+    {
+      "fr": "📓 Dossier Reviewer (.html)",
+      "en": "📓 Reviewer Dossier (.html)"
+    },
+    {
+      "fr": "🧊 ReproCapsule (.zip)",
+      "en": "🧊 ReproCapsule (.zip)"
+    },
+    {
+      "fr": "Gène (Forest / Funnel)",
+      "en": "Gene (Forest / Funnel)"
+    },
+    {
+      "fr": "🎨 Figure Studio & Brushing",
+      "en": "🎨 Figure Studio & Brushing"
+    },
+    {
+      "fr": "Export Brushing (.html)",
+      "en": "Export Brushing (.html)"
+    },
+    {
+      "fr": "Planche Studio (.svg)",
+      "en": "Studio Plate (.svg)"
+    },
+    {
+      "fr": "Format journal",
+      "en": "Journal preset"
+    },
+    {
+      "fr": "Multi-Track DotPlot",
+      "en": "Multi-Track DotPlot"
+    },
+    {
+      "fr": "Dual-Scale & Niche Hulls",
+      "en": "Dual-Scale & Niche Hulls"
+    },
+    {
+      "fr": "Layout réseau",
+      "en": "Network layout"
+    },
+    {
       "fr": "Système",
       "en": "System"
     },
@@ -17640,6 +17684,14 @@
     {
       "fr": "Aucun tour enregistré pour le moment.",
       "en": "No turns recorded yet."
+    },
+    {
+      "fr": "Export Parquet indisponible : installez nanoparquet ou arrow.",
+      "en": "Parquet export unavailable: install nanoparquet or arrow."
+    },
+    {
+      "fr": "RankMap — Résumé par type cellulaire",
+      "en": "RankMap — Cell-type summary"
     }
   ]
 }

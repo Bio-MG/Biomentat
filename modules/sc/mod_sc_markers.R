@@ -244,7 +244,11 @@ mod_sc_markers_output_ui <- function(id) {
       )
     ),
     card_body(fillable = FALSE,
-              DTOutput(ns("table_markers")))
+              navset_tab(
+                nav_panel(i18n$t("Table Marqueurs"), DTOutput(ns("table_markers"))),
+                nav_panel(i18n$t("Multi-Track DotPlot"),
+                          plotOutput(ns("markers_multitrack_dotplot"), height = "520px"))
+              ))
   )
 }
 
@@ -535,6 +539,24 @@ mod_sc_markers_server <- function(id, global_data, shared_rv) {
     output$viz_gene_count <- renderText({
       .t_fmt(.tr("Actuellement sélectionnés : {n} gène(s)"), n = length(shared_rv$selected_genes %||% character(0)))
     })
+
+    output$markers_multitrack_dotplot <- renderPlot({
+      df <- req(markers_rv())
+      validate(need(is.data.frame(df) && nrow(df) > 0L,
+                    "Run FindAllMarkers to populate the Multi-Track DotPlot."))
+      top_df <- df[order(df$cluster, df$p_val_adj, -abs(df$avg_log2FC)), , drop = FALSE]
+      top_df <- do.call(rbind, lapply(split(top_df, top_df$cluster), utils::head, 5L))
+      top_df$pct_expr <- suppressWarnings(as.numeric(top_df$pct.1)) * 100
+      top_df$pct_expr[!is.finite(top_df$pct_expr)] <- 50
+      top_df$avg_expr <- suppressWarnings(as.numeric(top_df$avg_log2FC))
+      top_df <- top_df[is.finite(top_df$avg_expr), , drop = FALSE]
+      validate(need(nrow(top_df) >= 2L, "Insufficient marker rows for Multi-Track DotPlot."))
+      props <- as.data.frame(prop.table(table(df$cluster)), stringsAsFactors = FALSE)
+      names(props) <- c("cluster", "proportion")
+      ts_multitrack_dotplot(top_df, cluster_col = "cluster", feature_col = "gene",
+                            pct_col = "pct_expr", avg_col = "avg_expr",
+                            cluster_props = props)
+    }, res = 100)
 
     # ── 9. Downloads ──────────────────────────────────────────────────────────
     output$dl_markers_csv <- downloadHandler(

@@ -304,8 +304,15 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # F-12 (2026-12-17) : ggiraph 0.9.8 + brand.yml 0.1.0.
                           "brand_ggiraph.R",
                           # T9 / F-16 (2026-12-18) : generic_omics_t9.R.
-                          "generic_omics_t9.R")),
-                   info = "le perimetre du paquet doit etre exactement 125 fichiers R/")
+                          "generic_omics_t9.R",
+                          # Gates #19/#21 (2026-12-20, 81d61f7 / 0a33e69) : plugin_loader.R, import_contract.R.
+                          "plugin_loader.R", "import_contract.R",
+                          # OUT-4 Lot F (#18/#19/#20, 2026-12-24).
+                          "export_supp_table_s1.R", "reviewer_dossier.R", "repro_capsule.R",
+                          # OUT-4 Lot E (#11-#16, 2026-12-24).
+                          "figure_studio.R", "linked_brushing.R", "multitrack_dotplot.R",
+                          "spatial_dual_scale.R", "meta_analysis_plots.R", "network_layouts_explorer.R")),
+                   info = "le perimetre du paquet doit etre exactement 136 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

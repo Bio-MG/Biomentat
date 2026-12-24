@@ -811,6 +811,16 @@ mod_spatial_viz_ui <- function(id) {
             ")))
           )
         )
+      ),
+      nav_panel(
+        i18n$t("Dual-Scale & Niche Hulls"),
+        div(
+          class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+          textInput(ns("dual_signal_a"), "Signal A", value = "nCount_RNA", width = "180px"),
+          textInput(ns("dual_signal_b"), "Signal B", value = "nFeature_RNA", width = "180px"),
+          textInput(ns("dual_niche_col"), "Niche col", value = "", width = "180px")
+        ),
+        plotOutput(ns("spatial_dual_scale_plot"), height = "540px")
       )
     )
 }
@@ -2858,6 +2868,22 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     output$curtain_plot_b <- plotly::renderPlotly({
       .render_curtain_layer(input$curtain_layer_b, "B", ns("curtain_b_src"))
     })
+
+    output$spatial_dual_scale_plot <- renderPlot({
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(is.data.frame(df) && nrow(df) > 0L,
+                    "Load a spatial dataset to render Dual-Scale & Niche Hulls."))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      validate(need(!is.na(x_c) && !is.na(y_c), "Spatial coordinates (x/y) not found."))
+      sig_a <- if (nzchar(input$dual_signal_a %||% "") && input$dual_signal_a %in% names(df)) input$dual_signal_a else names(df)[vapply(df, is.numeric, logical(1))][1L]
+      num_cols <- names(df)[vapply(df, is.numeric, logical(1))]
+      sig_b <- if (nzchar(input$dual_signal_b %||% "") && input$dual_signal_b %in% names(df)) input$dual_signal_b else num_cols[min(2L, length(num_cols))]
+      nc <- if (nzchar(input$dual_niche_col %||% "") && input$dual_niche_col %in% names(df)) input$dual_niche_col else NULL
+      ts_spatial_dual_scale_plot(df, x_col = x_c, y_col = y_c,
+                                 signal_a_col = sig_a, signal_b_col = sig_b,
+                                 niche_col = nc)
+    }, res = 100)
     
     # --------------------------------------------------------------------------
     # ROI

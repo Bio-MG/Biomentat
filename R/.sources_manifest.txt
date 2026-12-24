@@ -107,6 +107,15 @@ tools/pkg_skeleton/R/sc_duckdb_query.R
 tools/pkg_skeleton/R/mcp_typed_otel.R
 tools/pkg_skeleton/R/brand_ggiraph.R
 tools/pkg_skeleton/R/generic_omics_t9.R
+tools/pkg_skeleton/R/export_supp_table_s1.R
+tools/pkg_skeleton/R/reviewer_dossier.R
+tools/pkg_skeleton/R/repro_capsule.R
+tools/pkg_skeleton/R/figure_studio.R
+tools/pkg_skeleton/R/linked_brushing.R
+tools/pkg_skeleton/R/multitrack_dotplot.R
+tools/pkg_skeleton/R/spatial_dual_scale.R
+tools/pkg_skeleton/R/meta_analysis_plots.R
+tools/pkg_skeleton/R/network_layouts_explorer.R
 tools/pkg_skeleton/R/spatial_stats.R
 tools/pkg_skeleton/R/spatial_deconv_prep.R
 tools/pkg_skeleton/R/spatial_deconv_tasks.R

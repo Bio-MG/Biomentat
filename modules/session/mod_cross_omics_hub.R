@@ -330,6 +330,29 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
             )
           ),
           bslib::nav_panel(
+            title = .tr("🎨 Figure Studio & Brushing"),
+            value = "figure_studio",
+            div(
+              class = "p-2",
+              div(
+                class = "d-flex flex-wrap align-items-end gap-2 mb-2 pb-2 border-bottom",
+                selectInput(
+                  "conc_studio_preset", .tr("Format journal"),
+                  choices = c("nature_double", "nature_single",
+                              "cell_double", "cell_single",
+                              "science_double", "science_single"),
+                  selected = "nature_double",
+                  width = "200px"
+                ),
+                downloadButton("conc_brushing_html_dl", .tr("Export Brushing (.html)"),
+                               class = "btn-sm btn-outline-primary"),
+                downloadButton("conc_figure_studio_svg_dl", .tr("Planche Studio (.svg)"),
+                               class = "btn-sm btn-success")
+              ),
+              ggiraph::girafeOutput("conc_brushing_plot", height = "380px")
+            )
+          ),
+          bslib::nav_panel(
             title = .tr("🧾 Code R & Provenance (Live)"),
             value = "repro_code",
             div(
@@ -346,7 +369,13 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 downloadButton("conc_repro_script_dl", .tr("📥 Télécharger script (.R)"),
                                class = "btn-sm btn-primary"),
                 downloadButton("conc_provenance_json_dl", .tr("📄 Provenance (.json)"),
-                               class = "btn-sm btn-outline-secondary")
+                               class = "btn-sm btn-outline-secondary"),
+                downloadButton("conc_supp_s1_xlsx_dl", .tr("📊 Table S1 (.xlsx)"),
+                               class = "btn-sm btn-success"),
+                downloadButton("conc_reviewer_dossier_dl", .tr("📓 Dossier Reviewer (.html)"),
+                               class = "btn-sm btn-info"),
+                downloadButton("conc_repro_capsule_dl", .tr("🧊 ReproCapsule (.zip)"),
+                               class = "btn-sm btn-warning")
               ),
               uiOutput("conc_repro_code_ui")
             )
@@ -830,6 +859,54 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     )
   })
 
+  output$conc_brushing_plot <- ggiraph::renderGirafe({
+    de_df <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
+    validate(need(is.data.frame(de_df) && nrow(de_df) > 0L,
+                  "Bulk DE table required for linked brushing."))
+    ts_linked_brushing_plot(de_df)
+  })
+
+  output$conc_brushing_html_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_linked_brushing_%s.html", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      de_df <- isolate(tryCatch(resolve_bulk_de_df(), error = function(e) NULL))
+      req(is.data.frame(de_df) && nrow(de_df) > 0L)
+      w <- ts_linked_brushing_plot(de_df)
+      ts_export_linked_brushing_html(w, file)
+    }
+  )
+
+  output$conc_figure_studio_svg_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_figure_studio_%s.svg", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      de_df <- isolate(tryCatch(resolve_bulk_de_df(), error = function(e) NULL))
+      req(is.data.frame(de_df) && nrow(de_df) > 0L)
+      lfc_c <- intersect(c("log2FoldChange", "log2FC", "logFC"), names(de_df))[1L]
+      p_c   <- intersect(c("padj", "p_val_adj", "pvalue"), names(de_df))[1L]
+      req(!is.na(lfc_c), !is.na(p_c))
+      df <- data.frame(
+        lfc = suppressWarnings(as.numeric(de_df[[lfc_c]])),
+        nlp = -log10(pmax(suppressWarnings(as.numeric(de_df[[p_c]])), 1e-300))
+      )
+      df <- df[is.finite(df$lfc) & is.finite(df$nlp), , drop = FALSE]
+      p1 <- ggplot2::ggplot(df, ggplot2::aes(x = lfc, y = nlp)) +
+        ggplot2::geom_point(alpha = 0.65, size = 1.5, colour = "#3C5488") +
+        ggplot2::labs(x = lfc_c, y = sprintf("-log10(%s)", p_c), title = "Volcano") +
+        ggplot2::theme_minimal(base_size = 9)
+      p2 <- ggplot2::ggplot(df, ggplot2::aes(x = lfc)) +
+        ggplot2::geom_histogram(bins = 30, fill = "#00A087", colour = "white") +
+        ggplot2::labs(x = lfc_c, y = "Count", title = "Effect Distribution") +
+        ggplot2::theme_minimal(base_size = 9)
+      comp <- ts_figure_studio_compose(list(p1, p2), ncol = 2L, tag_levels = "A",
+                                       rasterize_points = nrow(df) > 5000L)
+      ts_figure_studio_export(comp, file, preset = isolate(input$conc_studio_preset) %||% "nature_double")
+    }
+  )
+
   output$conc_repro_code_ui <- renderUI({
     script_txt <- ts_generate_live_r_script(global_data)
     tags$pre(
@@ -857,6 +934,55 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     content = function(file) {
       prov <- isolate(ts_collect_session_provenance(global_data))
       writeLines(jsonlite::toJSON(prov, auto_unbox = TRUE, pretty = TRUE), file, useBytes = TRUE)
+    }
+  )
+
+  .lotf_collect_tables <- function() {
+    bulk_de <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
+    ts_supp_s1_collect_tables(global_data = global_data, bulk_de = bulk_de)
+  }
+
+  output$conc_supp_s1_xlsx_dl <- downloadHandler(
+    filename = function() {
+      sprintf("Table_S1_Biomentat_%s.xlsx", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      prov <- isolate(ts_collect_session_provenance(global_data))
+      tbls <- isolate(.lotf_collect_tables())
+      ts_export_supp_table_s1(file = file, tables = tbls, provenance = prov)
+    }
+  )
+
+  output$conc_reviewer_dossier_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_reviewer_dossier_%s.html", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      tbls <- isolate(.lotf_collect_tables())
+      payload <- isolate(ts_reviewer_dossier_payload(
+        global_data = global_data,
+        bulk_de = tbls$Bulk_DE,
+        pathways = tbls$Pathways,
+        sc_markers = tbls$SC_Markers,
+        language = global_data$language %||% "en"
+      ))
+      ts_render_reviewer_dossier(output_file = file, payload = payload)
+    }
+  )
+
+  output$conc_repro_capsule_dl <- downloadHandler(
+    filename = function() {
+      sprintf("ReproCapsule_Biomentat_%s.zip", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      prov <- isolate(ts_collect_session_provenance(global_data))
+      tbls <- isolate(.lotf_collect_tables())
+      ts_export_repro_capsule(
+        zip_path = file,
+        tables = tbls,
+        global_data = global_data,
+        provenance = prov
+      )
     }
   )
 

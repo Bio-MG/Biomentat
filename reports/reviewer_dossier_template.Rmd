@@ -1,0 +1,200 @@
+---
+title: "`r params$dossier_title`"
+subtitle: "`r params$dossier_subtitle`"
+date: "`r format(Sys.time(), '%Y-%m-%d %H:%M UTC', tz = 'UTC')`"
+output:
+  html_document:
+    self_contained: true
+    toc: true
+    toc_float: true
+    code_folding: hide
+    theme: flatly
+params:
+  dossier_title: "Biomentat - Interactive Reviewer Dossier"
+  dossier_subtitle: ""
+  dossier_language: "en"
+  provenance: NULL
+  methods_text: ""
+  r_script: ""
+  bulk_de: NULL
+  pathways: NULL
+  sc_markers: NULL
+  meta_enrichment: NULL
+  generic_omics: NULL
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+has_dt <- requireNamespace("DT", quietly = TRUE)
+has_ggiraph <- requireNamespace("ggiraph", quietly = TRUE)
+has_ggplot2 <- requireNamespace("ggplot2", quietly = TRUE)
+```
+
+## 1. Provenance & Loaded Modalities
+
+```{r provenance_table}
+prov <- params$provenance %||% list()
+mods <- prov$modalities %||% list()
+mod_summary <- if (is.list(mods) && length(mods) > 0L) {
+  paste(vapply(names(mods), function(m) {
+    info <- mods[[m]]
+    if (is.list(info) && isTRUE(info$loaded)) {
+      sprintf("%s (%s x %s)", m, info$n_features %||% 0L, info$n_obs %||% 0L)
+    } else {
+      sprintf("%s (not loaded)", m)
+    }
+  }, character(1)), collapse = "; ")
+} else {
+  "snapshot only"
+}
+cart <- prov$study_cart %||% list()
+prov_df <- data.frame(
+  Field = c("Generated (UTC)", "Biomentat Version", "R Version",
+            "Active Palette", "Language", "Modalities", "Study Cart Genes"),
+  Value = c(
+    as.character(prov$timestamp_utc %||% format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))[1L],
+    as.character(prov$biomentat_version %||% "1.6.0-dev")[1L],
+    as.character(prov$r_version %||% R.version.string)[1L],
+    as.character(prov$active_palette %||% "default")[1L],
+    as.character(prov$language %||% params$dossier_language %||% "en")[1L],
+    mod_summary,
+    if (length(cart$genes %||% character(0)) > 0L) paste(cart$genes, collapse = ", ") else "none"
+  ),
+  stringsAsFactors = FALSE
+)
+knitr::kable(prov_df, align = c("l", "l"))
+```
+
+## 2. Materials & Methods
+
+`r params$methods_text`
+
+## 3. Differential Expression (Bulk)
+
+```{r bulk_de_volcano, fig.width=8, fig.height=5}
+de_df <- params$bulk_de
+if (is.data.frame(de_df) && nrow(de_df) > 0L && has_ggplot2) {
+  lfc_hits <- grep("(?i)^(log2foldchange|log2fc|logfc|avg_log2fc|lfc)$", names(de_df), perl = TRUE, value = TRUE)
+  padj_hits <- grep("(?i)^(padj|p_val_adj|fdr|qvalue|adj\\.p\\.val|pvalue|p_val)$", names(de_df), perl = TRUE, value = TRUE)
+  gene_hits <- grep("(?i)^(gene|symbol|feature|gene_symbol|feature_id|id)$", names(de_df), perl = TRUE, value = TRUE)
+
+  if (length(lfc_hits) > 0L && length(padj_hits) > 0L) {
+    vdf <- de_df
+    vdf$.lfc <- suppressWarnings(as.numeric(vdf[[lfc_hits[1L]]]))
+    vdf$.p <- suppressWarnings(as.numeric(vdf[[padj_hits[1L]]]))
+    vdf$.gene <- if (length(gene_hits) > 0L) as.character(vdf[[gene_hits[1L]]]) else rownames(vdf)
+    vdf <- vdf[is.finite(vdf$.lfc) & is.finite(vdf$.p) & vdf$.p >= 0, , drop = FALSE]
+    if (nrow(vdf) > 0L) {
+      vdf$.neglog10p <- -log10(pmax(vdf$.p, 1e-300))
+      vdf$.status <- ifelse(vdf$.p < 0.05 & vdf$.lfc >= 1, "Up",
+                            ifelse(vdf$.p < 0.05 & vdf$.lfc <= -1, "Down", "NS"))
+      vdf$.tip <- sprintf("%s\nlog2FC: %.3f\npadj: %.2e", vdf$.gene, vdf$.lfc, vdf$.p)
+      cols <- c(Up = "#B2182B", Down = "#2166AC", NS = "#999999")
+      if (has_ggiraph) {
+        p <- ggplot2::ggplot(vdf, ggplot2::aes(x = .lfc, y = .neglog10p, color = .status)) +
+          ggiraph::geom_point_interactive(
+            ggplot2::aes(tooltip = .tip, data_id = .gene),
+            size = 2.2, alpha = 0.8
+          ) +
+          ggplot2::scale_color_manual(values = cols) +
+          ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "#666666") +
+          ggplot2::geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "#666666") +
+          ggplot2::labs(x = lfc_hits[1L], y = sprintf("-log10(%s)", padj_hits[1L]),
+                        color = "Status", title = "Interactive Volcano (ggiraph offline)") +
+          ggplot2::theme_minimal(base_size = 11)
+        ggiraph::girafe(
+          ggobj = p,
+          options = list(
+            ggiraph::opts_hover(css = "r:4px;fill-opacity:1;stroke:#111111;stroke-width:1.2px;"),
+            ggiraph::opts_tooltip(opacity = 0.92)
+          )
+        )
+      } else {
+        ggplot2::ggplot(vdf, ggplot2::aes(x = .lfc, y = .neglog10p, color = .status)) +
+          ggplot2::geom_point(size = 2.0, alpha = 0.8) +
+          ggplot2::scale_color_manual(values = cols) +
+          ggplot2::labs(x = lfc_hits[1L], y = sprintf("-log10(%s)", padj_hits[1L]),
+                        color = "Status", title = "Volcano") +
+          ggplot2::theme_minimal(base_size = 11)
+      }
+    }
+  }
+} else {
+  cat("No Bulk DE table loaded in this snapshot.\n")
+}
+```
+
+```{r bulk_de_table}
+if (is.data.frame(params$bulk_de) && nrow(params$bulk_de) > 0L) {
+  if (has_dt) {
+    DT::datatable(params$bulk_de, filter = "top", rownames = FALSE,
+                  options = list(pageLength = 10L, scrollX = TRUE))
+  } else {
+    knitr::kable(utils::head(params$bulk_de, 25L))
+  }
+}
+```
+
+## 4. Pathways Enrichment
+
+```{r pathways_table}
+if (is.data.frame(params$pathways) && nrow(params$pathways) > 0L) {
+  if (has_dt) {
+    DT::datatable(params$pathways, filter = "top", rownames = FALSE,
+                  options = list(pageLength = 10L, scrollX = TRUE))
+  } else {
+    knitr::kable(utils::head(params$pathways, 25L))
+  }
+} else {
+  cat("No pathways table loaded in this snapshot.\n")
+}
+```
+
+## 5. Single-Cell Markers
+
+```{r sc_markers_table}
+if (is.data.frame(params$sc_markers) && nrow(params$sc_markers) > 0L) {
+  if (has_dt) {
+    DT::datatable(params$sc_markers, filter = "top", rownames = FALSE,
+                  options = list(pageLength = 10L, scrollX = TRUE))
+  } else {
+    knitr::kable(utils::head(params$sc_markers, 25L))
+  }
+} else {
+  cat("No Single-Cell markers table loaded in this snapshot.\n")
+}
+```
+
+## 6. Meta-Enrichment & Generic Omics
+
+```{r meta_generic_tables}
+if (is.data.frame(params$meta_enrichment) && nrow(params$meta_enrichment) > 0L) {
+  if (has_dt) {
+    DT::datatable(params$meta_enrichment, filter = "top", rownames = FALSE,
+                  options = list(pageLength = 10L, scrollX = TRUE))
+  } else {
+    knitr::kable(utils::head(params$meta_enrichment, 25L))
+  }
+}
+if (is.data.frame(params$generic_omics) && nrow(params$generic_omics) > 0L) {
+  if (has_dt) {
+    DT::datatable(params$generic_omics, filter = "top", rownames = FALSE,
+                  options = list(pageLength = 10L, scrollX = TRUE))
+  } else {
+    knitr::kable(utils::head(params$generic_omics, 25L))
+  }
+}
+if (!is.data.frame(params$meta_enrichment) && !is.data.frame(params$generic_omics)) {
+  cat("No meta-enrichment or generic omics table loaded in this snapshot.\n")
+}
+```
+
+## 7. Reproducible Live R Script
+
+```{r live_r_script, eval=FALSE, class.source="fold-hide"}
+# Embedded verbatim below for auditability
+```
+
+```r
+`r params$r_script`
+```
