@@ -116,6 +116,9 @@ tools/pkg_skeleton/R/multitrack_dotplot.R
 tools/pkg_skeleton/R/spatial_dual_scale.R
 tools/pkg_skeleton/R/meta_analysis_plots.R
 tools/pkg_skeleton/R/network_layouts_explorer.R
+tools/pkg_skeleton/R/raincloud_ridgeline.R
+tools/pkg_skeleton/R/cross_omics_flow_chord.R
+tools/pkg_skeleton/R/effect_size_narrated.R
 tools/pkg_skeleton/R/spatial_stats.R
 tools/pkg_skeleton/R/spatial_deconv_prep.R
 tools/pkg_skeleton/R/spatial_deconv_tasks.R

@@ -10,6 +10,30 @@
       "en": "Language"
     },
     {
+      "fr": "Distributions & Effets (Lollipop / Dumbbell / Raincloud / Ridgeline)",
+      "en": "Distributions & Effects (Lollipop / Dumbbell / Raincloud / Ridgeline)"
+    },
+    {
+      "fr": "Mode de visualisation",
+      "en": "Visualization mode"
+    },
+    {
+      "fr": "Type de flux",
+      "en": "Flow type"
+    },
+    {
+      "fr": "Pathways (ggalluvial)",
+      "en": "Pathways (ggalluvial)"
+    },
+    {
+      "fr": "Chargez au moins 2 modalités pour le flux Pathway/Modality.",
+      "en": "Load at least 2 modalities for Pathway/Modality flow."
+    },
+    {
+      "fr": "Aucun flux disponible.",
+      "en": "No flow available."
+    },
+    {
       "fr": "📊 Table S1 (.xlsx)",
       "en": "📊 Table S1 (.xlsx)"
     },

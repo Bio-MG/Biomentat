@@ -311,8 +311,10 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           "export_supp_table_s1.R", "reviewer_dossier.R", "repro_capsule.R",
                           # OUT-4 Lot E (#11-#16, 2026-12-24).
                           "figure_studio.R", "linked_brushing.R", "multitrack_dotplot.R",
-                          "spatial_dual_scale.R", "meta_analysis_plots.R", "network_layouts_explorer.R")),
-                   info = "le perimetre du paquet doit etre exactement 136 fichiers R/")
+                          "spatial_dual_scale.R", "meta_analysis_plots.R", "network_layouts_explorer.R",
+                          # OUT-4 Lot C (#7/#8/#17, 2026-12-24).
+                          "raincloud_ridgeline.R", "cross_omics_flow_chord.R", "effect_size_narrated.R")),
+                   info = "le perimetre du paquet doit etre exactement 139 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

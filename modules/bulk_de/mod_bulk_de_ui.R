@@ -197,6 +197,30 @@ mod_bulk_de_volcano_ui <- function(id) {
       uiOutput(ns("volcano_container")),
       uiOutput(ns("volcano_drilldown_card")),
       uiOutput(ns("generic_omics_viz_ui")),
+      tags$details(
+        class = "mt-2 mb-2 border rounded p-2 bg-light",
+        tags$summary(
+          style = "cursor:pointer;font-weight:600;font-size:0.85em;",
+          i18n$t("Distributions & Effets (Lollipop / Dumbbell / Raincloud / Ridgeline)")
+        ),
+        div(
+          class = "mt-2",
+          selectInput(
+            ns("lotc_viz_mode"),
+            i18n$t("Mode de visualisation"),
+            choices = stats::setNames(
+              c("lollipop", "dumbbell", "raincloud", "ridgeline"),
+              c("Diverging Lollipop (ggtext)",
+                "Condition Dumbbell (ggtext)",
+                "Raincloud Distribution",
+                "Ridgeline Distribution")
+            ),
+            selected = "lollipop",
+            width = "300px"
+          ),
+          plotOutput(ns("plot_bulk_lotc"), height = "420px")
+        )
+      ),
       fluidRow(
         column(6, selectInput(ns("volcano_export_fmt"), i18n$t("Format export"),
                               choices = ts_export_format_choices_ui())),

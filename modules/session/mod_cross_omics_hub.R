@@ -251,6 +251,15 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                   selected = "auto",
                   inline = TRUE
                 ),
+                radioButtons(
+                  "conc_alluvial_mode", .tr("Type de flux"),
+                  choices = stats::setNames(
+                    c("genes", "pathways"),
+                    c(.tr("Gènes"), .tr("Pathways (ggalluvial)"))
+                  ),
+                  selected = "genes",
+                  inline = TRUE
+                ),
                 div(
                   class = "d-flex gap-1",
                   downloadButton("conc_alluvial_png_dl", .tr("Export PNG"),
@@ -697,8 +706,41 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
   })
 
   output$conc_alluvial_plot <- renderPlot({
-    res <- conc_alluvial_data()
+    mode_sel <- input$conc_alluvial_mode %||% "genes"
     pal <- .conc_palette_info()
+    if (identical(mode_sel, "pathways")) {
+      gs <- tryCatch(
+        ts_cross_omics_gene_sets(
+          bulk_de = resolve_bulk_de_df(),
+          sc_markers = if (is.list(global_data$sc_shared)) global_data$sc_shared$markers_data else NULL,
+          sc_obj = global_data$sc_obj,
+          spatial_obj = global_data$spatial_obj,
+          spatial_cache = global_data$spatial_results_cache
+        ),
+        error = function(e) NULL
+      )
+      validate(need(is.list(gs) && is.list(gs$sets) && length(gs$sets) >= 2L,
+                    .tr("Chargez au moins 2 modalités pour le flux Pathway/Modality.")))
+      set_names <- names(gs$sets)
+      rows <- lapply(set_names, function(sn) {
+        g <- gs$sets[[sn]]
+        if (length(g) == 0L) return(NULL)
+        data.frame(
+          source = sn,
+          pathway = sprintf("n=%d features", length(g)),
+          weight = as.numeric(length(g)),
+          stringsAsFactors = FALSE
+        )
+      })
+      flow_df <- do.call(rbind, Filter(Negate(is.null), rows))
+      validate(need(is.data.frame(flow_df) && nrow(flow_df) > 0L,
+                    .tr("Aucun flux disponible.")))
+      return(ts_cross_omics_pathway_alluvial(
+        flow_df, axis1 = "source", axis2 = "pathway", weight_col = "weight",
+        title = "Cross-Omics Modality Flow", palette = pal$colors
+      ))
+    }
+    res <- conc_alluvial_data()
     ts_cross_omics_alluvial_plot(
       res,
       palette_colors = pal$colors,

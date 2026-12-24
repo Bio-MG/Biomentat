@@ -1243,4 +1243,86 @@
     mat_sub <- mat_raw[, keep, drop = FALSE]
     ts_plot_mnar_missingness(mat_sub, grp_all[keep])
   })
+
+  # OUT-4 Lot C (#7/#17): Lollipop / Dumbbell / Raincloud / Ridgeline
+  output$plot_bulk_lotc <- renderPlot({
+    res <- active_de_results()
+    req(is.data.frame(res), nrow(res) > 0L)
+    mode_sel <- input$lotc_viz_mode %||% "lollipop"
+    rc <- tryCatch(volcano_role_colors(), error = function(e) c(Up = "#D62728", Down = "#1F77B4"))
+    up_c <- rc[["Up"]] %||% "#D62728"
+    dn_c <- rc[["Down"]] %||% "#1F77B4"
+
+    if (identical(mode_sel, "lollipop")) {
+      return(ts_diverging_lollipop_plot(
+        res,
+        top_n = 20L,
+        title = paste("Effect-Size Lollipop —", shared_rv$active_contrast %||% ""),
+        up_col = up_c,
+        down_col = dn_c
+      ))
+    }
+
+    # Build group-level matrix if filtered_counts & metadata are available
+    mat_raw <- shared_rv$filtered_counts
+    bo <- global_data$bulk_obj
+    grp_info <- tryCatch(.resolve_generic_omics_groups(bo, shared_rv, mat_raw), error = function(e) NULL)
+    has_mat_grp <- !is.null(mat_raw) && is.matrix(mat_raw) &&
+      !is.null(grp_info) && !is.null(grp_info$groups) &&
+      length(grp_info$groups) == ncol(mat_raw) && length(grp_info$lvls) >= 2L
+
+    if (identical(mode_sel, "dumbbell")) {
+      lbl_c <- intersect(c("gene", "feature", "label"), names(res))[1L]
+      lfc_c <- intersect(c("log2FoldChange", "log2FC", "logFC"), names(res))[1L]
+      req(!is.na(lbl_c), !is.na(lfc_c))
+      if (has_mat_grp) {
+        g1 <- grp_info$lvls[1L]; g2 <- grp_info$lvls[2L]
+        genes <- intersect(as.character(res[[lbl_c]]), rownames(mat_raw))
+        if (length(genes) >= 2L) {
+          df_db <- data.frame(
+            feature = genes,
+            group_a = rowMeans(mat_raw[genes, grp_info$groups == g1, drop = FALSE], na.rm = TRUE),
+            group_b = rowMeans(mat_raw[genes, grp_info$groups == g2, drop = FALSE], na.rm = TRUE),
+            stringsAsFactors = FALSE
+          )
+          return(ts_effect_dumbbell_plot(
+            df_db, start_label = g1, end_label = g2,
+            start_col_hex = dn_c, end_col_hex = up_c,
+            top_n = 20L
+          ))
+        }
+      }
+      # Fallback from DE table when raw counts/metadata are unavailable
+      eff <- suppressWarnings(as.numeric(res[[lfc_c]]))
+      df_fb <- data.frame(
+        feature = as.character(res[[lbl_c]]),
+        group_a = rep(0, nrow(res)),
+        group_b = eff,
+        stringsAsFactors = FALSE
+      )
+      return(ts_effect_dumbbell_plot(
+        df_fb, start_label = "Baseline (0)", end_label = lfc_c,
+        start_col_hex = dn_c, end_col_hex = up_c,
+        top_n = 20L
+      ))
+    }
+
+    # Raincloud / Ridgeline
+    lfc_c <- intersect(c("log2FoldChange", "log2FC", "logFC"), names(res))[1L]
+    req(!is.na(lfc_c))
+    eff <- suppressWarnings(as.numeric(res[[lfc_c]]))
+    dir_lbl <- ifelse(eff >= 0, "Up", "Down")
+    df_dist <- data.frame(value = eff, group = dir_lbl, stringsAsFactors = FALSE)
+    df_dist <- df_dist[is.finite(df_dist$value), , drop = FALSE]
+    req(nrow(df_dist) >= 2L)
+    if (identical(mode_sel, "raincloud")) {
+      ts_raincloud_plot(df_dist, value_col = "value", group_col = "group",
+                        title = paste("Raincloud —", shared_rv$active_contrast %||% ""),
+                        palette = c(dn_c, up_c))
+    } else {
+      ts_ridgeline_plot(df_dist, value_col = "value", group_col = "group",
+                        title = paste("Ridgeline —", shared_rv$active_contrast %||% ""),
+                        palette = c(dn_c, up_c))
+    }
+  })
 }
