@@ -461,6 +461,7 @@ mod_import_sc_ui <- function(id) {
         card_header(i18n$t("Résumé de l'objet chargé")),
         layout_columns(
           fill = FALSE,
+          col_widths = bslib::breakpoints(sm = c(6, 6, 6, 6), xl = c(3, 3, 3, 3)),
           value_box(title = i18n$t("Cellules"), value = textOutput(ns("nb_cells")),
                     showcase = bsicons::bs_icon("people"), theme = "primary",
                     min_height = "110px", fill = FALSE),

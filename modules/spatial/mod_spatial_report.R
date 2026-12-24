@@ -59,7 +59,7 @@ mod_spatial_report_controls_ui <- function(id) {
 
       checkboxInput(ns("interactive_plots"), i18n$t("Graphiques interactifs (HTML uniquement, plus lourd)"), value = TRUE),
 
-      textInput(ns("report_title"), i18n$t("Titre"), value = "Analyse Spatiale"),
+      textInput(ns("report_title"), i18n$t("Titre"), value = .tr_plain("Analyse Spatiale")),
       textInput(ns("report_subtitle"), i18n$t("Sous-titre (optionnel)"), value = ""),
       textAreaInput(ns("report_notes"), i18n$t("Notes (optionnel, markdown supporte)"), rows = 3, value = ""),
 
@@ -117,7 +117,9 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
                                    .tr("Multi-échantillons (intégration conjointe)"))))
       updateCheckboxInput(session, "interactive_plots",
                           label = .tr("Graphiques interactifs (HTML uniquement, plus lourd)"))
-      updateTextInput(session, "report_title", label = .tr("Titre"))
+      cur_title <- isolate(input$report_title)
+      new_val <- if (is.null(cur_title) || !nzchar(trimws(cur_title)) || cur_title %in% c("Analyse Spatiale", "Spatial Analysis")) .tr("Analyse Spatiale") else NULL
+      updateTextInput(session, "report_title", label = .tr("Titre"), value = new_val)
       updateTextInput(session, "report_subtitle", label = .tr("Sous-titre (optionnel)"))
       updateTextAreaInput(session, "report_notes", label = .tr("Notes (optionnel, markdown supporte)"))
       updateCheckboxGroupInput(session, "formats", label = .tr("Format(s) de sortie"))

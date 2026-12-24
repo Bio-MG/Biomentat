@@ -555,6 +555,7 @@ mod_bulk_server <- function(id, global_data) {
         ),
         lapply(items, function(it) {
           tip_lbl <- if (isTRUE(it$i18n_key)) .tr(it$label) else it$label
+          short_lbl <- if (isTRUE(it$i18n_key)) .tr(it$short) else it$short
           tags$span(
             class = "ts-bulk-progress-step",
             `data-step` = it$code,
@@ -562,7 +563,7 @@ mod_bulk_server <- function(id, global_data) {
             `data-locked` = if (isTRUE(it$locked)) "true" else "false",
             title = paste0(tip_lbl, " : ", it$symbol),
             style = "padding:1px 2px;cursor:default;",
-            it$symbol, it$short
+            it$symbol, " ", short_lbl
           )
         })
       )

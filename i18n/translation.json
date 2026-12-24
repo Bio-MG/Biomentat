@@ -17804,6 +17804,50 @@
     {
       "fr": "Mode omics générique : importez une matrice de features × échantillons (protéomique, métabolomique, lipidomique, méthylation).",
       "en": "Generic omics mode: import a features × samples matrix (proteomics, metabolomics, lipidomics, methylation)."
+    },
+    {
+      "fr": "_",
+      "en": "_"
+    },
+    {
+      "fr": "ex : Dose_2026 — sinon MultiSample",
+      "en": "e.g. Dose_2026 — otherwise MultiSample"
+    },
+    {
+      "fr": "Packs (GMT libraries)",
+      "en": "Packs (GMT libraries)"
+    },
+    {
+      "fr": "Aucune (toutes cellules)",
+      "en": "None (all cells)"
+    },
+    {
+      "fr": "Par lignée (pseudotime_slingshot_*)",
+      "en": "By lineage (pseudotime_slingshot_*)"
+    },
+    {
+      "fr": "📎 Exporter la table des hotspots (CSV)",
+      "en": "📎 Export hotspots table (CSV)"
+    },
+    {
+      "fr": "Hex / R / Coolors / GitHub URL",
+      "en": "Hex / R / Coolors / GitHub URL"
+    },
+    {
+      "fr": "Catalogue (RColorBrewer / HCL / paletteer)",
+      "en": "Catalog (RColorBrewer / HCL / paletteer)"
+    },
+    {
+      "fr": "Fichier (.json / .txt / .csv)",
+      "en": "File (.json / .txt / .csv)"
+    },
+    {
+      "fr": "Image / Capture (Ctrl+V)",
+      "en": "Image / Screenshot (Ctrl+V)"
+    },
+    {
+      "fr": "Nom de la palette (optionnel)",
+      "en": "Palette name (optional)"
     }
   ]
 }
