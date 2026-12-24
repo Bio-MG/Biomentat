@@ -87,7 +87,8 @@ ts_raincloud_plot <- function(df,
                               subtitle = NULL,
                               palette = NULL,
                               show_points = TRUE,
-                              show_quantiles = TRUE) {
+                              show_quantiles = TRUE,
+                              x_label = value_col) {
   if (!is.data.frame(df) || nrow(df) == 0L) {
     stop("ts_raincloud_plot: `df` must be a non-empty data.frame.", call. = FALSE)
   }
@@ -189,7 +190,7 @@ ts_raincloud_plot <- function(df,
     ggplot2::scale_y_continuous(breaks = seq_along(lvl_names), labels = lvl_names) +
     ggplot2::scale_fill_manual(values = cols) +
     ggplot2::scale_colour_manual(values = cols) +
-    ggplot2::labs(title = title, subtitle = subtitle, x = value_col, y = NULL) +
+    ggplot2::labs(title = title, subtitle = subtitle, x = x_label, y = NULL) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(legend.position = "none")
 
@@ -215,7 +216,8 @@ ts_ridgeline_plot <- function(df,
                               title = "Ridgeline Distribution",
                               subtitle = NULL,
                               quantile_lines = TRUE,
-                              palette = NULL) {
+                              palette = NULL,
+                              x_label = value_col) {
   if (!requireNamespace("ggridges", quietly = TRUE)) {
     stop("ts_ridgeline_plot: package 'ggridges' is required.", call. = FALSE)
   }
@@ -260,7 +262,7 @@ ts_ridgeline_plot <- function(df,
       linewidth = 0.4
     ) +
     ggplot2::scale_fill_manual(values = cols) +
-    ggplot2::labs(title = title, subtitle = subtitle, x = value_col, y = NULL) +
+    ggplot2::labs(title = title, subtitle = subtitle, x = x_label, y = NULL) +
     ggplot2::theme_minimal(base_size = 11) +
     ggplot2::theme(legend.position = "none")
 }

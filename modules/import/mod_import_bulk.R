@@ -510,10 +510,16 @@ mod_import_bulk_ui <- function(id) {
               ),
               conditionalPanel(
                 condition = sprintf("input['%s'] === 'generic_omics'", ns("bulk_data_type")),
+                helpText(i18n$t("Mode omics générique : importez une matrice de features × échantillons (protéomique, métabolomique, lipidomique, méthylation).")),
                 selectInput(
                   ns("generic_modality"),
                   i18n$t("Modalité omics"),
-                  choices = c("proteomics", "metabolomics", "lipidomics", "methylation", "generic"),
+                  choices = stats::setNames(
+                    c("proteomics", "metabolomics", "lipidomics", "methylation", "generic"),
+                    c(.tr_plain("Protéomique"), .tr_plain("Métabolomique"),
+                      .tr_plain("Lipidomique"), .tr_plain("Méthylation"),
+                      .tr_plain("Générique"))
+                  ),
                   selected = "proteomics"
                 ),
                 checkboxInput(ns("generic_log_transform"),
@@ -521,13 +527,19 @@ mod_import_bulk_ui <- function(id) {
                 selectInput(
                   ns("generic_impute"),
                   i18n$t("Imputation des NA"),
-                  choices = c("none", "min_half", "median"),
+                  choices = stats::setNames(
+                    c("none", "min_half", "median"),
+                    c(.tr_plain("Aucune"), .tr_plain("Min / 2 (MNAR)"), .tr_plain("Médiane"))
+                  ),
                   selected = "none"
                 ),
                 selectInput(
                   ns("generic_normalize"),
                   i18n$t("Normalisation"),
-                  choices = c("none", "median_center", "zscore"),
+                  choices = stats::setNames(
+                    c("none", "median_center", "zscore"),
+                    c(.tr_plain("Aucune"), .tr_plain("Centrage médian"), "Z-score")
+                  ),
                   selected = "none"
                 )
               )

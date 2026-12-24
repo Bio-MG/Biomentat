@@ -17716,6 +17716,94 @@
     {
       "fr": "RankMap — Résumé par type cellulaire",
       "en": "RankMap — Cell-type summary"
+    },
+    {
+      "fr": "⚠️ Confirmation",
+      "en": "⚠️ Confirmation"
+    },
+    {
+      "fr": "Êtes-vous sûr de vouloir effacer toutes les données chargées ?",
+      "en": "Are you sure you want to clear all loaded data?"
+    },
+    {
+      "fr": "Oui, tout effacer",
+      "en": "Yes, clear everything"
+    },
+    {
+      "fr": "Choisir .rds",
+      "en": "Choose .rds"
+    },
+    {
+      "fr": "Protéo / Lipido / Métabo",
+      "en": "Proteomics / Lipido / Metabo"
+    },
+    {
+      "fr": "Norm",
+      "en": "Norm"
+    },
+    {
+      "fr": "Annot",
+      "en": "Annot"
+    },
+    {
+      "fr": "📖 Guide d'Utilisation - Biomentat",
+      "en": "📖 User Guide - Biomentat"
+    },
+    {
+      "fr": "Protéomique",
+      "en": "Proteomics"
+    },
+    {
+      "fr": "Métabolomique",
+      "en": "Metabolomics"
+    },
+    {
+      "fr": "Lipidomique",
+      "en": "Lipidomics"
+    },
+    {
+      "fr": "Méthylation",
+      "en": "Methylation"
+    },
+    {
+      "fr": "Générique",
+      "en": "Generic"
+    },
+    {
+      "fr": "Aucune",
+      "en": "None"
+    },
+    {
+      "fr": "Min / 2 (MNAR)",
+      "en": "Min / 2 (MNAR)"
+    },
+    {
+      "fr": "Centrage médian",
+      "en": "Median centering"
+    },
+    {
+      "fr": "Moyenne",
+      "en": "Mean"
+    },
+    {
+      "fr": "Max |score|",
+      "en": "Max |score|"
+    },
+    {
+      "fr": "Tout garder",
+      "en": "Keep all"
+    },
+    {
+      "fr": "Pénaliser",
+      "en": "Penalize"
+    },
+    {
+      "fr": "Strict",
+      "en": "Strict"
+    },
+    {
+      "fr": "Mode omics générique : importez une matrice de features × échantillons (protéomique, métabolomique, lipidomique, méthylation).",
+      "en": "Generic omics mode: import a features × samples matrix (proteomics, metabolomics, lipidomics, methylation)."
     }
   ]
 }

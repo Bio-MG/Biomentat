@@ -159,11 +159,13 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
         class = "d-flex flex-wrap justify-content-between align-items-center gap-2 w-100",
         span(.tr("🔬 Vue Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)")),
         div(
-          class = "d-flex align-items-center gap-2",
+          class = "d-flex flex-wrap align-items-center gap-2 ms-auto",
           tags$span(class = "badge text-bg-light border",
                     sprintf("%s: %s", .tr("Palette active"), pal_info$name)),
           downloadButton("conc_pub_bundle_dl", .tr("📦 Bundle Publication 1-clic (.zip)"),
-                         class = "btn-success btn-sm")
+                         class = "btn-success btn-sm"),
+          tags$button(type = "button", class = "btn-close ms-1",
+                      `data-bs-dismiss` = "modal", `aria-label` = "Close")
         )
       ),
       size = "xl",
@@ -172,6 +174,8 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       div(
         class = "p-1",
         tags$style(shiny::HTML(
+          ".modal-dialog.modal-xl { max-width: min(1140px, 95vw) !important; } ",
+          ".modal-dialog.modal-xl .modal-body { max-height: 82vh; overflow-y: auto; } ",
           "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img, #conc_me_plot img, #conc_chord_plot img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
         bslib::navset_card_pill(
@@ -308,7 +312,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 div(
                   class = "col-md-3",
                   sliderInput("conc_marsilea_max_genes", .tr("Nombre max de gènes"),
-                              min = 8, max = 45, value = 20, step = 1)
+                              min = 8, max = 45, value = 20, step = 1, ticks = FALSE)
                 ),
                 div(
                   class = "col-md-4",
@@ -347,11 +351,16 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 class = "d-flex flex-wrap align-items-end gap-2 mb-2 pb-2 border-bottom",
                 selectInput(
                   "conc_studio_preset", .tr("Format journal"),
-                  choices = c("nature_double", "nature_single",
-                              "cell_double", "cell_single",
-                              "science_double", "science_single"),
+                  choices = stats::setNames(
+                    c("nature_double", "nature_single",
+                      "cell_double", "cell_single",
+                      "science_double", "science_single"),
+                    c("Nature Double (183 mm)", "Nature Single (89 mm)",
+                      "Cell Double (174 mm)", "Cell Single (85 mm)",
+                      "Science Double (178 mm)", "Science Single (89 mm)")
+                  ),
                   selected = "nature_double",
-                  width = "200px"
+                  width = "220px"
                 ),
                 downloadButton("conc_brushing_html_dl", .tr("Export Brushing (.html)"),
                                class = "btn-sm btn-outline-primary"),
@@ -409,7 +418,10 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                   class = "col-md-2",
                   selectInput(
                     "conc_me_method", .tr("Méthode"),
-                    choices = c("mean", "max_abs", "fisher", "stouffer"),
+                    choices = stats::setNames(
+                      c("mean", "max_abs", "fisher", "stouffer"),
+                      c(.tr("Moyenne"), .tr("Max |score|"), "Fisher", "Stouffer")
+                    ),
                     selected = "mean"
                   )
                 ),
@@ -417,7 +429,10 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                   class = "col-md-2",
                   selectInput(
                     "conc_me_conflict", .tr("Conflits"),
-                    choices = c("keep_all", "penalty", "strict"),
+                    choices = stats::setNames(
+                      c("keep_all", "penalty", "strict"),
+                      c(.tr("Tout garder"), .tr("Pénaliser"), .tr("Strict"))
+                    ),
                     selected = "keep_all"
                   )
                 ),
@@ -953,8 +968,8 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     script_txt <- ts_generate_live_r_script(global_data)
     tags$pre(
       id = "conc_repro_code_pre",
-      class = "p-3 bg-dark text-light rounded border small",
-      style = "max-height: 400px; overflow: auto; font-family: monospace; white-space: pre;",
+      class = "p-3 rounded border small",
+      style = "max-height: 400px; overflow: auto; font-family: monospace; white-space: pre; background-color: #1e293b; color: #e2e8f0; border-color: #334155 !important;",
       tags$code(script_txt)
     )
   })

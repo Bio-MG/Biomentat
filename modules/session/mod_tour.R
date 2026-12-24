@@ -130,11 +130,21 @@ mod_tour_ui <- function(id) {
   is_first <- index <= 1L
   is_last <- index >= total
   shiny::modalDialog(
-    title = shiny::tagList(
-      tr(step$title),
-      shiny::tags$span(class = "text-muted small",
-                       style = "margin-left:8px; font-weight:normal;",
-                       .t_fmt(tr("Étape {i} sur {n}"), i = index, n = total))
+    title = shiny::div(
+      class = "d-flex justify-content-between align-items-center w-100 gap-2",
+      shiny::div(
+        class = "d-flex align-items-center flex-wrap gap-2",
+        shiny::span(tr(step$title)),
+        shiny::tags$span(class = "text-muted small",
+                         style = "font-weight:normal; white-space:nowrap;",
+                         .t_fmt(tr("Étape {i} sur {n}"), i = index, n = total))
+      ),
+      shiny::tags$button(
+        type = "button",
+        class = "btn-close",
+        `aria-label` = "Close",
+        onclick = sprintf("Shiny.setInputValue('%s', Date.now(), {priority: 'event'})", ns("skip_tour"))
+      )
     ),
     shiny::div(shiny::p(tr(step$text))),
     footer = shiny::tagList(
@@ -145,9 +155,9 @@ mod_tour_ui <- function(id) {
                           if (is_last) tr("Terminer") else tr("Suivant"),
                           class = "btn-primary"),
       shiny::actionButton(ns("skip_tour"), tr("Passer la visite"),
-                          class = "btn-link text-muted")
+                          class = "btn-outline-secondary")
     ),
-    easyClose = FALSE, fade = TRUE, size = "m"
+    easyClose = TRUE, fade = TRUE, size = "m"
   )
 }
 

@@ -30,7 +30,7 @@ ts_reviewer_dossier_payload <- function(global_data = NULL,
   } else {
     list(
       timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-      biomentat_version = "1.6.0-dev",
+      biomentat_version = if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5",
       r_version = R.version.string,
       active_palette = "default",
       language = as.character(language)[1L],

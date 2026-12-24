@@ -64,7 +64,7 @@ ts_build_study_lakehouse <- function(out_dir,
 
   prov <- provenance %||% list(
     timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-    biomentat_version = "1.6.0-dev",
+    biomentat_version = if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5",
     r_version = R.version.string
   )
   prov_fields <- c("timestamp_utc", "biomentat_version", "r_version",
@@ -167,7 +167,7 @@ ts_export_repro_capsule <- function(zip_path,
     } else {
       list(
         timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-        biomentat_version = "1.6.0-dev",
+        biomentat_version = if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5",
         r_version = R.version.string,
         active_palette = "default",
         language = "en"

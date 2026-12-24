@@ -649,7 +649,7 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
     output$dataset_overview_ui <- renderUI({
       global_data$language  # re-render on language switch
       if (is.null(global_data$spatial_obj)) {
-        return(div(class = "alert alert-danger",
+        return(div(class = "alert alert-info",
                     bsicons::bs_icon("exclamation-triangle"),
                     " ",
                     .tr("Aucune donnée spatiale chargée. Allez dans l'onglet 'Import Données > Spatial'.")))

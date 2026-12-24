@@ -67,7 +67,7 @@ study_cart_pip_ui <- function(i18n, .tr_plain) {
           id = "scratchpad_copy_r_btn",
           class = "btn btn-outline-secondary btn-sm flex-fill",
           onclick = "if(window.__tsCopyScratchpadR){window.__tsCopyScratchpadR(this);}",
-          "📋 Copier R"
+          i18n$t("📋 Copier R")
         ),
         actionButton("scratchpad_clear_btn", i18n$t("🗑️ Vider"), class = "btn-outline-danger btn-sm")
       ),

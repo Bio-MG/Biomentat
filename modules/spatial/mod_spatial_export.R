@@ -101,7 +101,7 @@ mod_spatial_export_server <- function(id, global_data, shared_rv) {
       global_data$language  # re-render on language switch
       obj <- global_data$spatial_obj
       if (is.null(obj)) {
-        return(div(class = "alert alert-danger",
+        return(div(class = "alert alert-info",
                     .tr("Aucune donnée spatiale chargée. Allez dans l'onglet 'Import Données > Spatial'.")))
       }
       row <- function(label, value) tags$tr(tags$td(label), tags$td(value))

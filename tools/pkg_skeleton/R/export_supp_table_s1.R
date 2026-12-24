@@ -175,7 +175,7 @@ ts_export_supp_table_s1 <- function(file,
   max_rows <- max(1L, as.integer(max_rows_per_sheet %||% 50000L))
   prov <- provenance %||% list(
     timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-    biomentat_version = "1.6.0-dev",
+    biomentat_version = if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5",
     r_version = R.version.string,
     active_palette = "default",
     language = "en",
@@ -256,7 +256,7 @@ ts_export_supp_table_s1 <- function(file,
               "Active Palette", "Language", "Loaded Modalities", "Study Cart"),
     Value = c(
       as.character(prov$timestamp_utc %||% format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))[1L],
-      as.character(prov$biomentat_version %||% "1.6.0-dev")[1L],
+      as.character(prov$biomentat_version %||% (if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5"))[1L],
       as.character(prov$r_version %||% R.version.string)[1L],
       as.character(prov$active_palette %||% "default")[1L],
       as.character(prov$language %||% "en")[1L],

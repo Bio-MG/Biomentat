@@ -7,9 +7,15 @@
 register_help_guide_server <- function(input, output, session, global_data) {
   observeEvent(input$help_btn, {
     .tr_h <- function(k) { tr <- global_data$i18n; if (is.null(tr)) return(k); tryCatch(.strip_i18n_html(tr$t(k)), error=function(e) k) }
+    .app_ver <- if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5"
     showModal(modalDialog(
       
-      title = .tr_h("📖 Guide d'Utilisation - Biomentat v1.0"),
+      title = div(
+        class = "d-flex justify-content-between align-items-center w-100 gap-2",
+        span(paste0(.tr_h("📖 Guide d'Utilisation - Biomentat"), " ", .app_ver)),
+        tags$button(type = "button", class = "btn-close",
+                    `data-bs-dismiss` = "modal", `aria-label` = "Close")
+      ),
       
       size = "l",
       
@@ -18,6 +24,7 @@ register_help_guide_server <- function(input, output, session, global_data) {
       
       
       tags$div(
+        style = "max-height: 70vh; overflow-y: auto; padding-right: 6px;",
         
         h4(.tr_h("🎯 Workflow Recommandé"), style = "color: #2C3E50;"),
         
@@ -33,7 +40,7 @@ register_help_guide_server <- function(input, output, session, global_data) {
           
           tags$li(.tr_h("RNA Bulk: Matrices de counts (CSV/TSV) + Métadonnées optionnelles")),
           
-          tags$li(.tr_h("Spatial: Visium / Xenium / CosMx — converti automatiquement en matrice BPCells sur disque + echantillon RAM (\"sketch\"). Importez plusieurs echantillons pour activer l'onglet \"5. Multi-échantillons\" (comparaison/ integration Harmony conjointe)."))
+          tags$li(.tr_h("Spatial: Visium / Xenium / CosMx — converti automatiquement en matrice BPCells sur disque + échantillon RAM (\"sketch\"). Importez plusieurs échantillons pour activer l'onglet \"5. Multi-échantillons\" (comparaison/ intégration Harmony conjointe)."))
           
         ),
         
@@ -105,7 +112,7 @@ register_help_guide_server <- function(input, output, session, global_data) {
           
           tags$li(.tr_h("Bulk RNA: Analyse différentielle avec DESeq2/edgeR")),
           
-          tags$li(.tr_h("Spatial: Pipeline auto (1 clic) OU QC → Clustering (BANKSY, asynchrone) → Deconvolution (RCTD/Label Transfer/STdeconvolve, asynchrone) → Visualisation spatiale → Multi-échantillons (integration Harmony conjointe, asynchrone) → Export (paquet .zip / script R reproductible)"))
+          tags$li(.tr_h("Spatial: Pipeline auto (1 clic) OU QC → Clustering (BANKSY, asynchrone) → Deconvolution (RCTD/Label Transfer/STdeconvolve, asynchrone) → Visualisation spatiale → Multi-échantillons (intégration Harmony conjointe, asynchrone) → Export (paquet .zip / script R reproductible)"))
           
         ),
         

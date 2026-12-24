@@ -538,7 +538,7 @@ ui_static <- page_navbar(
   # sans fill (page scroll unique, validé).
   fillable = c("tab_spatial", "tab_sc"),
 
-  title = "Biomentat v1.5 - Multi-Omics Platform",
+  title = paste0("Biomentat ", if (exists("BIOMENTAT_VERSION")) BIOMENTAT_VERSION else "v1.5", " - Multi-Omics Platform"),
   
   theme = my_theme,
 
@@ -613,8 +613,41 @@ ui_static <- page_navbar(
       ".ts-ds-reason { font-size: 0.76rem; color: var(--bs-danger-text-emphasis, #842029); margin-top: 2px; line-height: 1.25; } ",
       "details.ts-import-details { margin: 4px 0 8px 0; } ",
       "details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color: var(--bs-secondary-color); user-select: none; margin-bottom: 4px; } ",
-      ".ts-import-log-pre pre.shiny-text-output { max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-bottom: 0; }"
+      ".ts-import-log-pre pre.shiny-text-output { max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-bottom: 0; } ",
+      "/* UX-01: responsive navbar & value-box word-wrap protection */ ",
+      ".bslib-value-box .value-box-value, .bslib-value-box .value-box-title { min-width: 110px; word-break: normal !important; overflow-wrap: normal !important; } ",
+      "@media (max-width: 1280px) { ",
+      "  .navbar .navbar-nav { flex-wrap: nowrap !important; } ",
+      "  .navbar .nav-link, .navbar .dropdown-toggle { padding-left: 0.45rem !important; padding-right: 0.45rem !important; font-size: 0.85rem !important; white-space: nowrap !important; } ",
+      "  .navbar .navbar-brand { font-size: 0.98rem !important; margin-right: 0.5rem !important; } ",
+      "} ",
+      "/* UX-08: keep notification toasts above Study Cart dock pill */ ",
+      "#shiny-notification-panel { bottom: 58px !important; } ",
+      "/* UX-20: keep System sidebar text clear of collapse chevron */ ",
+      ".bslib-sidebar-layout > .sidebar > .sidebar-content { padding-right: 2rem !important; } ",
+      "/* UX-15: compact dense tab bars so primary tabs stay concise */ ",
+      "#conc_modal_tabs .nav-link { padding: 0.3rem 0.6rem; font-size: 0.82rem; } ",
+      "#conc_modal_tabs { gap: 4px; flex-wrap: wrap; } ",
+      "/* UX-18: horizontal gap on inline radio options */ ",
+      ".shiny-input-radiogroup .radio-inline, .shiny-input-radiogroup .form-check-inline { margin-right: 1rem; }"
     ))),
+    # UX-01: auto-collapse global System sidebar once on narrow viewports (<1280px)
+    tags$script(HTML(
+      "(function(){
+        var collapsedOnce = false;
+        function maybeCollapseSys(){
+          if (window.innerWidth < 1280 && !collapsedOnce) {
+            var btn = document.querySelector('button.collapse-toggle[aria-controls=\"sys_sidebar\"][aria-expanded=\"true\"], .bslib-page-navbar > .bslib-sidebar-layout > button.collapse-toggle[aria-expanded=\"true\"]');
+            if (btn) { btn.click(); collapsedOnce = true; }
+          }
+        }
+        document.addEventListener('DOMContentLoaded', function(){ setTimeout(maybeCollapseSys, 300); });
+        window.addEventListener('resize', function(){
+          if (window.innerWidth >= 1280) { collapsedOnce = false; }
+          else { maybeCollapseSys(); }
+        });
+      })();"
+    )),
     # Chantier 6 : auto-expire 15 s des notifications persistantes. Les 411
     # sites showNotification restent INTACTS — le timer client clique le bouton
     # close des persistantes (elles en ont une) ; les auto-expirantes (duration
@@ -685,7 +718,7 @@ ui_static <- page_navbar(
   # Sidebar global pour infos système
   
   sidebar = sidebar(
-    
+    id = "sys_sidebar",
     title = i18n$t("Système"),
     
     width = 270,
@@ -743,7 +776,8 @@ ui_static <- page_navbar(
           div(class = "small text-muted mt-1", textOutput("save_session_weight")),
           fileInput("load_session_file", i18n$t("📂 Charger Session (.rds)"),
                     accept = c(".rds", ".rda", ".RData"), width = "100%",
-                    buttonLabel = i18n$t("Parcourir...")),
+                    buttonLabel = i18n$t("Parcourir..."),
+                    placeholder = .tr_plain("Choisir .rds")),
           div(class = "small text-muted", style = "font-size:0.75rem;",
               i18n$t("La sauvegarde capture l'ensemble des données chargées (Single-Cell, Bulk, Spatial) —"),
               " ",
@@ -824,7 +858,7 @@ ui_static <- page_navbar(
       # N4 biomentat-tour (satellites slice S6, mission A)
       mod_tour_ui("tour"),
       actionButton("reset_app", i18n$t("\U0001F504 R\u00e9initialiser l'App"),
-                   class = "btn-outline-warning btn-sm w-100 mt-1")
+                   class = "btn-outline-danger btn-sm w-100 mt-1")
     )
     
   ),
@@ -835,7 +869,7 @@ ui_static <- page_navbar(
 
   nav_menu(
 
-    tagList("📥 ", i18n$t("Import Données")),
+    i18n$t("Import Données"),
 
     icon = icon("upload"),
 
@@ -881,7 +915,16 @@ ui_static <- page_navbar(
 
               value = "tab_import_geo",
 
-              mod_geo_ui("geo")) ##ajout verif
+              mod_geo_ui("geo")), ##ajout verif
+
+    # UX-06: direct shortcut to Generic Omics mode inside Bulk Import
+    nav_item(
+      actionLink(
+        "nav_shortcut_generic_omics",
+        label = tagList(icon("flask"), " ", i18n$t("Protéo / Lipido / Métabo")),
+        class = "dropdown-item"
+      )
+    )
 
   ),
   
@@ -895,7 +938,7 @@ ui_static <- page_navbar(
   
   # NB: titles are French-by-default as required; English on switch via the
   # shiny.i18n JS shim (usei18n above + update_lang in the server observer).
-  nav_panel(tagList("🔬 ", i18n$t("Analyse Single-Cell")), value = "tab_sc",
+  nav_panel(i18n$t("Analyse Single-Cell"), value = "tab_sc",
 
             icon = icon("microscope"),
 
@@ -914,7 +957,7 @@ ui_static <- page_navbar(
 
 
 
-  nav_panel(tagList("📊 ", i18n$t("Analyse Bulk RNA")), value = "tab_bulk",
+  nav_panel(i18n$t("Analyse Bulk RNA"), value = "tab_bulk",
 
             icon = icon("chart-line"),
 
@@ -932,7 +975,7 @@ ui_static <- page_navbar(
   
   
   
-  nav_panel(tagList("🗺️ ", i18n$t("Analyse Spatiale")), value = "tab_spatial",
+  nav_panel(i18n$t("Analyse Spatiale"), value = "tab_spatial",
             
             icon = icon("layer-group"),
             
@@ -952,6 +995,7 @@ ui_static <- page_navbar(
       "open_global_palette_modal",
       i18n$t("🎨 Palette"),
       class = "btn btn-sm btn-warning fw-semibold text-dark my-1 shadow-sm",
+      style = "color: #1e293b !important;",
       onclick = "var p=document.getElementById('global_palette_pip'); if(p){ p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; }"
     )
   ),
@@ -1301,21 +1345,29 @@ server <- function(input, output, session) {
 
   
   
+  # UX-06: shortcut from Data Import menu -> Bulk Import in generic_omics mode
+  observeEvent(input$nav_shortcut_generic_omics, {
+    nav_select("main_nav", selected = "tab_import_bulk", session = session)
+    updateRadioButtons(session, "import_bulk-bulk_import_mode", selected = "merged_matrix")
+    updateSelectInput(session, "import_bulk-bulk_data_type", selected = "generic_omics")
+    try(bslib::accordion_panel_open(id = "import_bulk-bulk_import_accordion", values = "panel_options", session = session), silent = TRUE)
+  }, ignoreInit = TRUE)
+
   # Réinitialisation complète
   
   observeEvent(input$reset_app, {
     
     showModal(modalDialog(
       
-      title = "⚠️ Confirmation",
+      title = .tr_plain("⚠️ Confirmation"),
       
-      "Êtes-vous sûr de vouloir effacer toutes les données chargées ?",
+      .tr_plain("Êtes-vous sûr de vouloir effacer toutes les données chargées ?"),
       
       footer = tagList(
         
-        modalButton("Annuler"),
+        modalButton(.tr_plain("Annuler")),
         
-        actionButton("confirm_reset", "Oui, tout effacer", class = "btn-danger")
+        actionButton("confirm_reset", .tr_plain("Oui, tout effacer"), class = "btn-danger")
         
       )
       

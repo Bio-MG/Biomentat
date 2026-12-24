@@ -8,7 +8,7 @@ palette_pip_ui <- function(i18n, .tr_plain) {
   div(
     id = "global_palette_pip",
     class = "card shadow-lg border-primary",
-    style = "display:none; position:fixed; bottom:18px; right:18px; width:355px; max-height:82vh; overflow:hidden; z-index:1045;",
+    style = "display:none; position:fixed; bottom:58px; right:18px; width:355px; max-height:78vh; overflow:hidden; z-index:1045;",
     div(
       id = "global_palette_pip_header",
       class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
@@ -34,8 +34,8 @@ palette_pip_ui <- function(i18n, .tr_plain) {
       )
     ),
     div(
-      class = "card-body p-3",
-      style = "max-height:calc(82vh - 42px); overflow-y:auto;",
+      class = "card-body p-2",
+      style = "max-height:calc(78vh - 42px); overflow-y:auto;",
       div(
         class = "nav nav-pills nav-fill gap-1 mb-2 small",
         role = "tablist",
@@ -95,8 +95,8 @@ palette_pip_ui <- function(i18n, .tr_plain) {
             class = "text-center mb-2",
             tags$canvas(
               id = "pip_chroma_wheel",
-              width = "140",
-              height = "140",
+              width = "120",
+              height = "120",
               style = "border-radius:50%;cursor:crosshair;border:1px solid rgba(0,0,0,0.15);"
             ),
             div(class = "text-muted", style = "font-size:0.7rem;",

@@ -1326,10 +1326,12 @@
     if (identical(mode_sel, "raincloud")) {
       ts_raincloud_plot(df_dist, value_col = "value", group_col = "group",
                         title = paste("Raincloud —", shared_rv$active_contrast %||% ""),
+                        x_label = "Log2 Fold Change",
                         palette = c(dn_c, up_c))
     } else {
       ts_ridgeline_plot(df_dist, value_col = "value", group_col = "group",
                         title = paste("Ridgeline —", shared_rv$active_contrast %||% ""),
+                        x_label = "Log2 Fold Change",
                         palette = c(dn_c, up_c))
     }
   })

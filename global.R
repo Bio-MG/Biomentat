@@ -56,6 +56,8 @@ if (.Platform$OS.type == "windows" && !isTRUE(l10n_info()$`UTF-8`)) {
 
 # --- 1. MEMOIRE & OPTIONS ---
 
+BIOMENTAT_VERSION <- "v1.5"
+
 options(future.globals.maxSize = 10000 * 1024^2)
 
 options(shiny.maxRequestSize = 5000 * 1024^2)

@@ -226,7 +226,23 @@
       if (length(cc) == 0) names(meta) else cc
     }
 
-    updateSelectInput(session, "condition_col", choices = cat_cols)
+    .pick_default_condition_col <- function(m, cols) {
+      if (is.null(m) || !length(cols)) return(character(0))
+      pref <- c("condition", "group", "treatment", "status", "phenotype", "class")
+      n_r <- nrow(m)
+      valid <- cols[vapply(cols, function(cn) {
+        vals <- unique(stats::na.omit(as.character(m[[cn]])))
+        length(vals) >= 2L && length(vals) < n_r
+      }, logical(1))]
+      if (length(valid) > 0L) {
+        hit <- valid[tolower(valid) %in% pref]
+        if (length(hit) > 0L) return(hit[1L])
+        return(valid[1L])
+      }
+      cols[1L]
+    }
+    def_cond <- .pick_default_condition_col(meta, cat_cols)
+    updateSelectInput(session, "condition_col", choices = cat_cols, selected = def_cond)
     # FIX (audit GUI 2026-11-22, captures B08-B09) : la variable de condition
     # ne peut jamais être sa propre covariable — exclure des choix + purger la
     # sélection au chargement d'un dataset. Le purge AU CHANGEMENT de condition
@@ -286,6 +302,10 @@
       updateSelectInput(session, "pair_col", choices = pair_choices,
                         selected = if (!is.null(cand)) cand else "")
       if (!is.null(cand) && !identical(cand, input$pair_col)) {
+        eng_now <- tryCatch(shiny::isolate(available_engines()), error = function(e) character(0))
+        if ("limma" %in% eng_now && !identical(input$de_engine, "limma")) {
+          updateSelectInput(session, "de_engine", selected = "limma")
+        }
         msg <- .trl("Design apparié détecté — colonne « {col} » présélectionnée comme bloc (duplicateCorrelation, moteur limma). Modifiable dans « Colonne d'appariement ».")
         showNotification(gsub("{col}", cand, msg, fixed = TRUE),
                          id = "pa_pair_detect", type = "warning", duration = 12)

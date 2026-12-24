@@ -200,7 +200,7 @@ mod_spatial_report_server <- function(id, global_data, shared_rv) {
       global_data$language  # re-render on language switch
       ds <- tryCatch(.gather_datasets(), error = function(e) NULL)
       if (is.null(ds) || length(ds) == 0) {
-        return(div(class = "alert alert-danger",
+        return(div(class = "alert alert-info",
                     .tr("Aucune donnée spatiale chargée. Allez dans l'onglet 'Import Données > Spatial'.")))
       }
       ok <- function(x) if (!is.null(x) && length(x) > 0) "\u2705" else "\u2014"
