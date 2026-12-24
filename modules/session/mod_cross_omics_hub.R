@@ -614,6 +614,8 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
   }, ignoreInit = TRUE)
 
   observe({
+    res <- conc_upset_res()
+    req(is.list(res), is.data.frame(res$combos_df), nrow(res$combos_df) > 0L)
     ed <- tryCatch(suppressWarnings(plotly::event_data("plotly_click", source = "conc_upset")),
                    error = function(e) NULL)
     if (is.data.frame(ed) && nrow(ed) > 0L && "customdata" %in% colnames(ed)) {

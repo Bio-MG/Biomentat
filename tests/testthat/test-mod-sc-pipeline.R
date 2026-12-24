@@ -327,3 +327,15 @@ test_that("P1-6a : run_sc_manual_pipeline_core exécute le pipeline complet (fix
   expect_true(all(c("pca", "umap") %in% names(res$obj@reductions)))
   expect_s3_class(res$qc_snapshot, "data.frame")
 })
+
+test_that("le parseur [TL] de mod_sc_pipeline.R accepte les lignes horodatees", {
+  src <- paste(readLines(file.path(ts_project_root(), .MSP_FILE), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  expect_true(grepl('grepl("\\\\[TL\\\\] ", ln)', src, fixed = TRUE))
+  expect_true(grepl('sub("^.*\\\\[TL\\\\] ", "", ln)', src, fixed = TRUE))
+  expect_false(grepl('grepl("^[[:space:]]*\\\\[TL\\\\] ", ln)', src, fixed = TRUE))
+  ln <- "[00:45:12] [TL] doublets|running"
+  expect_true(grepl("\\[TL\\] ", ln))
+  body <- sub("^.*\\[TL\\] ", "", ln)
+  expect_identical(sub("\\|.*$", "", body), "doublets")
+  expect_identical(sub("^[^|]*\\|", "", body), "running")
+})

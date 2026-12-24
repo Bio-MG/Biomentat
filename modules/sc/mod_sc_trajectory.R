@@ -427,7 +427,7 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "traj_color", label = .tr("Colorer par"))
       updateActionButton(session, "calc_trajectory", label = .tr("Calculer Trajectoire"))
       updateActionButton(session, "plot_trajectory_btn", label = .tr("Actualiser Plot"))
-      updateSelectInput(session, "traj_smooth", label = .tr("Lissage"))
+      updateRadioButtons(session, "traj_smooth", label = .tr("Lissage"))
       updateCheckboxInput(session, "traj_auto_root", label = .tr("Detection auto racine"))
       updateCheckboxInput(session, "traj_show_edges", label = .tr("Afficher le graphe (aretes echantillonnees)"))
       updateActionButton(session, "run_traj_glmm", label = .tr("Calculer GLMM"))

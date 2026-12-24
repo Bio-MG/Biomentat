@@ -703,7 +703,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         heatmap = .tr("Heatmap"), heatmap_hier = .tr("Heatmap"), heatmap_annotated = .tr("Heatmap"),
         density_2d = .tr("Densité 2D"), nebulosa_kde = .tr("Nebulosa KDE")
       )
-      .viz_category_map[[type]] %||% "Exploration"
+      if (is.character(type) && length(type) == 1L && nzchar(type) && type %in% names(.viz_category_map)) {
+        unname(.viz_category_map[[type]])
+      } else {
+        "Exploration"
+      }
     }
 
     output$viz_category_badge <- renderUI({

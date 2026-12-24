@@ -2362,7 +2362,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     })
 
     observeEvent(
-      tryCatch(
+      if (is.null(global_data$spatial_obj)) NULL else tryCatch(
         suppressWarnings(plotly::event_data(
           event = "plotly_selected",
           source = ns("combined_spatial_src"),
@@ -2392,7 +2392,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     )
     
     observeEvent(
-      tryCatch(
+      if (is.null(global_data$spatial_obj)) NULL else tryCatch(
         suppressWarnings(plotly::event_data(
           event = "plotly_selected",
           source = ns("combined_umap_src"),

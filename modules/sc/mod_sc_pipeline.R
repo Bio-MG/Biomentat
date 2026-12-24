@@ -736,6 +736,8 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
       showNotification(.tr("✓ Pipeline terminé"), type = "message")
     }
 
+    manual_tracker_obs <- NULL
+
     observeEvent(input$run_pipeline, {
       req(global_data$sc_obj)
       # garde re-entrance : une course déjà active ne relance pas
@@ -762,14 +764,18 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
       pool_ok <- isTRUE(tryCatch(ensure_app_daemons(), error = function(e) FALSE))
       if (!is.null(manual_task) && pool_ok) {
         .tl_set("qc")
-        # log de daemon → tracker → timeline (lignes [TL] step|status)
+        if (!is.null(manual_tracker_obs)) {
+          tryCatch(manual_tracker_obs$destroy(), error = function(e) NULL)
+          manual_tracker_obs <<- NULL
+        }
+        # log de daemon → tracker → timeline (lignes [HH:MM:SS] [TL] step|status)
         manual_log_file <- tempfile(pattern = "sc_manual_log_", fileext = ".txt")
         manual_tracker <- create_reactive_tracker(session, manual_log_file, interval_ms = 800)
-        observe({
+        manual_tracker_obs <<- observe({
           lines <- manual_tracker()
           if (length(lines)) for (ln in lines) {
-            if (!grepl("^[[:space:]]*\\[TL\\] ", ln)) next
-            body <- sub("^[[:space:]]*\\[TL\\] ", "", ln)
+            if (!grepl("\\[TL\\] ", ln)) next
+            body <- sub("^.*\\[TL\\] ", "", ln)
             stp <- sub("\\|.*$", "", body)
             sta <- sub("^[^|]*\\|", "", body)
             if (identical(stp, "END")) {
@@ -808,6 +814,10 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
     if (!is.null(manual_task)) {
       observeEvent(manual_task$status(), {
         st <- manual_task$status()
+        if (st %in% c("success", "error") && !is.null(manual_tracker_obs)) {
+          tryCatch(manual_tracker_obs$destroy(), error = function(e) NULL)
+          manual_tracker_obs <<- NULL
+        }
         if (identical(st, "success")) {
           .apply_manual_result(manual_task$result())
         } else if (identical(st, "error")) {
