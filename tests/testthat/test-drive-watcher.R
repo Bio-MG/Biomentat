@@ -584,7 +584,7 @@ test_that("an invalid scenario is consumed (so its seq is not retried forever)",
   .drv_write_scn(1L, action = "teleport", module = "bulk_de", session_token = "tok")
   res <- ts_drive_tick(NULL, NULL, NULL, "tok", 0, FALSE)
   expect_true(res$consumed)
-  expect_identical(res$last_seq, 0)      # unchanged: the payload was never applied
+  expect_identical(res$last_seq, 1L)     # raised to inv_seq (b4de348): prevents infinite retry of invalid seq
   expect_true(file.exists(ts_drive_path("result.json")))
   expect_identical(ts_drive_read_result()$status, "invalid")
 })

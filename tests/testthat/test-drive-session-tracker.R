@@ -410,6 +410,8 @@ test_that("additivity: the MCP tool set stays EXACTLY the frozen set (§6 non-go
   # transcripto_drive_abort_inflight purge scenario.json bloqué.
   # Re-basage 13 -> 16 (W8 audit/CMAP 7aa020d) : transcripto_drive_read_audit,
   # transcripto_drive_export_audit, transcripto_analyze_cmap.
+  # Re-basage 18 -> 20 (Mission 2 Wave 4, 34ef4a0) :
+  # transcripto_cross_omics_summary, transcripto_sc_summary (lecture seule).
   expect_setequal(
     tool_names,
     c("transcripto_drive_export", "transcripto_drive_read",
@@ -420,9 +422,10 @@ test_that("additivity: the MCP tool set stays EXACTLY the frozen set (§6 non-go
       "transcripto_drive_state", "transcripto_drive_datasets",
       "transcripto_drive_abort_inflight", "transcripto_drive_read_audit",
       "transcripto_drive_export_audit", "transcripto_analyze_cmap",
-      "transcripto_capabilities", "transcripto_query_s3_store")
+      "transcripto_capabilities", "transcripto_query_s3_store",
+      "transcripto_cross_omics_summary", "transcripto_sc_summary")
   )
-  expect_identical(length(tool_names), 18L)
+  expect_identical(length(tool_names), 20L)
 })
 
 # ── §3.3 / §8.2 — O18 recency unchanged; manual status fills the idle gap ────

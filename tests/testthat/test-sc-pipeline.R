@@ -45,10 +45,14 @@ test_that("sc_pipeline.R ne contribue aucun signalement C10", {
 
 test_that("run_sc_auto_pipeline journalise, notifie PUIS relance (erreur observable)", {
   src <- readLines(file.path(ts_project_root(), "tools/pkg_skeleton/R/sc_pipeline.R"), warn = FALSE)
-  h <- grep("error *= *function", src)
+  start <- grep("^run_sc_auto_pipeline\\s*<-\\s*function", src)[1L]
+  expect_false(is.na(start))
+  closers <- which(grepl("^\\}\\s*$", src) & seq_along(src) > start)
+  expect_true(length(closers) > 0L)
+  fn_src <- src[start:closers[1L]]
+  h <- grep("error *= *function", fn_src)
   expect_true(length(h) > 0L)
-  # Le DERNIER gestionnaire du fichier est celui du tryCatch englobant (30->408).
-  tail_src <- paste(src[seq_along(src) > max(h)], collapse = "\n")
+  tail_src <- paste(fn_src[seq_along(fn_src) > max(h)], collapse = "\n")
   # Il journalise ET notifie…
   expect_true(grepl("log_sc\\(", tail_src))
   expect_true(grepl("showNotification\\(", tail_src))

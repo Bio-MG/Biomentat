@@ -116,7 +116,7 @@ test_that("D17: translation.json contains new FR/EN entries and UI files wrap st
   expect_match(viz_src, '\\.trl\\("Diagnostics Omiques Génériques"\\)')
 
   mk_src <- paste(readLines(file.path(test_root, "modules", "sc", "mod_sc_markers.R"), warn = FALSE), collapse = "\n")
-  expect_match(mk_src, 'i18n\\$t\\("scrapper C\\+\\+ \\(rapide\\)"\\)')
+  expect_match(mk_src, '(?:i18n\\$t|\\.tr_plain)\\("scrapper C\\+\\+ \\(rapide\\)"\\)')
   expect_match(mk_src, 'updateSelectInput\\(\\s*session, "marker_test"')
 
   qc_src <- paste(readLines(file.path(test_root, "modules", "spatial", "mod_spatial_qc.R"), warn = FALSE), collapse = "\n")

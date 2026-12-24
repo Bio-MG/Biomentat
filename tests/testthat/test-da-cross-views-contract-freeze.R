@@ -78,8 +78,16 @@ test_that("report/export consumers do not reimplement cross views yet (Stage 17 
   for (tpl in list.files(file.path(ts_project_root(), "reports"),
                          full.names = TRUE)) {
     tpl_src <- paste(readLines(tpl), collapse = "\n")
-    expect_false(grepl("da_cross|cross_views", tpl_src, ignore.case = TRUE),
-                 info = basename(tpl))
+    if (identical(basename(tpl), "sc_report_template.Rmd")) {
+      # Mission 1/2 (34ef4a0): sc_report_template.Rmd consumes the frozen public API.
+      expect_match(tpl_src, "plot_da_cross_concordance(", fixed = TRUE)
+      expect_match(tpl_src, "build_da_cross_concordance_export(", fixed = TRUE)
+      expect_false(grepl("run_milo_da\\(|run_sccoda_da\\(|testNhoods\\(", tpl_src),
+                   info = basename(tpl))
+    } else {
+      expect_false(grepl("da_cross|cross_views", tpl_src, ignore.case = TRUE),
+                   info = basename(tpl))
+    }
   }
 })
 

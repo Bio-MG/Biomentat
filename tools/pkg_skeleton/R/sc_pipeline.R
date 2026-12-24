@@ -1481,7 +1481,7 @@ sc_parse_resolution_ladder <- function(spec, fallback = 0.5) {
 #' @param seed Integer RNG seed for subsampling (global RNG state is restored).
 #' @return Named list with `n_total`, `n_eval`, `k`, `kept`, `torn`, `crushed`,
 #'   `trustworthiness`, and `continuity` (all metrics in [0, 1]).
-sc_compute_layout_quality <- function(high_d, low_d, k = 15L, max_cells = 1500L, seed = 42L) {
+sc_compute_layout_quality <- function(high_d, low_d, k = 15L, max_cells = 1500L, seed = NULL) {
   high_m <- as.matrix(high_d)
   low_m <- as.matrix(low_d)
   if (!is.numeric(high_m) || !is.numeric(low_m)) {
@@ -1501,16 +1501,8 @@ sc_compute_layout_quality <- function(high_d, low_d, k = 15L, max_cells = 1500L,
 
   max_c <- max(5L, as.integer(max_cells %||% 1500L))
   if (n_total > max_c) {
-    has_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
-    old_seed <- if (has_seed) get(".Random.seed", envir = globalenv()) else NULL
-    on.exit({
-      if (has_seed) assign(".Random.seed", old_seed, envir = globalenv())
-      else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        rm(".Random.seed", envir = globalenv())
-      }
-    }, add = TRUE)
-    set.seed(as.integer(seed %||% 42L))
-    idx <- sort(sample.int(n_total, size = max_c))
+    seed_val <- as.integer(seed %||% 42L)
+    idx <- withr::with_seed(seed_val, sort(sample.int(n_total, size = max_c)))
     high_m <- high_m[idx, , drop = FALSE]
     low_m <- low_m[idx, , drop = FALSE]
   }
