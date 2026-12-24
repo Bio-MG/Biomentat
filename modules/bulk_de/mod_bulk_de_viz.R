@@ -782,6 +782,14 @@
       }
     }
   )
+  output$dl_de_rnk <- downloadHandler(
+    filename = function() paste0("DE_", shared_rv$active_contrast, "_", Sys.Date(), ".rnk"),
+    content  = function(file) {
+      df <- active_de_results()
+      req(df, is.data.frame(df), nrow(df) > 0L)
+      ts_write_rnk(df, file)
+    }
+  )
 
   # ── BH-28 : Send top DE genes to Global Gene Scratchpad ───────────────────
   observeEvent(input$send_de_to_scratchpad, {

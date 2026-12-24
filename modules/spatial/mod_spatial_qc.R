@@ -473,7 +473,10 @@ mod_spatial_qc_ui <- function(id) {
                                                class = "btn-sm btn-outline-primary mt-4 w-100", icon = icon("microscope")))
                       ),
                       uiOutput(ns("imaging_qc_summary_ui")),
-                      plotOutput(ns("imaging_qc_plot"), height = "460px")
+                      plotOutput(ns("imaging_qc_plot"), height = "460px"),
+                      div(class = "d-flex gap-2 mt-2",
+                          downloadButton(ns("dl_imaging_qc_png"), "PNG", class = "btn-sm btn-outline-primary"),
+                          downloadButton(ns("dl_imaging_qc_svg"), "SVG", class = "btn-sm btn-outline-secondary"))
                     )
                   )
                 )),
@@ -788,6 +791,27 @@ mod_spatial_qc_server <- function(id, global_data, shared_rv) {
       req(res, exists("ts_plot_spatial_imaging_qc", mode = "function"))
       ts_plot_spatial_imaging_qc(res, plot_type = input$imaging_qc_plot_type %||% "score_map")
     })
+
+    output$dl_imaging_qc_png <- downloadHandler(
+      filename = function() paste0("spatial_imaging_qc_", input$imaging_qc_plot_type %||% "score_map", "_", Sys.Date(), ".png"),
+      content  = function(file) {
+        res <- imaging_qc_res()
+        req(res, exists("ts_plot_spatial_imaging_qc", mode = "function"))
+        p <- ts_plot_spatial_imaging_qc(res, plot_type = input$imaging_qc_plot_type %||% "score_map")
+        ggplot2::ggsave(file, plot = p, width = 8, height = 5.5, dpi = 300)
+      }
+    )
+
+    output$dl_imaging_qc_svg <- downloadHandler(
+      filename = function() paste0("spatial_imaging_qc_", input$imaging_qc_plot_type %||% "score_map", "_", Sys.Date(), ".svg"),
+      content  = function(file) {
+        res <- imaging_qc_res()
+        req(res, exists("ts_plot_spatial_imaging_qc", mode = "function"))
+        p <- ts_plot_spatial_imaging_qc(res, plot_type = input$imaging_qc_plot_type %||% "score_map")
+        dev <- if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg"
+        ggplot2::ggsave(file, plot = p, width = 8, height = 5.5, device = dev)
+      }
+    )
 
     output$qc_hist_plot <- renderPlot({
       global_data$language  # re-render on language switch

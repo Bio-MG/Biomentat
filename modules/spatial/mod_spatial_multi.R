@@ -182,7 +182,9 @@ mod_spatial_multi_ui <- function(id) {
                       rows = 4, width = "100%"),
         verbatimTextOutput(ns("voltron_status"), placeholder = TRUE),
         card(full_screen = TRUE, height = "460px",
-             card_header(i18n$t("Superposition post-alignement (VoltRon)")),
+             card_header(div(class = "d-flex justify-content-between align-items-center",
+                             span(i18n$t("Superposition post-alignement (VoltRon)")),
+                             downloadButton(ns("dl_voltron_overlay_html"), "HTML", class = "btn-sm btn-outline-secondary"))),
              card_body(class = "p-0", plotly::plotlyOutput(ns("voltron_overlay_plot"), height = "100%")))
       ),
       nav_panel(
@@ -210,7 +212,9 @@ mod_spatial_multi_ui <- function(id) {
         div(class = "mt-2 mb-2",
             verbatimTextOutput(ns("protigy_corr_status"), placeholder = TRUE)),
         card(full_screen = TRUE, height = "400px",
-             card_header(i18n$t("Nuage inter-couches (ProTIGY v2)")),
+             card_header(div(class = "d-flex justify-content-between align-items-center",
+                             span(i18n$t("Nuage inter-couches (ProTIGY v2)")),
+                             downloadButton(ns("dl_protigy_corr_html"), "HTML", class = "btn-sm btn-outline-secondary"))),
              card_body(class = "p-0", plotly::plotlyOutput(ns("protigy_corr_plot"), height = "100%")))
       ),
       nav_panel(
@@ -846,5 +850,38 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
           margin = list(l = 45, r = 20, t = 20, b = 45)
         )
     })
+
+    output$dl_voltron_overlay_html <- downloadHandler(
+      filename = function() paste0("voltron_overlay_", Sys.Date(), ".html"),
+      content  = function(file) {
+        r <- tryCatch(voltron_res(), error = function(e) NULL)
+        if (is.null(r) || inherits(r, "error") || !requireNamespace("htmlwidgets", quietly = TRUE)) {
+          writeLines("<html><body><p>VoltRon alignment not yet computed.</p></body></html>", file)
+          return()
+        }
+        p <- plotly::plot_ly() |>
+          plotly::add_markers(x = r$src_aligned[, 1], y = r$src_aligned[, 2], name = "Source (aligned)") |>
+          plotly::add_markers(x = r$dst_coords[, 1], y = r$dst_coords[, 2], name = "Target")
+        htmlwidgets::saveWidget(p, file, selfcontained = TRUE)
+      }
+    )
+
+    output$dl_protigy_corr_html <- downloadHandler(
+      filename = function() paste0("protigy_corr_", Sys.Date(), ".html"),
+      content  = function(file) {
+        r <- tryCatch(protigy_corr_res(), error = function(e) NULL)
+        if (is.null(r) || inherits(r, "error") || !requireNamespace("htmlwidgets", quietly = TRUE)) {
+          writeLines("<html><body><p>ProTIGY correlation not yet computed.</p></body></html>", file)
+          return()
+        }
+        p <- plotly::plot_ly(r$values_df, x = ~x, y = ~y, type = "scattergl", mode = "markers",
+                             marker = list(size = 5, opacity = 0.65, color = "#2ca02c")) |>
+          plotly::layout(
+            xaxis = list(title = paste0(input$protigy_layer_a, ": ", input$protigy_feat_a)),
+            yaxis = list(title = paste0(input$protigy_layer_b, ": ", input$protigy_feat_b))
+          )
+        htmlwidgets::saveWidget(p, file, selfcontained = TRUE)
+      }
+    )
   })
 }

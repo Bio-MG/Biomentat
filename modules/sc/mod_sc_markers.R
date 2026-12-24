@@ -239,7 +239,9 @@ mod_sc_markers_output_ui <- function(id) {
           actionButton(ns("quick_add_markers"), i18n$t("Ajouter sélection"),
                        class = "btn-sm btn-primary me-1", icon = icon("shopping-basket")),
           downloadButton(ns("dl_markers_excel"), i18n$t("Excel"), class = "btn-sm btn-success me-1"),
-          downloadButton(ns("dl_markers_csv"),   i18n$t("Export CSV"),   class = "btn-sm btn-primary")
+          downloadButton(ns("dl_markers_csv"),   i18n$t("Export CSV"),   class = "btn-sm btn-primary"),
+          downloadButton(ns("dl_markers_rnk"),   "GSEA .rnk", class = "btn-sm btn-outline-secondary ms-1"),
+          downloadButton(ns("dl_markers_parquet"), "Parquet", class = "btn-sm btn-outline-secondary ms-1")
         )
       )
     ),
@@ -576,6 +578,24 @@ mod_sc_markers_server <- function(id, global_data, shared_rv) {
         } else {
           write.csv(markers_rv(), file, row.names = FALSE)
         }
+      }
+    )
+
+    output$dl_markers_rnk <- downloadHandler(
+      filename = function() paste0("markers_", Sys.Date(), ".rnk"),
+      content  = function(file) {
+        df <- markers_rv()
+        req(is.data.frame(df), nrow(df) > 0L)
+        ts_write_rnk(df, file)
+      }
+    )
+
+    output$dl_markers_parquet <- downloadHandler(
+      filename = function() paste0("markers_", Sys.Date(), ".parquet"),
+      content  = function(file) {
+        df <- markers_rv()
+        req(is.data.frame(df), nrow(df) > 0L)
+        ts_write_parquet_table(df, file)
       }
     )
 

@@ -469,7 +469,9 @@ mod_spatial_viz_ui <- function(id) {
                 full_screen = TRUE,
                 class = "w-100",
                 style = "height: min(68vh, 720px); min-height: 520px;",
-                card_header(i18n$t("Vue zoomee (ROI)")),
+                card_header(div(class = "d-flex justify-content-between align-items-center",
+                                span(i18n$t("Vue zoomee (ROI)")),
+                                downloadButton(ns("dl_roi_zoom_html"), "Zoom HTML", class = "btn-sm btn-outline-secondary"))),
                 card_body(
                   class = "p-0",
                   style = "height: calc(min(68vh, 720px) - 52px); min-height: 468px; overflow: hidden;",
@@ -487,7 +489,9 @@ mod_spatial_viz_ui <- function(id) {
                 full_screen = TRUE,
                 class = "w-100",
                 style = "height: min(68vh, 720px); min-height: 520px;",
-                card_header(i18n$t("Contexte (carte complete)")),
+                card_header(div(class = "d-flex justify-content-between align-items-center",
+                                span(i18n$t("Contexte (carte complete)")),
+                                downloadButton(ns("dl_roi_context_html"), "Context HTML", class = "btn-sm btn-outline-secondary"))),
                 card_body(
                   class = "p-0",
                   style = "height: calc(min(68vh, 720px) - 52px); min-height: 468px; overflow: hidden;",

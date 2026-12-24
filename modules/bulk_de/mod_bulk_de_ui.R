@@ -330,7 +330,8 @@ mod_bulk_de_table_ui <- function(id) {
       actionButton(ns("send_de_to_scratchpad"), i18n$t("🧬 Top DE -> Panier"), class = "btn-sm btn-outline-info"),
       downloadButton(ns("dl_de_csv"),     "CSV",     class = "btn-sm btn-primary"),
       downloadButton(ns("dl_de_excel"),   "Excel",   class = "btn-sm btn-success"),
-      downloadButton(ns("dl_de_parquet"), "Parquet", class = "btn-sm btn-outline-secondary")
+      downloadButton(ns("dl_de_parquet"), "Parquet", class = "btn-sm btn-outline-secondary"),
+      downloadButton(ns("dl_de_rnk"),     "GSEA .rnk", class = "btn-sm btn-outline-secondary")
     ),
     DTOutput(ns("table_de"))
   )

@@ -360,4 +360,35 @@
       saveRDS(sub_obj, file)
     }
   )
+
+  output$dl_roi_zoom_html <- downloadHandler(
+    filename = function() paste0("spatial_roi_zoom_", Sys.Date(), ".html"),
+    content = function(file) {
+      df_roi <- tryCatch(roi_df(), error = function(e) NULL)
+      if (is.null(df_roi) || nrow(df_roi) == 0L || !requireNamespace("htmlwidgets", quietly = TRUE)) {
+        writeLines("<html><body><p>No ROI selected.</p></body></html>", file)
+        return()
+      }
+      p <- plotly::plot_ly(df_roi, x = ~x, y = ~(-y), type = "scattergl", mode = "markers",
+                           color = ~cluster, text = ~paste0("ID: ", id, "<br>Cluster: ", cluster),
+                           hoverinfo = "text")
+      htmlwidgets::saveWidget(p, file, selfcontained = TRUE)
+    }
+  )
+
+  output$dl_roi_context_html <- downloadHandler(
+    filename = function() paste0("spatial_roi_context_", Sys.Date(), ".html"),
+    content = function(file) {
+      df_all <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      ids_roi <- tryCatch(roi_ids(), error = function(e) character(0))
+      if (is.null(df_all) || nrow(df_all) == 0L || !requireNamespace("htmlwidgets", quietly = TRUE)) {
+        writeLines("<html><body><p>No spatial context available.</p></body></html>", file)
+        return()
+      }
+      df_all$in_roi <- ifelse(df_all$id %in% ids_roi, "ROI", "Background")
+      p <- plotly::plot_ly(df_all, x = ~x, y = ~(-y), type = "scattergl", mode = "markers",
+                           color = ~in_roi, hoverinfo = "text", text = ~paste0("ID: ", id))
+      htmlwidgets::saveWidget(p, file, selfcontained = TRUE)
+    }
+  )
 }
