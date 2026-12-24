@@ -614,7 +614,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
   }, ignoreInit = TRUE)
 
   observe({
-    ed <- tryCatch(plotly::event_data("plotly_click", source = "conc_upset"),
+    ed <- tryCatch(suppressWarnings(plotly::event_data("plotly_click", source = "conc_upset")),
                    error = function(e) NULL)
     if (is.data.frame(ed) && nrow(ed) > 0L && "customdata" %in% colnames(ed)) {
       cid <- as.character(ed$customdata[1L])

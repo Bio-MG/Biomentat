@@ -17848,6 +17848,10 @@
     {
       "fr": "Nom de la palette (optionnel)",
       "en": "Palette name (optional)"
+    },
+    {
+      "fr": "%d significatifs · %d testés%s",
+      "en": "%d significant · %d tested%s"
     }
   ]
 }

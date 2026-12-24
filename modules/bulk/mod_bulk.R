@@ -100,11 +100,12 @@ mod_bulk_ui <- function(id) {
   # BULK-7, signature offsetParent:null mesurée 2026-11-05/06). useShinyjs()
   # est désormais appelé UNE fois au niveau page (app.R, header=).
   layout_sidebar(
+      class = "ts-bulk-sidebar-layout",
       sidebar = sidebar(
         width = 420,
         title = i18n$t("RNA Bulk \u2014 Analyse"),
         tags$style(HTML(sprintf(
-          "#%s .accordion-body { padding: 0.5rem 0.65rem; }\n#%1$s .accordion-button { padding: 0.45rem 0.75rem; }\n.ts-bulk-side-head { position: sticky; top: 0; z-index: 3; background: var(--bs-body-bg, #fff); padding-bottom: 0.35rem; margin-bottom: 0.35rem; }\n.ts-bulk-side-head::after { content: \"\"; display: block; position: absolute; left: -0.5rem; right: -0.5rem; bottom: 0; height: 1px; background: var(--bs-border-color, #dee2e6); }\n.ts-bulk-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.75rem; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.85rem; }",
+          "#%s .accordion-body { padding: 0.5rem 0.65rem; }\n#%1$s .accordion-button { padding: 0.45rem 0.75rem; }\n.ts-bulk-side-head { position: sticky; top: 0; z-index: 3; background: var(--bs-body-bg, #fff); padding-bottom: 0.35rem; margin-bottom: 0.35rem; }\n.ts-bulk-side-head::after { content: \"\"; display: block; position: absolute; left: -0.5rem; right: -0.5rem; bottom: 0; height: 1px; background: var(--bs-border-color, #dee2e6); }\n.ts-bulk-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.75rem; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.85rem; }\n.ts-bulk-sidebar-layout > .sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto !important; align-self: start; }",
           ns("acc_bulk")
         ))),
         div(class = "ts-bulk-side-head",

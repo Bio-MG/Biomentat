@@ -1586,10 +1586,12 @@ plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_la
   n_up    <- sum(res_df$status == "Up")
   n_down  <- sum(res_df$status == "Down")
   n_tot   <- nrow(res_df)
-  eng_fmt <- if (is.null(engine) || !nzchar(engine %||% "")) "%d Up · %d Down · %d testés"
-             else sprintf("%%d Up · %%d Down · %%d testés — %s", engine)
-  stat_subtitle <- sprintf(paste0(eng_fmt, " (padj<%.2g, |log2FC|>%.2g)"),
-                           n_up, n_down, n_tot, padj_thresh, lfc_thresh)
+  tail_str <- if (is.null(engine) || !nzchar(engine %||% "")) {
+    sprintf(" (padj<%.2g, |log2FC|>%.2g)", padj_thresh, lfc_thresh)
+  } else {
+    sprintf(" — %s (padj<%.2g, |log2FC|>%.2g)", engine, padj_thresh, lfc_thresh)
+  }
+  stat_subtitle <- sprintf(tr("%d Up · %d Down · %d testés%s"), n_up, n_down, n_tot, tail_str)
 
   res_df$neg_log10_padj <- -log10(pmax(res_df$padj, 1e-300))
 
@@ -1615,7 +1617,7 @@ plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_la
 
   p +
     labs(title = tr("Volcano Plot — Analyse Différentielle"),
-         subtitle = tr(stat_subtitle),
+         subtitle = stat_subtitle,
          x = tr("Log2 Fold Change"), y = tr("-Log10(P-adj)"), color = tr("Statut")) +
     ts_theme(theme_choice, base_size) +
     theme(plot.title = element_text(face = "bold", size = 14),
@@ -1791,10 +1793,12 @@ plot_ma_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05,
   # as the volcano, so the two panels of the same contrast cannot disagree.
   n_sig   <- sum(res_df$sig)
   n_tot   <- nrow(res_df)
-  eng_fmt <- if (is.null(engine) || !nzchar(engine %||% "")) "%d significatifs · %d testés"
-             else sprintf("%%d significatifs · %%d testés — %s", engine)
-  stat_subtitle <- sprintf(paste0(eng_fmt, " (padj<%.2g, |log2FC|>%.2g)"),
-                           n_sig, n_tot, padj_thresh, lfc_thresh)
+  tail_str <- if (is.null(engine) || !nzchar(engine %||% "")) {
+    sprintf(" (padj<%.2g, |log2FC|>%.2g)", padj_thresh, lfc_thresh)
+  } else {
+    sprintf(" — %s (padj<%.2g, |log2FC|>%.2g)", engine, padj_thresh, lfc_thresh)
+  }
+  stat_subtitle <- sprintf(tr("%d significatifs · %d testés%s"), n_sig, n_tot, tail_str)
 
   ggplot(res_df, aes(x = log10(baseMean + 1), y = log2FoldChange, color = sig)) +
 
@@ -1804,7 +1808,7 @@ plot_ma_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05,
 
     geom_hline(yintercept = 0, color = "grey30") +
 
-    labs(title = tr("MA-Plot"), subtitle = tr(stat_subtitle),
+    labs(title = tr("MA-Plot"), subtitle = stat_subtitle,
          x = tr("Log10(Expression Moyenne + 1)"), y = tr("Log2 Fold Change")) +
 
     ts_theme(theme_choice, base_size) +

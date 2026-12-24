@@ -215,6 +215,76 @@
         c(.trl("UpSet (recommand\u00e9)"), .trl("Venn (2-3 m\u00e9thodes)"))))
   }, ignoreInit = TRUE)
 
+  # ── Helper: sync covariates, group_ref/group_target & pair_col ───────────
+  .sync_cond_dependents <- function(meta, cond_col, bulk_obj, reset_groups = FALSE) {
+    cat_cols <- if (is.null(meta) || !ncol(meta)) character(0) else {
+      cc <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
+      if (length(cc) == 0) names(meta) else cc
+    }
+    covar_cols <- setdiff(cat_cols, cond_col)
+    covar_selected <- if (isTRUE(reset_groups)) {
+      character(0)
+    } else {
+      setdiff(input$covariates %||% character(0), cond_col)
+    }
+    updateSelectizeInput(session, "covariates", choices = covar_cols,
+                         selected = covar_selected, server = TRUE)
+
+    if (is.null(bulk_obj) || is.null(meta) || !length(cond_col) ||
+        !nzchar(cond_col[1L]) || !(cond_col[1L] %in% colnames(meta))) {
+      updateSelectInput(session, "group_ref", choices = character(0), selected = "")
+      updateSelectInput(session, "group_target", choices = character(0), selected = "")
+      updateSelectInput(session, "pair_col", choices = character(0), selected = "")
+      return(invisible(NULL))
+    }
+
+    lvls <- unique(stats::na.omit(as.character(meta[[cond_col[1L]]])))
+    .trl <- function(key) { tr <- global_data$i18n; if (is.null(tr)) return(key)
+                            tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key) }
+    if (length(lvls) >= 2L) {
+      keep <- !isTRUE(reset_groups) &&
+        nzchar(input$group_ref %||% "") && nzchar(input$group_target %||% "") &&
+        input$group_ref %in% lvls && input$group_target %in% lvls
+      updateSelectInput(session, "group_ref",
+                        choices = lvls,
+                        selected = if (keep) input$group_ref else lvls[1L])
+      updateSelectInput(session, "group_target",
+                        choices = lvls,
+                        selected = if (keep) input$group_target else lvls[min(2L, length(lvls))])
+      if (!keep && (nzchar(input$group_ref %||% "") || nzchar(input$group_target %||% ""))) {
+        shared_rv$de_decl_valid <- FALSE
+      }
+    } else {
+      updateSelectInput(session, "group_ref", choices = character(0), selected = "")
+      updateSelectInput(session, "group_target", choices = character(0), selected = "")
+    }
+
+    cat_cols_pa <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
+    pair_supported <- !identical(bulk_obj$data_type, "generic_omics") &&
+      !isFALSE(bulk_obj$is_count_matrix)
+    cand <- if (pair_supported) {
+      tryCatch(bulk_detect_pair_col(meta, cond_col[1L],
+                                    covariates = covar_selected),
+               error = function(e) NULL)
+    } else {
+      NULL
+    }
+    pair_choices <- stats::setNames(c("", cat_cols_pa),
+                                    c(.trl("Aucun appariement (indépendant)"), cat_cols_pa))
+    updateSelectInput(session, "pair_col", choices = pair_choices,
+                      selected = if (!is.null(cand)) cand else "")
+    if (!is.null(cand) && !identical(cand, input$pair_col)) {
+      eng_now <- tryCatch(shiny::isolate(available_engines()), error = function(e) character(0))
+      if ("limma" %in% eng_now && !identical(input$de_engine, "limma")) {
+        updateSelectInput(session, "de_engine", selected = "limma")
+      }
+      msg <- .trl("Design apparié détecté — colonne « {col} » présélectionnée comme bloc (duplicateCorrelation, moteur limma). Modifiable dans « Colonne d'appariement ».")
+      showNotification(gsub("{col}", cand, msg, fixed = TRUE),
+                       id = "pa_pair_detect", type = "warning", duration = 12)
+    }
+    invisible(NULL)
+  }
+
   # ── Refresh metadata-driven choices when bulk_obj changes ────────────────
   # BULK-2 (fix 2026-11-06) : PAS de req() sur les métadonnées — un jeu sans
   # colonnes exploitables VIDE les sélecteurs (honnêteté) au lieu d'aborter
@@ -249,10 +319,7 @@
     # est géré par l'observer séparé ci-dessous (V3c) : le re-push des choix de
     # condition_col DANS cet observer réinitialisait la sélection UI à chaque
     # switch (snap-back < 400 ms mesuré par le driver, W01) — d'où la scission.
-    covar_cols <- setdiff(cat_cols, input$condition_col)
-    covar_selected <- setdiff(input$covariates %||% character(0), input$condition_col)
-    updateSelectizeInput(session, "covariates",  choices = covar_cols,
-                         selected = covar_selected, server = TRUE)
+    .sync_cond_dependents(meta, def_cond, global_data$bulk_obj, reset_groups = TRUE)
     updateSelectizeInput(session, "heatmap_annot", choices = cat_cols, server = FALSE)
     eng <- shiny::isolate(available_engines())
     if (length(eng) > 0L) {
@@ -269,48 +336,7 @@
   observeEvent(input$condition_col, {
     global_data$ts_drive_pending_condition_col <- NULL
     meta <- global_data$bulk_obj$metadata
-    cat_cols <- if (is.null(meta) || !ncol(meta)) character(0) else {
-      cc <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
-      if (length(cc) == 0) names(meta) else cc
-    }
-    covar_cols <- setdiff(cat_cols, input$condition_col)
-    covar_selected <- setdiff(input$covariates %||% character(0), input$condition_col)
-    updateSelectizeInput(session, "covariates",  choices = covar_cols,
-                         selected = covar_selected, server = TRUE)
-    if (!is.null(global_data$bulk_obj) && !is.null(input$condition_col)) {
-      lvls <- unique(na.omit(as.character(meta[[input$condition_col]])))
-      .trl <- function(key) { tr <- global_data$i18n; if (is.null(tr)) return(key)
-                              tryCatch(.strip_i18n_html(tr$t(key)), error = function(e) key) }
-      validate(need(length(lvls) >= 2, .trl("La colonne de condition doit avoir au moins 2 niveaux.")))
-      keep <- nzchar(input$group_ref %||% "") && nzchar(input$group_target %||% "") &&
-        input$group_ref %in% lvls && input$group_target %in% lvls
-      updateSelectInput(session, "group_ref",
-                        choices = lvls,
-                        selected = if (keep) input$group_ref else lvls[1])
-      updateSelectInput(session, "group_target",
-                        choices = lvls,
-                        selected = if (keep) input$group_target else lvls[min(2, length(lvls))])
-      if (!keep && (nzchar(input$group_ref %||% "") || nzchar(input$group_target %||% ""))) {
-        shared_rv$de_decl_valid <- FALSE
-      }
-      cat_cols_pa <- names(meta)[vapply(meta, function(x) is.character(x) || is.factor(x), logical(1))]
-      cand <- tryCatch(bulk_detect_pair_col(meta, input$condition_col,
-                                            covariates = input$covariates %||% character(0)),
-                       error = function(e) NULL)
-      pair_choices <- stats::setNames(c("", cat_cols_pa),
-                                      c(.trl("Aucun appariement (indépendant)"), cat_cols_pa))
-      updateSelectInput(session, "pair_col", choices = pair_choices,
-                        selected = if (!is.null(cand)) cand else "")
-      if (!is.null(cand) && !identical(cand, input$pair_col)) {
-        eng_now <- tryCatch(shiny::isolate(available_engines()), error = function(e) character(0))
-        if ("limma" %in% eng_now && !identical(input$de_engine, "limma")) {
-          updateSelectInput(session, "de_engine", selected = "limma")
-        }
-        msg <- .trl("Design apparié détecté — colonne « {col} » présélectionnée comme bloc (duplicateCorrelation, moteur limma). Modifiable dans « Colonne d'appariement ».")
-        showNotification(gsub("{col}", cand, msg, fixed = TRUE),
-                         id = "pa_pair_detect", type = "warning", duration = 12)
-      }
-    }
+    .sync_cond_dependents(meta, input$condition_col, global_data$bulk_obj, reset_groups = FALSE)
   }, ignoreNULL = TRUE)
 
   # BULK-6 : un remplacement de dataset (bulk_obj_epoch : imports, GEO,
