@@ -9,11 +9,12 @@
 # =============================================================================
 set -euo pipefail
 
+R_IMAGE="${R_IMAGE:-rocker/r-ver:4.6.2}"
 IMAGE_TAG="${IMAGE_TAG:-biomentat-bh01:verify}"
 CONTAINER_NAME="${CONTAINER_NAME:-biomentat_bh01_smoke}"
 
-echo "[BH-01 / Gate #5] Building zero-cache Docker image (${IMAGE_TAG})..."
-docker build --no-cache -f docker/Dockerfile.bh01 -t "${IMAGE_TAG}" .
+echo "[BH-01 / Gate #5] Building zero-cache Docker image (${IMAGE_TAG}, base ${R_IMAGE})..."
+docker build --no-cache --build-arg R_IMAGE="${R_IMAGE}" -f docker/Dockerfile.bh01 -t "${IMAGE_TAG}" .
 
 echo "[BH-01 / Gate #2] Launching offline-strict container (--network=none)..."
 docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true

@@ -5,8 +5,13 @@
 # including BPCells checksum verification (BK-85) and headless Shiny HTTP 200
 # under strict offline mode (--network=none, Gates #2 & #5).
 # =============================================================================
-ARG R_IMAGE=rocker/r-ver:4.6.0
+ARG R_IMAGE=rocker/r-ver:4.6.2
 FROM ${R_IMAGE}
+
+LABEL org.opencontainers.image.source="https://github.com/Bio-MG/Biomentat" \
+      org.opencontainers.image.title="Biomentat" \
+      org.opencontainers.image.description="Offline-strict R 4.6.2 / Bioconductor 3.24 multi-omics workbench" \
+      org.opencontainers.image.licenses="GPL-3.0-only"
 
 ARG CRAN_REPO=https://p3m.dev/cran/__linux__/noble/latest
 

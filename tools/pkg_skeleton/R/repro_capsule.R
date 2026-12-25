@@ -96,14 +96,21 @@ ts_build_study_lakehouse <- function(out_dir,
                      error = function(e) NULL)
     if (is.list(lock) && is.list(lock$Packages)) lock_pkgs <- lock$Packages
   }
-  versions <- stats::setNames(character(length(core_pkgs)), core_pkgs)
-  for (p in core_pkgs) {
+  versions <- vapply(core_pkgs, function(p) {
     if (is.list(lock_pkgs[[p]]) && !is.null(lock_pkgs[[p]]$Version)) {
-      versions[p] <- as.character(lock_pkgs[[p]]$Version)[1L]
-    } else if (requireNamespace(p, quietly = TRUE)) {
-      versions[p] <- as.character(utils::packageVersion(p))
+      as.character(lock_pkgs[[p]]$Version)[1L]
     } else {
-      versions[p] <- NA_character_
+      NA_character_
+    }
+  }, character(1L))
+  missing_pkgs <- core_pkgs[is.na(versions)]
+  if (length(missing_pkgs) > 0L) {
+    has_pkg <- vapply(missing_pkgs, requireNamespace, logical(1L), quietly = TRUE)
+    present <- missing_pkgs[has_pkg]
+    if (length(present) > 0L) {
+      versions[present] <- vapply(present, function(p) {
+        as.character(utils::packageVersion(p))
+      }, character(1L))
     }
   }
   list(

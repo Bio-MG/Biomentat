@@ -65,13 +65,12 @@ bulk_provenance_session_packages <- function() {
   # restaure a l'identique (absente -> retiree, valeur NULL).
   mwd_before <- getOption("Matrix.warnDeprecatedCoerce")
   on.exit(options(Matrix.warnDeprecatedCoerce = mwd_before), add = TRUE)
-  out <- character(0)
-  for (p in candidates) {
-    if (requireNamespace(p, quietly = TRUE)) {
-      out[[p]] <- tryCatch(as.character(utils::packageVersion(p)),
-                           error = function(e) NA_character_)
-    }
-  }
+  has_pkg <- vapply(candidates, requireNamespace, logical(1L), quietly = TRUE)
+  installed <- candidates[has_pkg]
+  if (length(installed) == 0L) return(character(0))
+  out <- vapply(installed, function(p) {
+    tryCatch(as.character(utils::packageVersion(p)), error = function(e) NA_character_)
+  }, character(1L))
   out[!is.na(out)]
 }
 

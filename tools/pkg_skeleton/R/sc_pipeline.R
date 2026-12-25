@@ -1458,17 +1458,6 @@ sc_parse_resolution_ladder <- function(spec, fallback = 0.5) {
   sort(unique(round(vals, 4)))
 }
 
-.sc_knn_indices <- function(mat, k) {
-  n <- nrow(mat)
-  k_use <- max(1L, min(as.integer(k), n - 1L))
-  if (requireNamespace("FNN", quietly = TRUE)) {
-    return(FNN::get.knn(mat, k = k_use)$nn.index)
-  }
-  d <- as.matrix(stats::dist(mat, method = "euclidean"))
-  diag(d) <- Inf
-  t(apply(d, 1L, function(row) order(row)[seq_len(k_use)]))
-}
-
 #' Compute embedding layout-quality metrics (kept, torn, crushed, trustworthiness, continuity).
 #'
 #' Compares k-nearest neighborhoods in a high-dimensional representation (e.g., PCA)

@@ -8,12 +8,20 @@ on:
       r_image:
         description: "Base R Docker image"
         required: false
-        default: "rocker/r-ver:4.6.0"
+        default: "rocker/r-ver:4.6.2"
+      publish_ghcr:
+        description: "Push verified image to GHCR (ghcr.io/bio-mg/biomentat)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   bh01-docker-offline:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -21,8 +29,22 @@ jobs:
       - name: Run zero-cache Docker build and offline-strict boot
         run: |
           set -o pipefail
-          IMAGE_TAG="biomentat-bh01:ci" \
+          R_IMAGE="${{ inputs.r_image || 'rocker/r-ver:4.6.2' }}" \
+            IMAGE_TAG="biomentat-bh01:ci" \
             bash scripts/verify_bh01_docker.sh 2>&1 | tee bh01_verify.log
+
+      - name: Push verified image to GHCR
+        if: ${{ inputs.publish_ghcr == true }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+          SHORT_SHA="${GITHUB_SHA::7}"
+          docker tag biomentat-bh01:ci ghcr.io/bio-mg/biomentat:latest
+          docker tag biomentat-bh01:ci "ghcr.io/bio-mg/biomentat:${SHORT_SHA}"
+          docker push ghcr.io/bio-mg/biomentat:latest
+          docker push "ghcr.io/bio-mg/biomentat:${SHORT_SHA}"
 
       - name: Upload BH-01 verification log
         if: always()
