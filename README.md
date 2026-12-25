@@ -7,7 +7,7 @@ A modular, **local-first** R/Shiny platform for guided exploration and analysis 
 
 **Languages:** [English](#english) · [Français](#français)
 
-**Status:** `V1.x` (post-`V1.1.0-rc`) — local transcriptomics platform covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, with advanced analyses available depending on installed dependencies: RNA velocity, cell-cell communication (CellChat/CellPhoneDB/LIANA import **or native in-app engines**), Milo/scCODA differential abundance, spatial deconvolution, Bulk V2 wave (pathway scores, WGCNA, survival, profile clustering, dose-response, PCSF network), multi-dataset management, and reproducible reports. V1.1 was a UX/UI wave (shared 1-click auto pipeline, panel grouping, Spatial container) — **zero scientific behavior changes**; V1.x milestones are additions under frozen contracts. The application window itself displays **"Biomentat v1.0"** (sidebar footer); the detailed development status in this document remains `V1.x`.
+**Status:** `v1.5 / v2.0-ready` — offline-strict (`BIOMENTAT_OFFLINE_STRICT=TRUE` by default) local multi-omics platform on **`R 4.6.2` / Bioconductor `3.24`** (`666` locked packages in `renv.lock`), covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, plus the v2.0 pillars: **3-Persona Shell** (`Guided` / `Expert` / `Reviewer`), **Pre-Sequencing Clinic**, **In-Silico Perturbation & Drug Repurposing** (BYO-Parquet + `decoupleR`), **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human approval gate), **Docker `R 4.6.2` / GHCR**, and **Desktop Tauri v2 + Offline Seed**. The application window displays **"Biomentat v1.5"**.
 > Some advanced analyses rely on optional dependencies, GitHub packages, or a dedicated Python environment. Check the Installation section before running a workflow.
 
 ---
@@ -40,7 +40,7 @@ A modular, **local-first** R/Shiny platform for guided exploration and analysis 
 4. **First pipeline**: domain tab → the **1-click auto pipeline** panel at the top of the accordion (Bulk: 6 opt-in steps; Single-Cell: opt-in optional steps); the step-by-step guided mode remains fully available.
 5. **Built-in help**: system sidebar → built-in help; agent control (optional, local) goes through the `biomentat-drive` MCP server (see [Local MCP server](#local-mcp-server-agent-control-optional)).
 
-**Status:** `V1.x` (after the `V1.1.0-rc` wave) — local transcriptomics platform covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, with advanced analyses available depending on installed dependencies: RNA velocity, cell–cell communication (import CellChat/CellPhoneDB/LIANA **or native in-app engines**), Milo/scCODA differential abundance, spatial deconvolution, the Bulk V2 wave (pathway scores, WGCNA, survival, profile clustering, dose-response, PCSF network), multi-dataset management, and reproducible reports. V1.1 was a UX/UI wave (mutualized 1-click auto pipeline, panel grouping, Spatial container) — **zero scientific behavior change**; V1.x milestones are additive, contract-frozen features. The app window itself displays **"Biomentat v1.0"** (sidebar footer); the detailed development status in this document remains `V1.x`.
+**Status:** `v1.5 / v2.0-ready` — offline-strict (`BIOMENTAT_OFFLINE_STRICT=TRUE` by default) local multi-omics platform on **`R 4.6.2` / Bioconductor `3.24`** (`666` locked packages in `renv.lock`), covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, plus the v2.0 pillars: **3-Persona Shell** (`Guided` / `Expert` / `Reviewer`), **Pre-Sequencing Clinic**, **In-Silico Perturbation & Drug Repurposing** (BYO-Parquet + `decoupleR`), **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human approval gate), **Docker `R 4.6.2` / GHCR**, and **Desktop Tauri v2 + Offline Seed**. The application window displays **"Biomentat v1.5"**.
 > Some advanced analyses rely on optional dependencies, GitHub packages, or a dedicated Python environment. Check the Installation section before running a workflow.
 
 ## Why Biomentat?
@@ -71,7 +71,9 @@ Biomentat provides dedicated, modular environments for three primary transcripto
 | Analyse Single-Cell | Five parent sections: **Preparation** (mapping, 1-click auto pipeline, guided pipeline, registered SC datasets — multi-dataset), **Analysis** (annotation, population rarity, visualization, markers, correlation, pathways), **Dynamics** (trajectory, RNA velocity, cell–cell communication), **Cell abundance** (pseudobulk; inner tabs: A. design — B. Milo/scCODA — C. cross-views), **Deliverables** (reports/exports). |
 | Analyse Bulk RNA | Full-length accordion: **1-click auto pipeline**, 0. ID mapping, 1. Bulk pipeline — QC & filtering (PCA / sample QC / ComBat-seq batch QC tabs), 2. Design & contrasts, 3. Pathway enrichment, advanced panels **4a–4e** (4a cell signatures, 4b WGCNA, 4c survival, 4d profile clustering, 4e dose–response), **5. PCSF network**, **6a–6c multi-dataset** (6a registered datasets, 6b dataset merge, 6c multi-dataset comparison — shortcut in the left sidebar), **7. Deliverables — Report & R Script**; **Previous / Next** navigation bar. |
 | Analyse Spatial | Sidebar container: numbered accordion steps on the left (one step open at a time), results on the right; dataset and daemon status always visible in the sidebar. Spatial pipeline, QC, clustering, deconvolution, visualization, multi-sample integration, niches, report/export. |
-| System sidebar | Language switch, memory usage, RAM cleanup, memory/upload limits, loaded objects status, session save/load, built-in help. |
+| Pre-Seq (Pre-Sequencing Clinic) | Pure-R statistical power simulator (Bulk NB, SC pseudobulk, Spatial FOV), pre-experiment design CSV audit (confounding, imbalance), and FR/EN grant justification export (ANR/ERC/NIH). |
+| Drug & Perturb | In-silico perturbation & drug repurposing: BYO-Parquet connectivity/inversion scoring (`duckdb` + `nanoparquet`, no bundled proprietary database) and exploratory TF propagation via `decoupleR`. |
+| System sidebar | Language switch, **3-Persona switcher** (`Guided` / `Expert` / `Reviewer` read-only lock), memory usage, RAM cleanup, memory/upload limits, loaded objects status, session save/load, built-in help, and **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human `dry_run` approval gate). |
 
 **Mutualized pipeline paradigm:** in all three domains, the **1-click automatic pipeline** is the first accordion panel (0.), announced by a paradigm badge at the top of each sidebar ("auto available" / "guided mode" / "async auto"). The step-by-step guided mode remains fully available; both paradigms share the same computations and the same state.
 
@@ -172,7 +174,9 @@ Biomentat/
 ├── modules/         # import/ (sc, bulk, spatial, geo, rdata picker), sc/, bulk/, bulk_de/, spatial/ (+ deconv sub-modules)
 ├── tests/           # testthat + 4-tier opaque-box e2e (tests/e2e/)
 ├── reports/         # Rmd templates (sc, bulk, spatial + child)
-├── scripts/         # renv bootstrap, MCP server, release gates, sources manifest, development/benchmark scripts
+├── desktop/         # Tauri v2 wrapper + portable R 4.6.2 + offline splash
+├── docker/          # Dockerfile.bh01 (R 4.6.2) + 1-click launchers
+├── scripts/         # renv bootstrap, MCP server, release gates, offline seed builders, sources manifest
 └── renv/            # lock + activate
 ```
 
@@ -263,12 +267,17 @@ Alternatively, open `app.R` in RStudio and click **Run App**.
 ### Recommended environment
 | Component | Recommendation |
 | :--- | :--- |
-| **R Version** | 4.4.2 (single supported version) |
+| **R Version** | 4.6.2 (Bioconductor 3.24, `666` locked packages in `renv.lock`) |
 | **IDE** | RStudio (recommended for development and debugging) — open `biomentat.Rproj` to activate renv |
 | **RAM (Routine)** | 16 GB minimum |
 | **RAM (Large Data)** | 32 GB recommended for large single-cell or spatial datasets |
 | **Compute** | CPU-only execution is fully supported; GPU is not required |
 | **Storage** | Sufficient fast local disk space is critical for temporary files, reports, and BPCells-backed spatial data |
+
+### Alternative distributions (Docker & Desktop Tauri v2)
+- **Docker / GHCR (`docker/Dockerfile.bh01`)**: `R 4.6.2` image verified offline (`--network=none`), with 1-click launchers (`docker/run_biomentat_docker.sh` / `.ps1`) and opt-in `workflow_dispatch` GHCR build.
+- **Desktop Tauri v2 (`desktop/`)**: lightweight Windows/macOS wrapper bundling portable `R 4.6.2` with loopback-only CSP and clean child-process teardown; see `desktop/README.md` and `scripts/build_offline_seed.{sh,ps1}` for building `biomentat-offline-seed-r4.6.2-<os>-<arch>.tar.zst`.
+- **Daemon cleanup**: run `Rscript tools/kill_zombies.R` (supports `--json` and Unix fallback) to inspect or clean orphaned `mirai`/`Rscript` worker processes.
 
 ## Typical workflows
 
@@ -409,6 +418,14 @@ However, true reproducibility and scientific validity also depend on:
 - [x] Opt-in session checkpoints (asynchronous, disabled by default) + extended `.rds` save/restore (Bulk, SC DA/rarity, multi-sample spatial, Velocity, Communication).
 - [x] Advanced exports: standalone Biomentat-Lite, cohort attrition (diagram + CSV), Quarto `.qmd` audit notebook, headless batch CLI `tools/biomentat_cli.R`.
 - [x] Single-Cell performance & UX: `presto` markers, adaptive stratified UMAP budget, WebGL plots, Previous/Next bar, q1–q99 clipping, multi-sample diagnostics (merge gene loss, replicate aberrations).
+- [x] Lossless code optimizations (`OPT-4a/b/c`): `L0`/`L1`/`L2` proof-gated surgical batches (`0` numerical drift, `0` broken contracts).
+- [x] Docker `R 4.6.2` / GHCR (`P0.3`): `docker/Dockerfile.bh01` aligned on `R 4.6.2`, offline `--network=none` verifier, 1-click launchers, and opt-in CI workflow.
+- [x] 3-Persona Shell (`P1.1`): `Guided` / `Expert` / `Reviewer` (server-side `is_reviewer_readonly()` lock) switcher in the System sidebar.
+- [x] Pre-Sequencing Clinic (`P1.2`): pure-R power simulator (Bulk NB, SC pseudobulk, Spatial FOV), design CSV audit, and FR/EN grant justification export.
+- [x] Orphan daemon lifecycle CLI (`P1.3`): `tools/kill_zombies.R --json` with Unix fallback and `app.R` teardown hooks.
+- [x] In-Silico Perturbation & Drug Repurposing (`P2.1`): BYO-Parquet connectivity/inversion scoring (`duckdb` + `nanoparquet`) and exploratory TF propagation (`decoupleR`).
+- [x] 100% Local Bio-AI Co-Pilot (`P2.2`): native `Ollama` / `LM Studio` loopback-only integration, read-only MCP access, human `dry_run` approval gate, and `agent_audit.jsonl`.
+- [x] Desktop Tauri v2 + Offline Seed (`P3.1`) & `UX-21`: Tauri v2 launcher scaffold, offline seed builders (`.sh`/`.ps1`), `workflow_dispatch` CI matrix, and independent sticky Bulk sidebar scrollbar.
 - [ ] Expanded single-cell integration choices (beyond Harmony / rPCA / CCA — `mnn` not exposed).
 - [ ] Continued expansion of spatial workflows and reference-based analyses (spatial regulons and OME-NGFF pyramid backend-only, not yet wired in the UI).
 
@@ -493,7 +510,9 @@ Biomentat fournit des environnements modulaires dédiés à trois domaines trans
 | Analyse Single-Cell | Cinq sections parent : **Préparation** (mapping, pipeline auto 1 clic, pipeline guidé, datasets SC enregistrés — multi-jeux), **Analyse** (annotation, rareté par population, visualisation, marqueurs, corrélation, voies), **Dynamique** (trajectoire, vitesse ARN, communication cellule-cellule), **Abondance cellulaire** (pseudobulk ; onglets internes : A. design — B. Milo/scCODA — C. vues croisées), **Livrables** (rapports/exports). |
 | Analyse Bulk RNA | Accordéon de bout en bout : **Pipeline auto (1 clic)**, 0. Mapping IDs, 1. Pipeline Bulk — QC & filtrage (onglets PCA / QC Échantillons / QC Batch ComBat-seq), 2. Design & Contrastes, 3. Pathway Enrichment, panneaux avancés **4a–4e** (4a Signatures cellulaires, 4b WGCNA, 4c Survie, 4d Clustering de profils, 4e Dose–réponse), **5. Réseau PCSF**, **6a–6c Multi-jeux** (6a Datasets enregistrés, 6b Fusion de jeux, 6c Comparaison multi-jeux — raccourci en sidebar gauche), **7. Livrables — Rapport & Script R** ; barre de navigation **Précédent / Suivant**. |
 | Analyse Spatiale | Conteneur à sidebar : étapes numérotées en accordéon à gauche (une étape ouverte à la fois), résultats à droite ; dataset et statut des démons toujours visibles dans la sidebar. Pipeline spatial, QC, clustering, déconvolution, visualisation, intégration multi-échantillons, niches, rapport/export. |
-| Barre latérale système | Changement de langue, usage mémoire, nettoyage RAM, limites mémoire/upload, état des objets chargés, sauvegarde/chargement de session, aide intégrée. |
+| Pre-Seq (Pre-Sequencing Clinic) | Simulateur de puissance statistique en R pur (Bulk NB, SC pseudobulk, Spatial FOV), audit CSV pré-manip (confounding, déséquilibre) et export FR/EN de justification (ANR/ERC/NIH). |
+| Drug & Perturb | Perturbation in silico & repositionnement de médicaments : scoring d'inversion/connectivité **BYO-Parquet** (`duckdb` + `nanoparquet`, aucune base propriétaire bundlée) et propagation TF exploratoire via `decoupleR`. |
+| Barre latérale système | Changement de langue, **sélecteur 3-Personas** (`Guided` / `Expert` / `Reviewer` lecture seule), usage mémoire, nettoyage RAM, limites mémoire/upload, état des objets chargés, sauvegarde/chargement de session, aide intégrée et **Co-Pilote Bio-AI 100 % local** (`Ollama`/`LM Studio` loopback strict + MCP lecture seule + approbation humaine `dry_run`). |
 
 **Paradigme pipeline mutualisé :** dans les trois domaines, le **pipeline automatique 1 clic** est le premier panneau de l'accordéon (0.), annoncé par un badge de paradigme en tête de sidebar (« auto dispo » / « mode guidé » / « auto async »). Le mode guidé pas-à-pas reste intégralement disponible ; les deux paradigmes partagent les mêmes calculs et le même état.
 
@@ -597,7 +616,9 @@ Biomentat/
 ├── modules/         # import/ (sc, bulk, spatial, geo, rdata picker), sc/, bulk/, bulk_de/, spatial/ (+ deconv sub-modules)
 ├── tests/           # testthat + 4-tier opaque-box e2e (tests/e2e/)
 ├── reports/         # Rmd templates (sc, bulk, spatial + child)
-├── scripts/         # renv bootstrap, MCP server, release gates, sources manifest, development/benchmark scripts
+├── desktop/         # Wrapper Tauri v2 + R 4.6.2 portable + splash hors-ligne
+├── docker/          # Dockerfile.bh01 (R 4.6.2) + lanceurs 1 clic
+├── scripts/         # renv bootstrap, MCP server, release gates, scripts offline seed, sources manifest
 └── renv/            # lock + activate
 ```
 
@@ -694,12 +715,18 @@ Vous pouvez aussi ouvrir `app.R` dans RStudio puis cliquer sur **Run App**.
 
 | Composant | Recommandation |
 | :--- | :--- |
-| **Version de R** | 4.4.2 (version unique supportée) |
+| **Version de R** | 4.6.2 (Bioconductor 3.24, `666` paquets gelés dans `renv.lock`) |
 | **IDE** | RStudio (recommandé pour le développement et le débogage) — ouvrir `biomentat.Rproj` pour activer renv |
 | **RAM (usage courant)** | 16 Go minimum |
 | **RAM (grands jeux de données)** | 32 Go recommandés pour les grands jeux single-cell ou spatiaux |
 | **Calcul** | L’exécution CPU-only est entièrement prise en charge ; aucun GPU n’est requis |
 | **Stockage** | Un espace disque local rapide et suffisant est essentiel pour les fichiers temporaires, les rapports et les données spatiales BPCells |
+
+### Distributions alternatives (Docker & Desktop Tauri v2)
+
+- **Docker / GHCR (`docker/Dockerfile.bh01`)** : image `R 4.6.2` vérifiée hors-ligne (`--network=none`), avec lanceurs 1 clic (`docker/run_biomentat_docker.sh` / `.ps1`) et workflow GHCR opt-in (`workflow_dispatch`).
+- **Desktop Tauri v2 (`desktop/`)** : wrapper léger Windows/macOS embarquant `R 4.6.2` portable (CSP loopback strict, arrêt propre des processus enfants) ; voir `desktop/README.md` et `scripts/build_offline_seed.{sh,ps1}` pour générer `biomentat-offline-seed-r4.6.2-<os>-<arch>.tar.zst`.
+- **Nettoyage des démons** : `Rscript tools/kill_zombies.R` (support `--json` et repli Unix) inspecte et nettoie les processus `mirai`/`Rscript` orphelins.
 
 ## Workflows typiques
 
@@ -868,6 +895,14 @@ La reproductibilité et la validité scientifique dépendent également :
 - [x] Checkpoints de session opt-in (asynchrones, désactivés par défaut) + sauvegarde/restauration `.rds` étendue (Bulk, DA/rareté SC, Spatial multi-échantillons, Vélocité, Communication).
 - [x] Exports avancés : Biomentat-Lite autonome, attrition de cohorte (diagramme + CSV), notebook d'audit Quarto `.qmd`, CLI batch headless `tools/biomentat_cli.R`.
 - [x] Single-Cell performances & UX : marqueurs `presto`, budget UMAP adaptatif stratifié, tracés WebGL, barre Précédent/Suivant, écrêtage q1–q99, diagnostics multi-échantillons (perte de gènes à la fusion, aberrations réplicats).
+- [x] Optimisations *lossless* (`OPT-4a/b/c`) : lots chirurgicaux `L0`/`L1`/`L2` prouvés (`0` dérive numérique, `0` contrat cassé).
+- [x] Docker `R 4.6.2` / GHCR (`P0.3`) : `docker/Dockerfile.bh01` aligné sur `R 4.6.2`, vérificateur hors-ligne `--network=none`, lanceurs 1 clic et workflow CI opt-in.
+- [x] Shell 3-Personas (`P1.1`) : sélecteur `Guided` / `Expert` / `Reviewer` (verrou serveur `is_reviewer_readonly()`) dans la barre latérale système.
+- [x] Pre-Sequencing Clinic (`P1.2`) : simulateur de puissance R pur (Bulk NB, SC pseudobulk, Spatial FOV), audit CSV de design et export FR/EN de justification.
+- [x] CLI cycle de vie des démons (`P1.3`) : `tools/kill_zombies.R --json` avec repli Unix et hooks de fermeture `app.R`.
+- [x] Perturbation in silico & repositionnement (`P2.1`) : scoring d'inversion/connectivité BYO-Parquet (`duckdb` + `nanoparquet`) et propagation TF exploratoire (`decoupleR`).
+- [x] Co-Pilote Bio-AI 100 % local (`P2.2`) : intégration native `Ollama` / `LM Studio` loopback strict, accès MCP en lecture seule, approbation humaine `dry_run` et `agent_audit.jsonl`.
+- [x] Desktop Tauri v2 + Offline Seed (`P3.1`) & `UX-21` : scaffold Tauri v2, scripts offline seed (`.sh`/`.ps1`), matrice CI `workflow_dispatch` et scrollbar sticky indépendante sur la sidebar Bulk.
 - [ ] Choix élargis d'intégration single-cell (au-delà de Harmony / rPCA / CCA — `mnn` non exposé).
 - [ ] Extension continue des workflows spatiaux et des analyses fondées sur des références (régulons spatiaux et pyramide OME-NGFF côté backend uniquement, sans câblage UI).
 
