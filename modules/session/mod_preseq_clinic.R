@@ -252,6 +252,7 @@ mod_preseq_clinic_server <- function(id, global_data) {
     design_df_rv <- reactiveVal(NULL)
 
     observeEvent(input$design_csv, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "PreSeq Audit"))) return()
       req(input$design_csv$datapath)
       sep <- if (grepl("\\.tsv$", tolower(input$design_csv$name %||% ""))) "\t" else ","
       df <- tryCatch(
@@ -264,10 +265,12 @@ mod_preseq_clinic_server <- function(id, global_data) {
     })
 
     observeEvent(input$btn_demo_confounded, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "PreSeq Audit"))) return()
       design_df_rv(preseq_demo_design("confounded"))
     })
 
     observeEvent(input$btn_demo_balanced, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "PreSeq Audit"))) return()
       design_df_rv(preseq_demo_design("balanced"))
     })
 

@@ -177,6 +177,7 @@ mod_drug_repurposing_server <- function(id, global_data) {
     }
 
     shiny::observeEvent(input$btn_load_demo, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Drug Demo"))) return()
       s <- drug_demo_signature()
       l <- drug_demo_library()
       sig_rv(s)
@@ -192,6 +193,7 @@ mod_drug_repurposing_server <- function(id, global_data) {
     })
 
     shiny::observeEvent(input$btn_import_cart, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Drug Import"))) return()
       cart_genes <- tryCatch(toupper(trimws(global_data$gene_scratchpad$genes %||% character(0))), error = function(e) character(0))
       cart_genes <- unique(cart_genes[nzchar(cart_genes)])
       de_df <- if (exists("ts_resolve_bulk_de_df", mode = "function")) {
@@ -238,6 +240,7 @@ mod_drug_repurposing_server <- function(id, global_data) {
     })
 
     shiny::observeEvent(input$byo_library_file, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Drug Library"))) return()
       fi <- input$byo_library_file
       if (is.null(fi) || is.null(fi$datapath)) return()
       sig_now <- .build_sig_from_inputs()
@@ -254,6 +257,7 @@ mod_drug_repurposing_server <- function(id, global_data) {
     })
 
     shiny::observeEvent(input$btn_run_conn, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Drug Connectivity"))) return()
       s <- .build_sig_from_inputs()
       sig_rv(s)
       res <- tryCatch(
@@ -267,6 +271,7 @@ mod_drug_repurposing_server <- function(id, global_data) {
     })
 
     shiny::observeEvent(input$btn_run_tf, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Drug TF"))) return()
       s <- .build_sig_from_inputs()
       sig_rv(s)
       tf_res <- tryCatch(

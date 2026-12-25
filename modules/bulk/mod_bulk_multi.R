@@ -214,6 +214,7 @@ mod_bulk_multi_server <- function(id, global_data) {
 
     # ── Run (synchronous — bulk V1.0 convention; light computation) ─────
     observeEvent(input$run, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bulk Multi Run"))) return()
       global_data$language  # i18n
       # BULK-3 / P1-23 (fix 2026-11-06) : le req() nu était le no-op
       # silencieux mesuré (0 notification, 0 erreur) — refus explicite.
@@ -408,6 +409,7 @@ mod_bulk_multi_server <- function(id, global_data) {
     multiblock_result <- reactiveVal(NULL)
 
     observeEvent(input$run_multiblock, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bulk MultiBlock"))) return()
       global_data$language
       sel <- input$datasets %||% character(0)
       if (length(sel) < 2L) {
@@ -514,6 +516,7 @@ mod_bulk_multi_server <- function(id, global_data) {
     subcell_result <- reactiveVal(NULL)
 
     observeEvent(input$run_subcell, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bulk Subcell"))) return()
       global_data$language
       f_info <- input$subcell_markers_file
       if (is.null(f_info) || is.null(f_info$datapath) || !file.exists(f_info$datapath)) {

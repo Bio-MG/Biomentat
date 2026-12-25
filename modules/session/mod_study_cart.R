@@ -120,6 +120,14 @@ study_cart_pip_ui <- function(i18n, .tr_plain) {
               el.textContent = txt;
             });
           });
+          Shiny.addCustomMessageHandler('ts_open_study_cart', function(msg) {
+            if (window.__tsDock && typeof window.__tsDock.restore === 'function') {
+              window.__tsDock.restore('global_scratchpad_pip', 'ts_dock_pill_scratchpad');
+            } else {
+              var p = document.getElementById('global_scratchpad_pip');
+              if (p) p.style.display = 'block';
+            }
+          });
         }
       })();
     "))
@@ -165,6 +173,7 @@ register_study_cart_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$scratchpad_add_btn, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Add"))) return()
     parsed <- ts_scratchpad_parse(input$scratchpad_paste_input %||% "")
     if (length(parsed) == 0L) {
       showNotification(.tr("Aucun symbole de gène valide détecté."), type = "warning", duration = 3)
@@ -183,17 +192,20 @@ register_study_cart_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$scratchpad_remove_gene, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Remove"))) return()
     g <- input$scratchpad_remove_gene
     req(is.character(g), nzchar(g))
     global_data$gene_scratchpad <- ts_scratchpad_remove(global_data$gene_scratchpad, g)
   })
 
   observeEvent(input$scratchpad_clear_btn, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Clear"))) return()
     global_data$gene_scratchpad <- ts_scratchpad_clear(global_data$gene_scratchpad)
     showNotification(.tr("🧬 Panier de gènes vidé."), type = "message", duration = 2)
   })
 
   observeEvent(input$scratchpad_remove_item, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Remove"))) return()
     it <- input$scratchpad_remove_item
     req(is.list(it), is.character(it$category), is.character(it$value))
     if (it$category %in% c("clusters", "signatures", "rois")) {
@@ -204,6 +216,7 @@ register_study_cart_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$cart_pin_sc_cluster, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Pin"))) return()
     obj <- global_data$sc_obj
     if (is.null(obj)) {
       showNotification(.tr("Aucun objet Single-Cell chargé."), type = "warning", duration = 3)
@@ -220,6 +233,7 @@ register_study_cart_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$cart_pin_spatial_roi, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Pin"))) return()
     sp <- global_data$spatial_obj
     if (is.null(sp) || is.null(sp$sketch)) {
       showNotification(.tr("Aucun objet Spatial chargé."), type = "warning", duration = 3)
@@ -233,6 +247,7 @@ register_study_cart_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$cart_pin_bulk_sig, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Study Cart Pin"))) return()
     sig <- global_data$cross_omics_signature
     lbl <- if (is.list(sig) && nzchar(sig$source_label %||% "")) {
       sig$source_label

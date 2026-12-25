@@ -504,6 +504,7 @@ ui_static <- page_navbar(
   # LOT 4A (V1.x UX): explicit id so import modules can jump natively
   # (nav_select) to the analysis tabs that host the ID-mapping panels.
   id = "main_nav",
+  selected = "tab_import_sc",
 
   # SPATIAL-SIDEBAR-A (proposal 2026-11-14, docs/proposals/ — option A
   # « quick win CSS ») : SEUL le pane Spatial devient fillable (fillable
@@ -823,6 +824,22 @@ ui_static <- page_navbar(
                        choiceValues = c("specialise", "complet"),
                        selected = "specialise"),
           hr(class = "my-2"),
+          bslib::input_switch(
+            "enable_bio_ai_toggle",
+            i18n$t("Activer Assistant Bio IA (Local)"),
+            value = isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
+              identical(tolower(Sys.getenv("BIOMENTAT_ENABLE_BIO_AI", "false")), "true")
+          ),
+          div(class = "small text-muted mb-2", style = "font-size:0.75rem;",
+              i18n$t("Activez ou masquez l'onglet Assistant Bio IA dans Cross-Omics & Tools sans redémarrage.")),
+          bslib::input_switch(
+            "persona_adaptive_nav_toggle",
+            i18n$t("Adapter la navbar au persona"),
+            value = TRUE
+          ),
+          div(class = "small text-muted mb-2", style = "font-size:0.75rem;",
+              i18n$t("Adapte la mise en valeur de la barre de navigation selon le profil (Guided / Expert / Reviewer).")),
+          hr(class = "my-2"),
           div(class = "small text-muted", style = "font-size:0.75rem;",
               i18n$t("Bulk n'est presque jamais limité par la RAM (matrices de quelques Mo)."),
               " ",
@@ -883,13 +900,28 @@ ui_static <- page_navbar(
   
   
   
-  # === ONGLETS D'IMPORT ===
+  # === ONGLETS PLAN & IMPORT ===
 
   nav_menu(
 
-    i18n$t("Import Données"),
+    i18n$t("Plan & Import"),
 
-    icon = icon("upload"),
+    value = "nav_plan_import",
+
+    icon = icon("compass"),
+
+    # P1.2 (Pilier #3) : Pre-Sequencing Clinic — FIRST in Plan & Import
+    nav_panel(i18n$t("Pre-Seq (Pre-Sequencing Clinic)"),
+
+              value = "tab_preseq",
+
+              icon = icon("clipboard-check"),
+
+              mod_preseq_clinic_ui("preseq_clinic", i18n)),
+
+    nav_item(tags$hr(class = "dropdown-divider")),
+
+    nav_item(tags$h6(class = "dropdown-header py-1", i18n$t("Import de données"))),
 
     nav_panel(i18n$t("Single-Cell"),
 
@@ -925,16 +957,6 @@ ui_static <- page_navbar(
 
               mod_import_spatial_ui("import_spatial")),
 
-    # LOT 6A (revised per user 2026-09-05): GEO stays labelled as a public
-    # DATA SOURCE but is placed LAST in the Import menu (user preference).
-    nav_panel(i18n$t("Source publique (GEO)"),
-
-              icon = icon("database"),
-
-              value = "tab_import_geo",
-
-              mod_geo_ui("geo")), ##ajout verif
-
     # UX-06: direct shortcut to Generic Omics mode inside Bulk Import
     nav_item(
       actionLink(
@@ -942,7 +964,17 @@ ui_static <- page_navbar(
         label = tagList(icon("flask"), " ", i18n$t("Protéo / Lipido / Métabo")),
         class = "dropdown-item"
       )
-    )
+    ),
+
+    # LOT 6A (revised per user 2026-09-05): GEO stays labelled as a public
+    # DATA SOURCE and MUST remain strictly LAST in the Plan & Import menu.
+    nav_panel(i18n$t("Source publique (GEO)"),
+
+              icon = icon("database"),
+
+              value = "tab_import_geo",
+
+              mod_geo_ui("geo")) ##ajout verif
 
   ),
   
@@ -999,24 +1031,56 @@ ui_static <- page_navbar(
             
             mod_spatial_ui("spatial")),
 
-  # P1.2 (Pilier #3) : Pre-Sequencing Clinic (single child, BULK-9 safe)
-  nav_panel(i18n$t("Pr\u00e9-Seq"), value = "tab_preseq",
-            icon = icon("clipboard-check"),
-            mod_preseq_clinic_ui("preseq_clinic", i18n)),
+  # === CROSS-OMICS & TOOLS ===
 
-  # P2.1 (Pilier #4) : In-Silico Perturbation & Drug Repurposing (single child, BULK-9 safe)
-  nav_panel(i18n$t("Drug & Perturb"), value = "tab_drug_repurposing",
-            icon = icon("pills"),
-            mod_drug_repurposing_ui("drug_repurposing", i18n)),
+  nav_menu(
 
-  # W8.2b: masked by default; enable via options(biomentat.enable_bio_ai = TRUE)
-  # or env BIOMENTAT_ENABLE_BIO_AI=true.
-  if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
-      identical(tolower(Sys.getenv("BIOMENTAT_ENABLE_BIO_AI", "false")), "true")) {
-    nav_panel(tagList("🤖 ", i18n$t("Assistant Bio IA")), value = "tab_bio_ai",
+    title = tagList(
+      i18n$t("Cross-Omics & Tools"),
+      span(class = "badge rounded-pill text-bg-info ms-1 ts-guided-cross-badge", i18n$t("Outils"))
+    ),
+
+    value = "nav_cross_omics",
+
+    icon = icon("diagram-project"),
+
+    # P2.1 (Pilier #4) : In-Silico Perturbation & Drug Repurposing (single child, BULK-9 safe)
+    nav_panel(i18n$t("Drug & Perturb"), value = "tab_drug_repurposing",
+              icon = icon("pills"),
+              mod_drug_repurposing_ui("drug_repurposing", i18n)),
+
+    nav_item(
+      actionLink(
+        "nav_shortcut_multiblock",
+        label = tagList(icon("cubes"), " ", i18n$t("Multi-Block (DIABLO / NEMO)")),
+        class = "dropdown-item"
+      )
+    ),
+
+    nav_item(
+      actionLink(
+        "nav_shortcut_meta_analysis",
+        label = tagList(icon("layer-group"), " ", i18n$t("Méta-Analyse Horizontale")),
+        class = "dropdown-item"
+      )
+    ),
+
+    nav_item(
+      actionLink(
+        "nav_shortcut_study_cart",
+        label = tagList(icon("shopping-cart"), " ", i18n$t("Panier d'étude (Study Cart)")),
+        class = "dropdown-item",
+        onclick = "if(window.__tsDock){window.__tsDock.restore('global_scratchpad_pip','ts_dock_pill_scratchpad');} else { var p=document.getElementById('global_scratchpad_pip'); if(p) p.style.display='block'; }"
+      )
+    ),
+
+    # W8.2b: Statically mounted unconditionally for .ui_html_cache compatibility;
+    # visibility is toggled per-session via bslib::nav_show / nav_hide.
+    nav_panel(tagList("🤖 ", i18n$t("Assistant Bio IA (Local)")), value = "tab_bio_ai",
               icon = icon("robot"),
               mod_bio_ai_ui("bio_ai"))
-  },
+
+  ),
   nav_spacer(),
   nav_item(
     actionButton(
@@ -1144,6 +1208,7 @@ server <- function(input, output, session) {
     wf_mode_version = 0L,
 
     persona = TS_DEFAULT_PERSONA,  # P1.1 (Pilier #5) : guided | expert | reviewer
+    persona_adaptive_nav = TRUE,
 
     spatial_obj = NULL,  # Spatial : liste (sketch, bpcells_dir, coords, ...) — voir tools/pkg_skeleton/R/spatial_io.R (ex-R/utils_spatial_io.R)
     # — POINTE TOUJOURS vers l'echantillon "actif" (voir spatial_datasets ci-dessous)
@@ -1390,6 +1455,37 @@ server <- function(input, output, session) {
     try(bslib::accordion_panel_open(id = "import_bulk-bulk_import_accordion", values = "panel_options", session = session), silent = TRUE)
   }, ignoreInit = TRUE)
 
+  # Wave 1 IA Reform: shortcuts from Cross-Omics & Tools menu
+  observeEvent(input$nav_shortcut_multiblock, {
+    bslib::nav_select("main_nav", selected = "tab_bulk", session = session)
+    bslib::nav_select("bulk-main_tabs", selected = "tab_bulk_multi", session = session)
+    try(bslib::accordion_panel_open(id = "bulk-acc_bulk", values = "panel_multi_compare", session = session), silent = TRUE)
+    bslib::nav_select("bulk-multi-multi_tabs", selected = "tab_multiblock", session = session)
+    if (length(global_data$bulk_datasets %||% list()) < 2L) {
+      showNotification(
+        .tr("Sélectionnez >= 2 datasets et exécutez la comparaison dans Bulk > Multi-jeux pour activer l'intégration multi-blocs."),
+        type = "message", duration = 6
+      )
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$nav_shortcut_meta_analysis, {
+    bslib::nav_select("main_nav", selected = "tab_bulk", session = session)
+    bslib::nav_select("bulk-main_tabs", selected = "tab_bulk_multi", session = session)
+    try(bslib::accordion_panel_open(id = "bulk-acc_bulk", values = "panel_multi_compare", session = session), silent = TRUE)
+    bslib::nav_select("bulk-multi-multi_tabs", selected = "tab_meta", session = session)
+    if (length(global_data$bulk_datasets %||% list()) < 2L) {
+      showNotification(
+        .tr("Sélectionnez >= 2 datasets et exécutez la comparaison dans Bulk > Multi-jeux pour activer la méta-analyse."),
+        type = "message", duration = 6
+      )
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$nav_shortcut_study_cart, {
+    session$sendCustomMessage("ts_open_study_cart", list())
+  }, ignoreInit = TRUE)
+
   # Réinitialisation complète
   
   observeEvent(input$reset_app, {
@@ -1554,11 +1650,52 @@ server <- function(input, output, session) {
     open_concordance_modal = cross_omics_hub$open_concordance_modal
   )
 
-  # W8.2b: Opt-in Bio AI Assistant (mounted only when enabled by parameter).
-  if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
-      identical(tolower(Sys.getenv("BIOMENTAT_ENABLE_BIO_AI", "false")), "true")) {
-    mod_bio_ai_server("bio_ai", global_data)
+  # W8.2b / Wave 1 IA Reform: Unconditionally mount Bio-AI server (safe: internal
+  # enabled switch defaults to FALSE, zero network calls until enabled) and
+  # toggle tab_bio_ai visibility per-session via bslib::nav_show / nav_hide.
+  mod_bio_ai_server("bio_ai", global_data)
+
+  .bio_ai_init_enabled <- isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
+    identical(tolower(Sys.getenv("BIOMENTAT_ENABLE_BIO_AI", "false")), "true")
+  .bio_ai_last_state <- .bio_ai_init_enabled
+  .bio_ai_boot_synced <- FALSE
+  if (!identical(isolate(input$enable_bio_ai_toggle), .bio_ai_init_enabled)) {
+    shiny::freezeReactiveValue(input, "enable_bio_ai_toggle")
+    bslib::update_switch("enable_bio_ai_toggle", value = .bio_ai_init_enabled, session = session)
   }
+  .sync_bio_ai_tab_visibility <- function(show_tab) {
+    if (isTRUE(show_tab)) {
+      bslib::nav_show("main_nav", "tab_bio_ai", select = FALSE, session = session)
+    } else {
+      bslib::nav_hide("main_nav", "tab_bio_ai", session = session)
+    }
+  }
+  .sync_bio_ai_tab_visibility(.bio_ai_init_enabled)
+  session$onFlushed(function() {
+    .sync_bio_ai_tab_visibility(.bio_ai_last_state)
+  }, once = TRUE)
+
+  observeEvent(input$enable_bio_ai_toggle, {
+    val <- isTRUE(input$enable_bio_ai_toggle)
+    if (!.bio_ai_boot_synced) {
+      .bio_ai_boot_synced <<- TRUE
+      .bio_ai_last_state <<- val
+      .sync_bio_ai_tab_visibility(val)
+      return()
+    }
+    if (identical(val, .bio_ai_last_state)) return()
+    .bio_ai_last_state <<- val
+    if (val) {
+      bslib::nav_show("main_nav", "tab_bio_ai", select = FALSE, session = session)
+      showNotification(.tr("Assistant Bio IA activé dans Cross-Omics & Tools"), type = "message", duration = 3)
+    } else {
+      if (identical(isolate(input$main_nav), "tab_bio_ai")) {
+        bslib::nav_select("main_nav", selected = "tab_sc", session = session)
+      }
+      bslib::nav_hide("main_nav", "tab_bio_ai", session = session)
+      showNotification(.tr("Assistant Bio IA masqué"), type = "message", duration = 3)
+    }
+  }, ignoreInit = FALSE, ignoreNULL = TRUE)
   
 }
 

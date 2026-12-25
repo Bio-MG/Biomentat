@@ -57,7 +57,19 @@ mod_persona_header_ui <- function(i18n) {
       "  if (msg && msg.persona) {",
       "    document.body.setAttribute('data-persona', msg.persona);",
       "  }",
+      "  if (msg && typeof msg.adaptive_nav !== 'undefined') {",
+      "    document.body.setAttribute('data-persona-adaptive-nav', msg.adaptive_nav ? 'true' : 'false');",
+      "  }",
       "});",
+      "(function() {",
+      "  function ensureDefaults() {",
+      "    if (!document.body) return;",
+      paste0("    if (!document.body.hasAttribute('data-persona')) document.body.setAttribute('data-persona', '", TS_DEFAULT_PERSONA, "');"),
+      "    if (!document.body.hasAttribute('data-persona-adaptive-nav')) document.body.setAttribute('data-persona-adaptive-nav', 'true');",
+      "  }",
+      "  if (document.readyState !== 'loading') ensureDefaults();",
+      "  else document.addEventListener('DOMContentLoaded', ensureDefaults, { once: true });",
+      "})();",
       sep = "\n"
     ))),
     div(
@@ -84,13 +96,23 @@ mod_persona_header_ui <- function(i18n) {
 register_persona_shell_server <- function(input, output, session, global_data, .tr) {
   # Initial body attribute sync (without invalidating .ui_html_cache)
   init_p <- isolate(ts_normalize_persona(global_data$persona))
-  session$sendCustomMessage("ts_set_persona", list(persona = init_p))
+  init_adaptive <- isolate(!isFALSE(global_data$persona_adaptive_nav))
+  session$sendCustomMessage("ts_set_persona", list(persona = init_p, adaptive_nav = init_adaptive))
+  session$onFlushed(function() {
+    session$sendCustomMessage("ts_set_persona", list(
+      persona = isolate(ts_normalize_persona(global_data$persona)),
+      adaptive_nav = isolate(!isFALSE(global_data$persona_adaptive_nav))
+    ))
+  }, once = TRUE)
 
   observeEvent(input$persona_mode, {
     p <- ts_normalize_persona(input$persona_mode)
     changed <- !identical(isolate(global_data$persona), p)
     global_data$persona <- p
-    session$sendCustomMessage("ts_set_persona", list(persona = p))
+    session$sendCustomMessage("ts_set_persona", list(
+      persona = p,
+      adaptive_nav = isolate(!isFALSE(global_data$persona_adaptive_nav))
+    ))
     if (changed) {
       lbl <- switch(
         p,
@@ -105,7 +127,17 @@ register_persona_shell_server <- function(input, output, session, global_data, .
   observeEvent(input$persona_exit_reviewer, {
     global_data$persona <- "expert"
     updateSelectInput(session, "persona_mode", selected = "expert")
-    session$sendCustomMessage("ts_set_persona", list(persona = "expert"))
+    session$sendCustomMessage("ts_set_persona", list(
+      persona = "expert",
+      adaptive_nav = isolate(!isFALSE(global_data$persona_adaptive_nav))
+    ))
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$persona_adaptive_nav_toggle, {
+    val <- isTRUE(input$persona_adaptive_nav_toggle)
+    global_data$persona_adaptive_nav <- val
+    p <- isolate(ts_normalize_persona(global_data$persona))
+    session$sendCustomMessage("ts_set_persona", list(persona = p, adaptive_nav = val))
   }, ignoreInit = TRUE)
 
   output$guided_stepper_bar <- renderUI({

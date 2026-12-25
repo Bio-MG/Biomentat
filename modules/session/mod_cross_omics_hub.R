@@ -670,6 +670,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$conc_upset_pin_btn, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Cross-Omics Pin"))) return()
     res <- conc_upset_res()
     sel <- conc_upset_selected_rv()
     req(is.list(res), !is.null(sel), nzchar(sel))
@@ -1120,6 +1121,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
   })
 
   observeEvent(input$conc_me_pin_top, {
+    if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Cross-Omics Pin"))) return()
     res <- isolate(conc_me_res())
     top_genes <- utils::head(res$table$gene, 10L)
     req(length(top_genes) > 0L)

@@ -154,6 +154,17 @@ mod_bio_ai_ui <- function(id) {
 mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
+    .tr <- function(key) {
+      tr <- tryCatch(global_data$i18n, error = function(e) NULL)
+      if (!is.null(tr) && is.function(tr$t)) {
+        return(tryCatch(tr$t(key), error = function(e) as.character(key)))
+      }
+      g_i18n <- get0("i18n", envir = globalenv(), inherits = FALSE)
+      if (!is.null(g_i18n) && is.function(g_i18n$t)) {
+        return(tryCatch(g_i18n$t(key), error = function(e) as.character(key)))
+      }
+      as.character(key)
+    }
     rv <- reactiveValues(
       reply = "",
       mode = "idle",
@@ -185,6 +196,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     }, ignoreInit = TRUE)
 
     observeEvent(input$probe_local, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI Probe"))) return()
       prov <- input$provider %||% "ollama"
       if (!prov %in% c("ollama", "lm_studio")) {
         rv$probe_ok <- FALSE
@@ -388,6 +400,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     })
 
     observeEvent(input$undo_turn, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI Undo"))) return()
       res_undo <- bio_ai_history_undo_turn(rv$history)
       rv$history <- res_undo$history
       lang_now <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
@@ -413,6 +426,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     })
 
     observeEvent(input$mcp_propose_run, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI MCP Propose"))) return()
       req(isTRUE(input$enabled))
       rv$pending_action <- bio_ai_mcp_propose_action(
         "transcripto_drive_run",
@@ -424,6 +438,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     })
 
     observeEvent(input$approve_action, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI MCP Approve"))) return()
       req(!is.null(rv$pending_action))
       rv$last_action_outcome <- bio_ai_mcp_commit_action(
         rv$pending_action,
@@ -435,6 +450,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     })
 
     observeEvent(input$reject_action, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI MCP Reject"))) return()
       req(!is.null(rv$pending_action))
       rv$last_action_outcome <- bio_ai_mcp_commit_action(
         rv$pending_action,
@@ -446,6 +462,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     })
 
     observeEvent(input$clear, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI Clear"))) return()
       rv$reply <- ""
       rv$error <- NULL
       rv$mode <- "idle"
@@ -459,6 +476,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
     })
 
     observeEvent(input$ask, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI Ask"))) return()
       req(isTRUE(input$enabled))
       q <- trimws(as.character(input$prompt %||% "")[1L])
       if (!nzchar(q)) {

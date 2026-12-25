@@ -18212,6 +18212,74 @@
     {
       "fr": "Tester serveur local",
       "en": "Test local server"
+    },
+    {
+      "fr": "Plan & Import",
+      "en": "Plan & Import"
+    },
+    {
+      "fr": "Import de données",
+      "en": "Data Import"
+    },
+    {
+      "fr": "Pre-Seq (Pre-Sequencing Clinic)",
+      "en": "Pre-Seq (Pre-Sequencing Clinic)"
+    },
+    {
+      "fr": "Cross-Omics & Tools",
+      "en": "Cross-Omics & Tools"
+    },
+    {
+      "fr": "Outils",
+      "en": "Tools"
+    },
+    {
+      "fr": "Multi-Block (DIABLO / NEMO)",
+      "en": "Multi-Block (DIABLO / NEMO)"
+    },
+    {
+      "fr": "Méta-Analyse Horizontale",
+      "en": "Horizontal Meta-Analysis"
+    },
+    {
+      "fr": "Panier d'étude (Study Cart)",
+      "en": "Study Cart"
+    },
+    {
+      "fr": "Assistant Bio IA (Local)",
+      "en": "Bio AI Assistant (Local)"
+    },
+    {
+      "fr": "Activer Assistant Bio IA (Local)",
+      "en": "Enable Bio AI Assistant (Local)"
+    },
+    {
+      "fr": "Activez ou masquez l'onglet Assistant Bio IA dans Cross-Omics & Tools sans redémarrage.",
+      "en": "Show or hide the Bio AI Assistant tab in Cross-Omics & Tools without restarting."
+    },
+    {
+      "fr": "Adapter la navbar au persona",
+      "en": "Adapt navbar to persona"
+    },
+    {
+      "fr": "Adapte la mise en valeur de la barre de navigation selon le profil (Guided / Expert / Reviewer).",
+      "en": "Adapts navbar emphasis to the active profile (Guided / Expert / Reviewer)."
+    },
+    {
+      "fr": "Assistant Bio IA activé dans Cross-Omics & Tools",
+      "en": "Bio AI Assistant enabled in Cross-Omics & Tools"
+    },
+    {
+      "fr": "Assistant Bio IA masqué",
+      "en": "Bio AI Assistant hidden"
+    },
+    {
+      "fr": "Sélectionnez >= 2 datasets et exécutez la comparaison dans Bulk > Multi-jeux pour activer l'intégration multi-blocs.",
+      "en": "Select >= 2 datasets and run the comparison in Bulk > Multi-dataset to enable multi-block integration."
+    },
+    {
+      "fr": "Sélectionnez >= 2 datasets et exécutez la comparaison dans Bulk > Multi-jeux pour activer la méta-analyse.",
+      "en": "Select >= 2 datasets and run the comparison in Bulk > Multi-dataset to enable meta-analysis."
     }
   ]
 }

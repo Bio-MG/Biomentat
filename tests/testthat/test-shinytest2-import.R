@@ -7,7 +7,7 @@ test_that("Import domain: GEO tab navigates without Shiny error", {
   app <- new_app_driver("import_geo_smoke")
   on.exit(app$stop(), add = TRUE)
 
-  click_nav_by_text(app, "Import Données")
+  click_nav_by_text(app, "Plan & Import")
   assert_no_shiny_error(app)
 
   # GEO is a nested nav_menu item — click any anchor bearing its label
@@ -25,7 +25,7 @@ test_that("Import domain: GEO module exposes its namespaced inputs", {
   app <- new_app_driver("import_geo_ids")
   on.exit(app$stop(), add = TRUE)
 
-  click_nav_by_text(app, "Import Données")
+  click_nav_by_text(app, "Plan & Import")
 
   expected_ids <- c(
     "geo-mode", "geo-accession", "geo-btn_fetch", "geo-goto_mapping"
