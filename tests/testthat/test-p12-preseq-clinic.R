@@ -75,6 +75,8 @@ test_that("preseq_grant_justification outputs FR and EN formatted justifications
   en <- preseq_grant_justification(pr, ar, lang = "en", agency = "NIH R01")
   expect_match(fr, "ANR/ERC", fixed = TRUE)
   expect_match(fr, "Justification statistique", fixed = TRUE)
+  expect_match(fr, "mod\u00e8le appari\u00e9/bloqu\u00e9", fixed = TRUE)
+  expect_false(grepl("Use a paired/blocked model", fr, fixed = TRUE))
   expect_match(en, "NIH R01", fixed = TRUE)
   expect_match(en, "Statistical Power", fixed = TRUE)
 })

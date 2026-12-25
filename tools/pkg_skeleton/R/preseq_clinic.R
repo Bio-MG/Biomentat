@@ -364,6 +364,29 @@ preseq_audit_design_csv <- function(df, condition_col, batch_col = NULL, subject
   )
 }
 
+.preseq_translate_rec_fr <- function(recs) {
+  if (length(recs) == 0L) return(character(0))
+  dict <- c(
+    "Define at least 2 experimental conditions before sequencing." =
+      "D\u00e9finir au moins 2 conditions exp\u00e9rimentales avant le s\u00e9quen\u00e7age.",
+    "Increase every condition group to at least n=3 biological replicates (n>=5 recommended)." =
+      "Augmenter chaque groupe exp\u00e9rimental \u00e0 au moins n=3 r\u00e9plicats biologiques (n>=5 recommand\u00e9).",
+    "Consider n>=5 replicates per group for robust dispersion estimation." =
+      "Envisager n>=5 r\u00e9plicats par groupe pour une estimation robuste de la dispersion.",
+    "Rebalance sample counts across conditions (target max/min <= 1.5)." =
+      "R\u00e9\u00e9quilibrer les effectifs entre conditions (ratio cible max/min <= 1,5).",
+    "Randomize samples from EVERY condition across ALL sequencing batches." =
+      "Randomiser les \u00e9chantillons de CHAQUE condition sur TOUS les lots de s\u00e9quen\u00e7age.",
+    "Include batch as a covariate (~ batch + condition) and rebalance batches if possible." =
+      "Inclure le lot en covariable (~ batch + condition) et r\u00e9\u00e9quilibrer les lots si possible.",
+    "Use a paired/blocked model (~ donor + condition) to gain statistical power." =
+      "Utiliser un mod\u00e8le appari\u00e9/bloqu\u00e9 (~ donor + condition) pour gagner en puissance statistique.",
+    "Collapse technical replicates (or model donor as random effect) before DE testing." =
+      "Agr\u00e9ger les r\u00e9plicats techniques (ou mod\u00e9liser le donneur en effet al\u00e9atoire) avant l'analyse DE."
+  )
+  unname(ifelse(recs %in% names(dict), dict[recs], recs))
+}
+
 #' Generate copy-paste-ready FR/EN grant justification text
 #' @param power_res Output from preseq_compute_power().
 #' @param audit_res Optional output from preseq_audit_design_csv().
@@ -421,7 +444,7 @@ preseq_grant_justification <- function(
           ""
         },
         if (length(audit_res$recommendations) > 0L) {
-          paste("Recommandations :", paste(audit_res$recommendations, collapse = " "))
+          paste("Recommandations :", paste(.preseq_translate_rec_fr(audit_res$recommendations), collapse = " "))
         } else {
           "Aucun biais majeur de randomisation ou d'\u00e9quilibre d\u00e9tect\u00e9."
         }
