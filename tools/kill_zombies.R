@@ -14,6 +14,7 @@
 parse_zombie_cli_args <- function(args = character(0)) {
   kill <- "--kill" %in% args
   include_workrsock <- "--include-workrsock" %in% args
+  json <- "--json" %in% args
   protect_ports <- integer(0)
   protect_pids <- integer(0)
   help <- any(args %in% c("-h", "--help"))
@@ -33,6 +34,7 @@ parse_zombie_cli_args <- function(args = character(0)) {
   list(
     dry_run = !kill,
     kill = kill,
+    json = json,
     include_workrsock = include_workrsock,
     protect_ports = protect_ports,
     protect_pids = protect_pids,
@@ -215,19 +217,60 @@ collect_listening_pids <- function(protect_ports = integer(0)) {
   unique(as.integer(df$OwningProcess[!is.na(df$OwningProcess)]))
 }
 
+collect_unix_processes <- function() {
+  raw_ps <- tryCatch(
+    suppressWarnings(system2("ps", args = c("-eo", "pid=,ppid=,rss=,comm=,args="), stdout = TRUE, stderr = FALSE)),
+    error = function(e) character(0)
+  )
+  empty_procs <- data.frame(
+    pid = integer(0),
+    ppid = integer(0),
+    name = character(0),
+    cmdline = character(0),
+    rss_bytes = numeric(0),
+    stringsAsFactors = FALSE
+  )
+  if (length(raw_ps) == 0L) {
+    return(list(procs = empty_procs, live_pids = integer(0)))
+  }
+  parsed <- lapply(raw_ps, function(line) {
+    m <- regexec("^\\s*([0-9]+)\\s+([0-9]+)\\s+([0-9]+)\\s+(\\S+)\\s*(.*)$", line)
+    g <- regmatches(line, m)[[1L]]
+    if (length(g) < 6L) return(NULL)
+    data.frame(
+      pid = as.integer(g[2L]),
+      ppid = as.integer(g[3L]),
+      name = g[5L],
+      cmdline = g[6L],
+      rss_bytes = as.numeric(g[4L]) * 1024,
+      stringsAsFactors = FALSE
+    )
+  })
+  all_df <- do.call(rbind, Filter(Negate(is.null), parsed))
+  if (is.null(all_df) || nrow(all_df) == 0L) {
+    return(list(procs = empty_procs, live_pids = integer(0)))
+  }
+  all_pids <- unique(all_df$pid[!is.na(all_df$pid)])
+  keep <- grepl("^(R|Rscript|Rterm|chrome|chromium|chromedriver)$", basename(all_df$name), ignore.case = TRUE)
+  procs <- all_df[keep, , drop = FALSE]
+  rownames(procs) <- NULL
+  list(procs = procs, live_pids = all_pids)
+}
+
 main_kill_zombies <- function(args = commandArgs(trailingOnly = TRUE)) {
   opts <- parse_zombie_cli_args(args)
   if (isTRUE(opts$help)) {
-    cat("Usage: Rscript tools/kill_zombies.R [--kill] [--protect-ports=6573,8100] [--protect-pids=123]\n")
+    cat("Usage: Rscript tools/kill_zombies.R [--kill] [--json] [--protect-ports=6573,8100] [--protect-pids=123]\n")
     return(invisible(0L))
   }
 
-  if (!identical(.Platform$OS.type, "windows")) {
-    stop("tools/kill_zombies.R ne supporte actuellement que Windows (Win32_Process).", call. = FALSE)
+  if (identical(.Platform$OS.type, "windows")) {
+    snap <- collect_windows_processes()
+    listening_pids <- collect_listening_pids(opts$protect_ports)
+  } else {
+    snap <- collect_unix_processes()
+    listening_pids <- integer(0)
   }
-
-  snap <- collect_windows_processes()
-  listening_pids <- collect_listening_pids(opts$protect_ports)
   classified <- classify_zombie_processes(
     procs = snap$procs,
     live_pids = snap$live_pids,
@@ -239,24 +282,37 @@ main_kill_zombies <- function(args = commandArgs(trailingOnly = TRUE)) {
   summary <- summarize_zombie_candidates(classified)
 
   mode_lbl <- if (opts$dry_run) "DRY-RUN" else "KILL"
-  cat(sprintf("=== kill_zombies.R [%s] ===\n", mode_lbl))
-  cat(sprintf(
-    "Inspectes: %d | ZOMBIE: %d (%.1f MB) | PROTECTED: %d | ALIVE: %d\n",
-    summary$n_total, summary$n_zombies, summary$zombie_mb,
-    summary$n_protected, summary$n_alive
-  ))
-
   z <- classified[classified$status == "ZOMBIE", , drop = FALSE]
-  if (nrow(z) > 0L) {
+  if (nrow(z) > 0L && isTRUE(opts$kill)) {
     for (i in seq_len(nrow(z))) {
-      cat(sprintf(
-        "  - PID=%d PPID=%d (%s) %.1f MB [%s] %s\n",
-        z$pid[[i]], z$ppid[[i]], z$name[[i]], z$rss_mb[[i]],
-        z$reason[[i]], substr(z$cmdline[[i]], 1L, 100L)
-      ))
-      if (isTRUE(opts$kill)) {
+      if (identical(.Platform$OS.type, "windows")) {
         suppressWarnings(system2("taskkill", c("/F", "/PID", as.character(z$pid[[i]])),
                                  stdout = FALSE, stderr = FALSE))
+      } else {
+        try(tools::pskill(as.integer(z$pid[[i]])), silent = TRUE)
+      }
+    }
+  }
+
+  if (isTRUE(opts$json)) {
+    cat(jsonlite::toJSON(
+      list(mode = mode_lbl, summary = summary, zombies = z),
+      auto_unbox = TRUE, pretty = TRUE
+    ), "\n", sep = "")
+  } else {
+    cat(sprintf("=== kill_zombies.R [%s] ===\n", mode_lbl))
+    cat(sprintf(
+      "Inspectes: %d | ZOMBIE: %d (%.1f MB) | PROTECTED: %d | ALIVE: %d\n",
+      summary$n_total, summary$n_zombies, summary$zombie_mb,
+      summary$n_protected, summary$n_alive
+    ))
+    if (nrow(z) > 0L) {
+      for (i in seq_len(nrow(z))) {
+        cat(sprintf(
+          "  - PID=%d PPID=%d (%s) %.1f MB [%s] %s\n",
+          z$pid[[i]], z$ppid[[i]], z$name[[i]], z$rss_mb[[i]],
+          z$reason[[i]], substr(z$cmdline[[i]], 1L, 100L)
+        ))
       }
     }
   }
