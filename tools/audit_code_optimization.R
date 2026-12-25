@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # tools/audit_code_optimization.R
 # Deterministic, read-only static scanner for Biomentat Lossless Code Optimization Audit (AUDIT-OPT).
-# Scans R/, modules/, scripts/, app.R, and global.R across 4 dimensions:
+# Scans R/, modules/, scripts/, tools/pkg_skeleton/R, app.R, and global.R across 4 dimensions:
 #   D1. Compute & Memory (as.matrix densification, loop growth, repeated assay pulls)
 #   D2. Shiny Reactivity & UI (suspendWhenHidden=FALSE, unguarded observe, _ly pairs)
 #   D3. Code Hygiene & Dead Code (unreferenced internal helpers, requireNamespace in loops)
@@ -10,8 +10,20 @@
 # Writes ONLY:
 #   - docs/audits/opt/OPT_AUDIT_LATEST.json
 #   - docs/audits/opt/OPT_AUDIT_LATEST.md
+#   - docs/audits/opt/<YYYY-MM-DD>/OPT_AUDIT_<HHMMSS>.json / .md (dated archive of each run)
 #
 # Usage: Rscript tools/audit_code_optimization.R
+
+# R on Windows cannot honour the LANG/LC_CTYPE=C.UTF-8 that Git Bash exports: it
+# falls back to the "C" locale, where enc2utf8() truncates the report's unmarked
+# UTF-8 literals (the Markdown file came out at 13 bytes, exit code 0). Same
+# remedy as tools/check_writers.R (.swarm_locale): force a UTF-8 ctype first.
+if (!l10n_info()[["UTF-8"]]) {
+  for (loc in c("C.UTF-8", "en_US.UTF-8", "English_United States.utf8")) {
+    ok <- tryCatch(nzchar(Sys.setlocale("LC_CTYPE", loc)), error = function(e) FALSE, warning = function(w) FALSE)
+    if (ok && l10n_info()[["UTF-8"]]) break
+  }
+}
 
 suppressPackageStartupMessages({
   library(jsonlite)
@@ -34,7 +46,9 @@ suppressPackageStartupMessages({
 .opt_collect_target_files <- function() {
   roots <- c("app.R", "global.R")
   roots <- roots[file.exists(roots)]
-  dirs <- c("R", "modules", "scripts")
+  # tools/pkg_skeleton/R is the logic layer (sourced by app.R at startup): left out, it
+  # kept 125 runtime files — more than modules/ itself — outside the scan.
+  dirs <- c("R", "modules", "scripts", "tools/pkg_skeleton/R")
   found <- unlist(lapply(dirs, function(d) {
     if (!dir.exists(d)) return(character(0))
     sort(list.files(d, pattern = "\\.R$", recursive = TRUE, full.names = TRUE))
@@ -242,7 +256,7 @@ suppressPackageStartupMessages({
     "# Biomentat — Lossless Code Optimization Audit (`AUDIT-OPT`)",
     "",
     paste0("> **Auto-generated (read-only)** by `tools/audit_code_optimization.R` on ", now_str, "."),
-    paste0("> **Scanned**: `", n_files, "` R files (`app.R`, `global.R`, `R/`, `modules/`, `scripts/`)."),
+    paste0("> **Scanned**: `", n_files, "` R files (`app.R`, `global.R`, `R/`, `modules/`, `scripts/`, `tools/pkg_skeleton/R/`)."),
     "> **Policy**: Every candidate requires `L0` (structural), `L1` (numerical `<= 1e-12`), or `L2` (UI/contract) proof before editing.",
     "",
     "## 1. Executive Summary by Dimension",
@@ -373,8 +387,19 @@ audit_code_optimization <- function() {
     findings = findings
   ), auto_unbox = TRUE, pretty = TRUE)
 
+  json_lines <- strsplit(json_txt, "\n", fixed = TRUE)[[1]]
   .opt_write_lines_lf(md_lines, out_md)
-  .opt_write_lines_lf(strsplit(json_txt, "\n", fixed = TRUE)[[1]], out_json)
+  .opt_write_lines_lf(json_lines, out_json)
+
+  # Dated archive: one folder per run date, one file per run. LATEST above stays
+  # the delta baseline for the next run.
+  run_at <- Sys.time()
+  archive_stem <- file.path(
+    "docs/audits/opt", format(run_at, "%Y-%m-%d"),
+    sprintf("OPT_AUDIT_%s", format(run_at, "%H%M%S"))
+  )
+  .opt_write_lines_lf(md_lines, paste0(archive_stem, ".md"))
+  .opt_write_lines_lf(json_lines, paste0(archive_stem, ".json"))
 
   message(sprintf(
     "AUDIT-OPT complete: %d files scanned, %d candidates (P1=%d, P2=%d, P3=%d).",
