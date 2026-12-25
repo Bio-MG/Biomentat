@@ -441,7 +441,20 @@ cellchat_input_from_matrix <- function(data, features, labels, species = NULL,
       duplicate_symbols
     ))
     if (duplicate_symbols == "sum") {
-      data <- rowsum(as.matrix(data), group = symbols, reorder = FALSE)
+      if (inherits(data, "sparseMatrix")) {
+        uniq_syms <- unique(symbols)
+        grp_idx <- match(symbols, uniq_syms)
+        G <- Matrix::sparseMatrix(
+          i = grp_idx,
+          j = seq_along(symbols),
+          x = 1,
+          dims = c(length(uniq_syms), length(symbols)),
+          dimnames = list(uniq_syms, NULL)
+        )
+        data <- G %*% data
+      } else {
+        data <- rowsum(data, group = symbols, reorder = FALSE)
+      }
     } else {
       keep <- !duplicated(symbols)
       data <- data[keep, , drop = FALSE]

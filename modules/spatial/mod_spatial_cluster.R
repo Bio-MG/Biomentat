@@ -160,6 +160,7 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
           obj <- obj[, keep]
           coords_mat <- as.matrix(coords_df[keep, , drop = FALSE])
 
+          banksy_expr_mat <- as.matrix(SeuratObject::LayerData(obj, layer = "data")[var_feat, , drop = FALSE])
           if (isTRUE(use_agf) && exists("spatial_banksy_augment", mode = "function")) {
             write_mirai_log(log_file, "Augmentation BANKSY + AGF (Filtres Azimuthaux)...", 5, 8)
             coords_sub <- data.frame(
@@ -169,7 +170,7 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
               stringsAsFactors = FALSE
             )
             augmented <- spatial_banksy_augment(
-              expr_mat = as.matrix(SeuratObject::LayerData(obj, layer = "data")[var_feat, , drop = FALSE]),
+              expr_mat = banksy_expr_mat,
               coords = coords_sub,
               k_geom = k_geom,
               lambda = lambda,
@@ -181,7 +182,7 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
             neighbor_idx <- nn$nn.idx[, -1, drop = FALSE]  # drop self (1st column, distance 0)
 
             write_mirai_log(log_file, "Augmentation BANKSY-lite (moyenne du voisinage)...", 5, 8)
-            own_mat <- t(as.matrix(SeuratObject::LayerData(obj, layer = "data")[var_feat, , drop = FALSE]))
+            own_mat <- t(banksy_expr_mat)
             n  <- nrow(own_mat)
             kk <- ncol(neighbor_idx)
             # ONE sparse-matrix multiply instead of a per-row loop (same trick

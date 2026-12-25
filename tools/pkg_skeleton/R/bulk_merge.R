@@ -231,8 +231,8 @@ bulk_merge_preview_metadata <- function(datasets, batch_col = "dataset_origin") 
   all_samples <- unlist(lapply(datasets, function(e) colnames(e$counts)),
                         use.names = FALSE)
   colliding <- names(table(all_samples))[table(all_samples) > 1L]
-  renames <- data.frame(label = character(0), original = character(0),
-                        final = character(0), stringsAsFactors = FALSE)
+  renames_list <- vector("list", length(datasets))
+  n_renames <- 0L
   renamed_datasets <- character(0)
   final_cols <- vector("list", length(datasets))
   names(final_cols) <- names(datasets)
@@ -241,13 +241,20 @@ bulk_merge_preview_metadata <- function(datasets, batch_col = "dataset_origin") 
     if (any(cols %in% colliding)) {
       renamed_datasets <- c(renamed_datasets, nm)
       new_cols <- paste(nm, cols, sep = "__")
-      renames <- rbind(renames, data.frame(
+      n_renames <- n_renames + 1L
+      renames_list[[n_renames]] <- data.frame(
         label = nm, original = cols, final = new_cols,
-        stringsAsFactors = FALSE))
+        stringsAsFactors = FALSE)
       final_cols[[nm]] <- new_cols
     } else {
       final_cols[[nm]] <- cols
     }
+  }
+  renames <- if (n_renames > 0L) {
+    do.call(rbind, renames_list[seq_len(n_renames)])
+  } else {
+    data.frame(label = character(0), original = character(0),
+               final = character(0), stringsAsFactors = FALSE)
   }
   final_all <- unlist(final_cols, use.names = FALSE)
   if (anyDuplicated(final_all) > 0L) {

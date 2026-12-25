@@ -813,7 +813,21 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
           feats <- utils::head(intersect(varg, rownames(mat_full)), 8L)
         } else {
           cand <- utils::head(rownames(mat_full), 150L)
-          vars <- apply(as.matrix(mat_full[cand, , drop = FALSE]), 1L, stats::var, na.rm = TRUE)
+          sub_cand <- mat_full[cand, , drop = FALSE]
+          if (inherits(sub_cand, "sparseMatrix") &&
+              ("x" %in% methods::slotNames(sub_cand)) && !anyNA(sub_cand@x)) {
+            n_col <- ncol(sub_cand)
+            if (n_col <= 1L) {
+              vars <- stats::setNames(rep(NA_real_, nrow(sub_cand)), rownames(sub_cand))
+            } else {
+              mu <- Matrix::rowMeans(sub_cand)
+              vars <- (Matrix::rowSums(sub_cand^2) - n_col * mu^2) / (n_col - 1L)
+              vars[vars < 0 & vars > -1e-12] <- 0
+              names(vars) <- rownames(sub_cand)
+            }
+          } else {
+            vars <- apply(sub_cand, 1L, stats::var, na.rm = TRUE)
+          }
           feats <- names(utils::head(sort(vars[is.finite(vars) & vars > 0], decreasing = TRUE), 8L))
         }
       }
