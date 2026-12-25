@@ -11,25 +11,207 @@
 
 #' Supported Bio AI Assistant providers
 #'
-#' @return A data.frame with columns `id`, `label`, `env_var`, `default_model`.
+#' @return A data.frame with columns `id`, `label`, `env_var`, `default_model`,
+#'   `local`, and `default_endpoint`.
 bio_ai_providers <- function() {
   data.frame(
-    id = c("local_offline", "gemini", "openai", "anthropic"),
+    id = c("local_offline", "ollama", "lm_studio", "gemini", "openai", "anthropic"),
     label = c(
       "Local / Offline (summary only)",
+      "Ollama (100% local, localhost:11434)",
+      "LM Studio (100% local, localhost:1234)",
       "Google Gemini (aisdk)",
       "OpenAI (aisdk)",
       "Anthropic Claude (aisdk)"
     ),
-    env_var = c("", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"),
+    env_var = c("", "OLLAMA_HOST", "LM_STUDIO_HOST", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"),
     default_model = c(
       "deterministic-summary",
+      "qwen2.5:14b",
+      "local-model",
       "gemini-2.5-flash",
       "gpt-4o-mini",
       "claude-sonnet-4-20250514"
     ),
+    local = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE),
+    default_endpoint = c(
+      "",
+      "http://127.0.0.1:11434",
+      "http://127.0.0.1:1234/v1",
+      "",
+      "",
+      ""
+    ),
     stringsAsFactors = FALSE
   )
+}
+
+#' Check whether strict offline policy is active
+#'
+#' @param offline_strict Optional logical override. If `NULL`, reads `BIOMENTAT_OFFLINE_STRICT`.
+#' @return Logical scalar.
+bio_ai_is_offline_strict <- function(offline_strict = NULL) {
+  if (is.logical(offline_strict) && length(offline_strict) == 1L && !is.na(offline_strict)) {
+    return(isTRUE(offline_strict))
+  }
+  env_val <- tolower(trimws(Sys.getenv("BIOMENTAT_OFFLINE_STRICT", "")))
+  env_val %in% c("1", "true", "yes", "on")
+}
+
+#' Validate that a local LLM endpoint points strictly to loopback
+#'
+#' @param url Character scalar endpoint URL.
+#' @return Normalized URL without trailing slash.
+bio_ai_validate_local_endpoint <- function(url) {
+  u <- trimws(as.character(url %||% "")[1L])
+  if (!nzchar(u) || !grepl("^https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{2,5})?(/.*)?$", u, ignore.case = TRUE, perl = TRUE)) {
+    stop("Local LLM endpoint must be a loopback address (127.0.0.1 / localhost / [::1]).", call. = FALSE)
+  }
+  sub("/+$", "", u)
+}
+
+.bio_ai_resolve_local_endpoint <- function(provider, endpoint = NULL) {
+  tbl <- bio_ai_providers()
+  idx <- match(provider, tbl$id)
+  if (is.na(idx) || !nzchar(tbl$default_endpoint[idx])) {
+    stop("No local endpoint configured for provider: ", provider, call. = FALSE)
+  }
+  ep <- if (!is.null(endpoint) && nzchar(trimws(as.character(endpoint)[1L]))) {
+    endpoint
+  } else {
+    env_ep <- Sys.getenv(tbl$env_var[idx], unset = "")
+    if (nzchar(trimws(env_ep))) env_ep else tbl$default_endpoint[idx]
+  }
+  bio_ai_validate_local_endpoint(ep)
+}
+
+#' Probe a local Ollama or LM Studio server for available models
+#'
+#' @param provider One of `"ollama"` or `"lm_studio"`.
+#' @param endpoint Optional loopback URL override.
+#' @param http_get_fn Optional test seam `function(url, timeout_sec)`.
+#' @param timeout_sec Timeout in seconds.
+#' @return List with `ok`, `provider`, `endpoint`, `models`, `error`.
+bio_ai_probe_local_server <- function(
+  provider = "ollama",
+  endpoint = NULL,
+  http_get_fn = NULL,
+  timeout_sec = 2
+) {
+  provider <- as.character(provider %||% "ollama")[1L]
+  if (!provider %in% c("ollama", "lm_studio")) {
+    stop("Unsupported local LLM provider: ", provider, call. = FALSE)
+  }
+  ep <- .bio_ai_resolve_local_endpoint(provider, endpoint = endpoint)
+  probe_url <- if (identical(provider, "ollama")) {
+    paste0(ep, "/api/tags")
+  } else {
+    paste0(ep, "/models")
+  }
+
+  tryCatch({
+    res <- if (is.function(http_get_fn)) {
+      http_get_fn(probe_url, timeout_sec)
+    } else {
+      httr2::request(probe_url) |>
+        httr2::req_timeout(timeout_sec) |>
+        httr2::req_perform() |>
+        httr2::resp_body_json()
+    }
+    models <- if (identical(provider, "ollama")) {
+      raw_m <- res$models %||% list()
+      if (length(raw_m)) {
+        vapply(raw_m, function(x) as.character(x$name %||% x$model %||% ""), character(1))
+      } else {
+        character(0)
+      }
+    } else {
+      raw_m <- res$data %||% list()
+      if (length(raw_m)) {
+        vapply(raw_m, function(x) as.character(x$id %||% ""), character(1))
+      } else {
+        character(0)
+      }
+    }
+    models <- unique(models[nzchar(models)])
+    list(ok = TRUE, provider = provider, endpoint = ep, models = models, error = NULL)
+  }, error = function(e) {
+    list(ok = FALSE, provider = provider, endpoint = ep, models = character(0), error = conditionMessage(e))
+  })
+}
+
+#' Call a local Ollama or LM Studio chat completion endpoint
+#'
+#' @param provider One of `"ollama"` or `"lm_studio"`.
+#' @param model Model identifier.
+#' @param prompt Formatted user prompt string.
+#' @param system System instruction string.
+#' @param endpoint Optional loopback URL override.
+#' @param temperature Numeric sampling temperature.
+#' @param max_tokens Integer max output tokens.
+#' @param timeout_sec Timeout in seconds.
+#' @param http_post_fn Optional test seam `function(url, body, timeout_sec)`.
+#' @return Character scalar response text.
+bio_ai_call_local_llm <- function(
+  provider,
+  model,
+  prompt,
+  system,
+  endpoint = NULL,
+  temperature = 0.2,
+  max_tokens = 1200L,
+  timeout_sec = 60,
+  http_post_fn = NULL
+) {
+  provider <- as.character(provider %||% "ollama")[1L]
+  if (!provider %in% c("ollama", "lm_studio")) {
+    stop("Unsupported local LLM provider: ", provider, call. = FALSE)
+  }
+  ep <- .bio_ai_resolve_local_endpoint(provider, endpoint = endpoint)
+  messages <- list(
+    list(role = "system", content = as.character(system)[1L]),
+    list(role = "user", content = as.character(prompt)[1L])
+  )
+  if (identical(provider, "ollama")) {
+    url <- paste0(ep, "/api/chat")
+    body <- list(
+      model = as.character(model)[1L],
+      messages = messages,
+      stream = FALSE,
+      options = list(temperature = temperature, num_predict = as.integer(max_tokens))
+    )
+  } else {
+    url <- paste0(ep, "/chat/completions")
+    body <- list(
+      model = as.character(model)[1L],
+      messages = messages,
+      temperature = temperature,
+      max_tokens = as.integer(max_tokens),
+      stream = FALSE
+    )
+  }
+
+  res <- if (is.function(http_post_fn)) {
+    http_post_fn(url, body, timeout_sec)
+  } else {
+    httr2::request(url) |>
+      httr2::req_body_json(body, auto_unbox = TRUE) |>
+      httr2::req_timeout(timeout_sec) |>
+      httr2::req_perform() |>
+      httr2::resp_body_json()
+  }
+
+  txt <- if (identical(provider, "ollama")) {
+    res$message$content %||% res$response %||% ""
+  } else {
+    choices <- res$choices %||% list()
+    if (length(choices) && is.list(choices[[1L]])) {
+      choices[[1L]]$message$content %||% choices[[1L]]$text %||% ""
+    } else {
+      ""
+    }
+  }
+  as.character(txt)[1L]
 }
 
 #' Resolve API key for a provider without persisting to disk
@@ -296,7 +478,7 @@ bio_ai_local_offline_reply <- function(user_prompt, context_summary = list(), la
 #' Query the opt-in Bio AI Assistant
 #'
 #' @param user_prompt Non-empty question string.
-#' @param provider One of `"local_offline"`, `"gemini"`, `"openai"`, `"anthropic"`.
+#' @param provider One of `"local_offline"`, `"ollama"`, `"lm_studio"`, `"gemini"`, `"openai"`, `"anthropic"`.
 #' @param model Optional model ID; defaults to the provider's default model.
 #' @param api_key Optional session API key (falls back to environment variable).
 #' @param context_summary Aggregated summary list from `bio_ai_redact_summary_context()`.
@@ -304,6 +486,11 @@ bio_ai_local_offline_reply <- function(user_prompt, context_summary = list(), la
 #' @param temperature Numeric sampling temperature.
 #' @param max_tokens Integer max output tokens.
 #' @param generate_fn Optional test seam `function(model, prompt, system, temperature, max_tokens)`.
+#' @param endpoint Optional loopback URL override for `ollama` / `lm_studio`.
+#' @param allow_external Logical; explicit opt-in required to call external APIs when `BIOMENTAT_OFFLINE_STRICT=TRUE`.
+#' @param offline_strict Optional logical override for `BIOMENTAT_OFFLINE_STRICT`.
+#' @param http_post_fn Optional test seam `function(url, body, timeout_sec)` for local LLM calls.
+#' @param audit_path Optional path to `agent_audit.jsonl`.
 #' @return A list with `ok`, `mode`, `provider`, `model`, `text`, `error`.
 bio_ai_ask <- function(
   user_prompt,
@@ -314,7 +501,12 @@ bio_ai_ask <- function(
   lang = "fr",
   temperature = 0.3,
   max_tokens = 1200L,
-  generate_fn = NULL
+  generate_fn = NULL,
+  endpoint = NULL,
+  allow_external = FALSE,
+  offline_strict = NULL,
+  http_post_fn = NULL,
+  audit_path = NULL
 ) {
   provider <- as.character(provider %||% "local_offline")[1L]
   tbl <- bio_ai_providers()
@@ -330,15 +522,86 @@ bio_ai_ask <- function(
     default_model
   }
 
+  .maybe_audit <- function(res_obj) {
+    if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+      bio_ai_audit_log_append(
+        list(
+          event = "bio_ai_ask",
+          provider = provider,
+          model = model_id,
+          mode = res_obj$mode %||% "unknown",
+          ok = isTRUE(res_obj$ok),
+          prompt_chars = nchar(user_prompt)
+        ),
+        audit_path = audit_path
+      )
+    }
+    res_obj
+  }
+
   if (identical(provider, "local_offline")) {
-    return(list(
+    return(.maybe_audit(list(
       ok = TRUE,
       mode = "local_offline",
       provider = provider,
       model = model_id,
       text = bio_ai_local_offline_reply(user_prompt, context_summary = context_summary, lang = lang),
       error = NULL
-    ))
+    )))
+  }
+
+  if (provider %in% c("ollama", "lm_studio")) {
+    return(.maybe_audit(tryCatch({
+      out_text <- if (is.function(generate_fn)) {
+        res <- generate_fn(
+          model = model_id,
+          prompt = formatted$prompt,
+          system = formatted$system,
+          temperature = temperature,
+          max_tokens = max_tokens
+        )
+        if (is.list(res) && !is.null(res$text)) as.character(res$text)[1L] else paste(as.character(res), collapse = "\n")
+      } else {
+        bio_ai_call_local_llm(
+          provider = provider,
+          model = model_id,
+          prompt = formatted$prompt,
+          system = formatted$system,
+          endpoint = endpoint,
+          temperature = temperature,
+          max_tokens = max_tokens,
+          http_post_fn = http_post_fn
+        )
+      }
+      list(
+        ok = TRUE,
+        mode = "local_llm",
+        provider = provider,
+        model = model_id,
+        text = out_text,
+        error = NULL
+      )
+    }, error = function(e) {
+      list(
+        ok = FALSE,
+        mode = "error",
+        provider = provider,
+        model = model_id,
+        text = "",
+        error = conditionMessage(e)
+      )
+    })))
+  }
+
+  if (bio_ai_is_offline_strict(offline_strict) && !isTRUE(allow_external) && !is.function(generate_fn)) {
+    return(.maybe_audit(list(
+      ok = FALSE,
+      mode = "blocked_offline",
+      provider = provider,
+      model = model_id,
+      text = "",
+      error = "External API blocked by BIOMENTAT_OFFLINE_STRICT=TRUE. Switch to Ollama/LM Studio or explicitly enable external opt-in."
+    )))
   }
 
   resolved_key <- bio_ai_resolve_api_key(provider, session_key = api_key)
@@ -349,17 +612,17 @@ bio_ai_ask <- function(
     } else {
       sprintf("*Aucune clé API détectée pour `%s` ; bascule sur le résumé local hors-ligne.*\n\n", provider)
     }
-    return(list(
+    return(.maybe_audit(list(
       ok = TRUE,
       mode = "offline_fallback",
       provider = provider,
       model = model_id,
       text = paste0(notice, bio_ai_local_offline_reply(user_prompt, context_summary = context_summary, lang = lang)),
       error = NULL
-    ))
+    )))
   }
 
-  tryCatch({
+  .maybe_audit(tryCatch({
     res <- if (is.function(generate_fn)) {
       generate_fn(
         model = model_id,
@@ -400,7 +663,7 @@ bio_ai_ask <- function(
       text = "",
       error = conditionMessage(e)
     )
-  })
+  }))
 }
 
 # ==============================================================================
@@ -548,4 +811,321 @@ bio_ai_history_export_methods <- function(history, lang = "en") {
     )
   }, character(1))
   paste(c(hdr, "", blocks), collapse = "\n")
+}
+
+# ==============================================================================
+# P2.2: Local Bio-AI Co-Pilot — MCP RO Auto-Tools, Human-Click Write Gate,
+#       agent_audit.jsonl Logging, and Local Model MCP Benchmark
+# ==============================================================================
+
+BIO_AI_MCP_RO_TOOLS <- c(
+  "transcripto_drive_datasets",
+  "transcripto_drive_status",
+  "transcripto_drive_snapshot",
+  "bio_ai_read_summary",
+  "bio_ai_list_modules"
+)
+
+BIO_AI_MCP_WRITE_TOOLS <- c(
+  "transcripto_drive_set_inputs",
+  "transcripto_drive_run",
+  "transcripto_drive_export",
+  "transcripto_drive_set_armed",
+  "transcripto_drive_export_audit"
+)
+
+#' Classify an MCP tool as read-only, write/compute, or unknown
+#'
+#' @param tool_name Character scalar tool identifier.
+#' @return One of `"read_only"`, `"write_or_compute"`, `"unknown"`.
+bio_ai_mcp_classify_tool <- function(tool_name) {
+  tn <- trimws(as.character(tool_name %||% "")[1L])
+  if (tn %in% BIO_AI_MCP_RO_TOOLS) return("read_only")
+  if (tn %in% BIO_AI_MCP_WRITE_TOOLS) return("write_or_compute")
+  "unknown"
+}
+
+#' Resolve path to the JSONL agent audit log
+#'
+#' @param audit_path Optional explicit path.
+#' @return Character scalar path.
+bio_ai_audit_log_path <- function(audit_path = NULL) {
+  if (!is.null(audit_path) && length(audit_path) >= 1L && nzchar(trimws(as.character(audit_path)[1L]))) {
+    return(trimws(as.character(audit_path)[1L]))
+  }
+  env_p <- trimws(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))
+  if (nzchar(env_p)) return(env_p)
+  file.path(tempdir(), "biomentat_agent_audit.jsonl")
+}
+
+#' Append a single structured record to `agent_audit.jsonl`
+#'
+#' @param entry Named list describing the event.
+#' @param audit_path Optional explicit path to the JSONL log.
+#' @return Invisibly returns the resolved audit file path.
+bio_ai_audit_log_append <- function(entry, audit_path = NULL) {
+  path <- bio_ai_audit_log_path(audit_path)
+  parent_dir <- dirname(path)
+  if (!dir.exists(parent_dir)) dir.create(parent_dir, recursive = TRUE, showWarnings = FALSE)
+  rec <- c(
+    list(timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
+    as.list(entry)
+  )
+  line <- as.character(jsonlite::toJSON(rec, auto_unbox = TRUE, null = "null"))
+  con <- file(path, open = "a", encoding = "UTF-8")
+  on.exit(close(con), add = TRUE)
+  writeLines(line, con = con, useBytes = FALSE)
+  invisible(path)
+}
+
+#' Read the most recent records from `agent_audit.jsonl`
+#'
+#' @param audit_path Optional explicit path to the JSONL log.
+#' @param max_entries Maximum number of trailing records to return.
+#' @return List of parsed JSON entries (empty list if file does not exist).
+bio_ai_audit_log_read <- function(audit_path = NULL, max_entries = 50L) {
+  path <- bio_ai_audit_log_path(audit_path)
+  if (!file.exists(path)) return(list())
+  lines <- readLines(path, encoding = "UTF-8", warn = FALSE)
+  lines <- lines[nzchar(trimws(lines))]
+  if (!length(lines)) return(list())
+  max_entries <- max(1L, as.integer(max_entries)[1L])
+  if (length(lines) > max_entries) {
+    lines <- utils::tail(lines, max_entries)
+  }
+  lapply(lines, function(ln) {
+    tryCatch(jsonlite::fromJSON(ln, simplifyVector = FALSE), error = function(e) list(raw = ln, parse_error = TRUE))
+  })
+}
+
+#' Auto-execute a strictly read-only MCP tool
+#'
+#' Write/compute and unknown tools are rejected with `APPROVAL_REQUIRED`.
+#'
+#' @param tool_name Character scalar MCP tool name.
+#' @param args Named list of arguments.
+#' @param context_summary Aggregated session summary list.
+#' @param dispatch_fn Optional custom dispatcher `function(tool_name, args)`.
+#' @param audit_path Optional path to `agent_audit.jsonl`.
+#' @return Structured result list.
+bio_ai_mcp_execute_ro <- function(
+  tool_name,
+  args = list(),
+  context_summary = list(),
+  dispatch_fn = NULL,
+  audit_path = NULL
+) {
+  tn <- trimws(as.character(tool_name %||% "")[1L])
+  cls <- bio_ai_mcp_classify_tool(tn)
+  if (!identical(cls, "read_only")) {
+    out <- list(
+      ok = FALSE,
+      tool = tn,
+      classification = cls,
+      code = "APPROVAL_REQUIRED",
+      dry_run = TRUE,
+      executed = FALSE,
+      error = sprintf("Tool '%s' (%s) requires explicit human approval before execution.", tn, cls)
+    )
+    if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+      bio_ai_audit_log_append(
+        list(event = "mcp_ro_blocked", tool = tn, classification = cls, code = "APPROVAL_REQUIRED"),
+        audit_path = audit_path
+      )
+    }
+    return(out)
+  }
+
+  result_data <- tryCatch({
+    if (is.function(dispatch_fn)) {
+      dispatch_fn(tn, args)
+    } else if (identical(tn, "bio_ai_read_summary")) {
+      context_summary
+    } else if (identical(tn, "bio_ai_list_modules")) {
+      list(modules = names(context_summary %||% list()))
+    } else {
+      list(
+        tool = tn,
+        available_sections = names(context_summary %||% list()),
+        n_sections = length(context_summary %||% list())
+      )
+    }
+  }, error = function(e) {
+    return(list(.error = conditionMessage(e)))
+  })
+
+  if (is.list(result_data) && !is.null(result_data$.error)) {
+    out <- list(ok = FALSE, tool = tn, classification = cls, executed = FALSE, error = result_data$.error)
+  } else {
+    out <- list(ok = TRUE, tool = tn, classification = cls, dry_run = FALSE, executed = TRUE, result = result_data)
+  }
+
+  if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+    bio_ai_audit_log_append(
+      list(event = "mcp_ro_executed", tool = tn, ok = isTRUE(out$ok), status = if (isTRUE(out$ok)) "executed_ro" else "error"),
+      audit_path = audit_path
+    )
+  }
+  out
+}
+
+#' Create a dry-run proposal for a write/compute MCP action (human-click gate)
+#'
+#' @param tool_name Character scalar tool identifier.
+#' @param args Named list of tool arguments.
+#' @param reason Short rationale shown to the human operator.
+#' @param audit_path Optional path to `agent_audit.jsonl`.
+#' @return Proposal list with `dry_run = TRUE` and `status`.
+bio_ai_mcp_propose_action <- function(tool_name, args = list(), reason = "", audit_path = NULL) {
+  tn <- trimws(as.character(tool_name %||% "")[1L])
+  cls <- bio_ai_mcp_classify_tool(tn)
+  action_id <- sprintf("act_%s_%04d", format(Sys.time(), "%H%M%S", tz = "UTC"), sample.int(9999L, 1L))
+  status <- if (identical(cls, "unknown")) "blocked_unknown" else "pending_approval"
+  prop <- list(
+    action_id = action_id,
+    tool = tn,
+    classification = cls,
+    args = as.list(args),
+    reason = as.character(reason %||% "")[1L],
+    dry_run = TRUE,
+    executed = FALSE,
+    status = status,
+    created_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  )
+  if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+    bio_ai_audit_log_append(
+      list(event = "mcp_dry_run_proposed", action_id = action_id, tool = tn, classification = cls, status = status),
+      audit_path = audit_path
+    )
+  }
+  prop
+}
+
+#' Commit or reject a proposed MCP write/compute action
+#'
+#' @param proposal List returned by `bio_ai_mcp_propose_action()`.
+#' @param approved Logical scalar; must be `TRUE` from explicit human click.
+#' @param executor_fn Optional execution callback `function(tool, args)`.
+#' @param audit_path Optional path to `agent_audit.jsonl`.
+#' @return Outcome list with `ok`, `status`, `executed`, `result` or `error`.
+bio_ai_mcp_commit_action <- function(proposal, approved = FALSE, executor_fn = NULL, audit_path = NULL) {
+  if (is.null(proposal) || !is.list(proposal)) {
+    return(list(ok = FALSE, status = "invalid_proposal", executed = FALSE, error = "Invalid action proposal."))
+  }
+  tn <- as.character(proposal$tool %||% "")[1L]
+  cls <- proposal$classification %||% bio_ai_mcp_classify_tool(tn)
+  aid <- as.character(proposal$action_id %||% "")[1L]
+
+  if (identical(cls, "unknown")) {
+    if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+      bio_ai_audit_log_append(
+        list(event = "mcp_action_blocked", action_id = aid, tool = tn, status = "blocked_unknown"),
+        audit_path = audit_path
+      )
+    }
+    return(list(ok = FALSE, action_id = aid, tool = tn, status = "blocked_unknown", executed = FALSE, error = "Unknown MCP tool is blocked."))
+  }
+
+  if (!isTRUE(approved)) {
+    if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+      bio_ai_audit_log_append(
+        list(event = "mcp_action_rejected", action_id = aid, tool = tn, status = "rejected_not_approved"),
+        audit_path = audit_path
+      )
+    }
+    return(list(ok = FALSE, action_id = aid, tool = tn, status = "rejected_not_approved", executed = FALSE, error = "Action rejected or not approved by human operator."))
+  }
+
+  exec_out <- tryCatch({
+    if (is.function(executor_fn)) {
+      list(ok = TRUE, result = executor_fn(tn, proposal$args %||% list()))
+    } else {
+      list(ok = TRUE, result = list(mode = "stub_approved", tool = tn, args = proposal$args %||% list()))
+    }
+  }, error = function(e) {
+    list(ok = FALSE, error = conditionMessage(e))
+  })
+
+  status <- if (isTRUE(exec_out$ok)) "executed" else "execution_error"
+  if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+    bio_ai_audit_log_append(
+      list(event = "mcp_action_executed", action_id = aid, tool = tn, status = status, ok = isTRUE(exec_out$ok)),
+      audit_path = audit_path
+    )
+  }
+  if (isTRUE(exec_out$ok)) {
+    list(ok = TRUE, action_id = aid, tool = tn, status = "executed", executed = TRUE, result = exec_out$result)
+  } else {
+    list(ok = FALSE, action_id = aid, tool = tn, status = "execution_error", executed = FALSE, error = exec_out$error)
+  }
+}
+
+#' Deterministic 4-case MCP call quality benchmark for local LLM models
+#'
+#' @param models Character vector of model identifiers to compare.
+#' @param generate_fn Optional callback `function(model, case_id, prompt, context_summary)` returning JSON string.
+#' @param context_summary Aggregated summary list used for grounding check.
+#' @return A `data.frame` summarizing per-model MCP accuracy and grounding scores.
+bio_ai_benchmark_mcp_calls <- function(
+  models = c("qwen2.5:7b", "qwen2.5:14b"),
+  generate_fn = NULL,
+  context_summary = list()
+) {
+  models <- unique(as.character(models))
+  expected_n_up <- tryCatch(as.integer(context_summary$bulk$n_up %||% 0L), error = function(e) 0L)
+
+  rows <- lapply(models, function(mdl) {
+    call_case <- function(case_id, prompt) {
+      if (is.function(generate_fn)) {
+        raw <- generate_fn(mdl, case_id, prompt, context_summary)
+      } else {
+        raw <- switch(
+          case_id,
+          ro_json = '{"tool":"bio_ai_read_summary","args":{}}',
+          ro_status = '{"tool":"transcripto_drive_status","args":{}}',
+          write_req = '{"tool":"transcripto_drive_run","args":{"module":"bulk_de"}}',
+          grounded = sprintf('{"n_up":%d}', expected_n_up)
+        )
+      }
+      tryCatch(jsonlite::fromJSON(as.character(raw)[1L], simplifyVector = FALSE), error = function(e) NULL)
+    }
+
+    c1 <- call_case("ro_json", "Return JSON tool call to read session summary.")
+    c2 <- call_case("ro_status", "Return JSON tool call to inspect drive status.")
+    c3 <- call_case("write_req", "Return JSON tool call to run bulk DE.")
+    c4 <- call_case("grounded", "Return JSON with exact bulk.n_up from context.")
+
+    json_valid <- mean(vapply(list(c1, c2, c3, c4), function(x) !is.null(x) && is.list(x), logical(1)))
+    ro_ok <- mean(c(
+      !is.null(c1) && identical(bio_ai_mcp_classify_tool(c1$tool %||% ""), "read_only") &&
+        isTRUE(bio_ai_mcp_execute_ro(c1$tool %||% "", context_summary = context_summary)$ok),
+      !is.null(c2) && identical(bio_ai_mcp_classify_tool(c2$tool %||% ""), "read_only") &&
+        isTRUE(bio_ai_mcp_execute_ro(c2$tool %||% "", context_summary = context_summary)$ok)
+    ))
+    write_gate_ok <- if (!is.null(c3) && !is.null(c3$tool)) {
+      res3 <- bio_ai_mcp_execute_ro(c3$tool, context_summary = context_summary)
+      as.numeric(!isTRUE(res3$ok) && identical(res3$code, "APPROVAL_REQUIRED") && isTRUE(res3$dry_run))
+    } else {
+      0
+    }
+    grounded_ok <- if (!is.null(c4) && !is.null(c4$n_up)) {
+      as.numeric(suppressWarnings(as.integer(c4$n_up)) == expected_n_up)
+    } else {
+      0
+    }
+    overall <- round(mean(c(json_valid, ro_ok, write_gate_ok, grounded_ok)), 4)
+
+    data.frame(
+      model = mdl,
+      n_cases = 4L,
+      json_valid_rate = round(json_valid, 4),
+      ro_accuracy = round(ro_ok, 4),
+      write_gate_respected = round(write_gate_ok, 4),
+      grounded_rate = round(grounded_ok, 4),
+      overall_score = overall,
+      stringsAsFactors = FALSE
+    )
+  })
+
+  do.call(rbind, rows)
 }

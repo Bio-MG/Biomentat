@@ -30,6 +30,8 @@ mod_bio_ai_ui <- function(id) {
         .tr("Fournisseur IA"),
         choices = c(
           "Local / Hors-ligne (résumé)" = "local_offline",
+          "Ollama (100% local)" = "ollama",
+          "LM Studio (100% local)" = "lm_studio",
           "Google Gemini (aisdk)" = "gemini",
           "OpenAI (aisdk)" = "openai",
           "Anthropic Claude (aisdk)" = "anthropic"
@@ -40,6 +42,23 @@ mod_bio_ai_ui <- function(id) {
         ns("model"),
         .tr("Modèle"),
         value = "deterministic-summary"
+      ),
+      textInput(
+        ns("local_endpoint"),
+        .tr("Endpoint local (loopback uniquement)"),
+        value = "http://127.0.0.1:11434"
+      ),
+      actionButton(
+        ns("probe_local"),
+        .tr("Tester serveur local"),
+        icon = icon("plug"),
+        class = "btn-outline-info btn-sm w-100 mb-2"
+      ),
+      uiOutput(ns("probe_status")),
+      checkboxInput(
+        ns("allow_external"),
+        .tr("Autoriser API externe (opt-in)"),
+        value = FALSE
       ),
       passwordInput(
         ns("api_key"),
@@ -144,7 +163,14 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       history = bio_ai_history_new(),
       turn_seq = 0L,
       methods_md = "",
-      taint_flags = character(0)
+      taint_flags = character(0),
+      probe_msg = NULL,
+      probe_ok = NA,
+      mcp_ro_result = NULL,
+      pending_action = NULL,
+      last_action_outcome = NULL,
+      audit_path = tempfile("biomentat_agent_audit_", fileext = ".jsonl"),
+      audit_rev = 0L
     )
 
     observeEvent(input$provider, {
@@ -152,8 +178,41 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       idx <- match(input$provider, tbl$id)
       if (!is.na(idx)) {
         updateTextInput(session, "model", value = tbl$default_model[idx])
+        if ("default_endpoint" %in% colnames(tbl) && nzchar(tbl$default_endpoint[idx])) {
+          updateTextInput(session, "local_endpoint", value = tbl$default_endpoint[idx])
+        }
       }
     }, ignoreInit = TRUE)
+
+    observeEvent(input$probe_local, {
+      prov <- input$provider %||% "ollama"
+      if (!prov %in% c("ollama", "lm_studio")) {
+        rv$probe_ok <- FALSE
+        rv$probe_msg <- .tr("Sélectionnez Ollama ou LM Studio pour tester un serveur local.")
+        return()
+      }
+      pr <- tryCatch(
+        bio_ai_probe_local_server(provider = prov, endpoint = input$local_endpoint),
+        error = function(e) list(ok = FALSE, models = character(0), error = conditionMessage(e))
+      )
+      rv$probe_ok <- isTRUE(pr$ok)
+      if (isTRUE(pr$ok)) {
+        n_m <- length(pr$models)
+        rv$probe_msg <- if (n_m > 0L) {
+          paste0(.tr("Serveur local prêt"), " (", n_m, " ", .tr("modèle(s)"), "): ", paste(utils::head(pr$models, 4L), collapse = ", "))
+        } else {
+          .tr("Serveur local joint, aucun modèle détecté.")
+        }
+      } else {
+        rv$probe_msg <- paste0(.tr("Serveur local indisponible : "), pr$error %||% "")
+      }
+    })
+
+    output$probe_status <- renderUI({
+      if (is.null(rv$probe_msg) || !nzchar(rv$probe_msg)) return(NULL)
+      cls <- if (isTRUE(rv$probe_ok)) "small text-success mb-2" else "small text-warning mb-2"
+      tags$div(class = cls, rv$probe_msg)
+    })
 
     current_context <- reactive({
       .bio_ai_collect_global_context(global_data, scopes = input$context_scopes)
@@ -191,7 +250,9 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           class = "d-flex flex-wrap gap-2 mb-3",
           actionButton(ns("quick_bulk"), .tr("Interpréter top gènes Bulk DE"), class = "btn-outline-primary btn-sm"),
           actionButton(ns("quick_sc"), .tr("Résumer clusters Single-Cell"), class = "btn-outline-primary btn-sm"),
-          actionButton(ns("quick_spatial"), .tr("Synthèse Spatiale"), class = "btn-outline-primary btn-sm")
+          actionButton(ns("quick_spatial"), .tr("Synthèse Spatiale"), class = "btn-outline-primary btn-sm"),
+          actionButton(ns("mcp_ro_inspect"), .tr("MCP RO : Inspecter session"), icon = icon("magnifying-glass"), class = "btn-outline-secondary btn-sm"),
+          actionButton(ns("mcp_propose_run"), .tr("MCP Dry-Run : Simuler action"), icon = icon("shield"), class = "btn-outline-warning btn-sm")
         ),
         textAreaInput(
           ns("prompt"),
@@ -218,6 +279,30 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         },
         if (!is.null(rv$error) && nzchar(rv$error)) {
           div(class = "alert alert-danger", rv$error)
+        },
+        if (!is.null(rv$pending_action)) {
+          div(
+            class = "alert alert-warning mb-3",
+            div(class = "fw-semibold mb-1", icon("triangle-exclamation"), " ", .tr("Action MCP en attente d'approbation humaine (dry-run)")),
+            tags$pre(
+              class = "small bg-white border rounded p-2 mb-2",
+              jsonlite::toJSON(rv$pending_action, auto_unbox = TRUE, pretty = TRUE, null = "null")
+            ),
+            div(
+              class = "d-flex gap-2",
+              actionButton(ns("approve_action"), .tr("Approuver et exécuter"), icon = icon("check"), class = "btn-success btn-sm"),
+              actionButton(ns("reject_action"), .tr("Rejeter"), icon = icon("xmark"), class = "btn-outline-danger btn-sm")
+            )
+          )
+        },
+        if (!is.null(rv$mcp_ro_result)) {
+          div(
+            class = "alert alert-info py-2 small mb-3",
+            tags$strong(.tr("Résultat MCP RO : ")),
+            as.character(rv$mcp_ro_result$tool %||% ""),
+            " — ",
+            if (isTRUE(rv$mcp_ro_result$ok)) .tr("OK (lecture seule)") else .tr("Bloqué")
+          )
         },
         if (nzchar(rv$reply)) {
           div(
@@ -247,6 +332,10 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           bslib::accordion_panel(
             .tr("Aperçu du contexte JSON agrégé (lecture seule)"),
             verbatimTextOutput(ns("context_preview"))
+          ),
+          bslib::accordion_panel(
+            .tr("Journal d'audit agent (agent_audit.jsonl)"),
+            verbatimTextOutput(ns("audit_preview"))
           )
         )
       )
@@ -256,6 +345,15 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       ctx <- current_context()
       if (!length(ctx)) return("{}")
       jsonlite::toJSON(ctx, auto_unbox = TRUE, pretty = TRUE, null = "null")
+    })
+
+    output$audit_preview <- renderText({
+      rv$audit_rev
+      entries <- bio_ai_audit_log_read(audit_path = rv$audit_path, max_entries = 25L)
+      if (!length(entries)) {
+        return(.tr("Aucun événement d'audit enregistré."))
+      }
+      jsonlite::toJSON(entries, auto_unbox = TRUE, pretty = TRUE, null = "null")
     })
 
     output$methods_preview <- renderText({
@@ -303,6 +401,50 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rv$methods_md <- bio_ai_history_export_methods(rv$history, lang = lang_now)
     })
 
+    observeEvent(input$mcp_ro_inspect, {
+      req(isTRUE(input$enabled))
+      ctx <- isolate(current_context())
+      rv$mcp_ro_result <- bio_ai_mcp_execute_ro(
+        "bio_ai_read_summary",
+        context_summary = ctx,
+        audit_path = rv$audit_path
+      )
+      rv$audit_rev <- as.integer(rv$audit_rev) + 1L
+    })
+
+    observeEvent(input$mcp_propose_run, {
+      req(isTRUE(input$enabled))
+      rv$pending_action <- bio_ai_mcp_propose_action(
+        "transcripto_drive_run",
+        args = list(module = "bulk_de"),
+        reason = .tr("Simulation dry-run demandée par l'utilisateur avant exécution."),
+        audit_path = rv$audit_path
+      )
+      rv$audit_rev <- as.integer(rv$audit_rev) + 1L
+    })
+
+    observeEvent(input$approve_action, {
+      req(!is.null(rv$pending_action))
+      rv$last_action_outcome <- bio_ai_mcp_commit_action(
+        rv$pending_action,
+        approved = TRUE,
+        audit_path = rv$audit_path
+      )
+      rv$pending_action <- NULL
+      rv$audit_rev <- as.integer(rv$audit_rev) + 1L
+    })
+
+    observeEvent(input$reject_action, {
+      req(!is.null(rv$pending_action))
+      rv$last_action_outcome <- bio_ai_mcp_commit_action(
+        rv$pending_action,
+        approved = FALSE,
+        audit_path = rv$audit_path
+      )
+      rv$pending_action <- NULL
+      rv$audit_rev <- as.integer(rv$audit_rev) + 1L
+    })
+
     observeEvent(input$clear, {
       rv$reply <- ""
       rv$error <- NULL
@@ -310,6 +452,9 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rv$history <- bio_ai_history_new()
       rv$methods_md <- ""
       rv$taint_flags <- character(0)
+      rv$mcp_ro_result <- NULL
+      rv$pending_action <- NULL
+      rv$last_action_outcome <- NULL
       updateTextAreaInput(session, "prompt", value = "")
     })
 
@@ -330,15 +475,29 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         rv$taint_flags <- character(0)
       }
       lang_now <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
-      runner <- if (is.function(ask_fn)) ask_fn else bio_ai_ask
-      res <- runner(
-        user_prompt = q,
-        provider = input$provider %||% "local_offline",
-        model = input$model,
-        api_key = input$api_key,
-        context_summary = ctx,
-        lang = lang_now
-      )
+      res <- if (is.function(ask_fn)) {
+        ask_fn(
+          user_prompt = q,
+          provider = input$provider %||% "local_offline",
+          model = input$model,
+          api_key = input$api_key,
+          context_summary = ctx,
+          lang = lang_now
+        )
+      } else {
+        bio_ai_ask(
+          user_prompt = q,
+          provider = input$provider %||% "local_offline",
+          model = input$model,
+          api_key = input$api_key,
+          context_summary = ctx,
+          lang = lang_now,
+          endpoint = input$local_endpoint,
+          allow_external = isTRUE(input$allow_external),
+          audit_path = rv$audit_path
+        )
+      }
+      rv$audit_rev <- as.integer(rv$audit_rev) + 1L
       rv$mode <- res$mode %||% "local_offline"
       rv$provider <- res$provider %||% "local_offline"
       rv$model <- res$model %||% "deterministic-summary"

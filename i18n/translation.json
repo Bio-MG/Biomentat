@@ -18136,6 +18136,82 @@
     {
       "fr": "Connectivité des perturbations (BYO-Parquet)",
       "en": "Perturbation Connectivity (BYO-Parquet)"
+    },
+    {
+      "fr": "Action MCP en attente d'approbation humaine (dry-run)",
+      "en": "MCP action pending human approval (dry-run)"
+    },
+    {
+      "fr": "Approuver et exécuter",
+      "en": "Approve and execute"
+    },
+    {
+      "fr": "Aucun événement d'audit enregistré.",
+      "en": "No audit event recorded."
+    },
+    {
+      "fr": "Autoriser API externe (opt-in)",
+      "en": "Allow external API (opt-in)"
+    },
+    {
+      "fr": "Bloqué",
+      "en": "Blocked"
+    },
+    {
+      "fr": "Endpoint local (loopback uniquement)",
+      "en": "Local endpoint (loopback only)"
+    },
+    {
+      "fr": "Journal d'audit agent (agent_audit.jsonl)",
+      "en": "Agent audit log (agent_audit.jsonl)"
+    },
+    {
+      "fr": "MCP Dry-Run : Simuler action",
+      "en": "MCP Dry-Run: Simulate action"
+    },
+    {
+      "fr": "MCP RO : Inspecter session",
+      "en": "MCP RO: Inspect session"
+    },
+    {
+      "fr": "modèle(s)",
+      "en": "model(s)"
+    },
+    {
+      "fr": "OK (lecture seule)",
+      "en": "OK (read-only)"
+    },
+    {
+      "fr": "Rejeter",
+      "en": "Reject"
+    },
+    {
+      "fr": "Résultat MCP RO : ",
+      "en": "MCP RO result: "
+    },
+    {
+      "fr": "Sélectionnez Ollama ou LM Studio pour tester un serveur local.",
+      "en": "Select Ollama or LM Studio to probe a local server."
+    },
+    {
+      "fr": "Serveur local indisponible : ",
+      "en": "Local server unavailable: "
+    },
+    {
+      "fr": "Serveur local joint, aucun modèle détecté.",
+      "en": "Local server reachable, no models detected."
+    },
+    {
+      "fr": "Serveur local prêt",
+      "en": "Local server ready"
+    },
+    {
+      "fr": "Simulation dry-run demandée par l'utilisateur avant exécution.",
+      "en": "Dry-run simulation requested by user before execution."
+    },
+    {
+      "fr": "Tester serveur local",
+      "en": "Test local server"
     }
   ]
 }
