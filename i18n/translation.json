@@ -18028,6 +18028,114 @@
     {
       "fr": "Télécharger (.md)",
       "en": "Download (.md)"
+    },
+    {
+      "fr": "Drug & Perturb",
+      "en": "Drug & Perturb"
+    },
+    {
+      "fr": "Connectivité BYO-Parquet",
+      "en": "BYO-Parquet Connectivity"
+    },
+    {
+      "fr": "Importer Study Cart / Bulk DE",
+      "en": "Import Study Cart / Bulk DE"
+    },
+    {
+      "fr": "Charger démo synthétique",
+      "en": "Load synthetic demo"
+    },
+    {
+      "fr": "Gènes surexprimés (UP)",
+      "en": "Up-regulated genes (UP)"
+    },
+    {
+      "fr": "Gènes sous-exprimés (DOWN)",
+      "en": "Down-regulated genes (DOWN)"
+    },
+    {
+      "fr": "Bibliothèque BYO (.parquet / .csv)",
+      "en": "BYO library (.parquet / .csv)"
+    },
+    {
+      "fr": "Télécharger modèle Parquet",
+      "en": "Download Parquet template"
+    },
+    {
+      "fr": "Lancer scoring",
+      "en": "Run scoring"
+    },
+    {
+      "fr": "100 % hors ligne : aucune base propriétaire incluse. Fournissez votre propre fichier Parquet (drug_id, drug_name, gene, score).",
+      "en": "100% offline: no proprietary database bundled. Provide your own Parquet file (drug_id, drug_name, gene, score)."
+    },
+    {
+      "fr": "Composés scorés",
+      "en": "Compounds scored"
+    },
+    {
+      "fr": "Meilleure inversion",
+      "en": "Top reversal"
+    },
+    {
+      "fr": "Meilleur score",
+      "en": "Best score"
+    },
+    {
+      "fr": "Exporter résultats CSV",
+      "en": "Export results CSV"
+    },
+    {
+      "fr": "Perturbation TF (decoupleR)",
+      "en": "TF Perturbation (decoupleR)"
+    },
+    {
+      "fr": "Facteur de transcription",
+      "en": "Transcription factor"
+    },
+    {
+      "fr": "Intensité de perturbation (delta)",
+      "en": "Perturbation magnitude (delta)"
+    },
+    {
+      "fr": "Propager perturbation TF",
+      "en": "Propagate TF perturbation"
+    },
+    {
+      "fr": "Activités TF inférées (ULM)",
+      "en": "Inferred TF activities (ULM)"
+    },
+    {
+      "fr": "Cibles en aval prédites",
+      "en": "Predicted downstream targets"
+    },
+    {
+      "fr": "Study Cart et Bulk DE vides.",
+      "en": "Study Cart and Bulk DE are empty."
+    },
+    {
+      "fr": "%d gène(s) importé(s) dans la signature.",
+      "en": "%d gene(s) imported into signature."
+    },
+    {
+      "fr": "Source régulon",
+      "en": "Regulon source"
+    },
+    {
+      "fr": "Aucun composé scoré",
+      "en": "No compound scored"
+    },
+    {
+      "fr": "Score de connectivité (négatif = inversion)",
+      "en": "Connectivity score (negative = reversal)"
+    },
+    {
+      "fr": "Direction",
+      "en": "Direction"
+    },
+    {
+      "fr": "Connectivité des perturbations (BYO-Parquet)",
+      "en": "Perturbation Connectivity (BYO-Parquet)"
     }
   ]
 }

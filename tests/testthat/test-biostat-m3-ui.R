@@ -513,9 +513,9 @@ test_that("T6 pins : app.R source le module (manifeste) et le DÉSACTIVE (décis
   # RE-BASAGE 171 -> 175 (2026-11-20, W2.3/P2.4 : mod_dataset_dirs_options + spatial_roi_de/banksy/milo)
   # RE-BASAGE 182 -> 185 (2026-12-02, W8.2b/W8.2c : bio_ai_assistant.R + workflow_plan.R)
   # RE-BASAGE 186 -> 190 (2026-12-07, v1.3 BK-80/82/84/86) + BH-28 -> 194 (2026-12-08) + v1.3 -> 195 (2026-12-10) + v1.5.1 -> 197 -> 198 (2026-12-13) + Track 2b -> 203 (2026-12-14) + S3 -> 204 (2026-12-14)
-  # RE-BASAGE 217 -> 234 (2026-12-25, OUT-4 + P1.1 + P1.2)
-  expect_true(grepl("234L", asr_src, fixed = TRUE),
-              info = "test-app-sourcing.R doit porter le compte 234L (OUT-4 + P1.1 + P1.2)")
+  # RE-BASAGE 234 -> 236 (2026-12-25, P2.1)
+  expect_true(grepl("236L", asr_src, fixed = TRUE),
+              info = "test-app-sourcing.R doit porter le compte 236L (P2.1)")
   expect_true(grepl("162 -> 163", asr_src, fixed = TRUE),
               info = "le re-basage 162 -> 163 doit être documenté dans test-app-sourcing.R (motif M2)")
   expect_true(grepl("2026-11", asr_src),

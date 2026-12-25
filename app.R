@@ -187,6 +187,8 @@ source("tools/pkg_skeleton/R/tour_registry.R")
 source("tools/pkg_skeleton/R/persona_shell.R")
 # P1.2 (Pilier #3) : Pre-Sequencing Clinic (pure R, 0 dep renv.lock)
 source("tools/pkg_skeleton/R/preseq_clinic.R")
+# P2.1 (Pilier #4) : In-Silico Perturbation & Drug Repurposing (BYO-Parquet + decoupleR)
+source("tools/pkg_skeleton/R/drug_repurposing.R")
 # Racine applicative capturee UNE fois, au chargement (app.R tourne depuis la
 # racine renv). JAMAIS getwd() au moment du tick : RStudio peut deriver.
 ts_drive_boot(getwd())
@@ -486,6 +488,8 @@ source("modules/session/mod_tabset_dedup.R")
 source("modules/session/mod_persona_shell.R")
 # P1.2 (Pilier #3) : Pre-Sequencing Clinic (0 dep renv.lock)
 source("modules/session/mod_preseq_clinic.R")
+# P2.1 (Pilier #4) : In-Silico Perturbation & Drug Repurposing UI/server
+source("modules/session/mod_drug_repurposing.R")
 
 
 
@@ -998,6 +1002,11 @@ ui_static <- page_navbar(
             icon = icon("clipboard-check"),
             mod_preseq_clinic_ui("preseq_clinic", i18n)),
 
+  # P2.1 (Pilier #4) : In-Silico Perturbation & Drug Repurposing (single child, BULK-9 safe)
+  nav_panel(i18n$t("Drug & Perturb"), value = "tab_drug_repurposing",
+            icon = icon("pills"),
+            mod_drug_repurposing_ui("drug_repurposing", i18n)),
+
   # W8.2b: masked by default; enable via options(biomentat.enable_bio_ai = TRUE)
   # or env BIOMENTAT_ENABLE_BIO_AI=true.
   if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
@@ -1350,6 +1359,7 @@ server <- function(input, output, session) {
 
   # P1.2 (Pilier #3) : Pre-Sequencing Clinic (0 dep renv.lock)
   mod_preseq_clinic_server("preseq_clinic", global_data)
+  mod_drug_repurposing_server("drug_repurposing", global_data)
   
   
   
