@@ -17852,6 +17852,182 @@
     {
       "fr": "%d significatifs · %d testés%s",
       "en": "%d significant · %d tested%s"
+    },
+    {
+      "fr": "Mode Persona",
+      "en": "Persona Mode"
+    },
+    {
+      "fr": "Mode Relecteur (Lecture seule) : les actions destructives et recalculs sont verrouillés côté serveur.",
+      "en": "Reviewer Mode (Read-Only): destructive actions and recalculations are locked server-side."
+    },
+    {
+      "fr": "Passer en Expert",
+      "en": "Switch to Expert"
+    },
+    {
+      "fr": "Action bloquée en mode Relecteur (Lecture seule) : ",
+      "en": "Action blocked in Reviewer Mode (Read-Only): "
+    },
+    {
+      "fr": "Action bloquée en mode Relecteur (Lecture seule). Passez en mode Expert pour modifier la session.",
+      "en": "Action blocked in Reviewer Mode (Read-Only). Switch to Expert mode to modify the session."
+    },
+    {
+      "fr": "Mode Guidé activé",
+      "en": "Guided Mode enabled"
+    },
+    {
+      "fr": "Mode Relecteur (Lecture seule) activé",
+      "en": "Reviewer Mode (Read-Only) enabled"
+    },
+    {
+      "fr": "Mode Expert activé",
+      "en": "Expert Mode enabled"
+    },
+    {
+      "fr": "Importez d'abord un jeu de données pour démarrer cette étape.",
+      "en": "Import a dataset first to start this step."
+    },
+    {
+      "fr": "Pré-Seq",
+      "en": "Pre-Seq"
+    },
+    {
+      "fr": "Pre-Sequencing Clinic",
+      "en": "Pre-Sequencing Clinic"
+    },
+    {
+      "fr": "Planifiez la puissance statistique, auditez votre design CSV avant séquençage et générez une justification ANR/ERC/NIH.",
+      "en": "Plan statistical power, audit your experimental design CSV before sequencing, and generate ANR/ERC/NIH grant justifications."
+    },
+    {
+      "fr": "Simulateur de puissance",
+      "en": "Power Simulator"
+    },
+    {
+      "fr": "Modalité omique",
+      "en": "Omics modality"
+    },
+    {
+      "fr": "Réplicats biologiques / groupe (n)",
+      "en": "Biological replicates / group (n)"
+    },
+    {
+      "fr": "Réplicats biologiques par groupe (n)",
+      "en": "Biological replicates per group (n)"
+    },
+    {
+      "fr": "Effet minimal |log2FC|",
+      "en": "Minimum effect size |log2FC|"
+    },
+    {
+      "fr": "Seuil alpha (bilatéral)",
+      "en": "Alpha threshold (two-sided)"
+    },
+    {
+      "fr": "Dispersion biologique",
+      "en": "Biological dispersion"
+    },
+    {
+      "fr": "Comptes moyens par gène",
+      "en": "Mean counts per gene"
+    },
+    {
+      "fr": "Cellules capturées / donneur",
+      "en": "Captured cells / donor"
+    },
+    {
+      "fr": "Proportion du type cellulaire cible",
+      "en": "Target cell-type proportion"
+    },
+    {
+      "fr": "FOV / ROI par coupe",
+      "en": "FOV / ROI per section"
+    },
+    {
+      "fr": "Corrélation intra-coupe (ICC)",
+      "en": "Intra-section correlation (ICC)"
+    },
+    {
+      "fr": "Exporter courbe (CSV)",
+      "en": "Export curve (CSV)"
+    },
+    {
+      "fr": "Puissance estimée",
+      "en": "Estimated power"
+    },
+    {
+      "fr": "Puissance statistique",
+      "en": "Statistical power"
+    },
+    {
+      "fr": "Courbe de puissance expérimentale",
+      "en": "Experimental power curve"
+    },
+    {
+      "fr": "n minimal (80 %)",
+      "en": "Minimum n (80%)"
+    },
+    {
+      "fr": "Dimensionnement OK",
+      "en": "Adequately powered"
+    },
+    {
+      "fr": "Vigilance",
+      "en": "Caution"
+    },
+    {
+      "fr": "Sous-dimensionné",
+      "en": "Underpowered"
+    },
+    {
+      "fr": "Audit Design CSV",
+      "en": "Design CSV Audit"
+    },
+    {
+      "fr": "Importer un plan expérimental (.csv / .tsv)",
+      "en": "Upload experimental design (.csv / .tsv)"
+    },
+    {
+      "fr": "Exemple confondu",
+      "en": "Confounded example"
+    },
+    {
+      "fr": "Exemple équilibré",
+      "en": "Balanced example"
+    },
+    {
+      "fr": "Colonne Condition",
+      "en": "Condition column"
+    },
+    {
+      "fr": "Colonne Batch (optionnel)",
+      "en": "Batch column (optional)"
+    },
+    {
+      "fr": "Colonne Donneur / Sujet (optionnel)",
+      "en": "Donor / Subject column (optional)"
+    },
+    {
+      "fr": "Chargez un fichier CSV ou cliquez sur un exemple pour auditer votre design.",
+      "en": "Upload a CSV file or click an example to audit your design."
+    },
+    {
+      "fr": "Justification Financement",
+      "en": "Grant Justification"
+    },
+    {
+      "fr": "Langue de la justification",
+      "en": "Justification language"
+    },
+    {
+      "fr": "Format d'agence",
+      "en": "Agency format"
+    },
+    {
+      "fr": "Télécharger (.md)",
+      "en": "Download (.md)"
     }
   ]
 }

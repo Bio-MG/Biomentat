@@ -240,9 +240,11 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # T9 / F-16 (2026-12-18) : re-basage 215 -> 216 (+1 : generic_omics_t9.R).
   # tabsetid dedup (2026-12-18) : re-basage 216 -> 217 (+1 : mod_tabset_dedup.R).
   # OUT-4 Lots A-F (2026-12-24) : re-basage 217 -> 230 (+13 helpers/exports).
+  # P1.1 + P1.2 (2026-12-25) : re-basage 230 -> 234 (+4 : persona_shell.R,
+  # preseq_clinic.R, mod_persona_shell.R, mod_preseq_clinic.R).
   expect_identical(
-    length(.app_explicit(.app_src)), 230L,
-    info = paste("app.R doit porter exactement 230 source() explicites",
+    length(.app_explicit(.app_src)), 234L,
+    info = paste("app.R doit porter exactement 234 source() explicites",
                  "-- le compte observe differe")
   )
   # et plus AUCUNE boucle list.files() de sourcing : M2 a deplie la derniere,

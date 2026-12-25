@@ -31,6 +31,8 @@ tools/pkg_skeleton/R/dataset_health.R
 tools/pkg_skeleton/R/packs.R
 tools/pkg_skeleton/R/job_timebox.R
 tools/pkg_skeleton/R/tour_registry.R
+tools/pkg_skeleton/R/persona_shell.R
+tools/pkg_skeleton/R/preseq_clinic.R
 tools/pkg_skeleton/R/palettes.R
 tools/pkg_skeleton/R/theme.R
 tools/pkg_skeleton/R/gene_scratchpad.R
@@ -228,3 +230,5 @@ modules/session/mod_status_ram.R
 modules/session/mod_drive_control.R
 modules/session/mod_session_io.R
 modules/session/mod_tabset_dedup.R
+modules/session/mod_persona_shell.R
+modules/session/mod_preseq_clinic.R

@@ -183,6 +183,10 @@ source("tools/pkg_skeleton/R/job_timebox.R")
 # drive-checkable. Aucun appel Shiny (C2) ; consommé par
 # modules/session/mod_tour.R (Bloc 13) qui ne fabrique aucun id.
 source("tools/pkg_skeleton/R/tour_registry.R")
+# P1.1 (Pilier #5) : Shell adaptatif 3-Personas (Option X, pure R)
+source("tools/pkg_skeleton/R/persona_shell.R")
+# P1.2 (Pilier #3) : Pre-Sequencing Clinic (pure R, 0 dep renv.lock)
+source("tools/pkg_skeleton/R/preseq_clinic.R")
 # Racine applicative capturee UNE fois, au chargement (app.R tourne depuis la
 # racine renv). JAMAIS getwd() au moment du tick : RStudio peut deriver.
 ts_drive_boot(getwd())
@@ -478,6 +482,10 @@ source("modules/session/mod_status_ram.R")
 source("modules/session/mod_drive_control.R")
 source("modules/session/mod_session_io.R")
 source("modules/session/mod_tabset_dedup.R")
+# P1.1 (Pilier #5) : Shell adaptatif 3-Personas (Option X)
+source("modules/session/mod_persona_shell.R")
+# P1.2 (Pilier #3) : Pre-Sequencing Clinic (0 dep renv.lock)
+source("modules/session/mod_preseq_clinic.R")
 
 
 
@@ -698,6 +706,8 @@ ui_static <- page_navbar(
       })();"
     ))),
     tags$head(tags$script(src = "js/biomentat_shortcuts.js")),
+    # P1.1 (Pilier #5) : Guided 5-step stepper + Reviewer banner outside nav_panel() (BULK-9 safe)
+    mod_persona_header_ui(i18n),
     uiOutput("drive_badge"),
     # Chantier 6 (2026-11-08) : bannière last-wins multi-onglets — quand le
     # protocole drive vit mais que CETTE page n'est pas la session nommée par
@@ -740,6 +750,8 @@ ui_static <- page_navbar(
                   choices = setNames(c("en", "fr"), c("English", .lang_fr)),
                   selected = I18N_DEFAULT_LANG, width = "100%")
     } else NULL,
+    # P1.1 (Pilier #5) : compact persona switcher (Guided / Expert / Reviewer)
+    mod_persona_switcher_ui(i18n),
 
     div(
       class = "p-2 rounded border bg-body-tertiary mb-2",
@@ -981,6 +993,11 @@ ui_static <- page_navbar(
             
             mod_spatial_ui("spatial")),
 
+  # P1.2 (Pilier #3) : Pre-Sequencing Clinic (single child, BULK-9 safe)
+  nav_panel(i18n$t("Pr\u00e9-Seq"), value = "tab_preseq",
+            icon = icon("clipboard-check"),
+            mod_preseq_clinic_ui("preseq_clinic", i18n)),
+
   # W8.2b: masked by default; enable via options(biomentat.enable_bio_ai = TRUE)
   # or env BIOMENTAT_ENABLE_BIO_AI=true.
   if (isTRUE(getOption("biomentat.enable_bio_ai", FALSE)) ||
@@ -1114,6 +1131,8 @@ server <- function(input, output, session) {
     # les mod_*_server : une lecture de champ NULL ne crée PAS de dépendance.
     workflow_display_mode = "specialise",
     wf_mode_version = 0L,
+
+    persona = TS_DEFAULT_PERSONA,  # P1.1 (Pilier #5) : guided | expert | reviewer
 
     spatial_obj = NULL,  # Spatial : liste (sketch, bpcells_dir, coords, ...) — voir tools/pkg_skeleton/R/spatial_io.R (ex-R/utils_spatial_io.R)
     # — POINTE TOUJOURS vers l'echantillon "actif" (voir spatial_datasets ci-dessous)
@@ -1325,6 +1344,12 @@ server <- function(input, output, session) {
   
   # Track 2b Slice 5: extracted to modules/session/mod_session_io.R
   register_session_io_server(input, output, session, global_data, .tr)
+
+  # P1.1 (Pilier #5) : registered AFTER register_session_io_server (flush order preserved)
+  register_persona_shell_server(input, output, session, global_data, .tr)
+
+  # P1.2 (Pilier #3) : Pre-Sequencing Clinic (0 dep renv.lock)
+  mod_preseq_clinic_server("preseq_clinic", global_data)
   
   
   
@@ -1356,6 +1381,7 @@ server <- function(input, output, session) {
   # Réinitialisation complète
   
   observeEvent(input$reset_app, {
+    if (ts_guard_reviewer_readonly(global_data, .tr = .tr_plain, action_label = "Reset")) return()
     
     showModal(modalDialog(
       
@@ -1419,6 +1445,7 @@ server <- function(input, output, session) {
   }
 
   observeEvent(input$confirm_reset, {
+    if (ts_guard_reviewer_readonly(global_data, .tr = .tr_plain, action_label = "Reset")) return()
     .ts_purge_loaded_data("✓ Application réinitialisée")
   })
 
@@ -1428,6 +1455,7 @@ server <- function(input, output, session) {
   # AUCUNE purge automatique au chargement (le multi-chargement
   # traitement A puis B n'est pas touché).
   observeEvent(input$purge_data_btn, {
+    if (ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Purge")) return()
     showModal(modalDialog(
       title = i18n$t("⚠️ Purger les données chargées ?"),
       i18n$t("Tous les jeux chargés (Single-Cell, Bulk, Spatial) et les résultats dérivés seront effacés. Les réglages (RAM, checkpoints, langue) sont conservés."),
@@ -1439,6 +1467,7 @@ server <- function(input, output, session) {
   })
 
   observeEvent(input$purge_data_confirm, {
+    if (ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Purge")) return()
     .ts_purge_loaded_data("✓ Données chargées purgées")
   })
   

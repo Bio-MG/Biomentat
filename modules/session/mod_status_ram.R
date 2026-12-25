@@ -182,11 +182,14 @@ register_status_ram_server <- function(input, output, session, global_data) {
   # === PARAMÈTRES RAM AJUSTABLES À CHAUD ===
 
   observeEvent(input$apply_ram_settings, {
-    
+    .tr_ram <- function(k) { tr <- global_data$i18n; if (is.null(tr)) return(k); tryCatch(.strip_i18n_html(tr$t(k)), error=function(e) k) }
+    if (exists("ts_guard_reviewer_readonly", mode = "function") &&
+        isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr_ram, action_label = "RAM"))) {
+      return(invisible(NULL))
+    }
     options(future.globals.maxSize = input$ram_future_gb * 1024^3)
     
     options(shiny.maxRequestSize    = input$ram_upload_gb * 1024^3)
-    .tr_ram <- function(k) { tr <- global_data$i18n; if (is.null(tr)) return(k); tryCatch(.strip_i18n_html(tr$t(k)), error=function(e) k) }
     showNotification(
       
       .t_fmt(.tr_ram("✓ Limites mises à jour : {a} Go (tâches parallèles), {b} Go (upload max)."),
