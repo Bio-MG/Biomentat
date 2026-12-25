@@ -914,7 +914,8 @@
       if (has_lipid) tagList(
         div(class = "d-flex justify-content-end gap-1 mb-1",
             downloadButton(ns("dl_lipid_chain_plot"), "Chain PNG", class = "btn-sm btn-outline-secondary"),
-            downloadButton(ns("dl_lipid_lion_plot"), "LION PNG", class = "btn-sm btn-outline-secondary")),
+            downloadButton(ns("dl_lipid_lion_plot"), "LION PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_lipid_lion_csv"), "LION CSV", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
         plotOutput(ns("lipid_lion_enrichment_plot"), height = "420px"),
         DT::DTOutput(ns("lipid_lion_table"))
@@ -922,7 +923,9 @@
       if (has_ptm) tagList(
         div(class = "d-flex justify-content-end gap-1 mb-1",
             downloadButton(ns("dl_ptm_volcano_plot"), "Volcano PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_ptm_de_csv"), "PTM DE CSV", class = "btn-sm btn-outline-secondary"),
             downloadButton(ns("dl_ptm_ksea_plot"), "KSEA PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_ptm_ksea_csv"), "KSEA CSV", class = "btn-sm btn-outline-secondary"),
             downloadButton(ns("dl_ptm_motif_plot"), "Motif PNG", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("ptm_volcano_plot"), height = "420px"),
         plotOutput(ns("ptm_ksea_plot"), height = "380px"),
@@ -960,6 +963,8 @@
         DT::DTOutput(ns("metab_msea_table"))
       ),
       if (has_na) tagList(
+        div(class = "d-flex justify-content-end gap-1 mb-1",
+            downloadButton(ns("dl_proteo_missingness_csv"), "Missingness CSV", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("proteo_missingness_heatmap"), height = "420px"),
         plotOutput(ns("proteo_imputation_diag"), height = "360px"),
         if (has_2grp) plotOutput(ns("mnar_missingness_plot"), height = "380px")
@@ -1019,6 +1024,18 @@
     }
   )
 
+  output$dl_lipid_lion_csv <- downloadHandler(
+    filename = function() paste0("lipid_lion_enrichment_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      df <- tryCatch(lipid_lion_res(), error = function(e) NULL)
+      if (!is.null(df) && !inherits(df, "error") && is.data.frame(df)) {
+        utils::write.csv(df, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
+
   output$lipid_lion_table <- DT::renderDT({
     df <- lipid_lion_res()
     validate(need(!inherits(df, "error") && is.data.frame(df) && nrow(df) > 0L,
@@ -1057,6 +1074,18 @@
     }
   )
 
+  output$dl_ptm_de_csv <- downloadHandler(
+    filename = function() paste0("ptm_de_results_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      df <- tryCatch(.prepare_t9_de_df(active_de_results()), error = function(e) NULL)
+      if (is.data.frame(df)) {
+        utils::write.csv(df, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
+
   output$ptm_ksea_plot <- renderPlot({
     df <- ptm_ksea_res()
     validate(need(!inherits(df, "error"),
@@ -1074,6 +1103,18 @@
       req(!inherits(df, "error"), is.data.frame(df), nrow(df) > 0L,
           exists("ts_plot_ptm_ksea", mode = "function"))
       ts_export_plot(file, ts_plot_ptm_ksea(df), width = 8, height = 5.5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_ptm_ksea_csv <- downloadHandler(
+    filename = function() paste0("ptm_ksea_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      df <- tryCatch(ptm_ksea_res(), error = function(e) NULL)
+      if (!is.null(df) && !inherits(df, "error") && is.data.frame(df)) {
+        utils::write.csv(df, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
     }
   )
 
@@ -1192,6 +1233,28 @@
       } else {
         utils::write.csv(data.frame(), file, row.names = FALSE)
       }
+    }
+  )
+
+  output$dl_proteo_missingness_csv <- downloadHandler(
+    filename = function() paste0("proteo_missingness_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      mat_raw <- shared_rv$filtered_counts
+      if (is.null(mat_raw) || length(dim(mat_raw)) != 2L || nrow(mat_raw) == 0L) {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+        return(invisible(NULL))
+      }
+      na_mat <- is.na(mat_raw)
+      n_miss <- rowSums(na_mat)
+      n_tot <- ncol(mat_raw)
+      out_df <- data.frame(
+        feature = rownames(mat_raw) %||% as.character(seq_len(nrow(mat_raw))),
+        n_missing = as.integer(n_miss),
+        n_samples = as.integer(n_tot),
+        pct_missing = if (n_tot > 0L) round(100 * n_miss / n_tot, 2) else NA_real_,
+        stringsAsFactors = FALSE
+      )
+      utils::write.csv(out_df, file, row.names = FALSE)
     }
   )
 
