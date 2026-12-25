@@ -572,13 +572,25 @@ mod_sc_pathways_server <- function(id, global_data, shared_rv) {
       }
     })
 
-    output$network_plot <- renderPlot({
+    network_plot_r <- reactive({
       req(pathway_rv())
       top_n <- input$network_top_n
       if (is.null(top_n) || is.na(top_n)) top_n <- 30
+      plot_pathway_network(pathway_rv(), db_label = shared_rv$pathway_db %||% input$pathway_db,
+                           top_n = top_n, mode = input$network_mode, tr = .tr)
+    })
+
+    network_net_r <- reactive({
+      req(pathway_rv())
+      top_n <- input$network_top_n
+      if (is.null(top_n) || is.na(top_n)) top_n <- 30
+      build_pathway_network_data(pathway_rv(), top_n = top_n,
+                                 mode = input$network_mode)
+    })
+
+    output$network_plot <- renderPlot({
       tryCatch(
-        plot_pathway_network(pathway_rv(), db_label = shared_rv$pathway_db %||% input$pathway_db,
-                             top_n = top_n, mode = input$network_mode, tr = .tr),
+        network_plot_r(),
         error = function(e) {
           ggplot() +
             annotate("text", x = 1, y = 1, label = paste(.tr("Erreur:"), conditionMessage(e)), color = "red") +
@@ -588,13 +600,9 @@ mod_sc_pathways_server <- function(id, global_data, shared_rv) {
     })
 
     output$network_plot_ly <- renderPlotly({
-      req(pathway_rv())
-      top_n <- input$network_top_n
-      if (is.null(top_n) || is.na(top_n)) top_n <- 30
       tryCatch(
         plot_pathway_network_interactive(
-          build_pathway_network_data(pathway_rv(), top_n = top_n,
-                                     mode = input$network_mode),
+          network_net_r(),
           title = paste(.tr("Réseau d'enrichissement"), "-",
                         shared_rv$pathway_db %||% input$pathway_db),
           tr = .tr

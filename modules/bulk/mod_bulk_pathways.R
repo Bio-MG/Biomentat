@@ -1396,27 +1396,27 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
       }
     })
 
-    .network_plot_fn <- function() {
+    network_plot_r <- reactive({
+      global_data$language  # i18n
       req(shared_rv$pathway_results)
       top_n <- input$network_top_n
       if (is.null(top_n) || is.na(top_n)) top_n <- 30
       plot_pathway_network(shared_rv$pathway_results,
                            db_label = input$pathway_db,
                            top_n = top_n, mode = input$network_mode, tr = .tr)
-    }
+    })
 
-    .network_net_fn <- function() {
+    network_net_r <- reactive({
       req(shared_rv$pathway_results)
       top_n <- input$network_top_n
       if (is.null(top_n) || is.na(top_n)) top_n <- 30
       build_pathway_network_data(shared_rv$pathway_results,
                                  top_n = top_n, mode = input$network_mode)
-    }
+    })
 
     output$network_plot <- renderPlot({
-      global_data$language  # i18n
       tryCatch(
-        .network_plot_fn(),
+        network_plot_r(),
         error = function(e) {
           ggplot() +
             annotate("text", x = 1, y = 1, label = paste(.tr("Erreur:"), conditionMessage(e)), color = "red") +
@@ -1429,7 +1429,7 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
       global_data$language  # i18n
       tryCatch(
         plot_pathway_network_interactive(
-          .network_net_fn(),
+          network_net_r(),
           title = paste(.tr("Réseau d'enrichissement"), "-", input$pathway_db),
           tr = .tr
         ),
@@ -1444,7 +1444,7 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
       filename = function() paste0("pathway_network_", input$network_mode, "_", Sys.Date(), ".png"),
       content  = function(file) {
         png(file, width = 10, height = 8, units = "in", res = 300)
-        print(.network_plot_fn())
+        print(network_plot_r())
         dev.off()
       }
     )
