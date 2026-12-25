@@ -159,7 +159,7 @@ test_that("PA-7 : câblage module — widgets UI, core list, ExtendedTask et obs
   expect_true(grepl("pair_col = pair_col, treat_lfc = treat_lfc),", run_src, fixed = TRUE))
   expect_true(grepl("core$pair_col, core$treat_lfc)", run_src, fixed = TRUE))
   # (4) l'observateur D2 : auto-détection + notification i18n + override
-  expect_true(grepl("bulk_detect_pair_col(meta, input$condition_col", eng_src, fixed = TRUE))
+  expect_true(grepl("bulk_detect_pair_col(meta, cond_col", eng_src, fixed = TRUE))
   expect_true(grepl('updateSelectInput(session, "pair_col"', eng_src, fixed = TRUE))
   expect_true(grepl("{col}", eng_src, fixed = TRUE))
 })

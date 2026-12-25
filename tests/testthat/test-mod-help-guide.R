@@ -17,7 +17,7 @@ test_that("mod_help_guide.R parses cleanly, exports register_help_guide_server, 
 
   mod_src <- paste(readLines(mod_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
   expect_match(mod_src, "observeEvent(input$help_btn", fixed = TRUE)
-  expect_match(mod_src, "Guide d'Utilisation - Biomentat v1.0", fixed = TRUE)
+  expect_match(mod_src, 'Guide d\'Utilisation - Biomentat', fixed = TRUE)
 
   app_src <- paste(readLines(app_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
   expect_match(app_src, 'source("modules/session/mod_help_guide.R")', fixed = TRUE)
