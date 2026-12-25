@@ -637,6 +637,8 @@ ui_static <- page_navbar(
       "#shiny-notification-panel { bottom: 58px !important; } ",
       "/* UX-20: keep System sidebar text clear of collapse chevron */ ",
       ".bslib-sidebar-layout > .sidebar > .sidebar-content { padding-right: 2rem !important; } ",
+      "/* UX-21: Bulk sidebar independent sticky scrollbar without locking main Bulk cards (fillable stays SC+Spatial) */ ",
+      ".tab-pane[data-value='tab_bulk'] > .bslib-sidebar-layout > aside.sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto; align-self: start; } ",
       "/* UX-15: compact dense tab bars so primary tabs stay concise */ ",
       "#conc_modal_tabs .nav-link { padding: 0.3rem 0.6rem; font-size: 0.82rem; } ",
       "#conc_modal_tabs { gap: 4px; flex-wrap: wrap; } ",

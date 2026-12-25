@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Biomentat",
+  "version": "2.0.0",
+  "identifier": "org.biomentat.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Biomentat v2.0 — Multi-Omics Platform",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 700,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' 'unsafe-eval' data: blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "appimage"],
+    "category": "Science",
+    "shortDescription": "Offline-strict multi-omics workbench (Bulk RNA-seq, Single-Cell, Spatial).",
+    "resources": [
+      "resources/*"
+    ]
+  }
+}

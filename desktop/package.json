@@ -1,0 +1,15 @@
+{
+  "name": "biomentat-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Biomentat v2.0 lightweight Tauri v2 desktop launcher for portable R 4.6.2 (offline-strict).",
+  "license": "GPL-3.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}
