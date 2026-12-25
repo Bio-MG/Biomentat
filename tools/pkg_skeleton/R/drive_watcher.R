@@ -461,6 +461,15 @@ ts_drive_write_json <- function(obj, path, attempts = TS_DRIVE_WRITE_ATTEMPTS,
     if (file.exists(tmp)) suppressWarnings(try(unlink(tmp), silent = TRUE))
     if (isTRUE(res$ok)) {
       ts_drive_clear_write_error()
+      if (nzchar(Sys.getenv("BIOMENTAT_OTEL_LOG", "")) &&
+          exists("ts_otel_with_span", mode = "function")) {
+        elapsed_ms <- round((as.numeric(Sys.time()) - t0) * 1000, 3)
+        try(ts_otel_with_span(
+          "drive.ipc.write_json",
+          list(file = basename(path), attempts = as.integer(spent), write_ms = elapsed_ms),
+          TRUE
+        ), silent = TRUE)
+      }
       return(TRUE)
     }
     last <- res$error

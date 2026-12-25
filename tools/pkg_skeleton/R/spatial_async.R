@@ -699,8 +699,14 @@ stop_spatial_daemons <- function() {
 #' @return invisible(TRUE)/(FALSE), see init_spatial_daemons().
 reset_spatial_daemons <- function(n_daemons = NULL) {
   n <- n_daemons %||% .spatial_async_env$n_daemons %||% ts_mirai_n_daemons()
-  stop_spatial_daemons()
-  init_spatial_daemons(n_daemons = n)
+  .do_reset <- function() {
+    stop_spatial_daemons()
+    init_spatial_daemons(n_daemons = n)
+  }
+  if (exists("ts_otel_with_span", mode = "function")) {
+    return(ts_otel_with_span("spatial.daemons.reset", list(n_daemons = as.integer(n)), .do_reset()))
+  }
+  .do_reset()
 }
 
 #' Build a stable per-session, per-task log file path
