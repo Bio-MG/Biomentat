@@ -168,7 +168,7 @@ if (!.ts_have_jsonlite) {
 if (file.exists(.ts_bulk_sig_path)) {
   .ts_source_quiet(.ts_bulk_sig_path)
 }
-for (.f11_dep in c("capability_registry.R", "sc_zarr_anndata_store.R", "sc_duckdb_query.R", "mcp_typed_otel.R")) {
+for (.f11_dep in c("capability_registry.R", "sc_zarr_anndata_store.R", "sc_duckdb_query.R", "mcp_typed_otel.R", "mcp_router_viewer.R")) {
   .f11_p <- file.path(.project_root, "tools", "pkg_skeleton", "R", .f11_dep)
   if (file.exists(.f11_p)) .ts_source_quiet(.f11_p)
 }
@@ -823,6 +823,54 @@ ts_drive_boot(.project_root)
   text <- sprintf("CMap connectivity scored %d up / %d down genes against %d perturbagens",
                   length(up_genes), length(down_genes), length(unique(pack$perturbagen)))
   .ts_tool_ok(payload, text)
+}
+
+.ts_tool_router_search <- function(query = "", modality = NULL, category = NULL,
+                                   read_only = NULL, include_schema = FALSE, limit = 15L) {
+  if (!exists("ts_mcp_router_search", mode = "function")) {
+    return(.ts_tool_err("ROUTER_UNAVAILABLE", "mcp_router_viewer.R is not loaded."))
+  }
+  specs <- lapply(.ts_tool_order, function(nm) get(nm, envir = .ts_tool_registry, inherits = FALSE))
+  res <- ts_mcp_router_search(
+    tool_specs = specs,
+    query = query,
+    modality = modality,
+    category = category,
+    read_only = read_only,
+    include_schema = include_schema,
+    limit = limit
+  )
+  if (!isTRUE(res$ok)) {
+    return(.ts_tool_err("ROUTER_SEARCH_ERROR", res$error %||% "Tool search failed."))
+  }
+  text <- sprintf("Router search '%s': %d matched (%d returned of %d registered)",
+                  res$query, res$n_matched, res$returned, res$total_registered)
+  .ts_tool_ok(res, text)
+}
+
+.ts_tool_router_call_placeholder <- function(tool_name, arguments = list()) {
+  .ts_tool_err("ROUTER_DISPATCH_ONLY", "transcripto_router_call_tool must be invoked via .ts_dispatch().")
+}
+
+.ts_tool_spatial_viewer_state <- function(command_action = NULL, command_params = NULL) {
+  if (!exists("ts_spatial_viewer_state_summary", mode = "function")) {
+    return(.ts_tool_err("VIEWER_UNAVAILABLE", "mcp_router_viewer.R is not loaded."))
+  }
+  drive_dir <- tryCatch(ts_drive_dir(), error = function(e) file.path(.project_root, "tools", "_drive"))
+  st_summary <- ts_spatial_viewer_state_summary(drive_dir = drive_dir)
+  if (!is.null(command_action) && nzchar(trimws(as.character(command_action)[1L]))) {
+    cmd_preview <- ts_spatial_viewer_command_spec(command_action, command_params %||% list())
+    if (!isTRUE(cmd_preview$ok)) {
+      return(.ts_tool_err("INVALID_VIEWER_COMMAND", cmd_preview$error %||% "Invalid viewer command."))
+    }
+    st_summary$command_preview <- cmd_preview
+  }
+  text <- sprintf("Spatial viewer state: alive=%s loaded=%s tab=%s gene=%s",
+                  if (isTRUE(st_summary$session_alive)) "yes" else "no",
+                  if (isTRUE(st_summary$dataset_loaded)) "yes" else "no",
+                  st_summary$spatial_tab %||% "",
+                  st_summary$selected_gene %||% "")
+  .ts_tool_ok(st_summary, text)
 }
 
 .ts_tool_capabilities <- function(domain = "all", n_genes = NULL, n_cells = NULL) {
@@ -4970,6 +5018,111 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
     )
   )
 
+  # 21. transcripto_router_search_tools (A-AI-06 BioMCP dynamic tool discovery)
+  .ts_register_tool(
+    name = "transcripto_router_search_tools",
+    description = paste0(
+      "Dynamic MCP tool discovery (A-AI-06 / BioMCP pattern). Searches registered tools by ",
+      "keyword, modality, category, or read_only hint, returning compact descriptors without ",
+      "full schemas unless include_schema=true. READ-ONLY and SESSION-FREE."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        query = list(type = "string", description = "Free-text search tokens."),
+        modality = list(type = "string", enum = TS_MCP_SEMANTIC_MODALITIES),
+        category = list(type = "string", enum = TS_MCP_SEMANTIC_CATEGORIES),
+        read_only = list(type = "boolean"),
+        include_schema = list(type = "boolean"),
+        limit = list(type = "integer", minimum = 1L, maximum = 50L)
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_router_search,
+    annotations = list(
+      title = "Dynamic MCP Tool Search (A-AI-06)",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("bulk", "sc", "spatial", "session"),
+      intents = c("discover_tools", "search_tools"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
+  # 22. transcripto_router_call_tool (A-AI-06 BioMCP dynamic dispatcher)
+  .ts_register_tool(
+    name = "transcripto_router_call_tool",
+    description = paste0(
+      "Dynamic MCP tool dispatcher (A-AI-06 / BioMCP pattern). Invokes one allowlisted ",
+      "registered tool by name with typed argument validation and anti-recursion protection. ",
+      "Always discover targets via transcripto_router_search_tools first."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        tool_name = list(type = "string", description = "Target registered MCP tool name."),
+        arguments = list(type = "object", description = "Arguments object passed to target tool.")
+      ),
+      required = list("tool_name"),
+      additionalProperties = FALSE),
+    handler = .ts_tool_router_call_placeholder,
+    annotations = list(
+      title = "Dynamic MCP Tool Call Router (A-AI-06)",
+      readOnlyHint = FALSE,
+      destructiveHint = FALSE,
+      idempotentHint = FALSE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "session_control",
+      modalities = c("bulk", "sc", "spatial", "session"),
+      intents = c("call_tool", "route_tool"),
+      side_effects = "writes_scenario_json",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
+  # 23. transcripto_spatial_viewer_state (A-SP-12 odon_mcp live viewer tool)
+  .ts_register_tool(
+    name = "transcripto_spatial_viewer_state",
+    description = paste0(
+      "Inspect live Spatial viewer state (active tab, loaded dims, selected gene, viewport, ",
+      "ROI count) and optionally validate a preview viewer command (set_gene, set_palette, ",
+      "set_opacity, set_zoom_region, toggle_layer, focus_tab, snapshot). READ-ONLY."),
+    inputSchema = list(
+      type = "object",
+      properties = list(
+        command_action = list(
+          type = "string",
+          enum = c("set_gene", "set_palette", "set_opacity", "set_zoom_region",
+                   "toggle_layer", "focus_tab", "snapshot")
+        ),
+        command_params = list(type = "object")
+      ),
+      additionalProperties = FALSE),
+    handler = .ts_tool_spatial_viewer_state,
+    annotations = list(
+      title = "Spatial Live Viewer State & Command Preview (A-SP-12)",
+      readOnlyHint = TRUE,
+      destructiveHint = FALSE,
+      idempotentHint = TRUE,
+      openWorldHint = FALSE
+    ),
+    semantic = list(
+      category = "observation",
+      modalities = c("spatial", "session"),
+      intents = c("inspect_spatial_viewer", "preview_viewer_command"),
+      side_effects = "none",
+      requires_armed = FALSE,
+      requires_session = FALSE
+    )
+  )
+
   invisible(.ts_tool_order)
 }
 
@@ -5007,8 +5160,8 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
 #' Audit semantic tool registry completeness and consistency
 .ts_mcp_semantic_problems <- function() {
   problems <- character(0L)
-  if (length(.ts_tool_order) != 20L) {
-    problems <- c(problems, sprintf("expected 20 registered tools, got %d", length(.ts_tool_order)))
+  if (length(.ts_tool_order) != 23L) {
+    problems <- c(problems, sprintf("expected 23 registered tools, got %d", length(.ts_tool_order)))
   }
   for (nm in .ts_tool_order) {
     if (!exists(nm, envir = .ts_tool_registry, inherits = FALSE)) {
@@ -5577,6 +5730,70 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         return(.ts_result(id, .ts_tool_sc_summary(path = args$path)))
       }
       return(.ts_result(id, .ts_tool_cross_omics_summary()))
+    }
+    if (identical(nm, "transcripto_router_search_tools")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      spec <- get(nm, envir = .ts_tool_registry, inherits = FALSE)
+      if (exists("ts_mcp_validate_typed_args", mode = "function")) {
+        chk <- ts_mcp_validate_typed_args(args, spec$inputSchema)
+        if (!isTRUE(chk$ok)) {
+          return(.ts_error(id, -32602, sprintf("Invalid params: %s", paste(chk$errors, collapse = " "))))
+        }
+      }
+      return(.ts_result(id, .ts_tool_router_search(
+        query = args$query %||% "",
+        modality = args$modality,
+        category = args$category,
+        read_only = args$read_only,
+        include_schema = isTRUE(args$include_schema),
+        limit = args$limit %||% 15L
+      )))
+    }
+    if (identical(nm, "transcripto_router_call_tool")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      spec <- get(nm, envir = .ts_tool_registry, inherits = FALSE)
+      if (exists("ts_mcp_validate_typed_args", mode = "function")) {
+        chk <- ts_mcp_validate_typed_args(args, spec$inputSchema)
+        if (!isTRUE(chk$ok)) {
+          return(.ts_error(id, -32602, sprintf("Invalid params: %s", paste(chk$errors, collapse = " "))))
+        }
+      }
+      target_nm <- args$tool_name %||% ""
+      target_args <- args$arguments %||% list()
+      target_schema <- if (nzchar(target_nm) && exists(target_nm, envir = .ts_tool_registry, inherits = FALSE)) {
+        get(target_nm, envir = .ts_tool_registry, inherits = FALSE)$inputSchema
+      } else {
+        NULL
+      }
+      v <- ts_mcp_router_validate_call(
+        tool_name = target_nm,
+        arguments = target_args,
+        allowed_tools = .ts_tool_order,
+        schema = target_schema
+      )
+      if (!isTRUE(v$ok)) {
+        return(.ts_error(id, -32602, v$error %||% "Invalid router call."))
+      }
+      return(.ts_dispatch(list(
+        jsonrpc = "2.0",
+        id = id,
+        method = "tools/call",
+        params = list(name = v$tool_name, arguments = target_args)
+      )))
+    }
+    if (identical(nm, "transcripto_spatial_viewer_state")) {
+      args <- if (is.list(params$arguments)) params$arguments else list()
+      spec <- get(nm, envir = .ts_tool_registry, inherits = FALSE)
+      if (exists("ts_mcp_validate_typed_args", mode = "function")) {
+        chk <- ts_mcp_validate_typed_args(args, spec$inputSchema)
+        if (!isTRUE(chk$ok)) {
+          return(.ts_error(id, -32602, sprintf("Invalid params: %s", paste(chk$errors, collapse = " "))))
+        }
+      }
+      return(.ts_result(id, .ts_tool_spatial_viewer_state(
+        command_action = args$command_action,
+        command_params = args$command_params
+      )))
     }
     return(.ts_error(id, -32602, sprintf("Unknown tool: %s", nm)))
 }

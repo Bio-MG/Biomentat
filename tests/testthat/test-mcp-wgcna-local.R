@@ -88,7 +88,7 @@ test_that("bulk_wgcna adds buttons and a route, and NO tool: the count moves onl
   # transcripto_drive_datasets, est PASSIF LECTURE SEULE (listing du
   # répertoire de datasets) — bulk_wgcna n'ajoute toujours AUCUN outil.
   # Re-basage 13 -> 16 (W8 audit/CMAP 7aa020d).
-  expect_length(tools, 20L)
+  expect_length(tools, 23L)
   expect_setequal(vapply(tools, function(x) x$name, character(1)),
                   c("transcripto_drive_status", "transcripto_drive_read_result",
                     "transcripto_drive_snapshot", "transcripto_drive_set_inputs",
@@ -99,7 +99,9 @@ test_that("bulk_wgcna adds buttons and a route, and NO tool: the count moves onl
                     "transcripto_drive_abort_inflight", "transcripto_drive_read_audit",
                     "transcripto_drive_export_audit", "transcripto_analyze_cmap",
                     "transcripto_capabilities", "transcripto_query_s3_store",
-                    "transcripto_sc_summary", "transcripto_cross_omics_summary"))
+                    "transcripto_sc_summary", "transcripto_cross_omics_summary",
+                    "transcripto_router_search_tools", "transcripto_router_call_tool",
+                    "transcripto_spatial_viewer_state"))
 
   # La table de run du serveur connaît les DEUX boutons du module.
   expect_setequal(e$TS_MCP_RUN_BUTTONS$bulk_wgcna,
