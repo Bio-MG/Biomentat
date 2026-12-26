@@ -91,7 +91,7 @@ test_that("chargement : sources natives LOCALES, aucun fichier requis", {
   # forme IDENTIQUE à bulk_parse_gmt() : même type de sortie
   expect_type(bulk_load_gene_sets("msigdb_hallmark", "mouse"), "list")
   # une collection à sous-collection, et une sans (NA -> NULL côté msigdbr)
-  expect_length(bulk_load_gene_sets("msigdb_reactome", "human"), 1839L)
+  expect_length(bulk_load_gene_sets("msigdb_reactome", "human"), 1867L)
   expect_true(length(bulk_load_gene_sets("msigdb_oncogenic", "human")) > 0L)
 })
 

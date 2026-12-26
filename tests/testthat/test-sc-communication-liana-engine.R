@@ -52,8 +52,8 @@ test_that("LIANA dependencies are pinned to the benchmarked commits", {
   expect_false(is.null(omni))
   expect_identical(liana$Version, "0.1.14")
   expect_identical(liana$RemoteSha, "6cab46c54234f861ea176c3de77c4b8aa45ecb3d")
-  expect_identical(omni$Version, "4.1.3")
-  expect_identical(omni$RemoteSha, "2868244da3538b5ae31a04230967c9af7bd6d7f5")
+  expect_identical(omni$Version, "4.2.0")
+  expect_identical(omni$RemoteSha, "ba76e5594ba7bcfc6def48a9425880dd74257168")
   expect_identical(.liana_resource_md5(), "b807279afdb1b2f34fa83a3dd51bbcb5")
 })
 
