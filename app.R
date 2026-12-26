@@ -355,6 +355,7 @@ source("tools/pkg_skeleton/R/spatial_roi_de.R")
 source("tools/pkg_skeleton/R/spatial_banksy.R")
 source("tools/pkg_skeleton/R/spatial_milo.R")
 source("tools/pkg_skeleton/R/spatial_views_ext.R")
+source("tools/pkg_skeleton/R/spatial_stier_core.R")
 
 # ── Bloc 08 : R/reports → paquet (compilateur consolidé) ─────────────────────
 # 4F / Stage 17 — COMPILATEUR d'etat + de provenance ; APRES tous les domaines

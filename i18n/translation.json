@@ -18512,6 +18512,34 @@
     {
       "fr": "Reproductibilité (Multi-Scatter)",
       "en": "Reproducibility (Multi-Scatter)"
+    },
+    {
+      "fr": "Vues S-Tier (Densité, ROI, Treemap, QC FOV)",
+      "en": "S-Tier Views (Density, ROI, Treemap, FOV QC)"
+    },
+    {
+      "fr": "Mode S-Tier",
+      "en": "S-Tier Mode"
+    },
+    {
+      "fr": "Seuil Points ↔ Densité",
+      "en": "Points ↔ Density Threshold"
+    },
+    {
+      "fr": "Seuil z-score robuste",
+      "en": "Robust z-score threshold"
+    },
+    {
+      "fr": "Chargez un jeu spatial pour afficher les vues S-Tier (SP-01/03/04/12).",
+      "en": "Load a spatial dataset to display S-Tier views (SP-01/03/04/12)."
+    },
+    {
+      "fr": "Aucune colonne catégorielle disponible pour Treemap.",
+      "en": "No categorical column available for Treemap."
+    },
+    {
+      "fr": "Aucune colonne numérique disponible pour QC FOV.",
+      "en": "No numeric column available for FOV QC."
     }
   ]
 }

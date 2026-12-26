@@ -838,6 +838,26 @@ mod_spatial_viz_ui <- function(id) {
           numericInput(ns("ext_bins"), i18n$t("Bins (Hexbin)"), value = 30L, min = 5L, max = 100L, width = "130px")
         ),
         plotOutput(ns("spatial_ext_view_plot"), height = "540px")
+      ),
+      nav_panel(
+        i18n$t("Vues S-Tier (Densité, ROI, Treemap, QC FOV)"),
+        div(
+          class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+          selectInput(
+            ns("stier_sp_mode"),
+            i18n$t("Mode S-Tier"),
+            choices = c(
+              "Auto-Density (SP-01)" = "auto_density",
+              "ROI Infiltration (SP-03)" = "concentric_roi",
+              "Obs-Set Treemap (SP-04)" = "treemap",
+              "FOV Outlier Strip (SP-12)" = "fov_outlier"
+            ),
+            width = "220px"
+          ),
+          numericInput(ns("stier_sp_threshold"), i18n$t("Seuil Points ↔ Densité"), value = 5000L, min = 50L, max = 200000L, width = "170px"),
+          numericInput(ns("stier_sp_zthresh"), i18n$t("Seuil z-score robuste"), value = 2.5, min = 0.5, max = 8.0, step = 0.5, width = "160px")
+        ),
+        plotOutput(ns("spatial_stier_core_plot"), height = "540px")
       )
     )
 }
@@ -2941,6 +2961,64 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         colnames(mat) <- rownames(df)
         sc <- ts_spatial_composite_score(mat, genes = rownames(mat), method = "z_score")
         ts_plot_spatial_composite_score(df, score_res = sc, x_col = x_c, y_col = y_c)
+      }
+    }, res = 100)
+
+    output$spatial_stier_core_plot <- renderPlot({
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(is.data.frame(df) && nrow(df) > 1L,
+                    .tr("Chargez un jeu spatial pour afficher les vues S-Tier (SP-01/03/04/12).")))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      mode <- input$stier_sp_mode %||% "auto_density"
+      num_cols <- setdiff(names(df)[vapply(df, is.numeric, logical(1L))], c(x_c, y_c))
+      cat_cols <- setdiff(names(df)[!vapply(df, is.numeric, logical(1L))], c(x_c, y_c))
+
+      if (identical(mode, "auto_density")) {
+        req(exists("ts_plot_spatial_auto_density", mode = "function"))
+        validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
+        c_col <- if (length(cat_cols) > 0L) cat_cols[1L] else if (length(num_cols) > 0L) num_cols[1L] else NULL
+        thr <- as.integer(input$stier_sp_threshold %||% 5000L)
+        ts_plot_spatial_auto_density(df, x_col = x_c, y_col = y_c, color_col = c_col, threshold = thr)
+      } else if (identical(mode, "concentric_roi")) {
+        req(exists("ts_spatial_concentric_infiltration", mode = "function"),
+            exists("ts_plot_spatial_concentric_infiltration", mode = "function"))
+        validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
+        roi_sel <- tryCatch(roi_ids(), error = function(e) NULL)
+        if (!is.null(roi_sel) && length(roi_sel) > 0L && length(roi_sel) < nrow(df)) {
+          df$.ts_in_roi <- rownames(df) %in% roi_sel | seq_len(nrow(df)) %in% roi_sel
+        } else {
+          cx <- stats::median(df[[x_c]], na.rm = TRUE)
+          cy <- stats::median(df[[y_c]], na.rm = TRUE)
+          rad <- sqrt((df[[x_c]] - cx)^2 + (df[[y_c]] - cy)^2)
+          df$.ts_in_roi <- rad <= stats::quantile(rad, 0.35, na.rm = TRUE)
+        }
+        grp_col <- if (length(cat_cols) > 0L) cat_cols[1L] else NULL
+        res <- ts_spatial_concentric_infiltration(
+          df, roi_col = ".ts_in_roi", roi_value = TRUE,
+          x_col = x_c, y_col = y_c, group_col = grp_col, n_bins = 10L
+        )
+        ts_plot_spatial_concentric_infiltration(res, metric = "density")
+      } else if (identical(mode, "treemap")) {
+        req(exists("ts_spatial_treemap_layout", mode = "function"),
+            exists("ts_plot_spatial_treemap", mode = "function"))
+        validate(need(length(cat_cols) >= 1L, .tr("Aucune colonne catégorielle disponible pour Treemap.")))
+        p_col <- cat_cols[1L]
+        c_col <- if (length(cat_cols) >= 2L) cat_cols[2L] else NULL
+        lay <- ts_spatial_treemap_layout(df, parent_col = p_col, child_col = c_col)
+        ts_plot_spatial_treemap(lay)
+      } else {
+        req(exists("ts_spatial_qc_outlier_strip", mode = "function"),
+            exists("ts_plot_spatial_qc_outlier_strip", mode = "function"))
+        validate(need(length(num_cols) >= 1L, .tr("Aucune colonne numérique disponible pour QC FOV.")))
+        fov_c <- intersect(c("fov", "FOV", "sample_id", "sample", "orig.ident", "slice"), names(df))[1L]
+        if (is.na(fov_c)) fov_c <- NULL
+        neg_cols <- grep("neg|blank|ctrl|control|codeword", num_cols, ignore.case = TRUE, value = TRUE)
+        res <- ts_spatial_qc_outlier_strip(
+          df, fov_col = fov_c, metric_cols = head(num_cols, 6L),
+          neg_probe_cols = neg_cols, z_thresh = as.numeric(input$stier_sp_zthresh %||% 2.5)
+        )
+        ts_plot_spatial_qc_outlier_strip(res)
       }
     }, res = 100)
     
