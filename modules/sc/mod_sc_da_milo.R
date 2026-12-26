@@ -95,6 +95,10 @@ mod_sc_da_milo_output_ui <- function(id) {
                 div(class = "m-1",
                     downloadButton(ns("dl_milo_compo_png"), "PNG", class = "btn-sm btn-outline-secondary"),
                     downloadButton(ns("dl_milo_compo_pdf"), "PDF", class = "btn-sm btn-outline-secondary"))),
+      nav_panel(i18n$t("Beeswarm (types cellulaires)"), value = "milo_tab_beeswarm",
+                plotOutput(ns("milo_beeswarm"), height = "520px"),
+                div(class = "m-1",
+                    downloadButton(ns("dl_milo_beeswarm_png"), "PNG", class = "btn-sm btn-outline-secondary"))),
       nav_panel(i18n$t("Table DA (voisinages)"), value = "milo_tab_table",
                 DT::dataTableOutput(ns("milo_table"), height = "auto", fill = FALSE)),
       nav_panel(i18n$t("Limites"), value = "milo_tab_limites",
@@ -410,6 +414,20 @@ mod_sc_da_milo_server <- function(id, global_data, shared_rv = NULL) {
     }
     .dist_plot <- function() plot_milo_da_distribution(milo_state$result)
     .compo_plot <- function() plot_milo_sample_composition(milo_state$result)
+    .beeswarm_plot <- function() {
+      req(exists("ts_plot_sc_milo_beeswarm", mode = "function"))
+      da_df <- milo_state$result$DA_table
+      req(is.data.frame(da_df), nrow(da_df) > 0L)
+      grp_col <- if ("cell_type" %in% colnames(da_df)) {
+        "cell_type"
+      } else if ("identity" %in% colnames(da_df)) {
+        "identity"
+      } else {
+        colnames(da_df)[1L]
+      }
+      ts_plot_sc_milo_beeswarm(da_df, group_col = grp_col,
+                               alpha = milo_state$result$parameters$fdr_alpha %||% 0.1)
+    }
 
     output$milo_embed <- renderPlot({
       if (!.export_guard(milo_state$result)) return()
@@ -426,6 +444,15 @@ mod_sc_da_milo_server <- function(id, global_data, shared_rv = NULL) {
         .check_fingerprint()
       .compo_plot()
     })
+    output$milo_beeswarm <- renderPlot({
+      if (!.export_guard(milo_state$result)) return()
+        .check_fingerprint()
+      .beeswarm_plot()
+    })
+    output$dl_milo_beeswarm_png <- downloadHandler(
+      filename = function() paste0("milo_beeswarm_", Sys.Date(), ".png"),
+      content = function(file) .export_figure(.beeswarm_plot, file)
+    )
 
     output$milo_table <- DT::renderDataTable({
       req(milo_state$result)

@@ -21,7 +21,15 @@ mod_sc_qc_ui <- function(id, i18n) {
         actionButton(ns("apply_donor_filter"), i18n$t("Filtrer par donneur"), class = "btn-sm btn-warning"),
         downloadButton(ns("dl_qc_html"), i18n$t("Exporter HTML QC"), class = "btn-sm btn-outline-secondary")),
     uiOutput(ns("qc_status_ui")),
-    DT::DTOutput(ns("qc_table"))
+    DT::DTOutput(ns("qc_table")),
+    tags$hr(class = "my-2"),
+    h6(i18n$t("Diagnostics S-tier (gènes les plus exprimés, HVG, PCA elbow)"), style = "font-weight:bold;"),
+    bslib::navset_tab(
+      id = ns("qc_stier_tabs"),
+      bslib::nav_panel(i18n$t("Top gènes exprimés"), plotOutput(ns("qc_highest_expr_plot"), height = "340px")),
+      bslib::nav_panel(i18n$t("HVG (moyenne–variance)"), plotOutput(ns("qc_hvg_plot"), height = "340px")),
+      bslib::nav_panel(i18n$t("PCA Elbow"), plotOutput(ns("qc_elbow_plot"), height = "320px"))
+    )
   )
 }
 
@@ -121,5 +129,46 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
         writeLines(sc_qc_build_html_report(qc), con = file, useBytes = TRUE)
       }
     )
+
+    .get_sc_expr_mat <- function(obj, layer = "counts") {
+      tryCatch(
+        SeuratObject::GetAssayData(obj, layer = layer),
+        error = function(e) tryCatch(
+          SeuratObject::GetAssayData(obj, slot = layer),
+          error = function(e2) NULL
+        )
+      )
+    }
+
+    output$qc_highest_expr_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_sc_highest_expr_genes", mode = "function"),
+          exists("ts_plot_sc_highest_expr_genes", mode = "function"))
+      mat <- .get_sc_expr_mat(obj, "counts")
+      validate(need(!is.null(mat) && nrow(mat) > 0L, .tr("Matrice counts indisponible.")))
+      he <- ts_sc_highest_expr_genes(as.matrix(mat), n_top = 20L)
+      ts_plot_sc_highest_expr_genes(he)
+    })
+
+    output$qc_hvg_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_sc_variable_features", mode = "function"),
+          exists("ts_plot_sc_variable_features", mode = "function"))
+      mat <- .get_sc_expr_mat(obj, "data")
+      if (is.null(mat) || nrow(mat) == 0L) mat <- .get_sc_expr_mat(obj, "counts")
+      validate(need(!is.null(mat) && nrow(mat) >= 10L, .tr("Matrice d'expression insuffisante pour HVG.")))
+      vf <- ts_sc_variable_features(as.matrix(mat), n_features = min(2000L, nrow(mat)))
+      ts_plot_sc_variable_features(vf, label_top = 10L)
+    })
+
+    output$qc_elbow_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_plot_sc_elbow", mode = "function"))
+      reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) character(0))
+      validate(need("pca" %in% reds, .tr("Exécutez une PCA pour afficher le graphique Elbow.")))
+      sdev <- tryCatch(SeuratObject::Stdev(obj, reduction = "pca"), error = function(e) NULL)
+      validate(need(!is.null(sdev) && length(sdev) >= 2L, .tr("Écarts-types PCA indisponibles.")))
+      ts_plot_sc_elbow(sdev, ndims = min(30L, length(sdev)))
+    })
   })
 }

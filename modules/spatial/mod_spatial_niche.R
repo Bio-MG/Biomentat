@@ -231,6 +231,16 @@ mod_spatial_niche_ui <- function(id) {
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("voyager_plot"), height = "460px"))),
                   DT::DTOutput(ns("voyager_table"))
+                )),
+
+      nav_panel(i18n$t("Proximité cellulaire (Giotto)"),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("Enrichissement de proximité par permutation entre paires de types cellulaires (k plus proches voisins).")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("spatial_proximity_plot"), height = "460px"))),
+                  DT::DTOutput(ns("spatial_proximity_table"))
                 ))
     )
 }
@@ -932,5 +942,42 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
         utils::write.csv(df, file, row.names = FALSE)
       }
     )
+
+    spatial_prox_res <- reactive({
+      so <- global_data$spatial_obj
+      req(so, so$coords, exists("ts_spatial_proximity_enrichment", mode = "function"))
+      coords_df <- as.data.frame(so$coords)
+      meta_df <- so$meta_data %||% so$metadata %||% so$obs
+      if (!is.null(meta_df) && is.data.frame(meta_df) && nrow(meta_df) == nrow(coords_df)) {
+        extra <- setdiff(colnames(meta_df), colnames(coords_df))
+        if (length(extra) > 0L) coords_df <- cbind(coords_df, meta_df[, extra, drop = FALSE])
+      }
+      lbl <- input$group_by_enrich %||% input$group_by
+      req(!is.null(lbl), lbl %in% colnames(coords_df))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), colnames(coords_df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), colnames(coords_df))[1L]
+      req(!is.na(x_c), !is.na(y_c))
+      tryCatch(
+        ts_spatial_proximity_enrichment(coords_df, label_col = lbl, x_col = x_c, y_col = y_c,
+                                        k = as.integer(input$k_neighbors_enrich %||% 6L),
+                                        n_perm = 100L),
+        error = function(e) e
+      )
+    })
+
+    output$spatial_proximity_plot <- renderPlot({
+      res <- spatial_prox_res()
+      validate(need(!inherits(res, "error"), if (inherits(res, "error")) conditionMessage(res) else ""))
+      validate(need(is.data.frame(res) && nrow(res) > 0L, .tr("Aucune paire de proximité calculée.")))
+      req(exists("ts_plot_spatial_proximity", mode = "function"))
+      ts_plot_spatial_proximity(res, top_n = 20L)
+    })
+
+    output$spatial_proximity_table <- DT::renderDT({
+      res <- spatial_prox_res()
+      validate(need(!inherits(res, "error") && is.data.frame(res) && nrow(res) > 0L,
+                    .tr("Aucune paire de proximité calculée.")))
+      ts_datatable(res, page_length = 10L, filename_base = "spatial_proximity")
+    })
   })
 }

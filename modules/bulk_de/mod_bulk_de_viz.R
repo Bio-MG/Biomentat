@@ -918,7 +918,14 @@
             downloadButton(ns("dl_lipid_lion_csv"), "LION CSV", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
         plotOutput(ns("lipid_lion_enrichment_plot"), height = "420px"),
-        DT::DTOutput(ns("lipid_lion_table"))
+        DT::DTOutput(ns("lipid_lion_table")),
+        bslib::navset_tab(
+          id = ns("lipid_wave1_tabs"),
+          bslib::nav_panel(.trl("LSEA structurelle"), plotOutput(ns("lipid_lsea_plot"), height = "380px")),
+          bslib::nav_panel(.trl("Tendance chaîne / insaturation"), plotOutput(ns("lipid_chain_trend_plot"), height = "360px")),
+          bslib::nav_panel(.trl("Corrélation traits"), plotOutput(ns("lipid_trait_heatmap"), height = "380px")),
+          bslib::nav_panel(.trl("LION-PCA"), plotOutput(ns("lipid_pca_heatmap"), height = "380px"))
+        )
       ),
       if (has_ptm) tagList(
         div(class = "d-flex justify-content-end gap-1 mb-1",
@@ -967,7 +974,25 @@
             downloadButton(ns("dl_proteo_missingness_csv"), "Missingness CSV", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("proteo_missingness_heatmap"), height = "420px"),
         plotOutput(ns("proteo_imputation_diag"), height = "360px"),
-        if (has_2grp) plotOutput(ns("mnar_missingness_plot"), height = "380px")
+        if (has_2grp) plotOutput(ns("mnar_missingness_plot"), height = "380px"),
+        bslib::navset_tab(
+          id = ns("proteo_wave1_tabs"),
+          bslib::nav_panel(.trl("CV médian"), plotOutput(ns("proteo_median_cv_plot"), height = "340px")),
+          bslib::nav_panel(.trl("Détection"), plotOutput(ns("proteo_detect_plot"), height = "340px")),
+          bslib::nav_panel(.trl("Résidus Q-Q"), plotOutput(ns("proteo_residuals_qq_plot"), height = "340px")),
+          bslib::nav_panel(.trl("Puissance / n"), plotOutput(ns("proteo_sample_size_plot"), height = "340px"))
+        )
+      ),
+      if (!is.null(shared_rv$filtered_counts) && nrow(shared_rv$filtered_counts) >= 10L &&
+          ncol(shared_rv$filtered_counts) >= 4L) tagList(
+        tags$hr(class = "my-2"),
+        tags$h6(class = "fw-bold mb-1", .trl("Diagnostics PCA / MDS (Bulk Glimma / pcaExplorer)")),
+        bslib::navset_tab(
+          id = ns("bulk_pca_wave1_tabs"),
+          bslib::nav_panel(.trl("MDS + Scree"), plotOutput(ns("bulk_mds_scree_plot"), height = "380px")),
+          bslib::nav_panel(.trl("Loadings PC1"), plotOutput(ns("bulk_hi_loadings_plot"), height = "360px")),
+          bslib::nav_panel(.trl("PC × Covariables"), plotOutput(ns("bulk_correlate_pcs_plot"), height = "360px"))
+        )
       )
     )
   })
@@ -1397,5 +1422,114 @@
                         x_label = "Log2 Fold Change",
                         palette = c(dn_c, up_c))
     }
+  })
+
+  # ── Wave 1 Wired Visuals: Lipidomics, Proteomics QC & Bulk PCA/MDS ────────
+  output$lipid_lsea_plot <- renderPlot({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_lipid_lsea", mode = "function"),
+        exists("ts_plot_lipid_lsea", mode = "function"))
+    lsea <- tryCatch(ts_lipid_lsea(res), error = function(e) e)
+    validate(need(!inherits(lsea, "error") && is.data.frame(lsea) && nrow(lsea) > 0L,
+                  .trl("Aucun terme LSEA significatif.")))
+    ts_plot_lipid_lsea(lsea)
+  })
+
+  output$lipid_chain_trend_plot <- renderPlot({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_plot_lipid_chain_trend", mode = "function"))
+    ts_plot_lipid_chain_trend(res, padj_thresh = shared_rv$padj_thresh %||% 0.05)
+  })
+
+  output$lipid_trait_heatmap <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    bo <- global_data$bulk_obj
+    req(mat, bo$metadata, exists("ts_lipid_trait_correlation", mode = "function"),
+        exists("ts_plot_lipid_trait_heatmap", mode = "function"))
+    traits <- bo$metadata[, vapply(bo$metadata, is.numeric, logical(1)), drop = FALSE]
+    validate(need(ncol(traits) >= 1L, .trl("Aucune covariable numérique pour corrélation lipidique.")))
+    cor_res <- tryCatch(ts_lipid_trait_correlation(mat, traits), error = function(e) e)
+    validate(need(!inherits(cor_res, "error"), if (inherits(cor_res, "error")) conditionMessage(cor_res) else ""))
+    ts_plot_lipid_trait_heatmap(cor_res)
+  })
+
+  output$lipid_pca_heatmap <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    bo <- global_data$bulk_obj
+    req(mat, exists("ts_lipid_pca_enrichment", mode = "function"),
+        exists("ts_plot_lipid_pca_heatmap", mode = "function"))
+    pca_res <- tryCatch(ts_lipid_pca_enrichment(mat, sample_meta = bo$metadata), error = function(e) e)
+    validate(need(!inherits(pca_res, "error"), if (inherits(pca_res, "error")) conditionMessage(pca_res) else ""))
+    ts_plot_lipid_pca_heatmap(pca_res)
+  })
+
+  output$proteo_median_cv_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_median_cv", mode = "function"),
+        exists("ts_plot_proteo_median_cv", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    cv_df <- tryCatch(ts_proteo_median_cv(mat, sample_type = grp_info$groups), error = function(e) e)
+    validate(need(!inherits(cv_df, "error") && is.data.frame(cv_df) && nrow(cv_df) > 0L,
+                  .trl("CV médian indisponible.")))
+    ts_plot_proteo_median_cv(cv_df)
+  })
+
+  output$proteo_detect_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_plot_proteo_detect", mode = "function"))
+    ts_plot_proteo_detect(mat)
+  })
+
+  output$proteo_residuals_qq_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_plot_proteo_residuals_qq", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    ts_plot_proteo_residuals_qq(expr_mat = mat, groups = grp_info$groups)
+  })
+
+  output$proteo_sample_size_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_sample_size", mode = "function"),
+        exists("ts_plot_proteo_sample_size", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    ss_res <- tryCatch(ts_proteo_sample_size(expr_mat = mat, groups = grp_info$groups), error = function(e) e)
+    validate(need(!inherits(ss_res, "error"), if (inherits(ss_res, "error")) conditionMessage(ss_res) else ""))
+    ts_plot_proteo_sample_size(ss_res)
+  })
+
+  .bulk_wave1_pca <- reactive({
+    mat <- shared_rv$filtered_counts
+    req(mat, nrow(mat) >= 5L, ncol(mat) >= 4L)
+    mat_c <- mat[apply(mat, 1L, function(r) all(is.finite(r)) && stats::var(r) > 0), , drop = FALSE]
+    req(nrow(mat_c) >= 3L)
+    stats::prcomp(t(mat_c), center = TRUE, scale. = TRUE)
+  })
+
+  output$bulk_mds_scree_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    bo <- global_data$bulk_obj
+    req(mat, exists("ts_bulk_mds_scree", mode = "function"),
+        exists("ts_plot_bulk_mds_scree", mode = "function"))
+    mds_res <- tryCatch(ts_bulk_mds_scree(mat, meta = bo$metadata, top = min(500L, nrow(mat))),
+                        error = function(e) e)
+    validate(need(!inherits(mds_res, "error"), if (inherits(mds_res, "error")) conditionMessage(mds_res) else ""))
+    ts_plot_bulk_mds_scree(mds_res)
+  })
+
+  output$bulk_hi_loadings_plot <- renderPlot({
+    pca_obj <- .bulk_wave1_pca()
+    req(exists("ts_plot_bulk_hi_loadings", mode = "function"))
+    ts_plot_bulk_hi_loadings(pca_obj, pc = 1L, top_n = 10L)
+  })
+
+  output$bulk_correlate_pcs_plot <- renderPlot({
+    pca_obj <- .bulk_wave1_pca()
+    bo <- global_data$bulk_obj
+    req(bo$metadata, exists("ts_bulk_correlate_pcs", mode = "function"),
+        exists("ts_plot_bulk_correlate_pcs", mode = "function"))
+    cor_df <- tryCatch(ts_bulk_correlate_pcs(pca_obj, meta = bo$metadata), error = function(e) e)
+    validate(need(!inherits(cor_df, "error") && is.data.frame(cor_df) && nrow(cor_df) > 0L,
+                  .trl("Aucune corrélation PC × covariable calculée.")))
+    ts_plot_bulk_correlate_pcs(cor_df)
   })
 }

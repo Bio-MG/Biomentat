@@ -18416,6 +18416,90 @@
     {
       "fr": "Lancez « Signature glmnet » (panneau de gauche) pour sélectionner une signature multi-variables par validation croisée.",
       "en": "Run 'glmnet Signature' (left panel) to select a multivariate signature by cross-validation."
+    },
+    {
+      "fr": "Aucune colonne de remplissage disponible.",
+      "en": "No fill column available."
+    },
+    {
+      "fr": "Aucune colonne numérique disponible pour Multi-Grid.",
+      "en": "No numeric column available for Multi-Grid."
+    },
+    {
+      "fr": "Aucune paire de proximité calculée.",
+      "en": "No proximity pairs computed."
+    },
+    {
+      "fr": "Beeswarm (types cellulaires)",
+      "en": "Beeswarm (cell types)"
+    },
+    {
+      "fr": "Bins (Hexbin)",
+      "en": "Bins (Hexbin)"
+    },
+    {
+      "fr": "Chargez un jeu spatial pour afficher Voronoi / Hexbin / Multi-Grid.",
+      "en": "Load a spatial dataset to display Voronoi / Hexbin / Multi-Grid."
+    },
+    {
+      "fr": "Colonne / variable",
+      "en": "Column / variable"
+    },
+    {
+      "fr": "Colonnes numériques insuffisantes pour Composite Score.",
+      "en": "Not enough numeric columns for Composite Score."
+    },
+    {
+      "fr": "Coordonnées spatiales (x/y) introuvables.",
+      "en": "Spatial coordinates (x/y) not found."
+    },
+    {
+      "fr": "Diagnostics S-tier (gènes les plus exprimés, HVG, PCA elbow)",
+      "en": "S-tier Diagnostics (highest expressed genes, HVG, PCA elbow)"
+    },
+    {
+      "fr": "Écarts-types PCA indisponibles.",
+      "en": "PCA standard deviations unavailable."
+    },
+    {
+      "fr": "Enrichissement de proximité par permutation entre paires de types cellulaires (k plus proches voisins).",
+      "en": "Permutation-based proximity enrichment between cell-type pairs (k nearest neighbors)."
+    },
+    {
+      "fr": "Exécutez une PCA pour afficher le graphique Elbow.",
+      "en": "Run PCA to display the Elbow plot."
+    },
+    {
+      "fr": "HVG (moyenne–variance)",
+      "en": "HVG (mean–variance)"
+    },
+    {
+      "fr": "Matrice counts indisponible.",
+      "en": "Counts matrix unavailable."
+    },
+    {
+      "fr": "Matrice d'expression insuffisante pour HVG.",
+      "en": "Expression matrix insufficient for HVG."
+    },
+    {
+      "fr": "PCA Elbow",
+      "en": "PCA Elbow"
+    },
+    {
+      "fr": "Proximité cellulaire (Giotto)",
+      "en": "Cell proximity (Giotto)"
+    },
+    {
+      "fr": "Top gènes exprimés",
+      "en": "Top expressed genes"
+    },
+    {
+      "fr": "Voronoi, Hexbin & Multi-Grid",
+      "en": "Voronoi, Hexbin & Multi-Grid"
+    },
+    {
+      "fr": "Vue",
+      "en": "View"
     }
   ]
 }

@@ -825,6 +825,19 @@ mod_spatial_viz_ui <- function(id) {
           textInput(ns("dual_niche_col"), "Niche col", value = "", width = "180px")
         ),
         plotOutput(ns("spatial_dual_scale_plot"), height = "540px")
+      ),
+      nav_panel(
+        i18n$t("Voronoi, Hexbin & Multi-Grid"),
+        div(
+          class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+          selectInput(ns("ext_view_mode"), i18n$t("Vue"),
+                      choices = c("Voronoi" = "voronoi", "Hexbin" = "hexbin",
+                                  "Multi-Grid" = "multigrid", "Composite Score" = "composite"),
+                      width = "180px"),
+          textInput(ns("ext_fill_col"), i18n$t("Colonne / variable"), value = "", width = "180px"),
+          numericInput(ns("ext_bins"), i18n$t("Bins (Hexbin)"), value = 30L, min = 5L, max = 100L, width = "130px")
+        ),
+        plotOutput(ns("spatial_ext_view_plot"), height = "540px")
       )
     )
 }
@@ -2887,6 +2900,48 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       ts_spatial_dual_scale_plot(df, x_col = x_c, y_col = y_c,
                                  signal_a_col = sig_a, signal_b_col = sig_b,
                                  niche_col = nc)
+    }, res = 100)
+
+    output$spatial_ext_view_plot <- renderPlot({
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(is.data.frame(df) && nrow(df) > 0L,
+                    .tr("Chargez un jeu spatial pour afficher Voronoi / Hexbin / Multi-Grid.")))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
+      mode <- input$ext_view_mode %||% "voronoi"
+      num_cols <- names(df)[vapply(df, is.numeric, logical(1))]
+      num_cols <- setdiff(num_cols, c(x_c, y_c))
+      fill_c <- input$ext_fill_col %||% ""
+      if (!nzchar(fill_c) || !(fill_c %in% names(df))) {
+        fill_c <- if (length(num_cols) > 0L) num_cols[1L] else setdiff(names(df), c(x_c, y_c))[1L]
+      }
+      if (identical(mode, "voronoi")) {
+        req(exists("ts_plot_spatial_voronoi", mode = "function"))
+        validate(need(!is.na(fill_c) && fill_c %in% names(df), .tr("Aucune colonne de remplissage disponible.")))
+        ts_plot_spatial_voronoi(df, fill_col = fill_c, x_col = x_c, y_col = y_c)
+      } else if (identical(mode, "hexbin")) {
+        req(exists("ts_plot_spatial_hexbin", mode = "function"))
+        ts_plot_spatial_hexbin(df, x_col = x_c, y_col = y_c, bins = as.integer(input$ext_bins %||% 30L))
+      } else if (identical(mode, "multigrid")) {
+        req(exists("ts_plot_spatial_multi_grid", mode = "function"))
+        validate(need(!is.na(fill_c) && fill_c %in% names(df), .tr("Aucune colonne numérique disponible pour Multi-Grid.")))
+        samp_c <- intersect(c("sample_id", "sample", "orig.ident", "slice"), names(df))[1L]
+        if (is.na(samp_c)) {
+          df$.ts_sample_id <- "Sample 1"
+          samp_c <- ".ts_sample_id"
+        }
+        ts_plot_spatial_multi_grid(df, value_col = fill_c, sample_col = samp_c, x_col = x_c, y_col = y_c)
+      } else {
+        req(exists("ts_spatial_composite_score", mode = "function"),
+            exists("ts_plot_spatial_composite_score", mode = "function"))
+        mat_cols <- head(num_cols, 6L)
+        validate(need(length(mat_cols) >= 2L, .tr("Colonnes numériques insuffisantes pour Composite Score.")))
+        mat <- t(as.matrix(df[, mat_cols, drop = FALSE]))
+        colnames(mat) <- rownames(df)
+        sc <- ts_spatial_composite_score(mat, genes = rownames(mat), method = "z_score")
+        ts_plot_spatial_composite_score(df, score_res = sc, x_col = x_c, y_col = y_c)
+      }
     }, res = 100)
     
     # --------------------------------------------------------------------------
