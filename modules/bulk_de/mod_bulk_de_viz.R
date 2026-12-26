@@ -81,6 +81,115 @@
   list(groups = grp_all, lvls = lvls, cond_col = cond_col)
 }
 
+.resolve_pm04_contrast_selection <- function(choices,
+                                             cur_q = NULL,
+                                             cur_r = NULL,
+                                             active_contrast = NULL) {
+  nm <- choices %||% character(0)
+  is_valid <- function(x) {
+    is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x) && x %in% nm
+  }
+  q_sel <- if (is_valid(cur_q)) {
+    cur_q
+  } else if (is_valid(active_contrast)) {
+    active_contrast
+  } else if (length(nm) >= 1L) {
+    nm[1L]
+  } else {
+    character(0)
+  }
+  r_sel <- if (is_valid(cur_r) && (length(nm) < 2L || !identical(cur_r, q_sel))) {
+    cur_r
+  } else if (length(nm) >= 2L) {
+    setdiff(nm, q_sel)[1L]
+  } else if (length(nm) == 1L) {
+    nm[1L]
+  } else {
+    character(0)
+  }
+  list(choices = nm, query = q_sel, ref = r_sel)
+}
+
+.sanitize_pm04_top_n <- function(top_n) {
+  if (!is.numeric(top_n) || length(top_n) != 1L || is.na(top_n) || !is.finite(top_n)) {
+    return(30L)
+  }
+  as.integer(max(5, min(100, trunc(top_n))))
+}
+
+.prepare_pm04_signature_df <- function(df, top_n = 30L) {
+  if (!is.data.frame(df) || nrow(df) == 0L) return(NULL)
+  feat_col <- intersect(c("feature", "gene", "feature_id"), names(df))[1L]
+  raw_feat <- if (!is.na(feat_col)) {
+    as.character(df[[feat_col]])
+  } else if (!is.null(rownames(df))) {
+    as.character(rownames(df))
+  } else {
+    return(NULL)
+  }
+  score_col <- intersect(c("log2FoldChange", "log2FC", "logFC", "score", "value"), names(df))[1L]
+  if (is.na(score_col)) return(NULL)
+  raw_sc_col <- df[[score_col]]
+  if (is.factor(raw_sc_col)) raw_sc_col <- as.character(raw_sc_col)
+  raw_sc <- suppressWarnings(as.numeric(raw_sc_col))
+
+  feat <- trimws(raw_feat)
+  ok <- !is.na(feat) & nzchar(feat) & is.finite(raw_sc)
+  if (!any(ok)) return(NULL)
+  feat <- feat[ok]
+  sc <- raw_sc[ok]
+
+  ord <- order(abs(sc), decreasing = TRUE)
+  feat <- feat[ord]
+  sc <- sc[ord]
+  keep_first <- !duplicated(feat)
+  feat <- feat[keep_first]
+  sc <- sc[keep_first]
+
+  n_top <- .sanitize_pm04_top_n(top_n)
+
+  k <- min(length(feat), n_top)
+  data.frame(
+    feature = feat[seq_len(k)],
+    score = sc[seq_len(k)],
+    stringsAsFactors = FALSE
+  )
+}
+
+.build_pm04_mirror_plot <- function(contrasts,
+                                    query_name,
+                                    ref_name,
+                                    top_n = 30L,
+                                    title = NULL) {
+  if (!is.list(contrasts) ||
+      !is.character(query_name) || length(query_name) != 1L || !nzchar(query_name) ||
+      !is.character(ref_name) || length(ref_name) != 1L || !nzchar(ref_name) ||
+      !(query_name %in% names(contrasts)) || !(ref_name %in% names(contrasts)) ||
+      !is.data.frame(contrasts[[query_name]]) || !is.data.frame(contrasts[[ref_name]])) {
+    stop(errorCondition("Invalid contrasts or contrast names for PM-04 mirror plot.",
+                        class = "bulk_de_error"))
+  }
+
+  q_df <- .prepare_pm04_signature_df(contrasts[[query_name]], top_n = top_n)
+  r_df <- .prepare_pm04_signature_df(contrasts[[ref_name]], top_n = top_n)
+  if (is.null(q_df) || nrow(q_df) == 0L || is.null(r_df) || nrow(r_df) == 0L) {
+    stop(errorCondition("Aucune entité numérique valide pour le tracé miroir GNPS2.",
+                        class = "bulk_de_error"))
+  }
+
+  if (identical(query_name, ref_name)) {
+    q_lbl <- paste0(query_name, " (Query)")
+    r_lbl <- paste0(ref_name, " (Ref)")
+  } else {
+    q_lbl <- query_name
+    r_lbl <- ref_name
+  }
+
+  mirror_res <- ts_gnps_mirror_cosine(q_df, r_df, key_col = "feature", int_col = "score")
+  p <- ts_plot_gnps_mirror(mirror_res, title = title, query_label = q_lbl, ref_label = r_lbl)
+  list(mirror = mirror_res, plot = p)
+}
+
 .de_viz_server <- function(input, output, session, ns, global_data, shared_rv) {
 
   .tr <- function(key) {
@@ -862,6 +971,7 @@
   }
 
   output$generic_omics_viz_ui <- renderUI({
+    global_data$language                     # i18n trigger
     bo <- global_data$bulk_obj
     if (is.null(bo) || !identical(bo$data_type, "generic_omics")) return(NULL)
     res <- tryCatch(active_de_results(), error = function(e) NULL)
@@ -984,25 +1094,62 @@
         )
       ),
       if (!is.null(shared_rv$filtered_counts) && nrow(shared_rv$filtered_counts) >= 10L &&
-          ncol(shared_rv$filtered_counts) >= 4L) tagList(
-        tags$hr(class = "my-2"),
-        tags$h6(class = "fw-bold mb-1", .trl("Diagnostics PCA / MDS (Bulk Glimma / pcaExplorer)")),
-        bslib::navset_tab(
-          id = ns("bulk_pca_wave1_tabs"),
-          bslib::nav_panel(.trl("MDS + Scree"), plotOutput(ns("bulk_mds_scree_plot"), height = "380px")),
-          bslib::nav_panel(.trl("Loadings PC1"), plotOutput(ns("bulk_hi_loadings_plot"), height = "360px")),
-          bslib::nav_panel(.trl("PC × Covariables"), plotOutput(ns("bulk_correlate_pcs_plot"), height = "360px")),
-          bslib::nav_panel(
-            .trl("Volcano Perseus (s0)"),
-            div(class = "d-flex flex-wrap gap-2 align-items-end my-1",
-                numericInput(ns("perseus_fdr"), "FDR", value = 0.05, min = 0.001, max = 0.5, step = 0.01, width = "110px"),
-                numericInput(ns("perseus_s0"), "s0", value = 0.1, min = 0, max = 5, step = 0.05, width = "110px")),
-            plotOutput(ns("perseus_volcano_plot"), height = "380px")
-          ),
-          bslib::nav_panel(.trl("Imputation (queue MNAR)"), plotOutput(ns("perseus_impute_overlay_plot"), height = "360px")),
-          bslib::nav_panel(.trl("Reproductibilité (Multi-Scatter)"), plotOutput(ns("perseus_multiscatter_plot"), height = "380px"))
+          ncol(shared_rv$filtered_counts) >= 4L) {
+        pm04_sel <- .resolve_pm04_contrast_selection(
+          choices = isolate(names(shared_rv$contrasts)),
+          cur_q = isolate(input$pm04_query_contrast),
+          cur_r = isolate(input$pm04_ref_contrast),
+          active_contrast = isolate(shared_rv$active_contrast)
         )
-      )
+        pm04_top_n_val <- .sanitize_pm04_top_n(isolate(input$pm04_top_n) %||% 30L)
+        tagList(
+          tags$hr(class = "my-2"),
+          tags$h6(class = "fw-bold mb-1", .trl("Diagnostics PCA / MDS (Bulk Glimma / pcaExplorer)")),
+          bslib::navset_tab(
+            id = ns("bulk_pca_wave1_tabs"),
+            bslib::nav_panel(.trl("MDS + Scree"), plotOutput(ns("bulk_mds_scree_plot"), height = "380px")),
+            bslib::nav_panel(.trl("Loadings PC1"), plotOutput(ns("bulk_hi_loadings_plot"), height = "360px")),
+            bslib::nav_panel(.trl("PC × Covariables"), plotOutput(ns("bulk_correlate_pcs_plot"), height = "360px")),
+            bslib::nav_panel(
+              .trl("Volcano Perseus (s0)"),
+              div(class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                  numericInput(ns("perseus_fdr"), "FDR", value = 0.05, min = 0.001, max = 0.5, step = 0.01, width = "110px"),
+                  numericInput(ns("perseus_s0"), "s0", value = 0.1, min = 0, max = 5, step = 0.05, width = "110px")),
+              plotOutput(ns("perseus_volcano_plot"), height = "380px")
+            ),
+            bslib::nav_panel(.trl("Imputation (queue MNAR)"), plotOutput(ns("perseus_impute_overlay_plot"), height = "360px")),
+            bslib::nav_panel(.trl("Reproductibilité (Multi-Scatter)"), plotOutput(ns("perseus_multiscatter_plot"), height = "380px")),
+            bslib::nav_panel(
+              .trl("Miroir GNPS2 (cosinus)"),
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                selectInput(
+                  ns("pm04_query_contrast"),
+                  .trl("Signature Requête (Query)"),
+                  choices = pm04_sel$choices,
+                  selected = if (length(pm04_sel$query)) pm04_sel$query else NULL,
+                  width = "220px"
+                ),
+                selectInput(
+                  ns("pm04_ref_contrast"),
+                  .trl("Signature Référence"),
+                  choices = pm04_sel$choices,
+                  selected = if (length(pm04_sel$ref)) pm04_sel$ref else NULL,
+                  width = "220px"
+                ),
+                numericInput(
+                  ns("pm04_top_n"),
+                  .trl("Top N entités (par |log2FC|)"),
+                  value = pm04_top_n_val,
+                  min = 5L, max = 100L, step = 5L,
+                  width = "170px"
+                )
+              ),
+              plotOutput(ns("perseus_gnps_mirror_plot"), height = "400px")
+            )
+          )
+        )
+      }
     )
   })
 
@@ -1564,5 +1711,49 @@
     req(mat, ncol(mat) >= 2L, nrow(mat) >= 3L,
         exists("ts_plot_perseus_multiscatter", mode = "function"))
     ts_plot_perseus_multiscatter(mat, method = "pearson", max_samples = 8L)
+  })
+
+  # ── Wave 1 Perseus / GNPS2 (PM-04: Mirror Cosine) ────────────────────────
+  observeEvent(shared_rv$contrasts, {
+    sel <- .resolve_pm04_contrast_selection(
+      choices = names(shared_rv$contrasts),
+      cur_q = isolate(input$pm04_query_contrast),
+      cur_r = isolate(input$pm04_ref_contrast),
+      active_contrast = isolate(shared_rv$active_contrast)
+    )
+    updateSelectInput(session, "pm04_query_contrast", choices = sel$choices, selected = sel$query)
+    updateSelectInput(session, "pm04_ref_contrast", choices = sel$choices, selected = sel$ref)
+  }, ignoreNULL = FALSE)
+
+  output$perseus_gnps_mirror_plot <- renderPlot({
+    global_data$language
+    req(exists("ts_gnps_mirror_cosine", mode = "function"),
+        exists("ts_plot_gnps_mirror", mode = "function"))
+    contrasts <- shared_rv$contrasts
+    validate(need(
+      is.list(contrasts) && length(contrasts) >= 2L,
+      .trl("Calculez au moins 2 contrastes (ou utilisez Pairwise auto) pour comparer deux signatures en miroir.")
+    ))
+    q_name <- input$pm04_query_contrast
+    r_name <- input$pm04_ref_contrast
+    validate(need(
+      !is.null(q_name) && nzchar(q_name) && q_name %in% names(contrasts) &&
+        !is.null(r_name) && nzchar(r_name) && r_name %in% names(contrasts),
+      .trl("Sélectionnez deux contrastes valides pour la comparaison miroir.")
+    ))
+    built <- tryCatch(
+      .build_pm04_mirror_plot(
+        contrasts = contrasts,
+        query_name = q_name,
+        ref_name = r_name,
+        top_n = input$pm04_top_n %||% 30L
+      ),
+      error = function(e) e
+    )
+    validate(need(
+      !inherits(built, "error") && is.list(built) && !is.null(built$plot),
+      .trl("Aucune entité numérique valide pour le tracé miroir GNPS2.")
+    ))
+    built$plot
   })
 }

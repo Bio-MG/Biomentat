@@ -18552,6 +18552,34 @@
     {
       "fr": "Diff de plan de workflow (AM-AI-13)",
       "en": "Workflow plan diff (AM-AI-13)"
+    },
+    {
+      "fr": "Miroir GNPS2 (cosinus)",
+      "en": "GNPS2 Mirror (Cosine)"
+    },
+    {
+      "fr": "Signature Requête (Query)",
+      "en": "Query Signature"
+    },
+    {
+      "fr": "Signature Référence",
+      "en": "Reference Signature"
+    },
+    {
+      "fr": "Top N entités (par |log2FC|)",
+      "en": "Top N features (by |log2FC|)"
+    },
+    {
+      "fr": "Calculez au moins 2 contrastes (ou utilisez Pairwise auto) pour comparer deux signatures en miroir.",
+      "en": "Compute at least 2 contrasts (or use Pairwise auto) to compare two signatures in a mirror plot."
+    },
+    {
+      "fr": "Sélectionnez deux contrastes valides pour la comparaison miroir.",
+      "en": "Select two valid contrasts for mirror comparison."
+    },
+    {
+      "fr": "Aucune entité numérique valide pour le tracé miroir GNPS2.",
+      "en": "No valid numeric feature available for GNPS2 mirror plot."
     }
   ]
 }
