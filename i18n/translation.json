@@ -18540,6 +18540,18 @@
     {
       "fr": "Aucune colonne numérique disponible pour QC FOV.",
       "en": "No numeric column available for FOV QC."
+    },
+    {
+      "fr": "Pathway Node Grid & Workflow Diff (AM-AI-08/09/13)",
+      "en": "Pathway Node Grid & Workflow Diff (AM-AI-08/09/13)"
+    },
+    {
+      "fr": "Bornes couleur 10e–90e percentile (AM-AI-09)",
+      "en": "10th–90th percentile color bounds (AM-AI-09)"
+    },
+    {
+      "fr": "Diff de plan de workflow (AM-AI-13)",
+      "en": "Workflow plan diff (AM-AI-13)"
     }
   ]
 }

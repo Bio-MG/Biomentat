@@ -170,6 +170,38 @@ mod_cross_omics_hub_ui <- function(i18n) {
             )
           )
         )
+      ),
+      # Card 5: PaintOmics & FlowAgent Wave 1 (AM-AI-08, AM-AI-09, AM-AI-13)
+      div(
+        class = "col-12",
+        div(
+          class = "card border shadow-sm",
+          div(
+            class = "card-header d-flex flex-wrap justify-content-between align-items-center gap-2",
+            span(class = "fw-bold", icon("table-cells"), " ",
+                 i18n$t("Pathway Node Grid & Workflow Diff (AM-AI-08/09/13)")),
+            checkboxInput(
+              "cross_hub_ai_qclip",
+              i18n$t("Bornes couleur 10e–90e percentile (AM-AI-09)"),
+              value = TRUE
+            )
+          ),
+          div(
+            class = "card-body",
+            div(
+              class = "row g-3",
+              div(
+                class = "col-12 col-xl-7",
+                plotOutput("cross_hub_pathway_grid_plot", height = "340px")
+              ),
+              div(
+                class = "col-12 col-xl-5",
+                h6(class = "fw-bold small mb-2", i18n$t("Diff de plan de workflow (AM-AI-13)")),
+                verbatimTextOutput("cross_hub_workflow_diff_txt")
+              )
+            )
+          )
+        )
       )
     )
   )
@@ -1475,6 +1507,75 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       utils::write.csv(res$links, file, row.names = FALSE)
     }
   )
+
+  output$cross_hub_pathway_grid_plot <- renderPlot({
+    req(exists("ts_plot_pathway_node_grid", mode = "function"))
+    bulk_df <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
+    mat <- NULL
+    layers <- NULL
+    if (is.data.frame(bulk_df) && nrow(bulk_df) >= 3L && "log2FoldChange" %in% names(bulk_df)) {
+      top_df <- head(bulk_df[is.finite(bulk_df$log2FoldChange), , drop = FALSE], 12L)
+      if (nrow(top_df) >= 3L) {
+        g_names <- if ("gene" %in% names(top_df)) {
+          as.character(top_df$gene)
+        } else if (!is.null(rownames(top_df))) {
+          rownames(top_df)
+        } else {
+          sprintf("Gene_%d", seq_len(nrow(top_df)))
+        }
+        lfc <- as.numeric(top_df$log2FoldChange)
+        stat_v <- if ("stat" %in% names(top_df) && all(is.finite(head(top_df$stat, nrow(top_df))))) {
+          as.numeric(top_df$stat) / max(abs(top_df$stat), 1)
+        } else {
+          lfc * 0.85
+        }
+        mat <- cbind(Bulk_LFC = lfc, Bulk_Stat = stat_v)
+        rownames(mat) <- make.unique(g_names)
+        layers <- c("Bulk", "Bulk")
+      }
+    }
+    if (is.null(mat)) {
+      mat <- matrix(
+        c(-1.8, -1.2, 0.4, 0.9,
+           0.6,  1.1, 1.7, 2.1,
+          -0.9, -0.4, 0.2, 0.7,
+           1.5,  0.8, -0.3, -1.1,
+           0.2,  0.5, 0.9, 1.3),
+        nrow = 5L, byrow = TRUE,
+        dimnames = list(
+          c("TP53", "STAT3", "IFNG", "MYC", "CD274"),
+          c("Bulk_A", "Bulk_B", "SC_A", "Spatial_A")
+        )
+      )
+      layers <- c("Bulk", "Bulk", "SC", "Spatial")
+    }
+    ts_plot_pathway_node_grid(
+      mat,
+      omics_layer = layers,
+      use_quantile_bounds = isTRUE(input$cross_hub_ai_qclip)
+    )
+  }, res = 100)
+
+  output$cross_hub_workflow_diff_txt <- renderText({
+    req(exists("ts_workflow_plan_diff", mode = "function"),
+        exists("ts_format_workflow_plan_diff", mode = "function"))
+    baseline_plan <- list(
+      sc_loaded = FALSE,
+      bulk_loaded = FALSE,
+      spatial_loaded = FALSE,
+      quantile_clip_pct = "10-90",
+      mode = "expert_workbench"
+    )
+    current_plan <- list(
+      sc_loaded = !is.null(global_data$sc_obj),
+      bulk_loaded = !is.null(global_data$bulk_obj),
+      spatial_loaded = !is.null(global_data$spatial_obj),
+      quantile_clip_pct = if (isTRUE(input$cross_hub_ai_qclip)) "10-90" else "unclipped",
+      mode = "expert_workbench"
+    )
+    diff_res <- ts_workflow_plan_diff(baseline_plan, current_plan)
+    ts_format_workflow_plan_diff(diff_res)
+  })
 
   invisible(list(
     open_concordance_modal = .open_concordance_modal
