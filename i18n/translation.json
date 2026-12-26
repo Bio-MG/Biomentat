@@ -18500,6 +18500,18 @@
     {
       "fr": "Vue",
       "en": "View"
+    },
+    {
+      "fr": "Volcano Perseus (s0)",
+      "en": "Perseus Volcano (s0)"
+    },
+    {
+      "fr": "Imputation (queue MNAR)",
+      "en": "Imputation (MNAR tail)"
+    },
+    {
+      "fr": "Reproductibilité (Multi-Scatter)",
+      "en": "Reproducibility (Multi-Scatter)"
     }
   ]
 }

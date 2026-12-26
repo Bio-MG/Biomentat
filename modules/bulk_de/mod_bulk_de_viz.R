@@ -991,7 +991,16 @@
           id = ns("bulk_pca_wave1_tabs"),
           bslib::nav_panel(.trl("MDS + Scree"), plotOutput(ns("bulk_mds_scree_plot"), height = "380px")),
           bslib::nav_panel(.trl("Loadings PC1"), plotOutput(ns("bulk_hi_loadings_plot"), height = "360px")),
-          bslib::nav_panel(.trl("PC × Covariables"), plotOutput(ns("bulk_correlate_pcs_plot"), height = "360px"))
+          bslib::nav_panel(.trl("PC × Covariables"), plotOutput(ns("bulk_correlate_pcs_plot"), height = "360px")),
+          bslib::nav_panel(
+            .trl("Volcano Perseus (s0)"),
+            div(class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                numericInput(ns("perseus_fdr"), "FDR", value = 0.05, min = 0.001, max = 0.5, step = 0.01, width = "110px"),
+                numericInput(ns("perseus_s0"), "s0", value = 0.1, min = 0, max = 5, step = 0.05, width = "110px")),
+            plotOutput(ns("perseus_volcano_plot"), height = "380px")
+          ),
+          bslib::nav_panel(.trl("Imputation (queue MNAR)"), plotOutput(ns("perseus_impute_overlay_plot"), height = "360px")),
+          bslib::nav_panel(.trl("Reproductibilité (Multi-Scatter)"), plotOutput(ns("perseus_multiscatter_plot"), height = "380px"))
         )
       )
     )
@@ -1531,5 +1540,29 @@
     validate(need(!inherits(cor_df, "error") && is.data.frame(cor_df) && nrow(cor_df) > 0L,
                   .trl("Aucune corrélation PC × covariable calculée.")))
     ts_plot_bulk_correlate_pcs(cor_df)
+  })
+
+  # ── Wave 1 Perseus / GNPS2 (PM-02, PM-03, PM-14) ──────────────────────────
+  output$perseus_volcano_plot <- renderPlot({
+    res <- .prepare_t9_de_df(active_de_results())
+    req(res, exists("ts_plot_perseus_volcano", mode = "function"))
+    fdr_v <- suppressWarnings(as.numeric(input$perseus_fdr %||% 0.05))
+    if (!is.finite(fdr_v) || fdr_v <= 0 || fdr_v >= 1) fdr_v <- 0.05
+    s0_v <- suppressWarnings(as.numeric(input$perseus_s0 %||% 0.1))
+    if (!is.finite(s0_v) || s0_v < 0) s0_v <- 0.1
+    ts_plot_perseus_volcano(res, fdr = fdr_v, s0 = s0_v, label_top = 10L)
+  })
+
+  output$perseus_impute_overlay_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_plot_perseus_impute_overlay", mode = "function"))
+    ts_plot_perseus_impute_overlay(mat, width = 0.3, downshift = 1.8)
+  })
+
+  output$perseus_multiscatter_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, ncol(mat) >= 2L, nrow(mat) >= 3L,
+        exists("ts_plot_perseus_multiscatter", mode = "function"))
+    ts_plot_perseus_multiscatter(mat, method = "pearson", max_samples = 8L)
   })
 }
