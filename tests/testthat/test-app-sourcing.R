@@ -241,9 +241,10 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # tabsetid dedup (2026-12-18) : re-basage 216 -> 217 (+1 : mod_tabset_dedup.R).
   # OUT-4 Lots A-F (2026-12-24) : re-basage 217 -> 230 (+13 helpers/exports).
   # P2.1 (2026-12-25) : re-basage 234 -> 236 (+2 : drug_repurposing.R, mod_drug_repurposing.R).
+  # [sapho] H3 Pilots A/B/C (2026-12-26) : re-basage 236 -> 239 (+3 : bulk_survival_glmnet.R, sc_spatial_aucell.R, bio_ai_btw_adapter.R).
   expect_identical(
-    length(.app_explicit(.app_src)), 236L,
-    info = paste("app.R doit porter exactement 236 source() explicites",
+    length(.app_explicit(.app_src)), 239L,
+    info = paste("app.R doit porter exactement 239 source() explicites",
                  "-- le compte observe differe")
   )
   # et plus AUCUNE boucle list.files() de sourcing : M2 a deplie la derniere,

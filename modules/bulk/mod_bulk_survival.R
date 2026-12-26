@@ -38,6 +38,14 @@ mod_bulk_survival_ui <- function(id) {
                  class = "btn-warning w-100", icon = icon("chart-area")),
     actionButton(ns("run_surv_cox"), i18n$t("Lancer Cox univariés"),
                  class = "btn-danger w-100 mt-2", icon = icon("list-ol")),
+    hr(class = "my-2"),
+    selectInput(ns("surv_glmnet_alpha"), i18n$t("Signature Cox pénalisée (glmnet)"),
+                choices = stats::setNames(c("1", "0.5", "0"),
+                  c(.tr_plain("LASSO (alpha = 1)"), .tr_plain("Elastic-Net (alpha = 0.5)"),
+                    .tr_plain("Ridge (alpha = 0)"))),
+                selected = "1"),
+    actionButton(ns("run_surv_glmnet"), i18n$t("Lancer Signature glmnet"),
+                 class = "btn-primary w-100", icon = icon("sliders")),
     div(class = "small text-muted mt-1", textOutput(ns("survival_status")))
   )
 }
@@ -55,6 +63,7 @@ mod_bulk_survival_output_ui <- function(id) {
         nav_panel("Cox", value = "surv_cox_tab", DTOutput(ns("surv_cox_table"))),
         nav_panel(i18n$t("Forest Plot (Cox)"), value = "surv_forest_tab", uiOutput(ns("surv_forest_ui"))),
         nav_panel(i18n$t("ROC Survie (AUC(t))"), value = "surv_roc_tab", uiOutput(ns("surv_roc_ui"))),
+        nav_panel(i18n$t("Signature glmnet"), value = "surv_glmnet_tab", uiOutput(ns("surv_glmnet_ui"))),
         nav_panel(i18n$t("Notes"), uiOutput(ns("surv_notes_ui")))
       ),
       fluidRow(
@@ -178,6 +187,9 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
         !is.null(global_data$bulk_obj)
       shinyjs::toggleState("run_surv_km",  condition = ready && !is.null(shared_rv$vst_mat))
       shinyjs::toggleState("run_surv_cox", condition = ready && !is.null(shared_rv$vst_mat))
+      shinyjs::toggleState("run_surv_glmnet",
+                           condition = ready && !is.null(shared_rv$vst_mat) &&
+                             isTRUE(bulk_survival_glmnet_available()))
       shinyjs::toggleState("dl_surv_cox", condition = !is.null(shared_rv$survival_cox))
       shinyjs::toggleState("dl_surv_rds",
                            condition = !is.null(shared_rv$survival_cox) ||
@@ -446,6 +458,88 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
           y = .tr("Sensibilité (TPR)"),
           color = .tr("Horizon")
         )
+    })
+
+    # ── Signature Cox pénalisée (glmnet — Pilot C) ───────────────────────
+    observeEvent(input$run_surv_glmnet, {
+      if (is.null(global_data$bulk_obj)) {
+        showNotification(.tr("⚠️ Aucun dataset chargé — importez-en un (onglet 📥 Import Données)."),
+                         type = "warning", duration = 8)
+        return()
+      }
+      if (!isTRUE(bulk_survival_glmnet_available())) {
+        showNotification(.tr("⚠️ Le package optionnel 'glmnet' n'est pas installé."),
+                         type = "warning", duration = 8)
+        return()
+      }
+      val <- tryCatch(.survival_validated(), error = function(e) e)
+      if (inherits(val, "error")) {
+        showNotification(paste(.tr("Erreur survie:"), conditionMessage(val)),
+                         type = "error", duration = 10)
+        return()
+      }
+      feats <- input$surv_cox_features
+      if (is.null(feats) || length(feats) < 2L) {
+        feats <- .survival_feature_choices()
+      }
+      if (is.null(feats) || length(feats) < 2L) {
+        showNotification(.tr("⚠️ Au moins 2 variables sont requises pour glmnet."),
+                         type = "warning", duration = 6)
+        return()
+      }
+      fmat <- tryCatch(.survival_feature_matrix(feats), error = function(e) e)
+      if (inherits(fmat, "error")) {
+        showNotification(paste(.tr("Erreur survie:"), conditionMessage(fmat)),
+                         type = "error", duration = 8)
+        return()
+      }
+      alpha_val <- suppressWarnings(as.numeric(input$surv_glmnet_alpha %||% "1"))
+      if (!is.finite(alpha_val)) alpha_val <- 1
+      tryCatch({
+        res <- bulk_survival_glmnet_fit(fmat, val, alpha = alpha_val)
+        shared_rv$survival_glmnet <- res
+        showNotification(
+          sprintf(.tr("✓ Signature glmnet calculée (%d variable(s), C-index = %.3f)."),
+                  nrow(res$signature), res$c_index_1se),
+          type = "message"
+        )
+        nav_select(id = "survival_tabs", selected = "surv_glmnet_tab", session = session)
+      }, error = function(e) {
+        showNotification(paste(.tr("Erreur glmnet:"), conditionMessage(e)),
+                         type = "error", duration = 10)
+        shared_rv$survival_glmnet <- NULL
+      })
+    })
+
+    output$surv_glmnet_ui <- renderUI({
+      global_data$language
+      if (!isTRUE(bulk_survival_glmnet_available())) {
+        return(div(class = "alert alert-warning", style = "font-size:0.85em;margin:15px;",
+                   icon("triangle-exclamation"), " ",
+                   .tr("Installez le package optionnel 'glmnet' pour activer les signatures Cox pénalisées (LASSO / Elastic-Net).")))
+      }
+      if (is.null(shared_rv$survival_glmnet)) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez « Signature glmnet » (panneau de gauche) pour sélectionner une signature multi-variables par validation croisée.")))
+      }
+      tagList(
+        plotOutput(ns("surv_glmnet_plot"), height = "420px"),
+        DTOutput(ns("surv_glmnet_table"))
+      )
+    })
+
+    output$surv_glmnet_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_glmnet)
+      plot_survival_glmnet_signature(shared_rv$survival_glmnet, tr = .tr_fn(global_data))
+    })
+
+    output$surv_glmnet_table <- renderDT({
+      req(shared_rv$survival_glmnet)
+      df <- shared_rv$survival_glmnet$signature
+      if (nrow(df) == 0L) return(NULL)
+      ts_datatable(df, options = list(pageLength = 15, scrollX = TRUE), rownames = FALSE)
     })
 
     output$surv_notes_ui <- renderUI({

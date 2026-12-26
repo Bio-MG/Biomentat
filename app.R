@@ -85,6 +85,7 @@ source("tools/pkg_skeleton/R/thresholds.R")
 source("tools/pkg_skeleton/R/biostat_tree.R")
 # W8.2b: Opt-in Bio AI Assistant (pure R logic, offline-safe, privacy-first).
 source("tools/pkg_skeleton/R/bio_ai_assistant.R")
+source("tools/pkg_skeleton/R/bio_ai_btw_adapter.R")  # Pilot B ([sapho] Hidden Gem): read-only btw context adapter
 
 # ── Bloc 03 : R/core (infrastructure transverse) ─────────────────────────────
 # Contrat d'etat transversal source EN PREMIER (TREE BIOMENTAT step 3 :
@@ -278,6 +279,8 @@ source("tools/pkg_skeleton/R/bulk_signatures.R")    # Bulk V2 M3 : signatures ce
 source("tools/pkg_skeleton/R/bulk_gene_sets.R")     # PLOT-S6b : jeux de gènes NATIFS (pur, contrat gelé)
 source("tools/pkg_skeleton/R/bulk_wgcna.R")         # Bulk V2 M4 : WGCNA safe-mode (pur, contrat gelé)
 source("tools/pkg_skeleton/R/bulk_survival.R")      # Bulk V2 M5 : survie & clinique (pur, contrat gelé)
+source("tools/pkg_skeleton/R/bulk_survival_glmnet.R") # Pilot C ([sapho] Hidden Gem): Cox pénalisé LASSO/Elastic-Net
+source("tools/pkg_skeleton/R/sc_spatial_aucell.R")  # Pilot A ([sapho] Hidden Gem): AUCell SC/Spatial scoring
 source("tools/pkg_skeleton/R/bulk_pattern.R")       # STAT-S3 : clustering de profils (kmeans MVP, pur, contrat gelé)
 source("tools/pkg_skeleton/R/dose_response.R")      # NEW-1 : dose-réponse / time-course (drc, pur, contrat gelé)
 source("tools/pkg_skeleton/R/bulk_multi.R")         # MD-1 : conteneur bulk_datasets & jeux nommés (pur, contrat gelé)

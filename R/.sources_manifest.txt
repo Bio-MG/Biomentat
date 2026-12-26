@@ -3,6 +3,7 @@ tools/pkg_skeleton/R/defaults.R
 tools/pkg_skeleton/R/thresholds.R
 tools/pkg_skeleton/R/biostat_tree.R
 tools/pkg_skeleton/R/bio_ai_assistant.R
+tools/pkg_skeleton/R/bio_ai_btw_adapter.R
 tools/pkg_skeleton/R/state.R
 tools/pkg_skeleton/R/io_helpers.R
 tools/pkg_skeleton/R/rdata_io.R
@@ -78,6 +79,8 @@ tools/pkg_skeleton/R/bulk_signatures.R
 tools/pkg_skeleton/R/bulk_gene_sets.R
 tools/pkg_skeleton/R/bulk_wgcna.R
 tools/pkg_skeleton/R/bulk_survival.R
+tools/pkg_skeleton/R/bulk_survival_glmnet.R
+tools/pkg_skeleton/R/sc_spatial_aucell.R
 tools/pkg_skeleton/R/bulk_pattern.R
 tools/pkg_skeleton/R/dose_response.R
 tools/pkg_skeleton/R/bulk_multi.R
