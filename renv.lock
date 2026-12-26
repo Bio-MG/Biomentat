@@ -34,7 +34,7 @@
   "Packages": {
     "AUCell": {
       "Package": "AUCell",
-      "Version": "1.34.0",
+      "Version": "1.36.0",
       "Source": "Bioconductor",
       "Type": "Package",
       "Title": "AUCell: Analysis of 'gene set' activity in single-cell RNA-seq data (e.g. identify cells with specific gene signatures)",
@@ -88,12 +88,11 @@
       "VignetteBuilder": "knitr",
       "RoxygenNote": "7.2.0",
       "Config/pak/sysreqs": "cmake make libicu-dev libpng-dev libuv1-dev libxml2-dev libssl-dev zlib1g-dev",
-      "Repository": "https://bioc-release.r-universe.dev",
-      "NeedsCompilation": "no",
-      "RemoteType": "repository",
+      "Repository": "Bioconductor 3.24",
       "RemoteUrl": "https://github.com/bioc/AUCell",
-      "RemoteRef": "RELEASE_3_23",
-      "RemoteSha": "825bca66702bb4600ab2bd3411d83ed97383bb5a"
+      "RemoteRef": "RELEASE_3_24",
+      "RemoteSha": "5f064c3d001389580cacf9c5138b79e0e5a6f9c0",
+      "NeedsCompilation": "no"
     },
     "AnnotationDbi": {
       "Package": "AnnotationDbi",
@@ -7637,8 +7636,8 @@
     },
     "btw": {
       "Package": "btw",
-      "Version": "1.5.0.9000",
-      "Source": "GitHub",
+      "Version": "1.5.1",
+      "Source": "Repository",
       "Title": "A Toolkit for Connecting R and Large Language Models",
       "Authors@R": "c( person(\"Garrick\", \"Aden-Buie\", , \"garrick@adenbuie.com\", role = c(\"aut\", \"cre\"), comment = c(ORCID = \"0000-0002-7111-0077\")), person(\"Simon\", \"Couch\", , \"simon.couch@posit.co\", role = \"aut\", comment = c(ORCID = \"0000-0001-5676-5107\")), person(\"Joe\", \"Cheng\", , \"joe@posit.co\", role = \"aut\"), person(\"Posit Software, PBC\", role = c(\"cph\", \"fnd\")), person(\"Google\", role = \"cph\", comment = \"Material Design Icons\"), person(\"Microsoft\", role = \"cph\", comment = \"@vscode/codicons\"), person(\"Jamie Perkins\", role = \"cph\", comment = \"countUp.js author\") )",
       "Description": "A complete toolkit for connecting 'R' environments with Large Language Models (LLMs). Provides utilities for describing 'R' objects, package documentation, and workspace state in plain text formats optimized for LLM consumption. Supports multiple workflows: interactive copy-paste to external chat interfaces, programmatic tool registration with 'ellmer' chat clients, batteries-included chat applications via 'shinychat', and exposure to external coding agents through the Model Context Protocol. Project configuration files enable stable, repeatable conversations with project-specific context and preferred LLM settings.",
@@ -7710,16 +7709,11 @@
       "Config/testthat/parallel": "true",
       "Config/testthat/start-first": "web, news, covr, search",
       "Encoding": "UTF-8",
-      "Roxygen": "list(markdown = TRUE)",
       "Collate": "'aaa-tools.R' 'addins.R' 'btw-config.R' 'btw-package.R' 'btw.R' 'btw_chat_history_store.R' 'btw_client.R' 'btw_client_app.R' 'btw_client_app_core.R' 'btw_client_app_legacy.R' 'btw_client_app_slash_commands.R' 'btw_client_app_v05.R' 'btw_project_db.R' 'btw_task.R' 'btw_this.R' 'cli.R' 'clipboard.R' 'deprecated.R' 'edit_btw_md.R' 'import-standalone-obj-type.R' 'import-standalone-purrr.R' 'import-standalone-types-check.R' 'mcp.R' 'pkg-test-reporter.R' 'task_create_btw_md.R' 'task_create_readme.R' 'task_create_skill.R' 'tool-result.R' 'tool-agent-subagent.R' 'tool-agent-custom.R' 'tool-cran.R' 'tool-docs-news.R' 'tool-docs.R' 'tool-env-df.R' 'tool-env.R' 'tool-files-edit.R' 'tool-files-list.R' 'tool-files-patch.R' 'tool-files-read.R' 'tool-files-replace.R' 'tool-files-search.R' 'tool-files-write.R' 'tool-git.R' 'tool-github.R' 'tool-ide.R' 'tool-pkg-covr.R' 'tool-pkg-devtools.R' 'tool-pkg-src.R' 'tool-run.R' 'tool-session-package-installed.R' 'tool-sessioninfo.R' 'tool-skills.R' 'tool-web.R' 'tools.R' 'utils-ellmer.R' 'utils-gitignore.R' 'utils-ide.R' 'utils-md.R' 'utils-r.R' 'utils-shinychat.R' 'utils.R' 'zzz.R'",
+      "NeedsCompilation": "no",
       "Author": "Garrick Aden-Buie [aut, cre] (ORCID: <https://orcid.org/0000-0002-7111-0077>), Simon Couch [aut] (ORCID: <https://orcid.org/0000-0001-5676-5107>), Joe Cheng [aut], Posit Software, PBC [cph, fnd], Google [cph] (Material Design Icons), Microsoft [cph] (@vscode/codicons), Jamie Perkins [cph] (countUp.js author)",
       "Maintainer": "Garrick Aden-Buie <garrick@adenbuie.com>",
-      "RemoteType": "github",
-      "RemoteHost": "api.github.com",
-      "RemoteUsername": "posit-dev",
-      "RemoteRepo": "btw",
-      "RemoteRef": "main",
-      "RemoteSha": "df0f3d345829664d1a483063279896c0777e9f96"
+      "Repository": "CRAN"
     },
     "caTools": {
       "Package": "caTools",
