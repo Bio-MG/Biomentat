@@ -56,7 +56,7 @@ if (.Platform$OS.type == "windows" && !isTRUE(l10n_info()$`UTF-8`)) {
 
 # --- 1. MEMOIRE & OPTIONS ---
 
-BIOMENTAT_VERSION <- "v1.5"
+BIOMENTAT_VERSION <- "v1.7.0"
 
 options(future.globals.maxSize = 10000 * 1024^2)
 
