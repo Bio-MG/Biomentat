@@ -1,0 +1,167 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='864.00pt' height='486.00pt' viewBox='0 0 864.00 486.00'>
+<g class='svglite'>
+<defs>
+  <style type='text/css'><![CDATA[
+    .svglite line, .svglite polyline, .svglite polygon, .svglite path, .svglite rect, .svglite circle {
+      fill: none;
+      stroke: #000000;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-miterlimit: 10.00;
+    }
+    .svglite text {
+      white-space: pre;
+    }
+    .svglite g.glyphgroup path {
+      fill: inherit;
+      stroke: none;
+    }
+  ]]></style>
+</defs>
+<rect width='100%' height='100%' style='stroke: none; fill: #FFFFFF;'/>
+<defs>
+  <clipPath id='cpMC4wMHw4NjQuMDB8MC4wMHw0ODYuMDA='>
+    <rect x='0.00' y='0.00' width='864.00' height='486.00' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHw4NjQuMDB8MC4wMHw0ODYuMDA=)'>
+<rect x='0.00' y='0.00' width='864.00' height='486.00' style='stroke-width: 0.00; stroke: none;' />
+<rect x='0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' y='0.00' width='864.00' height='486.00' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='17.28' y='19.44' width='829.44' height='77.76' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0F172A;' />
+<rect x='17.28' y='96.23' width='829.44' height='4.37' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<text x='38.88' y='53.94' style='font-size: 17.64px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='498.39px' lengthAdjust='spacingAndGlyphs'>Biomentat v1.7.0  —  Offline-Strict Multi-Omics Architecture</text>
+<text x='38.88' y='80.40' style='font-size: 10.10px;fill: #CBD5E1; font-family: "Arial";' textLength='609.89px' lengthAdjust='spacingAndGlyphs'>R 4.6.2  ·  Bioconductor 3.24  ·  Seurat 6.0.1  ·  684 pinned packages  ·  864 cataloged outputs  ·  GPL-3.0  ·  Zero mandatory cloud calls</text>
+<rect x='695.52' y='41.31' width='132.19' height='34.02' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<text x='761.62' y='61.47' text-anchor='middle' style='font-size: 8.82px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='103.58px' lengthAdjust='spacingAndGlyphs'>OFFLINE_STRICT=TRUE</text>
+<rect x='17.28' y='121.50' width='829.44' height='72.90' style='stroke-width: 0.96; stroke: #CBD5E1; stroke-linecap: butt; stroke-linejoin: miter; fill: #EFF6FF;' />
+<rect x='17.28' y='208.98' width='829.44' height='72.90' style='stroke-width: 0.96; stroke: #CBD5E1; stroke-linecap: butt; stroke-linejoin: miter; fill: #F0FDFA;' />
+<rect x='17.28' y='296.46' width='829.44' height='72.90' style='stroke-width: 0.96; stroke: #CBD5E1; stroke-linecap: butt; stroke-linejoin: miter; fill: #F5F3FF;' />
+<rect x='17.28' y='383.94' width='829.44' height='72.90' style='stroke-width: 0.96; stroke: #CBD5E1; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFBEB;' />
+<rect x='17.28' y='121.50' width='133.92' height='72.90' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #2563EB;' />
+<rect x='17.28' y='208.98' width='133.92' height='72.90' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<rect x='17.28' y='296.46' width='133.92' height='72.90' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #7C3AED;' />
+<rect x='17.28' y='383.94' width='133.92' height='72.90' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #D97706;' />
+<text x='84.24' y='149.61' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='38.16px' lengthAdjust='spacingAndGlyphs'>LAYER 1</text>
+<text x='84.24' y='161.26' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='52.84px' lengthAdjust='spacingAndGlyphs'>Multi-Omics</text>
+<text x='84.24' y='172.91' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='27.70px' lengthAdjust='spacingAndGlyphs'>Inputs</text>
+<text x='84.24' y='237.09' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='38.16px' lengthAdjust='spacingAndGlyphs'>LAYER 2</text>
+<text x='84.24' y='248.74' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='63.12px' lengthAdjust='spacingAndGlyphs'>Pure-R Core &amp;</text>
+<text x='84.24' y='260.39' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='55.45px' lengthAdjust='spacingAndGlyphs'>Acceleration</text>
+<text x='84.24' y='324.57' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='38.16px' lengthAdjust='spacingAndGlyphs'>LAYER 3</text>
+<text x='84.24' y='336.22' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='65.70px' lengthAdjust='spacingAndGlyphs'>3-Persona UI &amp;</text>
+<text x='84.24' y='347.87' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='84.70px' lengthAdjust='spacingAndGlyphs'>Interactive Engines</text>
+<text x='84.24' y='412.05' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='38.16px' lengthAdjust='spacingAndGlyphs'>LAYER 4</text>
+<text x='84.24' y='423.70' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='59.02px' lengthAdjust='spacingAndGlyphs'>Reproducible</text>
+<text x='84.24' y='435.35' text-anchor='middle' style='font-size: 9.25px; font-weight: bold;fill: #FFFFFF; font-family: "Arial";' textLength='54.44px' lengthAdjust='spacingAndGlyphs'>Deliverables</text>
+<rect x='164.16' y='128.30' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #2563EB; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='299.81' y='128.30' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #2563EB; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='435.46' y='128.30' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #2563EB; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='571.10' y='128.30' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #2563EB; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='706.75' y='128.30' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #2563EB; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='164.16' y='215.78' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #0D9488; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='299.81' y='215.78' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #0D9488; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='435.46' y='215.78' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #0D9488; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='571.10' y='215.78' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #0D9488; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='706.75' y='215.78' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #0D9488; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='164.16' y='303.26' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #7C3AED; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='299.81' y='303.26' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #7C3AED; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='435.46' y='303.26' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #7C3AED; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='571.10' y='303.26' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #7C3AED; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='706.75' y='303.26' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #7C3AED; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='164.16' y='390.74' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #D97706; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='299.81' y='390.74' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #D97706; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='435.46' y='390.74' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #D97706; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='571.10' y='390.74' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #D97706; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='706.75' y='390.74' width='126.14' height='59.29' style='stroke-width: 1.07; stroke: #D97706; stroke-linecap: butt; stroke-linejoin: miter; fill: #FFFFFF;' />
+<rect x='164.16' y='128.30' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #2563EB;' />
+<rect x='299.81' y='128.30' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #2563EB;' />
+<rect x='435.46' y='128.30' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #2563EB;' />
+<rect x='571.10' y='128.30' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #2563EB;' />
+<rect x='706.75' y='128.30' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #2563EB;' />
+<rect x='164.16' y='215.78' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<rect x='299.81' y='215.78' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<rect x='435.46' y='215.78' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<rect x='571.10' y='215.78' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<rect x='706.75' y='215.78' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #0D9488;' />
+<rect x='164.16' y='303.26' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #7C3AED;' />
+<rect x='299.81' y='303.26' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #7C3AED;' />
+<rect x='435.46' y='303.26' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #7C3AED;' />
+<rect x='571.10' y='303.26' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #7C3AED;' />
+<rect x='706.75' y='303.26' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #7C3AED;' />
+<rect x='164.16' y='390.74' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #D97706;' />
+<rect x='299.81' y='390.74' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #D97706;' />
+<rect x='435.46' y='390.74' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #D97706;' />
+<rect x='571.10' y='390.74' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #D97706;' />
+<rect x='706.75' y='390.74' width='126.14' height='5.83' style='stroke-width: 1.07; stroke: none; stroke-linecap: butt; stroke-linejoin: miter; fill: #D97706;' />
+<text x='227.23' y='150.46' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='59.72px' lengthAdjust='spacingAndGlyphs'>Bulk RNA-seq</text>
+<text x='362.88' y='150.46' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='46.27px' lengthAdjust='spacingAndGlyphs'>Single-Cell</text>
+<text x='498.53' y='150.46' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='59.22px' lengthAdjust='spacingAndGlyphs'>Spatial Omics</text>
+<text x='634.18' y='150.46' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='82.12px' lengthAdjust='spacingAndGlyphs'>Generic Omics (T9)</text>
+<text x='769.82' y='150.46' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='82.61px' lengthAdjust='spacingAndGlyphs'>BYO-Parquet (P2.1)</text>
+<text x='227.23' y='237.94' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='52.25px' lengthAdjust='spacingAndGlyphs'>Pure-R Core</text>
+<text x='362.88' y='237.94' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='68.17px' lengthAdjust='spacingAndGlyphs'>BPCells Scaling</text>
+<text x='498.53' y='237.94' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='80.62px' lengthAdjust='spacingAndGlyphs'>GPU CUDA Worker</text>
+<text x='634.18' y='237.94' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='77.62px' lengthAdjust='spacingAndGlyphs'>Offline-Strict Lock</text>
+<text x='769.82' y='237.94' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='64.20px' lengthAdjust='spacingAndGlyphs'>Quality Guards</text>
+<text x='227.23' y='325.42' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='67.19px' lengthAdjust='spacingAndGlyphs'>3-Persona Shell</text>
+<text x='362.88' y='325.42' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='75.64px' lengthAdjust='spacingAndGlyphs'>Cross-Omics Hub</text>
+<text x='498.53' y='325.42' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='60.70px' lengthAdjust='spacingAndGlyphs'>Pre-Seq Clinic</text>
+<text x='634.18' y='325.42' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='90.41px' lengthAdjust='spacingAndGlyphs'>WebGL2 &amp; Pyramidal</text>
+<text x='769.82' y='325.42' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='79.11px' lengthAdjust='spacingAndGlyphs'>Local Bio-AI (P2.2)</text>
+<text x='227.23' y='412.90' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='81.58px' lengthAdjust='spacingAndGlyphs'>HTML/PDF Reports</text>
+<text x='362.88' y='412.90' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='68.19px' lengthAdjust='spacingAndGlyphs'>Repro Capsules</text>
+<text x='498.53' y='412.90' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='76.14px' lengthAdjust='spacingAndGlyphs'>Batch CLI (BK-13)</text>
+<text x='634.18' y='412.90' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='61.17px' lengthAdjust='spacingAndGlyphs'>Confined MCP</text>
+<text x='769.82' y='412.90' text-anchor='middle' style='font-size: 8.96px; font-weight: bold;fill: #0F172A; font-family: "Arial";' textLength='60.70px' lengthAdjust='spacingAndGlyphs'>Open Formats</text>
+<text x='227.23' y='164.38' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='76.69px' lengthAdjust='spacingAndGlyphs'>DESeq2 / edgeR / limma</text>
+<text x='227.23' y='174.00' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='68.95px' lengthAdjust='spacingAndGlyphs'>Paired, multi-condition</text>
+<text x='362.88' y='164.38' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='53.06px' lengthAdjust='spacingAndGlyphs'>10x / h5ad / RDS</text>
+<text x='362.88' y='174.00' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='80.16px' lengthAdjust='spacingAndGlyphs'>Auto disk-backed BPCells</text>
+<text x='498.53' y='164.38' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='65.86px' lengthAdjust='spacingAndGlyphs'>Visium / HD 8–16 µm</text>
+<text x='498.53' y='174.00' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='60.42px' lengthAdjust='spacingAndGlyphs'>Xenium / Multi-slice</text>
+<text x='634.18' y='164.38' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='79.39px' lengthAdjust='spacingAndGlyphs'>Proteomics (MNAR/MAR)</text>
+<text x='634.18' y='174.00' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='64.30px' lengthAdjust='spacingAndGlyphs'>PTM, Lipido, Metabo</text>
+<text x='769.82' y='164.38' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='62.77px' lengthAdjust='spacingAndGlyphs'>In-silico perturbation</text>
+<text x='769.82' y='174.00' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='87.95px' lengthAdjust='spacingAndGlyphs'>Drug repurposing signatures</text>
+<text x='227.23' y='251.86' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='66.62px' lengthAdjust='spacingAndGlyphs'>tools/pkg_skeleton/R/</text>
+<text x='227.23' y='261.48' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='55.38px' lengthAdjust='spacingAndGlyphs'>Strict UI/logic split</text>
+<text x='362.88' y='251.86' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='78.36px' lengthAdjust='spacingAndGlyphs'>1.306M cells @ 4.43 GB*</text>
+<text x='362.88' y='261.48' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='79.95px' lengthAdjust='spacingAndGlyphs'>Gene-major + SVDS PCA</text>
+<text x='498.53' y='251.86' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='70.12px' lengthAdjust='spacingAndGlyphs'>PyTorch cu128 (opt-in)</text>
+<text x='498.53' y='261.48' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='63.14px' lengthAdjust='spacingAndGlyphs'>1M NVMe in 41.86 s</text>
+<text x='634.18' y='251.86' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='62.25px' lengthAdjust='spacingAndGlyphs'>renv.lock (684 pkgs)</text>
+<text x='634.18' y='261.48' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='57.72px' lengthAdjust='spacingAndGlyphs'>R 4.6.2 · Bioc 3.24</text>
+<text x='769.82' y='251.86' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='73.23px' lengthAdjust='spacingAndGlyphs'>40 contracts · 27 freeze</text>
+<text x='769.82' y='261.48' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='78.25px' lengthAdjust='spacingAndGlyphs'>Conventions &amp; dedup 0/0</text>
+<text x='227.23' y='339.34' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='82.52px' lengthAdjust='spacingAndGlyphs'>Guided / Standard / Expert</text>
+<text x='227.23' y='348.96' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='71.28px' lengthAdjust='spacingAndGlyphs'>Adaptive navbar (P1.1)</text>
+<text x='362.88' y='339.34' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='73.41px' lengthAdjust='spacingAndGlyphs'>tab_cross_omics + Cart</text>
+<text x='362.88' y='348.96' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='65.47px' lengthAdjust='spacingAndGlyphs'>Concordance &amp; Meta</text>
+<text x='498.53' y='339.34' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='63.91px' lengthAdjust='spacingAndGlyphs'>Power &amp; grant sizing</text>
+<text x='498.53' y='348.96' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='72.83px' lengthAdjust='spacingAndGlyphs'>Multi-group DOE (P1.2)</text>
+<text x='634.18' y='339.34' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='69.84px' lengthAdjust='spacingAndGlyphs'>94.67 fps @ 1M points</text>
+<text x='634.18' y='348.96' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='67.39px' lengthAdjust='spacingAndGlyphs'>OpenSeadragon H&amp;E</text>
+<text x='769.82' y='339.34' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='59.27px' lengthAdjust='spacingAndGlyphs'>Ollama / LM Studio</text>
+<text x='769.82' y='348.96' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='79.09px' lengthAdjust='spacingAndGlyphs'>Read-only MCP + dry-run</text>
+<text x='227.23' y='426.82' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='75.17px' lengthAdjust='spacingAndGlyphs'>reports/*.Rmd templates</text>
+<text x='227.23' y='436.44' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='66.17px' lengthAdjust='spacingAndGlyphs'>Explicit 'Not run' flags</text>
+<text x='362.88' y='426.82' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='67.00px' lengthAdjust='spacingAndGlyphs'>SHA-256 checkpoints</text>
+<text x='362.88' y='436.44' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='68.16px' lengthAdjust='spacingAndGlyphs'>BPCells path relinking</text>
+<text x='498.53' y='426.82' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='75.64px' lengthAdjust='spacingAndGlyphs'>Declarative YAML/JSON</text>
+<text x='498.53' y='436.44' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='53.86px' lengthAdjust='spacingAndGlyphs'>batch_report.json</text>
+<text x='634.18' y='426.82' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='60.44px' lengthAdjust='spacingAndGlyphs'>20 sandboxed tools</text>
+<text x='634.18' y='436.44' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='64.19px' lengthAdjust='spacingAndGlyphs'>Write-approval gates</text>
+<text x='769.82' y='426.82' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='85.36px' lengthAdjust='spacingAndGlyphs'>OME-NGFF Zarr + DuckDB</text>
+<text x='769.82' y='436.44' text-anchor='middle' style='font-size: 6.97px;fill: #334155; font-family: "Arial";' textLength='79.36px' lengthAdjust='spacingAndGlyphs'>CSV / SVG / PDF exports</text>
+<line x1='501.12' y1='194.40' x2='501.12' y2='207.52' style='stroke-width: 1.92; stroke: #0F172A; stroke-linecap: butt;' />
+<polygon points='496.08,198.79 501.12,207.52 506.16,198.79 ' style='stroke-width: 1.92; stroke: #0F172A; stroke-linecap: butt; fill: #0F172A;' />
+<line x1='501.12' y1='281.88' x2='501.12' y2='295.00' style='stroke-width: 1.92; stroke: #0F172A; stroke-linecap: butt;' />
+<polygon points='496.08,286.27 501.12,295.00 506.16,286.27 ' style='stroke-width: 1.92; stroke: #0F172A; stroke-linecap: butt; fill: #0F172A;' />
+<line x1='501.12' y1='369.36' x2='501.12' y2='382.48' style='stroke-width: 1.92; stroke: #0F172A; stroke-linecap: butt;' />
+<polygon points='496.08,373.75 501.12,382.48 506.16,373.75 ' style='stroke-width: 1.92; stroke: #0F172A; stroke-linecap: butt; fill: #0F172A;' />
+<text x='17.28' y='476.45' style='font-size: 7.26px;fill: #64748B; font-family: "Arial";' textLength='518.97px' lengthAdjust='spacingAndGlyphs'>Architecture generated reproducibly by tools/generate_preprint_figures.R  ·  HEAD c7ff166  ·  *1024 MiB/GB (4,533.91 MB RSS)  ·  github.com/Bio-MG/Biomentat</text>
+<text x='846.72' y='476.60' text-anchor='end' style='font-size: 7.68px;fill: #64748B; font-family: "Arial";' textLength='217.69px' lengthAdjust='spacingAndGlyphs'>Bilingual EN / FR  ·  Docker R 4.6.2 (BH-01)  ·  Desktop Tauri v2</text>
+</g>
+</g>
+</svg>

@@ -107,6 +107,7 @@ test_that("register_cross_omics_hub_server renders hub outputs and exposes open_
   env <- new.env(parent = globalenv())
   env$`%||%` <- function(a, b) if (is.null(a)) b else a
   env$ts_cross_omics_gene_sets <- function(...) list(sets = list())
+  env$ts_upset_compute_intersections <- function(...) list(intersections = list())
   source(file.path(ts_project_root(), "modules/session/mod_cross_omics_hub.R"), local = env)
 
   global_data <- shiny::reactiveValues(

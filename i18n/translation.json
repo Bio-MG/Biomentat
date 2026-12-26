@@ -18380,6 +18380,42 @@
     {
       "fr": "Chargé",
       "en": "Loaded"
+    },
+    {
+      "fr": "Signature Cox pénalisée (glmnet)",
+      "en": "Penalized Cox signature (glmnet)"
+    },
+    {
+      "fr": "Lancer Signature glmnet",
+      "en": "Run glmnet Signature"
+    },
+    {
+      "fr": "Signature glmnet",
+      "en": "glmnet Signature"
+    },
+    {
+      "fr": "⚠️ Le package optionnel 'glmnet' n'est pas installé.",
+      "en": "⚠️ Optional package 'glmnet' is not installed."
+    },
+    {
+      "fr": "⚠️ Au moins 2 variables sont requises pour glmnet.",
+      "en": "⚠️ At least 2 variables are required for glmnet."
+    },
+    {
+      "fr": "✓ Signature glmnet calculée (%d variable(s), C-index = %.3f).",
+      "en": "✓ glmnet signature computed (%d variable(s), C-index = %.3f)."
+    },
+    {
+      "fr": "Erreur glmnet:",
+      "en": "glmnet error:"
+    },
+    {
+      "fr": "Installez le package optionnel 'glmnet' pour activer les signatures Cox pénalisées (LASSO / Elastic-Net).",
+      "en": "Install optional package 'glmnet' to enable penalized Cox signatures (LASSO / Elastic-Net)."
+    },
+    {
+      "fr": "Lancez « Signature glmnet » (panneau de gauche) pour sélectionner une signature multi-variables par validation croisée.",
+      "en": "Run 'glmnet Signature' (left panel) to select a multivariate signature by cross-validation."
     }
   ]
 }

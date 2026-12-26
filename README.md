@@ -7,8 +7,22 @@ A modular, **local-first** R/Shiny platform for guided exploration and analysis 
 
 **Languages:** [English](#english) · [Français](#français)
 
-**Status:** `v1.5 / v2.0-ready` — offline-strict (`BIOMENTAT_OFFLINE_STRICT=TRUE` by default) local multi-omics platform on **`R 4.6.2` / Bioconductor `3.24`** (`666` locked packages in `renv.lock`), covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, plus the v2.0 pillars: **3-Persona Shell** (`Guided` / `Expert` / `Reviewer`), **Pre-Sequencing Clinic**, **In-Silico Perturbation & Drug Repurposing** (BYO-Parquet + `decoupleR`), **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human approval gate), **Docker `R 4.6.2` / GHCR**, and **Desktop Tauri v2 + Offline Seed**. The application window displays **"Biomentat v1.5"**.
+**Status:** `v1.7.0 / v2.0-ready` — offline-strict (`BIOMENTAT_OFFLINE_STRICT=TRUE` by default) local multi-omics platform on **`R 4.6.2` / Bioconductor `3.24`** (`684` locked packages in `renv.lock`), covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, plus the v2.0 pillars: **3-Persona Shell** (`Guided` / `Expert` / `Reviewer`), **Pre-Sequencing Clinic**, **In-Silico Perturbation & Drug Repurposing** (BYO-Parquet + `decoupleR`), **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human approval gate), **Docker `R 4.6.2` / GHCR**, and **Desktop Tauri v2 + Offline Seed**. The application window displays **"Biomentat v1.7.0"**.
 > Some advanced analyses rely on optional dependencies, GitHub packages, or a dedicated Python environment. Check the Installation section before running a workflow.
+
+## Visual overview
+
+![Biomentat animated walkthrough](.github/assets/biomentat_demo.gif)
+
+*4-panel live application strip (`Cross-Omics Hub`, `Bulk RNA-seq`, `Single-Cell`, `Spatial Visium`) running offline on built-in demo datasets:*
+
+![Biomentat 4-panel live strip](.github/assets/biomentat_live_strip.png)
+
+*Four-layer offline-strict architecture (`R 4.6.2`, `Bioconductor 3.24`, `Seurat 6.0.1`, `684` pinned packages):*
+
+![Biomentat architecture diagram](.github/assets/biomentat_architecture.png)
+
+> **Interactive HTML Showcase (no R server required):** open [`docs_site/index.html`](docs_site/index.html) (plus the real generated report [`docs_site/biomentat_export_type_report.html`](docs_site/biomentat_export_type_report.html)). Vector & 300-dpi preprint figures live in [`paper/figures/`](paper/figures/), backed by [`paper/preprint_facts.json`](paper/preprint_facts.json).
 
 ---
 
@@ -40,7 +54,7 @@ A modular, **local-first** R/Shiny platform for guided exploration and analysis 
 4. **First pipeline**: domain tab → the **1-click auto pipeline** panel at the top of the accordion (Bulk: 6 opt-in steps; Single-Cell: opt-in optional steps); the step-by-step guided mode remains fully available.
 5. **Built-in help**: system sidebar → built-in help; agent control (optional, local) goes through the `biomentat-drive` MCP server (see [Local MCP server](#local-mcp-server-agent-control-optional)).
 
-**Status:** `v1.5 / v2.0-ready` — offline-strict (`BIOMENTAT_OFFLINE_STRICT=TRUE` by default) local multi-omics platform on **`R 4.6.2` / Bioconductor `3.24`** (`666` locked packages in `renv.lock`), covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, plus the v2.0 pillars: **3-Persona Shell** (`Guided` / `Expert` / `Reviewer`), **Pre-Sequencing Clinic**, **In-Silico Perturbation & Drug Repurposing** (BYO-Parquet + `decoupleR`), **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human approval gate), **Docker `R 4.6.2` / GHCR**, and **Desktop Tauri v2 + Offline Seed**. The application window displays **"Biomentat v1.5"**.
+**Status:** `v1.7.0 / v2.0-ready` — offline-strict (`BIOMENTAT_OFFLINE_STRICT=TRUE` by default) local multi-omics platform on **`R 4.6.2` / Bioconductor `3.24`** (`684` locked packages in `renv.lock`), covering single-cell RNA-seq, bulk RNA-seq, and spatial transcriptomics, plus the v2.0 pillars: **3-Persona Shell** (`Guided` / `Expert` / `Reviewer`), **Pre-Sequencing Clinic**, **In-Silico Perturbation & Drug Repurposing** (BYO-Parquet + `decoupleR`), **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human approval gate), **Docker `R 4.6.2` / GHCR**, and **Desktop Tauri v2 + Offline Seed**. The application window displays **"Biomentat v1.7.0"**.
 > Some advanced analyses rely on optional dependencies, GitHub packages, or a dedicated Python environment. Check the Installation section before running a workflow.
 
 ## Why Biomentat?
@@ -50,7 +64,7 @@ Biomentat is designed for iterative transcriptomic data exploration by biologist
 The application prioritizes:
 - **Local-first execution**: Data remains on your workstation, ensuring privacy and control.
 - **Progressive guidance**: Intuitive workflows for non-experts, without hiding critical analytical parameters from advanced users.
-- **Scalability**: Memory-aware strategies (e.g., Seurat v5 sketching, BPCells disk-backed matrices) to handle large single-cell and spatial datasets on standard hardware.
+- **Scalability**: Memory-aware strategies (e.g., Seurat 6.0.1 sketching, BPCells disk-backed matrices) to handle large single-cell and spatial datasets on standard hardware.
 - **Scientific rigor**: Built-in experimental-design safeguards for bulk differential expression and transparent, exportable analytical steps.
 - **Traceability**: Provenance produced at each analysis step and compiled at report time (never reconstructed after the fact), with frozen result contracts covered by freeze tests.
 
@@ -101,7 +115,7 @@ The Single-Cell workflow is natively multi-sample (e.g. Control vs Treatment, Da
 - **Downstream compatibility**: pseudobulk, Milo, and scCODA leverage sample identity to avoid pseudoreplication (the replication unit is the sample, never the cell — see the experimental-design validation in "Cell abundance").
 - **Registered SC datasets (multi-dataset)**: multiple named single-cell datasets coexist in the same session (container capacity: 20 datasets, 32 GB RAM budget) — separate analyses with shared (mode 1) or distinct (mode 2) parameters — to run several treatments in parallel without re-importing.
 
-- **Memory-aware scaling**: Seurat v5 sketch workflows (`SketchData` with LeverageScore, `ProjectData`), BPCells-aware handling, targeted feature scaling, and stratified subsampling for costly exploratory tasks.
+- **Memory-aware scaling**: Seurat 6.0.1 sketch workflows (`SketchData` with LeverageScore, `ProjectData`), BPCells-aware handling, targeted feature scaling, and stratified subsampling for costly exploratory tasks.
 - **Annotation & exploration**: Automatic cell-type annotation via SingleR (celldex references), marker discovery (`FindAllMarkers`, accelerated via `presto::wilcoxauc` when available), gene correlation, pathway analysis, and diverse visualizations (embeddings, feature plots, violins, dot plots, heatmaps, ridge/stacked views).
 - **Performance & UX**: adaptive stratified UMAP budget (25,000 / 50,000 cells depending on dataset size), WebGL plots (`scattergl`) for large embeddings, Previous/Next navigation bar with 🔒 badges (locked steps), q1–q99 quantile clipping on color views.
 - **Population rarity (panel 2b)**: descriptive, single-condition reading of annotated-population rarity (shares and counts per sample) — no cross-condition comparison, which goes through the "Cell abundance" DA gate.
@@ -323,7 +337,7 @@ Without an applied design, conditional analyses remain intentionally inaccessibl
 ## Working with large datasets
 
 Biomentat includes specific safeguards to manage memory and compute limits on workstation-scale hardware:
-- **Use sketch workflows**: For large single-cell or spatial datasets, enable the Seurat v5 sketching options or spatial sketch integration to avoid loading full-resolution matrices into RAM.
+- **Use sketch workflows**: For large single-cell or spatial datasets, enable the Seurat 6.0.1 sketching options or spatial sketch integration to avoid loading full-resolution matrices into RAM.
 - **Respect disk-backed boundaries**: Do not attempt to force full-resolution spatial count matrices into memory; rely on the provided BPCells-backed asynchronous tasks.
 - **Leverage previews**: Utilize preview/subsampled visualizations where offered in the UI, reserving full-fidelity exports for final reporting.
 - **Manage temporary storage**: Ensure that your R `tempdir()` or configured cache location has adequate free disk space, especially for large `.h5` or `.h5ad` uploads and BPCells artifacts.
@@ -488,7 +502,7 @@ L’application privilégie :
 
 - **Une exécution local-first** : les données restent sur votre station de travail, afin de préserver confidentialité et contrôle.
 - **Un accompagnement progressif** : des workflows intuitifs pour les non-experts, sans masquer les paramètres analytiques critiques aux utilisateurs avancés.
-- **La scalabilité** : des stratégies conscientes de la mémoire, par exemple le sketching de Seurat v5 et les matrices sur disque BPCells, pour traiter de grands jeux single-cell et spatiaux sur du matériel standard.
+- **La scalabilité** : des stratégies conscientes de la mémoire, par exemple le sketching de Seurat 6.0.1 et les matrices sur disque BPCells, pour traiter de grands jeux single-cell et spatiaux sur du matériel standard.
 - **La rigueur scientifique** : des garde-fous intégrés pour le design expérimental en expression différentielle bulk, ainsi que des étapes analytiques transparentes et exportables.
 - **La traçabilité** : provenance produite à chaque étape d'analyse et compilée au moment du rapport (jamais reconstruite après coup), avec contrats de résultats figés et couverts par des tests de gel.
 
@@ -541,7 +555,7 @@ Le workflow Single-Cell est nativement multi-échantillons (ex: Contrôle vs Tra
 - **Compatibilité aval** : pseudobulk, Milo et scCODA exploitent l'identité d'échantillon pour éviter la pseudo-réplication (l'unité de réplication est l'échantillon, jamais la cellule — voir la validation du plan expérimental dans « Abondance cellulaire »).
 - **Datasets SC enregistrés (multi-jeux)** : plusieurs jeux single-cell nommés coexistent dans la même session (capacité du conteneur : 20 jeux, budget RAM 32 Go) — analyses séparées, paramètres partagés (mode 1) ou distincts (mode 2) — pour enchaîner plusieurs traitements sans ré-importer.
 
-- **Scalabilité consciente de la mémoire** : workflows de sketch Seurat v5 (`SketchData` avec LeverageScore, `ProjectData`), gestion compatible BPCells, mise à l’échelle ciblée des variables et sous-échantillonnage stratifié pour les explorations coûteuses.
+- **Scalabilité consciente de la mémoire** : workflows de sketch Seurat 6.0.1 (`SketchData` avec LeverageScore, `ProjectData`), gestion compatible BPCells, mise à l’échelle ciblée des variables et sous-échantillonnage stratifié pour les explorations coûteuses.
 - **Annotation et exploration** : annotation automatique des types cellulaires via SingleR (références celldex), recherche de marqueurs (`FindAllMarkers`, accélérée via `presto::wilcoxauc` quand disponible), corrélation génique, analyse de voies et visualisations variées (embeddings, FeaturePlots, violons, DotPlots, heatmaps, vues ridge/empilées).
 - **Performances & UX** : budget UMAP adaptatif stratifié (25 000 / 50 000 cellules selon la taille du jeu), tracés WebGL (`scattergl`) pour les grands embeddings, barre de navigation Précédent/Suivant avec badges 🔒 (étapes verrouillées), écrêtage par quantiles q1–q99 sur les vues couleur.
 - **Rareté par population (panneau 2b)** : lecture descriptive, mono-condition, de la rareté des populations annotées (parts et effectifs par échantillon) — aucune comparaison inter-conditions, qui passerait par la porte « Abondance différentielle ».
@@ -798,7 +812,7 @@ au niveau cellule pour éviter la pseudo-réplication.
 
 Biomentat intègre des garde-fous spécifiques pour gérer les limites de mémoire et de calcul sur des stations de travail :
 
-- **Utilisez les workflows de sketch** : pour les grands jeux single-cell ou spatiaux, activez les options de sketch Seurat v5 ou l’intégration spatiale par sketch afin d’éviter le chargement des matrices complètes en RAM.
+- **Utilisez les workflows de sketch** : pour les grands jeux single-cell ou spatiaux, activez les options de sketch Seurat 6.0.1 ou l’intégration spatiale par sketch afin d’éviter le chargement des matrices complètes en RAM.
 - **Respectez les limites du stockage sur disque** : ne forcez pas les matrices de comptages spatiales complètes en mémoire ; utilisez les tâches asynchrones fournies et adossées à BPCells.
 - **Exploitez les aperçus** : utilisez les visualisations d’aperçu/sous-échantillonnées proposées par l’interface et réservez les exports pleine fidélité au rapport final.
 - **Gérez le stockage temporaire** : assurez-vous que le `tempdir()` de R ou l’emplacement de cache configuré dispose d’un espace libre suffisant, en particulier pour les imports volumineux `.h5` ou `.h5ad` et les artefacts BPCells.

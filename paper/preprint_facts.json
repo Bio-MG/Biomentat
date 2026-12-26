@@ -1,0 +1,406 @@
+{
+  "schema": "biomentat-preprint-facts/v1",
+  "generated_at": "2026-12-26T17:53:14+0100",
+  "head_sha": "3e466ce",
+  "head_sha_full": "3e466ce74c7aaad0e003310c81eb079be90fdc53",
+  "version": "v1.7.0",
+  "r_version": "4.6.2",
+  "bioconductor_version": "3.24",
+  "seurat_version": "6.0.1",
+  "renv_lock_packages": 684,
+  "offline_strict": true,
+  "license": "GPL-3.0",
+  "test_suite": {
+    "source_file": "QC/full_suite_results_sharded.txt",
+    "mode": "sharded_6",
+    "files": 515,
+    "passed": 27147,
+    "failed": 7,
+    "error": 0,
+    "skipped": 13,
+    "elapsed_s": 639,
+    "bilan_line": "BILAN: mode=sharded_6 failed=7 passed=27147 error=0 skipped=13 elapsed_s=639 | 17:46:29",
+    "isolated_triage": {
+      "production_regressions": 0,
+      "shard_noise": [
+        "test-conventions-c9b-owned.R (48/48 PASS in isolation)"
+      ],
+      "pin_drift_from_589fde8": [
+        "test-biostat-m3-ui.R (236L->239L source() in app.R)",
+        "test-ia-reform-w1.R (236L->239L source() in app.R)",
+        "test-ia-reform-w2.R (236L->239L source() in app.R)",
+        "test-spmv1-meta-col-validation.R (236L->239L source() in app.R)",
+        "test-plotting-pkg-pilot.R (144->147 files in tools/pkg_skeleton/R/)"
+      ],
+      "missing_i18n_from_589fde8": [
+        "test-bulk-i18n-lock.R (3 .tr_plain() keys in mod_bulk_survival.R:44-45)"
+      ]
+    }
+  },
+  "static_guards": {
+    "check_conventions_errors": 0,
+    "check_conventions_warnings": 0,
+    "check_duplication_errors": 0,
+    "check_duplication_warnings": 0,
+    "audit_opt_files_scanned": 262,
+    "audit_opt_candidates": 262,
+    "audit_opt_priorities": {
+      "P1": 144,
+      "P2": 73,
+      "P3": 45
+    }
+  },
+  "architecture": {
+    "outputs_cataloged": 901,
+    "analytical_plots_tables": 309,
+    "exports": 202,
+    "avg_maturity_out_of_7": 4.18,
+    "blind_spots": 0,
+    "mcp_tools": 20,
+    "contracts": 40,
+    "freeze_suites": 27,
+    "bk_done": 14,
+    "bk_total": 14
+  },
+  "benchmarks": {
+    "external_parity": {
+      "path": "benchmarks/bench_external_parity_2026-12-08.json",
+      "bytes": 1175,
+      "sha256": "3df7097f9f7d10cbcbe9b91a52bb8f4cad6356e527166d457a2daeafb59a23a2",
+      "summary": {
+        "protocol": "R8 External Parity",
+        "date": "2026-12-08T00:49:18+0100",
+        "r_version": "R version 4.6.2 (2026-10-29 ucrt)",
+        "sc_parity": {
+          "dataset": "datasets/data_sc/pbmc_1000cells",
+          "seurat_version": "6.0.1",
+          "scanpy_version": "1.12.4",
+          "common_cells": 961,
+          "ari": 0.6017,
+          "mean_top20_marker_jaccard": 0.1555,
+          "ari_threshold": 0.8,
+          "ari_pass": false
+        },
+        "bulk_de_parity": {
+          "dataset": "datasets/data_bulk/GSE52778_2cond_paired_8",
+          "deseq2_version": "1.54.0",
+          "edger_version": "5.0.0",
+          "limma_version": "4.0.0",
+          "pydeseq2_version": "0.7.0",
+          "pydeseq2_status": "PASS",
+          "n_genes": 17780,
+          "r_lfc_deseq2_vs_edger": 0.9994,
+          "r_lfc_deseq2_vs_limma": 0.9859,
+          "r_lfc_deseq2_vs_pydeseq2": 1,
+          "sig_jaccard_deseq2_vs_edger": 0.7157,
+          "sig_jaccard_deseq2_vs_pydeseq2": 0.9915
+        },
+        "pathway_tf_parity": {
+          "decoupler_r_version": "2.17.0",
+          "decoupler_py_version": "2.3.1",
+          "decoupler_py_status": "PASS",
+          "network_source": "synthetic_offline",
+          "n_regulators": 12,
+          "r_ulm_vs_mlm": 1,
+          "r_ulm_r_vs_py": 1,
+          "r_mlm_r_vs_py": 1
+        }
+      }
+    },
+    "sc_1m_gpu_vs_cpu": {
+      "path": "benchmarks/bench_sc_1m_gpu_vs_cpu_2026-12-18.json",
+      "bytes": 2429,
+      "sha256": "4335228fb58a525e96e9c11136a14b81756bbfb950527e2819e4d7bb2f7f5f26",
+      "summary": {
+        "benchmark": "U1_1M_Cell_Compute_GPU_vs_CPU",
+        "date": "2026-12-18T15:02:58+0100",
+        "cpu_bpcells_baseline": {
+          "source": "benchmarks/bench_sc_1m_2026-12-07.json",
+          "data_source": "real_disk_bpcells_10x_1m",
+          "n_cells": 1017275,
+          "n_genes": 35635,
+          "n_hvgs": 2000,
+          "n_pcs": 30,
+          "peak_rss_mb": 2158.79,
+          "timings_s": {
+            "write_open": 40.61,
+            "gene_major_build": 43.64,
+            "gene_major_lookup": 1.14,
+            "norm_hvg": 42.36,
+            "bpcells_svds_pca30": 480.61,
+            "scattermore_ragg_png": 2.59,
+            "total": 619.85
+          },
+          "note": "Pure-R on-disk BPCells::svds() PCA30 + scattermore PNG (excludes kNN/clustering)"
+        },
+        "gpu_rtx5070ti_cuda": {
+          "contract": "biomentat-gpu-worker/v1",
+          "backend": "pytorch_cuda",
+          "data_source": "synthetic_poisson_on_gpu",
+          "device": "NVIDIA GeForce RTX 5070 Ti",
+          "vram_total_mb": 16303,
+          "n_cells": 1000000,
+          "n_hvgs": 2000,
+          "n_pcs": 30,
+          "n_clusters": 8,
+          "peak_vram_mb": 9155.88,
+          "timings_s": {
+            "upload": 0.3971,
+            "norm_scale": 0.2252,
+            "pca": 0.5193,
+            "knn_cluster": 35.5704,
+            "embed_2d": 0.0114,
+            "total": 36.7239
+          },
+          "note": "Synthetic Poisson generated directly in GPU VRAM; includes 1M norm/scale + PCA30 + exact chunked kNN(k=15) + spherical k-means + 2D force-refined embedding"
+        },
+        "gpu_rtx5070ti_cuda_real_nvme": {
+          "contract": "biomentat-gpu-worker/v1",
+          "backend": "pytorch_cuda",
+          "data_source": "real_nvme_bin_to_gpu",
+          "device": "NVIDIA GeForce RTX 5070 Ti",
+          "vram_total_mb": 16303,
+          "n_cells": 1000000,
+          "n_hvgs": 2000,
+          "n_pcs": 30,
+          "n_clusters": 8,
+          "bin_size_bytes": 8000000000,
+          "peak_vram_mb": 8591.86,
+          "timings_s": {
+            "nvme_read": 3.4711,
+            "pcie_h2d_upload": 1.7774,
+            "upload": 5.2485,
+            "norm_scale": 0.2338,
+            "pca": 0.542,
+            "knn_cluster": 35.8242,
+            "embed_2d": 0.0117,
+            "total": 41.8606
+          },
+          "note": "Real 8.0 GB (1M x 2000 float32) NVMe binary read + PCIe H2D upload + 1M norm/scale + PCA30 + exact chunked kNN(k=15) + spherical k-means + 2D force-refined embedding"
+        },
+        "speedup": {
+          "synthetic_poisson_on_gpu": {
+            "pca30_gpu_vs_bpcells_svds": 925.5,
+            "total_gpu_full_vs_cpu_pca": 16.88
+          },
+          "real_nvme_bin_to_gpu": {
+            "pca30_gpu_vs_bpcells_svds": 886.73,
+            "total_gpu_full_vs_cpu_pca": 14.81
+          }
+        },
+        "verdict": "PASS"
+      }
+    },
+    "bh02_real_atlas": {
+      "path": "benchmarks/bench_bh02_real_atlas_2026-12-08.json",
+      "bytes": 837,
+      "sha256": "1451fa9e4330a83aa254bebd758a9c56b9de71bdf2b2d8853793d14527eea8c8",
+      "summary": {
+        "benchmark": "BH02_Real_Atlas_500k_Plus",
+        "date": "2026-12-08T01:26:18+0100",
+        "dataset": "1M_neurons_filtered_gene_bc_matrices_h5.h5",
+        "n_genes": 27998,
+        "n_cells": 1306127,
+        "n_clusters": 29,
+        "umap_threads": 7,
+        "s4_auto_bpcells": {
+          "use_bpcells": true,
+          "reason": "cell_count (1306127 > 150000)",
+          "est_sparse_mb": 41854.82,
+          "est_dense_mb": 278998.8994,
+          "threshold": 150000,
+          "available_ram_mb": 18061.8281
+        },
+        "timings_s": {
+          "import_write_open": 195.97,
+          "gene_major_build": 101.88,
+          "gene_major_lookup": 1.16,
+          "norm_hvg": 55.25,
+          "bpcells_svds_pca30": 1193.87,
+          "hnsw_leiden": 232.9,
+          "fast_cpu_umap": 539.2,
+          "scattermore_ragg_png": 5.11,
+          "total": 2325.34
+        },
+        "d1_png_kb": 697.72,
+        "peak_rss_mb": 4533.91,
+        "verdict": "PASS"
+      }
+    },
+    "gate13_webgl2_1m": {
+      "path": "benchmarks/bench_gate13_webgl2_1m_2026-12-13.json",
+      "bytes": 539,
+      "sha256": "a82a77e35c47cbc567aad1bf947db0cda93be58f347bada171b0bf1bced5dd5a",
+      "summary": {
+        "gate": "Gate #13",
+        "timestamp": "2026-12-13T17:49:56.151Z",
+        "n_points": 1000000,
+        "payload_bytes": 12000016,
+        "r_encode_base64_ms": 190,
+        "js_parse_upload_first_draw_ms": 95.3,
+        "rendered_cells": 1000000,
+        "webgl2_renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "pan_zoom_60frames_ms": 633.77,
+        "pan_zoom_fps": 94.67,
+        "min_frame_ms": 4.47,
+        "median_frame_ms": 10.2,
+        "p95_frame_ms": 10.9,
+        "raw_gpu_60draws_ms": 0.1,
+        "raw_gpu_fps": 600000,
+        "status": "PASS"
+      }
+    },
+    "v14_real_multiomics": {
+      "path": "benchmarks/bench_v14_real_multiomics_2026-12-10.json",
+      "bytes": 1894,
+      "sha256": "258cbbc5da9dfafdadf305a2da67a15de72acaf232d40dac5287dc5d5500bde0",
+      "summary": {
+        "benchmark": "Biomentat_v1.4_P3.3_Real_MultiOmics_Showcase",
+        "date": "2026-12-10T04:28:23+0100",
+        "hardware": {
+          "gpu": "NVIDIA GeForce RTX 5070 Ti",
+          "vram_mb": 16303,
+          "cuda_ready": true,
+          "r_version": "R version 4.6.2 (2026-10-29 ucrt)"
+        },
+        "case_study_1_human_skin_multiomics": {
+          "title": "Human Skin Multi-Omics (scRNA-seq + Xenium FFPE + Bulk GSE52778)",
+          "sc_cells": 7563,
+          "sc_genes": 17328,
+          "xenium_cells": 112551,
+          "xenium_genes": 10017,
+          "bulk_genes": 39376,
+          "shared_sc_spatial_genes": 4238,
+          "concordance_target": "A2ML1",
+          "pub_bundle_files": 15,
+          "gpu_cuda_ok": true,
+          "gpu_peak_vram_mb": 266.05,
+          "gpu_timings_s": {
+            "upload": 0.1466,
+            "norm_scale": 0.0842,
+            "pca": 0.1397,
+            "knn_cluster": 0.1348,
+            "embed_2d": 0.004,
+            "total": 0.5095
+          },
+          "timings_s": {
+            "sc_load": 2.1,
+            "sc_gpu_cuda_roundtrip": 6.39,
+            "xenium_bpcells": 4.25,
+            "bulk_load_fc": 0.31,
+            "concordance_and_pub_bundle": 2.77,
+            "total": 16.29
+          },
+          "rss_mb": 961.84,
+          "verdict": "PASS"
+        },
+        "case_study_2_visium_hd_mouse_brain": {
+          "title": "Mouse Brain Visium HD 16um (BPCells + CUDA GPU + CellChatDB.mouse)",
+          "total_spots": 98917,
+          "total_genes": 19059,
+          "gpu_subset_spots": 25000,
+          "gpu_cuda_ok": true,
+          "gpu_peak_vram_mb": 572.32,
+          "gpu_timings_s": {
+            "upload": 0.2259,
+            "norm_scale": 0.0878,
+            "pca": 0.173,
+            "knn_cluster": 0.181,
+            "embed_2d": 0.0051,
+            "total": 0.673
+          },
+          "cellchatdb_mouse_pairs": 3379,
+          "lr_computed_pairs": 40,
+          "timings_s": {
+            "visium_hd_bpcells": 3.72,
+            "visium_hd_25k_gpu_cuda_roundtrip": 11.15,
+            "cellchatdb_spatial_lr": 1.99,
+            "total": 16.91
+          },
+          "rss_mb": 2039.69,
+          "verdict": "PASS"
+        }
+      }
+    }
+  },
+  "visual_pack": {
+    "paper/figures/fig1_architecture.svg": {
+      "path": "paper/figures/fig1_architecture.svg",
+      "exists": true,
+      "bytes": 26469,
+      "sha256": "ae92621002a33011ee3222713ce8b3ff559dbae668e39582ba57440eaf97fb16"
+    },
+    "paper/figures/fig1_architecture.png": {
+      "path": "paper/figures/fig1_architecture.png",
+      "exists": true,
+      "bytes": 355098,
+      "sha256": "b838bf48dc6a7629478ff0077c7371986b9e8f0e1f89bfa435d171b2eafe6070"
+    },
+    "paper/figures/fig2_live_app_strip.png": {
+      "path": "paper/figures/fig2_live_app_strip.png",
+      "exists": true,
+      "bytes": 697258,
+      "sha256": "3294ffc1586c681af8c9e621cea147771e35b0abf99558e832a993c87bbf39d3"
+    },
+    "paper/figures/fig3_scaling_performance.svg": {
+      "path": "paper/figures/fig3_scaling_performance.svg",
+      "exists": true,
+      "bytes": 23822,
+      "sha256": "36a9d230da9011d28039e3191d2f851907a7c3a8c6a763a8bdcbd0f7fdc044b2"
+    },
+    "paper/figures/fig3_scaling_performance.png": {
+      "path": "paper/figures/fig3_scaling_performance.png",
+      "exists": true,
+      "bytes": 439123,
+      "sha256": "bf8dd17c544042d604b760a4f7e03e6a112d59ff47b1e2cbc846e2f0830bec75"
+    },
+    "paper/figures/fig4_parity_and_sota.svg": {
+      "path": "paper/figures/fig4_parity_and_sota.svg",
+      "exists": true,
+      "bytes": 35507,
+      "sha256": "f4fac10ee51e281d7e4d240524a1bad9b123751272772b7682b9eedf878c77c2"
+    },
+    "paper/figures/fig4_parity_and_sota.png": {
+      "path": "paper/figures/fig4_parity_and_sota.png",
+      "exists": true,
+      "bytes": 353776,
+      "sha256": "9bc393c6010ee30d541c4a4e0d149720e95e67ec383edf5aeb6d5d9196f0df45"
+    },
+    "paper/figures/figure_captions.md": {
+      "path": "paper/figures/figure_captions.md",
+      "exists": true,
+      "bytes": 6432,
+      "sha256": "22755087d5371c4c723b5b8993225428dac7a7f48e201b9f7f0fa677aac0a452"
+    },
+    ".github/assets/biomentat_architecture.png": {
+      "path": ".github/assets/biomentat_architecture.png",
+      "exists": true,
+      "bytes": 355098,
+      "sha256": "b838bf48dc6a7629478ff0077c7371986b9e8f0e1f89bfa435d171b2eafe6070"
+    },
+    ".github/assets/biomentat_live_strip.png": {
+      "path": ".github/assets/biomentat_live_strip.png",
+      "exists": true,
+      "bytes": 697258,
+      "sha256": "3294ffc1586c681af8c9e621cea147771e35b0abf99558e832a993c87bbf39d3"
+    },
+    ".github/assets/biomentat_demo.gif": {
+      "path": ".github/assets/biomentat_demo.gif",
+      "exists": true,
+      "bytes": 522170,
+      "sha256": "ba5809168de01fcef31723c53a8e452de5d7f67f748851b86f7b182fd07ef68f"
+    },
+    "docs_site/index.html": {
+      "path": "docs_site/index.html",
+      "exists": true,
+      "bytes": 376233,
+      "sha256": "e77f0c7c9dcdd7227b2c2ffcfa4757d9836affdd098634fa2984f7c9a670381a"
+    },
+    "docs_site/biomentat_export_type_report.html": {
+      "path": "docs_site/biomentat_export_type_report.html",
+      "exists": true,
+      "bytes": 6438686,
+      "sha256": "84101a2e4ee50fd77aa04711fda7e6ad1c751e7c3681dbb6666487f746e23552"
+    }
+  }
+}
