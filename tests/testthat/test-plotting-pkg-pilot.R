@@ -315,8 +315,11 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           # OUT-4 Lot C (#7/#8/#17, 2026-12-24).
                           "raincloud_ridgeline.R", "cross_omics_flow_chord.R", "effect_size_narrated.R",
                           # OUT-4 Lot B (#5/#6, 2026-12-24).
-                          "export_bio_standards.R")),
-                   info = "le perimetre du paquet doit etre exactement 140 fichiers R/")
+                          "export_bio_standards.R",
+                          # v2.0 / BK-13 (2026-12-25).
+                          "batch_manifest.R", "drug_repurposing.R",
+                          "persona_shell.R", "preseq_clinic.R")),
+                   info = "le perimetre du paquet doit etre exactement 144 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

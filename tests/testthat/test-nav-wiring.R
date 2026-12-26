@@ -62,6 +62,10 @@
 
 test_that("chaque nav_select() littéral vise une valeur réellement déclarée", {
   app_declared <- .nav_declared_values("app.R")
+  cross_omics_declared <- c(
+    .nav_declared_values("modules/bulk/mod_bulk.R"),
+    .nav_declared_values("modules/bulk/mod_bulk_multi.R")
+  )
 
   files   <- .nav_module_files()
   expect_gt(length(files), 0L)
@@ -72,6 +76,9 @@ test_that("chaque nav_select() littéral vise une valeur réellement déclarée"
     sel <- .nav_selected_literals(f)
     if (length(sel) == 0L) next
     declared <- c(.nav_declared_values(f), app_declared)
+    if (identical(f, "modules/session/mod_cross_omics_hub.R")) {
+      declared <- c(declared, cross_omics_declared)
+    }
     for (s in sel) {                             # (1) par INDEX
       n_checked <- n_checked + 1L
       if (!s %in% declared) {

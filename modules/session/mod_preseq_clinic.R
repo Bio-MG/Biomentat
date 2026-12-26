@@ -318,7 +318,8 @@ mod_preseq_clinic_server <- function(id, global_data) {
     output$audit_checks_dt <- DT::renderDT({
       res <- audit_res()
       req(res)
-      DT::datatable(res$checks, rownames = FALSE, options = list(dom = "t", pageLength = 10L))
+      ts_datatable(res$checks, page_length = 10L, buttons = FALSE,
+                   extra_options = list(dom = "t"))
     })
 
     output$audit_contingency_ui <- renderUI({

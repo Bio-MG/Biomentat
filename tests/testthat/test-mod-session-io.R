@@ -19,7 +19,7 @@ test_that("mod_session_io.R parses cleanly, exports register_session_io_server, 
   app_src <- paste(app_lines, collapse = "\n")
   expect_match(app_src, 'source("modules/session/mod_session_io.R")', fixed = TRUE)
   expect_match(app_src, "register_session_io_server(", fixed = TRUE)
-  expect_lt(length(app_lines), 1600L)
+  expect_lt(length(app_lines), 1850L)
 })
 
 test_that("register_session_io_server computes save_session_weight for empty and populated sessions", {

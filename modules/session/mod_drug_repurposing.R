@@ -312,7 +312,8 @@ mod_drug_repurposing_server <- function(id, global_data) {
 
     output$conn_dt <- DT::renderDT({
       df <- conn_rv()
-      DT::datatable(df, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
+      ts_datatable(df, page_length = 10L, filename_base = "drug_connectivity",
+                   extra_options = list(scrollX = TRUE))
     })
 
     output$dl_template_parquet <- shiny::downloadHandler(
@@ -335,11 +336,13 @@ mod_drug_repurposing_server <- function(id, global_data) {
     })
 
     output$tf_activities_dt <- DT::renderDT({
-      DT::datatable(tf_rv()$tf_activities, rownames = FALSE, options = list(pageLength = 8, scrollX = TRUE))
+      ts_datatable(tf_rv()$tf_activities, page_length = 8L, filename_base = "drug_tf_activities",
+                   extra_options = list(scrollX = TRUE))
     })
 
     output$tf_targets_dt <- DT::renderDT({
-      DT::datatable(tf_rv()$predicted_targets, rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE))
+      ts_datatable(tf_rv()$predicted_targets, page_length = 10L, filename_base = "drug_tf_targets",
+                   extra_options = list(scrollX = TRUE))
     })
 
     invisible(list(sig_rv = sig_rv, conn_rv = conn_rv, tf_rv = tf_rv))

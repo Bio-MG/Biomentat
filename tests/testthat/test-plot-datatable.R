@@ -259,9 +259,9 @@ test_that("DT-EXPORT : plus AUCUN appel datatable() direct hors du wrapper", {
     files <- list.files(root, pattern = "\\.R$", recursive = TRUE,
                         full.names = TRUE, ignore.case = TRUE)
     for (f in files) {
-      if (normalizePath(f, winslash = "/") ==
-          normalizePath(file.path(ts_project_root(), "R/plotting/datatable.R"),
-                        winslash = "/")) {
+      if (normalizePath(f, winslash = "/", mustWork = FALSE) ==
+          normalizePath(file.path(ts_project_root(), "tools/pkg_skeleton/R/datatable.R"),
+                        winslash = "/", mustWork = FALSE)) {
         next
       }
       code <- readLines(f, warn = FALSE, encoding = "UTF-8")

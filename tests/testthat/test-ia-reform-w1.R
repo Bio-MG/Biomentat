@@ -49,7 +49,7 @@ suppressPackageStartupMessages(library(DT))
 
 .ia_has_ancestor_if <- function(root_expr, target_pred) {
   found_inside_if <- NA
-  walk <- function(node, in_if) {
+  .ia_descend <- function(node, in_if) {
     if (!is.na(found_inside_if)) return(invisible(NULL))
     if (!is.call(node)) return(invisible(NULL))
     if (isTRUE(target_pred(node))) {
@@ -60,11 +60,11 @@ suppressPackageStartupMessages(library(DT))
     l <- as.list(node)
     for (i in seq_along(l)) {
       ok <- tryCatch(is.call(l[[i]]), error = function(e) FALSE)
-      if (isTRUE(ok)) walk(l[[i]], now_if)
+      if (isTRUE(ok)) .ia_descend(l[[i]], now_if)
     }
     invisible(NULL)
   }
-  walk(root_expr, FALSE)
+  .ia_descend(root_expr, FALSE)
   found_inside_if
 }
 
