@@ -7,7 +7,7 @@
 register_help_guide_server <- function(input, output, session, global_data) {
   observeEvent(input$help_btn, {
     .tr_h <- function(k) { tr <- global_data$i18n; if (is.null(tr)) return(k); tryCatch(.strip_i18n_html(tr$t(k)), error=function(e) k) }
-    .app_ver <- if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.5"
+    .app_ver <- if (exists("BIOMENTAT_VERSION", inherits = TRUE)) BIOMENTAT_VERSION else "v1.7.0"
     showModal(modalDialog(
       
       title = div(

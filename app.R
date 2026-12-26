@@ -551,7 +551,7 @@ ui_static <- page_navbar(
   # sans fill (page scroll unique, validé).
   fillable = c("tab_spatial", "tab_sc"),
 
-  title = paste0("Biomentat ", if (exists("BIOMENTAT_VERSION")) BIOMENTAT_VERSION else "v1.5", " - Multi-Omics Platform"),
+  title = paste0("Biomentat ", if (exists("BIOMENTAT_VERSION")) BIOMENTAT_VERSION else "v1.7.0", " - Multi-Omics Platform"),
   
   theme = my_theme,
 
