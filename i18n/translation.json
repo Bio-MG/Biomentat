@@ -18280,6 +18280,106 @@
     {
       "fr": "Sélectionnez >= 2 datasets et exécutez la comparaison dans Bulk > Multi-jeux pour activer la méta-analyse.",
       "en": "Select >= 2 datasets and run the comparison in Bulk > Multi-dataset to enable meta-analysis."
+    },
+    {
+      "fr": "Mode Protéo / Lipido / Métabo activé dans l'importeur de matrices (Options > Omics générique).",
+      "en": "Proteomics / Lipidomics / Metabolomics mode enabled in the matrix importer (Options > Generic Omics)."
+    },
+    {
+      "fr": "Mode Omics générique actif",
+      "en": "Generic Omics mode active"
+    },
+    {
+      "fr": "Protéomique, lipidomique, métabolomique ou méthylation : importez une matrice continue (features × échantillons) ci-dessous.",
+      "en": "Proteomics, lipidomics, metabolomics, or methylation: import a continuous matrix (features × samples) below."
+    },
+    {
+      "fr": "Hub Cross-Omics",
+      "en": "Cross-Omics Hub"
+    },
+    {
+      "fr": "Concordance Cross-Omics",
+      "en": "Cross-Omics Concordance"
+    },
+    {
+      "fr": "Centralisez la concordance SC ↔ Spatial ↔ Bulk, le Panier d'étude, l'intégration Multi-Block, la Méta-Analyse et le repositionnement de médicaments.",
+      "en": "Centralize SC ↔ Spatial ↔ Bulk concordance, the Study Cart, Multi-Block integration, Meta-Analysis, and drug repurposing."
+    },
+    {
+      "fr": "Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)",
+      "en": "Cross-Omics Concordance (SC ↔ Spatial ↔ Bulk)"
+    },
+    {
+      "fr": "Comparez l'expression et les marqueurs entre Single-Cell, Spatial et Bulk (UpSet, Alluvial, Chord) et exportez le bundle publication.",
+      "en": "Compare expression and markers across Single-Cell, Spatial, and Bulk (UpSet, Alluvial, Chord) and export the publication bundle."
+    },
+    {
+      "fr": "Ouvrir la vue Concordance & Bundle",
+      "en": "Open Concordance & Bundle"
+    },
+    {
+      "fr": "Panier d'étude (Study Cart) & Pont de Signatures",
+      "en": "Study Cart & Signature Bridge"
+    },
+    {
+      "fr": "Ouvrir le Panier d'étude",
+      "en": "Open Study Cart"
+    },
+    {
+      "fr": "Tester dans Drug & Perturb",
+      "en": "Test in Drug & Perturb"
+    },
+    {
+      "fr": "Multi-Block (DIABLO / NEMO) & Méta-Analyse Horizontale",
+      "en": "Multi-Block (DIABLO / NEMO) & Horizontal Meta-Analysis"
+    },
+    {
+      "fr": "Ouvrir Multi-Block",
+      "en": "Open Multi-Block"
+    },
+    {
+      "fr": "Ouvrir Méta-Analyse",
+      "en": "Open Meta-Analysis"
+    },
+    {
+      "fr": "Drug & Perturb · Arbre de Décision Guidé",
+      "en": "Drug & Perturb · Guided Decision Tree"
+    },
+    {
+      "fr": "Explorez les médicaments candidats (repositionnement in silico) ou lancez l'arbre de décision guidé selon vos données actives.",
+      "en": "Explore candidate drugs (in silico repurposing) or launch the guided decision tree for your active datasets."
+    },
+    {
+      "fr": "Ouvrir Drug & Perturb",
+      "en": "Open Drug & Perturb"
+    },
+    {
+      "fr": "Guide d'analyse & Arbre",
+      "en": "Analysis Guide & Tree"
+    },
+    {
+      "fr": "modalité(s) active(s)",
+      "en": "active modality(ies)"
+    },
+    {
+      "fr": "Votre panier d'étude est vide. Ajoutez des gènes depuis Single-Cell, Bulk ou Spatial pour comparer leurs signatures ici.",
+      "en": "Your Study Cart is empty. Add genes from Single-Cell, Bulk, or Spatial to compare signatures here."
+    },
+    {
+      "fr": "gène(s) dans le panier",
+      "en": "gene(s) in cart"
+    },
+    {
+      "fr": "jeu(x) bulk chargé(s)",
+      "en": "bulk dataset(s) loaded"
+    },
+    {
+      "fr": "Ajoutez au moins 2 jeux Bulk (Bulk > Multi-jeux) pour activer l'intégration DIABLO/NEMO et la méta-analyse horizontale.",
+      "en": "Add at least 2 Bulk datasets (Bulk > Multi-dataset) to enable DIABLO/NEMO integration and horizontal meta-analysis."
+    },
+    {
+      "fr": "Chargé",
+      "en": "Loaded"
     }
   ]
 }

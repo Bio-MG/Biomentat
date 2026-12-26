@@ -36,11 +36,150 @@ ts_cross_omics_chord_gene_sets <- function(global_data) {
   )
 }
 
+#' Dedicated Wave 2 Cross-Omics Hub workspace UI (tab_cross_omics)
+#' @param i18n shiny.i18n Translator.
+mod_cross_omics_hub_ui <- function(i18n) {
+  div(
+    class = "container-fluid py-3",
+    div(
+      class = "d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3 pb-2 border-bottom",
+      div(
+        h4(class = "fw-bold mb-1", icon("diagram-project"), " ", i18n$t("Hub Cross-Omics")),
+        p(
+          class = "text-muted small mb-0",
+          i18n$t("Centralisez la concordance SC ↔ Spatial ↔ Bulk, le Panier d'étude, l'intégration Multi-Block, la Méta-Analyse et le repositionnement de médicaments.")
+        )
+      ),
+      uiOutput("cross_hub_status_bar")
+    ),
+    div(
+      class = "row g-3 mt-1",
+      # Card 1: Concordance Cross-Omics
+      div(
+        class = "col-12 col-lg-6",
+        div(
+          class = "card h-100 border shadow-sm",
+          div(
+            class = "card-body d-flex flex-column justify-content-between gap-3",
+            div(
+              h5(class = "card-title fw-bold mb-2", icon("microscope"), " ",
+                 i18n$t("Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)")),
+              uiOutput("cross_hub_concordance_summary")
+            ),
+            div(
+              class = "d-flex flex-wrap gap-2",
+              actionButton(
+                "cross_hub_open_concordance",
+                i18n$t("Ouvrir la vue Concordance & Bundle"),
+                icon = icon("microscope"),
+                class = "btn-primary btn-sm"
+              )
+            )
+          )
+        )
+      ),
+      # Card 2: Study Cart & Signature Bridge
+      div(
+        class = "col-12 col-lg-6",
+        div(
+          class = "card h-100 border shadow-sm",
+          div(
+            class = "card-body d-flex flex-column justify-content-between gap-3",
+            div(
+              h5(class = "card-title fw-bold mb-2", icon("shopping-cart"), " ",
+                 i18n$t("Panier d'étude (Study Cart) & Pont de Signatures")),
+              uiOutput("cross_hub_cart_preview")
+            ),
+            div(
+              class = "d-flex flex-wrap gap-2",
+              actionButton(
+                "cross_hub_open_cart",
+                i18n$t("Ouvrir le Panier d'étude"),
+                icon = icon("shopping-cart"),
+                class = "btn-info btn-sm text-white"
+              ),
+              actionButton(
+                "cross_hub_cart_to_drug",
+                i18n$t("Tester dans Drug & Perturb"),
+                icon = icon("pills"),
+                class = "btn-outline-secondary btn-sm"
+              )
+            )
+          )
+        )
+      ),
+      # Card 3: Multi-Block & Horizontal Meta-Analysis
+      div(
+        class = "col-12 col-lg-6",
+        div(
+          class = "card h-100 border shadow-sm",
+          div(
+            class = "card-body d-flex flex-column justify-content-between gap-3",
+            div(
+              h5(class = "card-title fw-bold mb-2", icon("cubes"), " ",
+                 i18n$t("Multi-Block (DIABLO / NEMO) & Méta-Analyse Horizontale")),
+              uiOutput("cross_hub_multi_summary")
+            ),
+            div(
+              class = "d-flex flex-wrap gap-2",
+              actionButton(
+                "cross_hub_goto_multiblock",
+                i18n$t("Ouvrir Multi-Block"),
+                icon = icon("cubes"),
+                class = "btn-outline-primary btn-sm"
+              ),
+              actionButton(
+                "cross_hub_goto_meta",
+                i18n$t("Ouvrir Méta-Analyse"),
+                icon = icon("layer-group"),
+                class = "btn-outline-primary btn-sm"
+              )
+            )
+          )
+        )
+      ),
+      # Card 4: Drug & Perturb + Guided Analysis Tree
+      div(
+        class = "col-12 col-lg-6",
+        div(
+          class = "card h-100 border shadow-sm",
+          div(
+            class = "card-body d-flex flex-column justify-content-between gap-3",
+            div(
+              h5(class = "card-title fw-bold mb-2", icon("pills"), " ",
+                 i18n$t("Drug & Perturb · Arbre de Décision Guidé")),
+              p(
+                class = "small text-muted mb-0",
+                i18n$t("Explorez les médicaments candidats (repositionnement in silico) ou lancez l'arbre de décision guidé selon vos données actives.")
+              )
+            ),
+            div(
+              class = "d-flex flex-wrap gap-2",
+              actionButton(
+                "cross_hub_goto_drug",
+                i18n$t("Ouvrir Drug & Perturb"),
+                icon = icon("pills"),
+                class = "btn-outline-success btn-sm"
+              ),
+              actionButton(
+                "cross_hub_open_guided_tree",
+                i18n$t("Guide d'analyse & Arbre"),
+                icon = icon("compass"),
+                class = "btn-outline-secondary btn-sm"
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+}
+
 register_cross_omics_hub_server <- function(input, output, session, global_data,
                                             .tr, pip_manual_colors_rv,
                                             resolve_bulk_de_df) {
   # ── v1.4 P2.3 : Guided Analysis Tree (modal fill-safe) ───────────────────
-  observeEvent(input$open_guided_tree_btn, {
+  .open_guided_tree_modal <- function() {
     has_sc <- !is.null(global_data$sc_obj)
     has_sp <- !is.null(global_data$spatial_obj)
     has_bk <- !is.null(global_data$bulk_obj)
@@ -108,7 +247,134 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
         )
       )
     ))
+  }
+
+  observeEvent(input$open_guided_tree_btn, {
+    .open_guided_tree_modal()
   })
+
+  # ── Wave 2 IA Reform : Cross-Omics Hub outputs & navigation ──────────────
+  output$cross_hub_status_bar <- renderUI({
+    has_sc <- !is.null(global_data$sc_obj)
+    has_bk <- !is.null(global_data$bulk_obj)
+    has_sp <- !is.null(global_data$spatial_obj)
+    n_bk_ds <- length(global_data$bulk_datasets %||% list())
+    n_cart <- length((global_data$gene_scratchpad %||% list())$genes %||% character(0))
+    pill <- function(lbl, ok, extra = NULL) {
+      txt <- if (is.null(extra)) {
+        paste0(lbl, ": ", if (ok) .tr("Actif") else .tr("Non chargé"))
+      } else {
+        paste0(lbl, ": ", extra)
+      }
+      tags$span(
+        class = paste("badge rounded-pill", if (ok) "text-bg-success" else "text-bg-secondary"),
+        txt
+      )
+    }
+    div(
+      class = "d-flex flex-wrap gap-2 align-items-center",
+      pill("Single-Cell", has_sc),
+      pill("Bulk RNA", has_bk || n_bk_ds > 0L,
+           if (n_bk_ds > 0L) sprintf("%s (%d)", if (has_bk) .tr("Actif") else .tr("Chargé"), n_bk_ds) else NULL),
+      pill("Spatial", has_sp),
+      pill("Study Cart", n_cart > 0L, as.character(n_cart))
+    )
+  })
+
+  output$cross_hub_concordance_summary <- renderUI({
+    has_sc <- !is.null(global_data$sc_obj)
+    has_bk <- !is.null(global_data$bulk_obj)
+    has_sp <- !is.null(global_data$spatial_obj)
+    n_mod <- sum(c(has_sc, has_bk, has_sp))
+    div(
+      class = "small text-muted",
+      tags$p(
+        class = "mb-1",
+        tags$strong(sprintf("%d/3 ", n_mod)),
+        .tr("modalité(s) active(s)")
+      ),
+      tags$p(
+        class = "mb-0",
+        .tr("Comparez l'expression et les marqueurs entre Single-Cell, Spatial et Bulk (UpSet, Alluvial, Chord) et exportez le bundle publication.")
+      )
+    )
+  })
+
+  output$cross_hub_cart_preview <- renderUI({
+    genes <- tryCatch((global_data$gene_scratchpad %||% list())$genes %||% character(0),
+                      error = function(e) character(0))
+    n <- length(genes)
+    if (n == 0L) {
+      return(p(
+        class = "small text-muted mb-0",
+        .tr("Votre panier d'étude est vide. Ajoutez des gènes depuis Single-Cell, Bulk ou Spatial pour comparer leurs signatures ici.")
+      ))
+    }
+    shown <- utils::head(genes, 12L)
+    badges <- lapply(shown, function(g) {
+      tags$span(class = "badge text-bg-light border text-dark font-monospace", g)
+    })
+    if (n > 12L) {
+      badges <- c(badges, list(tags$span(class = "badge text-bg-secondary", sprintf("+%d", n - 12L))))
+    }
+    div(
+      p(class = "small text-muted mb-2", tags$strong(as.character(n)), " ", .tr("gène(s) dans le panier")),
+      div(class = "d-flex flex-wrap gap-1", badges)
+    )
+  })
+
+  output$cross_hub_multi_summary <- renderUI({
+    n_bk_ds <- length(global_data$bulk_datasets %||% list())
+    div(
+      class = "small text-muted",
+      tags$p(
+        class = "mb-1",
+        tags$strong(as.character(n_bk_ds)), " ", .tr("jeu(x) bulk chargé(s)")
+      ),
+      if (n_bk_ds < 2L) {
+        p(
+          class = "mb-0",
+          .tr("Ajoutez au moins 2 jeux Bulk (Bulk > Multi-jeux) pour activer l'intégration DIABLO/NEMO et la méta-analyse horizontale.")
+        )
+      } else {
+        p(class = "mb-0", .tr("Prêt"))
+      }
+    )
+  })
+
+  observeEvent(input$cross_hub_open_concordance, {
+    .open_concordance_modal()
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_open_cart, {
+    session$sendCustomMessage("ts_open_study_cart", list())
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_cart_to_drug, {
+    bslib::nav_select("main_nav", selected = "tab_drug_repurposing", session = session)
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_goto_drug, {
+    bslib::nav_select("main_nav", selected = "tab_drug_repurposing", session = session)
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_goto_multiblock, {
+    bslib::nav_select("main_nav", selected = "tab_bulk", session = session)
+    bslib::nav_select("bulk-main_tabs", selected = "tab_bulk_multi", session = session)
+    try(bslib::accordion_panel_open(id = "bulk-acc_bulk", values = "panel_multi_compare", session = session), silent = TRUE)
+    bslib::nav_select("bulk-multi-multi_tabs", selected = "tab_multiblock", session = session)
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_goto_meta, {
+    bslib::nav_select("main_nav", selected = "tab_bulk", session = session)
+    bslib::nav_select("bulk-main_tabs", selected = "tab_bulk_multi", session = session)
+    try(bslib::accordion_panel_open(id = "bulk-acc_bulk", values = "panel_multi_compare", session = session), silent = TRUE)
+    bslib::nav_select("bulk-multi-multi_tabs", selected = "tab_meta", session = session)
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_open_guided_tree, {
+    .open_guided_tree_modal()
+  }, ignoreInit = TRUE)
 
   observeEvent(input$guided_jump_tab, {
     tab <- as.character(input$guided_jump_tab %||% "")

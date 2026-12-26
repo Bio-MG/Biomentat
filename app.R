@@ -1044,10 +1044,28 @@ ui_static <- page_navbar(
 
     icon = icon("diagram-project"),
 
+    # Wave 2 IA Reform: Dedicated Cross-Omics Hub workspace
+    nav_panel(
+      i18n$t("Hub Cross-Omics"),
+      value = "tab_cross_omics",
+      icon = icon("diagram-project"),
+      mod_cross_omics_hub_ui(i18n)
+    ),
+
+    nav_item(tags$hr(class = "dropdown-divider")),
+
     # P2.1 (Pilier #4) : In-Silico Perturbation & Drug Repurposing (single child, BULK-9 safe)
     nav_panel(i18n$t("Drug & Perturb"), value = "tab_drug_repurposing",
               icon = icon("pills"),
               mod_drug_repurposing_ui("drug_repurposing", i18n)),
+
+    nav_item(
+      actionLink(
+        "nav_shortcut_concordance",
+        label = tagList(icon("microscope"), " ", i18n$t("Concordance Cross-Omics")),
+        class = "dropdown-item"
+      )
+    ),
 
     nav_item(
       actionLink(
@@ -1453,6 +1471,10 @@ server <- function(input, output, session) {
     updateRadioButtons(session, "import_bulk-bulk_import_mode", selected = "merged_matrix")
     updateSelectInput(session, "import_bulk-bulk_data_type", selected = "generic_omics")
     try(bslib::accordion_panel_open(id = "import_bulk-bulk_import_accordion", values = "panel_options", session = session), silent = TRUE)
+    showNotification(
+      .tr("Mode Protéo / Lipido / Métabo activé dans l'importeur de matrices (Options > Omics générique)."),
+      type = "message", duration = 5
+    )
   }, ignoreInit = TRUE)
 
   # Wave 1 IA Reform: shortcuts from Cross-Omics & Tools menu
@@ -1644,6 +1666,9 @@ server <- function(input, output, session) {
     pip_manual_colors_rv = palette_pip$pip_manual_colors_rv,
     resolve_bulk_de_df = .resolve_bulk_de_df
   )
+  observeEvent(input$nav_shortcut_concordance, {
+    cross_omics_hub$open_concordance_modal()
+  }, ignoreInit = TRUE)
   register_study_cart_server(
     input, output, session, global_data,
     .tr = .tr,

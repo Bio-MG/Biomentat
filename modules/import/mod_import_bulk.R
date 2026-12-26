@@ -347,6 +347,20 @@ mod_import_bulk_ui <- function(id) {
             bsicons::bs_icon("info-circle"),
             i18n$t(" Importez des données RNA-Seq en Bulk (matrice de counts + métadonnées).")),
 
+        conditionalPanel(
+          condition = sprintf("input['%s'] === 'generic_omics'", ns("bulk_data_type")),
+          div(
+            id = ns("generic_omics_banner"),
+            class = "alert alert-success py-2 px-3 mb-2",
+            style = "font-size: 0.82rem;",
+            tags$strong(icon("flask"), " ", i18n$t("Mode Omics générique actif")),
+            tags$div(
+              class = "small mt-1",
+              i18n$t("Protéomique, lipidomique, métabolomique ou méthylation : importez une matrice continue (features × échantillons) ci-dessous.")
+            )
+          )
+        ),
+
         # LOT 4A (V1.x UX): mapping stays in the analysis module (no UI move);
         # remind + native jump to the existing Bulk "0. Mapping IDs" panel.
         div(class = "alert alert-light", style = "font-size:0.8rem;",
