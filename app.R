@@ -328,6 +328,7 @@ source("tools/pkg_skeleton/R/sc_scrapper_fast.R")
 source("tools/pkg_skeleton/R/sc_duckdb_query.R")
 source("tools/pkg_skeleton/R/sc_stier_views.R")
 source("tools/pkg_skeleton/R/sc_stier_ext.R")
+source("tools/pkg_skeleton/R/sc_stier_wave1b.R")
 source("tools/pkg_skeleton/R/mcp_typed_otel.R")
 source("tools/pkg_skeleton/R/brand_ggiraph.R")
 source("tools/pkg_skeleton/R/generic_omics_t9.R")
@@ -360,6 +361,7 @@ source("tools/pkg_skeleton/R/spatial_milo.R")
 source("tools/pkg_skeleton/R/spatial_views_ext.R")
 source("tools/pkg_skeleton/R/spatial_stier_core.R")
 source("tools/pkg_skeleton/R/spatial_stier_ext.R")
+source("tools/pkg_skeleton/R/spatial_stier_wave1b.R")
 
 # ── Bloc 08 : R/reports → paquet (compilateur consolidé) ─────────────────────
 # 4F / Stage 17 — COMPILATEUR d'etat + de provenance ; APRES tous les domaines
