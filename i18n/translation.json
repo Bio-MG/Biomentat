@@ -18920,6 +18920,166 @@
     {
       "fr": "colonnes :",
       "en": "columns:"
+    },
+    {
+      "fr": "Vues Wave 1B (S-tier)",
+      "en": "Wave 1B Views (S-tier)"
+    },
+    {
+      "fr": "Densité Mixscape (SC-09)",
+      "en": "Mixscape Density (SC-09)"
+    },
+    {
+      "fr": "Colonne perturbation",
+      "en": "Perturbation column"
+    },
+    {
+      "fr": "Label contrôle",
+      "en": "Control label"
+    },
+    {
+      "fr": "Distance d'énergie (SC-10)",
+      "en": "Energy Distance (SC-10)"
+    },
+    {
+      "fr": "Colonne groupe (E-distance)",
+      "en": "Group column (E-distance)"
+    },
+    {
+      "fr": "Graphe PAGA (SC-11)",
+      "en": "PAGA Graph (SC-11)"
+    },
+    {
+      "fr": "Voisins kNN (PAGA)",
+      "en": "kNN neighbors (PAGA)"
+    },
+    {
+      "fr": "Comparaison adaptative métadonnées (SC-16)",
+      "en": "Adaptive metadata comparison (SC-16)"
+    },
+    {
+      "fr": "Variable X",
+      "en": "Variable X"
+    },
+    {
+      "fr": "Variable Y",
+      "en": "Variable Y"
+    },
+    {
+      "fr": "OncoPrint proxy expression (SC-17)",
+      "en": "Expression-proxy OncoPrint (SC-17)"
+    },
+    {
+      "fr": "Gènes OncoPrint (séparés par des virgules)",
+      "en": "OncoPrint genes (comma-separated)"
+    },
+    {
+      "fr": "Métadonnées cellulaires indisponibles.",
+      "en": "Cell metadata unavailable."
+    },
+    {
+      "fr": "Colonne perturbation introuvable.",
+      "en": "Perturbation column not found."
+    },
+    {
+      "fr": "Au moins 2 groupes sont requis pour Mixscape.",
+      "en": "At least 2 groups are required for Mixscape."
+    },
+    {
+      "fr": "Sous-échantillon insuffisant pour Mixscape (contrôle + perturbé requis).",
+      "en": "Subsample insufficient for Mixscape (control + perturbed required)."
+    },
+    {
+      "fr": "Colonne groupe introuvable.",
+      "en": "Group column not found."
+    },
+    {
+      "fr": "Aucune réduction (PCA/UMAP/tSNE) disponible pour E-distance.",
+      "en": "No reduction (PCA/UMAP/tSNE) available for E-distance."
+    },
+    {
+      "fr": "Coordonnées d'embedding insuffisantes.",
+      "en": "Insufficient embedding coordinates."
+    },
+    {
+      "fr": "Au moins 2 groupes sont requis pour E-distance.",
+      "en": "At least 2 groups are required for E-distance."
+    },
+    {
+      "fr": "Aucune réduction 2D disponible pour PAGA.",
+      "en": "No 2D reduction available for PAGA."
+    },
+    {
+      "fr": "Au moins 2 clusters sont requis pour PAGA.",
+      "en": "At least 2 clusters are required for PAGA."
+    },
+    {
+      "fr": "Sélectionnez deux colonnes de métadonnées valides.",
+      "en": "Select two valid metadata columns."
+    },
+    {
+      "fr": "Aucun gène valide trouvé pour OncoPrint.",
+      "en": "No valid gene found for OncoPrint."
+    },
+    {
+      "fr": "OncoPrint (proxy z-score expression, SC-17)",
+      "en": "OncoPrint (expression z-score proxy, SC-17)"
+    },
+    {
+      "fr": "Contrôles Wave 1B (SP-06/08/09/10/13/14)",
+      "en": "Wave 1B Controls (SP-06/08/09/10/13/14)"
+    },
+    {
+      "fr": "Espace de coordination & Mode tri-panneau (SP-06, SP-10)",
+      "en": "Coordination Space & Tri-Panel Mode (SP-06, SP-10)"
+    },
+    {
+      "fr": "Clés synchronisées (coordinationSpace)",
+      "en": "Synchronized keys (coordinationSpace)"
+    },
+    {
+      "fr": "Disposition tri-mode (SP-10)",
+      "en": "Tri-mode layout (SP-10)"
+    },
+    {
+      "fr": "Système de coordonnées & Pile 4 couches (SP-08, SP-09)",
+      "en": "Coordinate System & 4-Layer Stack (SP-08, SP-09)"
+    },
+    {
+      "fr": "Système affine (SP-08)",
+      "en": "Affine system (SP-08)"
+    },
+    {
+      "fr": "Facteur d'échelle",
+      "en": "Scale factor"
+    },
+    {
+      "fr": "Couche active (SP-09)",
+      "en": "Active layer (SP-09)"
+    },
+    {
+      "fr": "Visible",
+      "en": "Visible"
+    },
+    {
+      "fr": "Opacité couche",
+      "en": "Layer opacity"
+    },
+    {
+      "fr": "Enveloppes convexes ROI par groupe (SP-13)",
+      "en": "ROI convex hulls by group (SP-13)"
+    },
+    {
+      "fr": "Exporter SVG (SP-14)",
+      "en": "Export SVG (SP-14)"
+    },
+    {
+      "fr": "Chargez un jeu spatial pour apercevoir les coordonnées transformées.",
+      "en": "Load a spatial dataset to preview transformed coordinates."
+    },
+    {
+      "fr": "Chargez un jeu spatial (>= 3 points) pour calculer les enveloppes convexes.",
+      "en": "Load a spatial dataset (>= 3 points) to compute convex hulls."
     }
   ]
 }

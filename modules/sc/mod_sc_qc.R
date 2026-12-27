@@ -73,6 +73,53 @@ mod_sc_qc_ui <- function(id, i18n) {
             plotOutput(ns("qc_centroids_plot"), height = "340px")
           )
         )
+      ),
+      bslib::nav_panel(
+        i18n$t("Vues Wave 1B (S-tier)"),
+        fluidRow(
+          column(
+            6,
+            tags$strong(i18n$t("Densité Mixscape (SC-09)")),
+            fluidRow(
+              column(7, selectInput(ns("w1b_mixscape_col"), i18n$t("Colonne perturbation"), choices = c("orig.ident"))),
+              column(5, textInput(ns("w1b_mixscape_ctrl"), i18n$t("Label contrôle"), value = "NT"))
+            ),
+            plotOutput(ns("qc_w1b_mixscape_plot"), height = "340px")
+          ),
+          column(
+            6,
+            tags$strong(i18n$t("Distance d'énergie (SC-10)")),
+            selectInput(ns("w1b_edist_col"), i18n$t("Colonne groupe (E-distance)"), choices = c("orig.ident")),
+            plotOutput(ns("qc_w1b_edistance_plot"), height = "340px")
+          )
+        ),
+        tags$hr(class = "my-2"),
+        fluidRow(
+          column(
+            6,
+            tags$strong(i18n$t("Graphe PAGA (SC-11)")),
+            numericInput(ns("w1b_paga_k"), i18n$t("Voisins kNN (PAGA)"), value = 10L, min = 2L, max = 50L, step = 1L),
+            plotOutput(ns("qc_w1b_paga_plot"), height = "340px")
+          ),
+          column(
+            6,
+            tags$strong(i18n$t("Comparaison adaptative métadonnées (SC-16)")),
+            fluidRow(
+              column(6, selectInput(ns("w1b_coldata_x"), i18n$t("Variable X"), choices = character(0))),
+              column(6, selectInput(ns("w1b_coldata_y"), i18n$t("Variable Y"), choices = character(0)))
+            ),
+            plotOutput(ns("qc_w1b_coldata_plot"), height = "340px")
+          )
+        ),
+        tags$hr(class = "my-2"),
+        fluidRow(
+          column(
+            12,
+            tags$strong(i18n$t("OncoPrint proxy expression (SC-17)")),
+            textInput(ns("w1b_onco_genes"), i18n$t("Gènes OncoPrint (séparés par des virgules)"), value = ""),
+            plotOutput(ns("qc_w1b_oncoprint_plot"), height = "360px")
+          )
+        )
       )
     )
   )
@@ -105,6 +152,12 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
                         selected = if (length(cells_sub) >= 1L) cells_sub[1L] else character(0))
       updateSelectInput(session, "scatter_cell_b", choices = cells_sub,
                         selected = if (length(cells_sub) >= 2L) cells_sub[2L] else if (length(cells_sub) >= 1L) cells_sub[1L] else character(0))
+      sel_def <- if ("orig.ident" %in% cols) "orig.ident" else cols[1L]
+      updateSelectInput(session, "w1b_mixscape_col", choices = cols, selected = sel_def)
+      updateSelectInput(session, "w1b_edist_col", choices = cols, selected = sel_def)
+      updateSelectInput(session, "w1b_coldata_x", choices = cols, selected = cols[1L])
+      updateSelectInput(session, "w1b_coldata_y", choices = cols,
+                        selected = if (length(cols) >= 2L) cols[2L] else cols[1L])
     }, ignoreInit = FALSE)
 
     observeEvent(input$run_qc, {
@@ -340,6 +393,130 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
         ) +
         ggplot2::theme_minimal(base_size = 11)
       .apply_sc_theme(p)
+    })
+
+    # ── Wave 1B Single-Cell S-Tier Views (SC-09..11, SC-16, SC-17) ───────────
+    output$qc_w1b_mixscape_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_sc_mixscape_scores", mode = "function"),
+          exists("ts_plot_sc_mixscape_density", mode = "function"))
+      md <- tryCatch(obj@meta.data, error = function(e) NULL)
+      validate(need(is.data.frame(md) && nrow(md) >= 2L, .tr("Métadonnées cellulaires indisponibles.")))
+      mcol <- input$w1b_mixscape_col %||% colnames(md)[1L]
+      validate(need(mcol %in% colnames(md), .tr("Colonne perturbation introuvable.")))
+      grp <- as.character(md[[mcol]])
+      uniq_g <- unique(grp[!is.na(grp)])
+      validate(need(length(uniq_g) >= 2L, .tr("Au moins 2 groupes sont requis pour Mixscape.")))
+      ctrl <- trimws(as.character(input$w1b_mixscape_ctrl %||% "NT")[1L])
+      if (!nzchar(ctrl) || !(ctrl %in% uniq_g)) ctrl <- uniq_g[1L]
+      mat <- .get_sc_expr_mat(obj, "data")
+      if (is.null(mat) || nrow(mat) == 0L) mat <- .get_sc_expr_mat(obj, "counts")
+      validate(need(!is.null(mat) && nrow(mat) >= 1L && ncol(mat) >= 2L, .tr("Matrice d'expression indisponible.")))
+      ok <- !is.na(grp)
+      if (sum(ok) > 600L) {
+        set.seed(42L)
+        keep_idx <- sort(sample(which(ok), 600L))
+      } else {
+        keep_idx <- which(ok)
+      }
+      gene_idx <- seq_len(min(200L, nrow(mat)))
+      sub_mat <- as.matrix(mat[gene_idx, keep_idx, drop = FALSE])
+      sub_grp <- grp[keep_idx]
+      validate(need(length(unique(sub_grp)) >= 2L && ctrl %in% sub_grp,
+                    .tr("Sous-échantillon insuffisant pour Mixscape (contrôle + perturbé requis).")))
+      res <- ts_sc_mixscape_scores(sub_mat, is_perturbed = sub_grp, control_label = ctrl)
+      .apply_sc_theme(ts_plot_sc_mixscape_density(res))
+    })
+
+    output$qc_w1b_edistance_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_sc_edistance_matrix", mode = "function"),
+          exists("ts_plot_sc_edistance", mode = "function"))
+      md <- tryCatch(obj@meta.data, error = function(e) NULL)
+      validate(need(is.data.frame(md) && nrow(md) >= 2L, .tr("Métadonnées cellulaires indisponibles.")))
+      ecol <- input$w1b_edist_col %||% colnames(md)[1L]
+      validate(need(ecol %in% colnames(md), .tr("Colonne groupe introuvable.")))
+      reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) character(0))
+      red_use <- intersect(c("pca", "umap", "tsne"), reds)
+      validate(need(length(red_use) > 0L, .tr("Aucune réduction (PCA/UMAP/tSNE) disponible pour E-distance.")))
+      emb <- tryCatch(SeuratObject::Embeddings(obj, reduction = red_use[1L]), error = function(e) NULL)
+      validate(need(!is.null(emb) && nrow(emb) >= 2L, .tr("Coordonnées d'embedding insuffisantes.")))
+      grp <- as.character(md[[ecol]])
+      n_dims <- min(10L, ncol(emb))
+      if (nrow(emb) > 400L) {
+        set.seed(42L)
+        idx <- sort(sample.int(nrow(emb), 400L))
+        emb <- emb[idx, seq_len(n_dims), drop = FALSE]
+        grp <- grp[idx]
+      } else {
+        emb <- emb[, seq_len(n_dims), drop = FALSE]
+      }
+      validate(need(length(unique(grp[!is.na(grp)])) >= 2L, .tr("Au moins 2 groupes sont requis pour E-distance.")))
+      dm <- ts_sc_edistance_matrix(as.matrix(emb), groups = grp)
+      .apply_sc_theme(ts_plot_sc_edistance(dm))
+    })
+
+    output$qc_w1b_paga_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_sc_paga_graph", mode = "function"),
+          exists("ts_plot_sc_paga", mode = "function"))
+      reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) character(0))
+      red_use <- intersect(c("umap", "tsne", "pca"), reds)
+      validate(need(length(red_use) > 0L, .tr("Aucune réduction 2D disponible pour PAGA.")))
+      emb <- tryCatch(SeuratObject::Embeddings(obj, reduction = red_use[1L]), error = function(e) NULL)
+      validate(need(!is.null(emb) && nrow(emb) >= 3L && ncol(emb) >= 2L, .tr("Coordonnées d'embedding insuffisantes.")))
+      cls <- as.character(.get_sc_clusters(obj))
+      if (nrow(emb) > 500L) {
+        set.seed(42L)
+        idx <- sort(sample.int(nrow(emb), 500L))
+        emb <- emb[idx, 1:2, drop = FALSE]
+        cls <- cls[idx]
+      } else {
+        emb <- emb[, 1:2, drop = FALSE]
+      }
+      validate(need(length(unique(cls[!is.na(cls)])) >= 2L, .tr("Au moins 2 clusters sont requis pour PAGA.")))
+      k_val <- suppressWarnings(as.integer(input$w1b_paga_k %||% 10L)[1L])
+      if (!is.finite(k_val) || k_val < 2L) k_val <- 10L
+      pg <- ts_sc_paga_graph(as.matrix(emb), clusters = cls, k = k_val)
+      .apply_sc_theme(ts_plot_sc_paga(pg))
+    })
+
+    output$qc_w1b_coldata_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_plot_sc_adaptive_coldata", mode = "function"))
+      md <- tryCatch(obj@meta.data, error = function(e) NULL)
+      validate(need(is.data.frame(md) && nrow(md) >= 1L, .tr("Métadonnées cellulaires indisponibles.")))
+      xc <- input$w1b_coldata_x %||% ""
+      yc <- input$w1b_coldata_y %||% ""
+      validate(need(nzchar(xc) && nzchar(yc) && xc %in% names(md) && yc %in% names(md),
+                    .tr("Sélectionnez deux colonnes de métadonnées valides.")))
+      p <- ts_plot_sc_adaptive_coldata(md, x_col = xc, y_col = yc)
+      .apply_sc_theme(p)
+    })
+
+    output$qc_w1b_oncoprint_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_plot_sc_oncoprint", mode = "function"))
+      mat <- .get_sc_expr_mat(obj, "data")
+      if (is.null(mat) || nrow(mat) == 0L) mat <- .get_sc_expr_mat(obj, "counts")
+      validate(need(!is.null(mat) && nrow(mat) >= 1L && ncol(mat) >= 2L, .tr("Matrice d'expression indisponible.")))
+      raw_g <- trimws(strsplit(input$w1b_onco_genes %||% "", ",", fixed = TRUE)[[1L]])
+      raw_g <- raw_g[nzchar(raw_g)]
+      genes_ok <- if (length(raw_g) > 0L) {
+        unique(raw_g[raw_g %in% rownames(mat)])
+      } else {
+        utils::head(rownames(mat), 10L)
+      }
+      validate(need(length(genes_ok) >= 1L, .tr("Aucun gène valide trouvé pour OncoPrint.")))
+      genes_ok <- utils::head(genes_ok, 15L)
+      cols_use <- seq_len(min(40L, ncol(mat)))
+      sub_m <- as.matrix(mat[genes_ok, cols_use, drop = FALSE])
+      z_m <- t(scale(t(sub_m)))
+      z_m[!is.finite(z_m)] <- 0
+      alt_m <- matrix("", nrow = nrow(z_m), ncol = ncol(z_m), dimnames = dimnames(z_m))
+      alt_m[z_m > 1.8] <- "AMP"
+      alt_m[z_m < -1.8] <- "DEL"
+      .apply_sc_theme(ts_plot_sc_oncoprint(alt_m, title = .tr("OncoPrint (proxy z-score expression, SC-17)")))
     })
   })
 }

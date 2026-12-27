@@ -1006,6 +1006,91 @@ mod_spatial_viz_ui <- function(id) {
             )
           )
         )
+      ),
+      nav_panel(
+        i18n$t("Contrôles Wave 1B (SP-06/08/09/10/13/14)"),
+        layout_columns(
+          col_widths = c(6, 6),
+          fill = FALSE,
+          card(
+            fill = FALSE,
+            card_header(i18n$t("Espace de coordination & Mode tri-panneau (SP-06, SP-10)")),
+            card_body(
+              fillable = FALSE,
+              checkboxGroupInput(
+                ns("sp_w1b_link_keys"),
+                i18n$t("Clés synchronisées (coordinationSpace)"),
+                choices = c("zoom" = "zoom", "gene" = "gene", "selection" = "selection", "layer" = "layer"),
+                selected = c("zoom", "gene", "selection", "layer"),
+                inline = TRUE
+              ),
+              verbatimTextOutput(ns("sp_w1b_coordspace_out"), placeholder = TRUE),
+              tags$hr(class = "my-2"),
+              radioButtons(
+                ns("sp_w1b_trimode"),
+                i18n$t("Disposition tri-mode (SP-10)"),
+                choices = c("mixed" = "mixed", "spatial" = "spatial", "embedding" = "embedding"),
+                selected = "mixed",
+                inline = TRUE
+              ),
+              verbatimTextOutput(ns("sp_w1b_trimode_out"), placeholder = TRUE)
+            )
+          ),
+          card(
+            fill = FALSE,
+            card_header(i18n$t("Système de coordonnées & Pile 4 couches (SP-08, SP-09)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                selectInput(
+                  ns("sp_w1b_coordsys"),
+                  i18n$t("Système affine (SP-08)"),
+                  choices = c("raw" = "raw", "um_scaled" = "um_scaled", "rotated_90" = "rotated_90"),
+                  selected = "raw",
+                  width = "180px"
+                ),
+                numericInput(
+                  ns("sp_w1b_scale"),
+                  i18n$t("Facteur d'échelle"),
+                  value = 1.0, min = 0.01, max = 1000, step = 0.1,
+                  width = "140px"
+                )
+              ),
+              verbatimTextOutput(ns("sp_w1b_coordsys_out"), placeholder = TRUE),
+              tags$hr(class = "my-2"),
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                selectInput(
+                  ns("sp_w1b_layer_name"),
+                  i18n$t("Couche active (SP-09)"),
+                  choices = c("images" = "images", "labels" = "labels", "points" = "points", "shapes" = "shapes"),
+                  selected = "points",
+                  width = "150px"
+                ),
+                checkboxInput(ns("sp_w1b_layer_vis"), i18n$t("Visible"), value = TRUE),
+                sliderInput(ns("sp_w1b_layer_opacity"), i18n$t("Opacité couche"), min = 0, max = 1, value = 1.0, step = 0.05, width = "180px")
+              ),
+              verbatimTextOutput(ns("sp_w1b_layer_out"), placeholder = TRUE)
+            )
+          )
+        ),
+        card(
+          full_screen = TRUE,
+          fill = FALSE,
+          class = "mt-3",
+          card_header(
+            div(
+              class = "d-flex justify-content-between align-items-center",
+              span(i18n$t("Enveloppes convexes ROI par groupe (SP-13)")),
+              downloadButton(ns("sp_w1b_dl_svg"), i18n$t("Exporter SVG (SP-14)"), class = "btn-sm btn-outline-primary")
+            )
+          ),
+          card_body(
+            fillable = FALSE,
+            plotOutput(ns("sp_w1b_roi_hull_plot"), height = "420px")
+          )
+        )
       )
     )
 }
@@ -3353,6 +3438,142 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         sep = "\n"
       )
     })
+
+    # ── Wave 1B Spatial S-Tier Controls (SP-06, SP-08..10, SP-13, SP-14) ─────
+    output$sp_w1b_coordspace_out <- renderText({
+      global_data$language
+      req(exists("ts_spatial_coord_space", mode = "function"),
+          exists("ts_spatial_toggle_link", mode = "function"))
+      all_keys <- c("zoom", "gene", "selection", "layer")
+      active_keys <- input$sp_w1b_link_keys %||% character(0)
+      sp <- ts_spatial_coord_space(c("spatial", "embedding"), linked_keys = all_keys)
+      for (k in all_keys) {
+        on <- k %in% active_keys
+        sp <- ts_spatial_toggle_link(sp, "spatial", k, linked = on)
+        sp <- ts_spatial_toggle_link(sp, "embedding", k, linked = on)
+      }
+      paste(
+        sprintf("Panels: %s", paste(sp$panel_ids, collapse = ", ")),
+        sprintf("Linked keys: %s", if (length(active_keys) > 0L) paste(active_keys, collapse = ", ") else "(none)"),
+        sep = "\n"
+      )
+    })
+
+    output$sp_w1b_trimode_out <- renderText({
+      global_data$language
+      req(exists("ts_spatial_trimode_state", mode = "function"))
+      st <- ts_spatial_trimode_state(input$sp_w1b_trimode %||% "mixed")
+      sprintf(
+        "mode=%s | spatial=%.0f%% (show=%s) | embedding=%.0f%% (show=%s)",
+        st$mode, 100 * st$spatial_width, st$show_spatial,
+        100 * st$embedding_width, st$show_embedding
+      )
+    })
+
+    output$sp_w1b_coordsys_out <- renderText({
+      global_data$language
+      req(exists("ts_spatial_coordsys_registry", mode = "function"),
+          exists("ts_spatial_apply_coordsys", mode = "function"))
+      sc <- suppressWarnings(as.numeric(input$sp_w1b_scale %||% 1.0)[1L])
+      if (!is.finite(sc) || sc <= 0) sc <- 1.0
+      reg <- ts_spatial_coordsys_registry(list(
+        raw = list(scale_x = 1, scale_y = 1),
+        um_scaled = list(scale_x = sc, scale_y = sc),
+        rotated_90 = list(rotation = pi / 2, scale_x = sc, scale_y = sc)
+      ))
+      target <- input$sp_w1b_coordsys %||% "raw"
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      if (is.data.frame(df) && nrow(df) > 0L) {
+        x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+        y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+        if (!is.na(x_c) && !is.na(y_c)) {
+          tr_df <- ts_spatial_apply_coordsys(utils::head(df, 200L), reg, target_sys = target, x_col = x_c, y_col = y_c)
+          rx <- range(tr_df[[x_c]], na.rm = TRUE)
+          ry <- range(tr_df[[y_c]], na.rm = TRUE)
+          return(sprintf("coordsys=%s | x=[%.2f, %.2f] | y=[%.2f, %.2f]", target, rx[1L], rx[2L], ry[1L], ry[2L]))
+        }
+      }
+      sprintf("coordsys=%s (scale=%.2f) — %s", target, sc, .tr("Chargez un jeu spatial pour apercevoir les coordonnées transformées."))
+    })
+
+    output$sp_w1b_layer_out <- renderText({
+      global_data$language
+      req(exists("ts_spatial_layer_stack", mode = "function"),
+          exists("ts_spatial_layer_update", mode = "function"))
+      stk <- ts_spatial_layer_stack()
+      ln <- input$sp_w1b_layer_name %||% "points"
+      vis <- isTRUE(input$sp_w1b_layer_vis)
+      op <- suppressWarnings(as.numeric(input$sp_w1b_layer_opacity %||% 1.0)[1L])
+      if (!is.finite(op)) op <- 1.0
+      stk <- ts_spatial_layer_update(stk, name = ln, visible = vis, opacity = max(0, min(1, op)))
+      lines <- vapply(stk$order, function(nm) {
+        ly <- stk$layers[[nm]]
+        sprintf("  %s: visible=%s opacity=%.2f", nm, ly$visible, ly$opacity)
+      }, character(1L))
+      paste(c("Layer stack (z-order):", lines), collapse = "\n")
+    })
+
+    .build_sp_w1b_roi_hull_plot <- function() {
+      req(exists("ts_spatial_group_to_roi_polygons", mode = "function"))
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      if (!is.data.frame(df) || nrow(df) < 3L) return(NULL)
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      if (is.na(x_c) || is.na(y_c)) return(NULL)
+      g_c <- if ("cluster" %in% names(df)) {
+        "cluster"
+      } else {
+        cat_cols <- setdiff(names(df)[!vapply(df, is.numeric, logical(1L))], c(x_c, y_c, "id"))
+        if (length(cat_cols) > 0L) cat_cols[1L] else NULL
+      }
+      if (is.null(g_c)) {
+        df$.ts_roi_grp <- "All"
+        g_c <- ".ts_roi_grp"
+      }
+      hulls <- ts_spatial_group_to_roi_polygons(df, group_col = g_c, x_col = x_c, y_col = y_c)
+      p <- ggplot2::ggplot(df, ggplot2::aes(x = .data[[x_c]], y = .data[[y_c]], color = as.factor(.data[[g_c]]))) +
+        ggplot2::geom_point(alpha = 0.55, size = 1.4) +
+        ggplot2::labs(
+          title = .tr("Enveloppes convexes ROI par groupe (SP-13)"),
+          x = x_c,
+          y = y_c,
+          color = g_c,
+          fill = g_c
+        ) +
+        ggplot2::theme_minimal(base_size = 11)
+      if (nrow(hulls) > 0L) {
+        p <- p + ggplot2::geom_polygon(
+          data = hulls,
+          ggplot2::aes(x = .data$x, y = .data$y, group = .data$roi_id, fill = .data$group),
+          alpha = 0.16,
+          linewidth = 0.7,
+          color = "#0F172A",
+          inherit.aes = FALSE
+        )
+      }
+      p
+    }
+
+    output$sp_w1b_roi_hull_plot <- renderPlot({
+      global_data$language
+      p <- .build_sp_w1b_roi_hull_plot()
+      validate(need(!is.null(p), .tr("Chargez un jeu spatial (>= 3 points) pour calculer les enveloppes convexes.")))
+      p
+    }, res = 100)
+
+    output$sp_w1b_dl_svg <- downloadHandler(
+      filename = function() sprintf("biomentat_spatial_roi_hulls_%s.svg", format(Sys.Date(), "%Y%m%d")),
+      content = function(file) {
+        req(exists("ts_spatial_export_svg", mode = "function"))
+        p <- .build_sp_w1b_roi_hull_plot()
+        if (is.null(p)) {
+          p <- ggplot2::ggplot() +
+            ggplot2::annotate("text", x = 0.5, y = 0.5, label = "No spatial ROI hulls loaded") +
+            ggplot2::theme_void()
+        }
+        ts_spatial_export_svg(p, path = file, width = 8, height = 6)
+      }
+    )
     
     # --------------------------------------------------------------------------
     # ROI
