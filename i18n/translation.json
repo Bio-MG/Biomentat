@@ -18580,6 +18580,346 @@
     {
       "fr": "Aucune entité numérique valide pour le tracé miroir GNPS2.",
       "en": "No valid numeric feature available for GNPS2 mirror plot."
+    },
+    {
+      "fr": "Vues avancées (S-tier)",
+      "en": "Advanced Views (S-tier)"
+    },
+    {
+      "fr": "Thème sombre (SC-15)",
+      "en": "Dark theme (SC-15)"
+    },
+    {
+      "fr": "Tracks d'expression (SC-02)",
+      "en": "Expression tracks (SC-02)"
+    },
+    {
+      "fr": "Gènes (séparés par des virgules)",
+      "en": "Genes (comma-separated)"
+    },
+    {
+      "fr": "Max cellules",
+      "en": "Max cells"
+    },
+    {
+      "fr": "Heatmap PCA (SC-05)",
+      "en": "PCA heatmap (SC-05)"
+    },
+    {
+      "fr": "Nombre de composantes",
+      "en": "Number of components"
+    },
+    {
+      "fr": "Top gènes par composante",
+      "en": "Top genes per component"
+    },
+    {
+      "fr": "Scatter cellules (SC-07)",
+      "en": "Cell scatter (SC-07)"
+    },
+    {
+      "fr": "Cellule A",
+      "en": "Cell A"
+    },
+    {
+      "fr": "Cellule B",
+      "en": "Cell B"
+    },
+    {
+      "fr": "Transformation log1p",
+      "en": "log1p transform"
+    },
+    {
+      "fr": "Centroïdes de clusters (SC-15)",
+      "en": "Cluster centroids (SC-15)"
+    },
+    {
+      "fr": "Matrice d'expression indisponible.",
+      "en": "Expression matrix unavailable."
+    },
+    {
+      "fr": "Aucun gène valide trouvé dans la matrice.",
+      "en": "No valid genes found in matrix."
+    },
+    {
+      "fr": "Exécutez une PCA pour afficher la heatmap des loadings.",
+      "en": "Run PCA to display the loadings heatmap."
+    },
+    {
+      "fr": "Loadings PCA indisponibles.",
+      "en": "PCA loadings unavailable."
+    },
+    {
+      "fr": "Sélectionnez deux cellules valides.",
+      "en": "Select two valid cells."
+    },
+    {
+      "fr": "Aucune réduction 2D (UMAP/tSNE/PCA) disponible pour les centroïdes.",
+      "en": "No 2D reduction (UMAP/tSNE/PCA) available for centroids."
+    },
+    {
+      "fr": "Coordonnées d'embedding insuffisantes pour les centroïdes.",
+      "en": "Insufficient embedding coordinates for centroids."
+    },
+    {
+      "fr": "Extensions S-Tier (Frontières, ObsSets, Signet, Histogramme)",
+      "en": "S-Tier Extensions (Boundaries, ObsSets, Bookmark, Histogram)"
+    },
+    {
+      "fr": "Frontières cellule & noyau (SP-02)",
+      "en": "Cell & nucleus boundaries (SP-02)"
+    },
+    {
+      "fr": "Mode de rendu",
+      "en": "Rendering mode"
+    },
+    {
+      "fr": "Rempli + contour",
+      "en": "Filled + outlined"
+    },
+    {
+      "fr": "Rempli uniquement",
+      "en": "Filled only"
+    },
+    {
+      "fr": "Contour uniquement",
+      "en": "Outlined only"
+    },
+    {
+      "fr": "Rayon cellule",
+      "en": "Cell radius"
+    },
+    {
+      "fr": "Ratio noyau",
+      "en": "Nucleus ratio"
+    },
+    {
+      "fr": "Histogramme d'intensité (SP-11)",
+      "en": "Intensity histogram (SP-11)"
+    },
+    {
+      "fr": "Échelle X",
+      "en": "X scale"
+    },
+    {
+      "fr": "Linéaire",
+      "en": "Linear"
+    },
+    {
+      "fr": "Nombre de classes",
+      "en": "Number of bins"
+    },
+    {
+      "fr": "Seuil bas",
+      "en": "Low threshold"
+    },
+    {
+      "fr": "Seuil haut",
+      "en": "High threshold"
+    },
+    {
+      "fr": "Ensembles booléens obsSets (SP-05)",
+      "en": "Boolean obsSets (SP-05)"
+    },
+    {
+      "fr": "Opérateur booléen",
+      "en": "Boolean operator"
+    },
+    {
+      "fr": "Ensemble A (IDs ou vide)",
+      "en": "Set A (IDs or empty)"
+    },
+    {
+      "fr": "id1, id2, ...",
+      "en": "id1, id2, ..."
+    },
+    {
+      "fr": "Ensemble B (IDs ou vide)",
+      "en": "Set B (IDs or empty)"
+    },
+    {
+      "fr": "id2, id3, ...",
+      "en": "id2, id3, ..."
+    },
+    {
+      "fr": "Signet de vue URL-safe (SP-07)",
+      "en": "URL-safe view bookmark (SP-07)"
+    },
+    {
+      "fr": "Encoder la vue actuelle",
+      "en": "Encode current view"
+    },
+    {
+      "fr": "Décoder le signet",
+      "en": "Decode bookmark"
+    },
+    {
+      "fr": "Chaîne de signet URL-safe",
+      "en": "URL-safe bookmark string"
+    },
+    {
+      "fr": "j1. ... ou k1. ...",
+      "en": "j1. ... or k1. ..."
+    },
+    {
+      "fr": "Chargez un jeu spatial pour afficher les frontières cellule/noyau.",
+      "en": "Load a spatial dataset to display cell/nucleus boundaries."
+    },
+    {
+      "fr": "Le rayon cellule doit être strictement positif.",
+      "en": "Cell radius must be strictly positive."
+    },
+    {
+      "fr": "Le ratio noyau doit être compris entre 0 et 1.",
+      "en": "Nucleus ratio must be between 0 and 1."
+    },
+    {
+      "fr": "Chargez un jeu spatial pour afficher l'histogramme d'intensité.",
+      "en": "Load a spatial dataset to display the intensity histogram."
+    },
+    {
+      "fr": "Aucune variable numérique disponible pour l'histogramme.",
+      "en": "No numeric variable available for the histogram."
+    },
+    {
+      "fr": "Aucune valeur strictement positive disponible pour l'échelle log10.",
+      "en": "No strictly positive values available for log10 scale."
+    },
+    {
+      "fr": "Aucune valeur numérique finie disponible pour l'histogramme.",
+      "en": "No finite numeric values available for the histogram."
+    },
+    {
+      "fr": "Le seuil bas doit être inférieur ou égal au seuil haut.",
+      "en": "Low threshold must be less than or equal to high threshold."
+    },
+    {
+      "fr": "Le seuil bas doit être > 0 en échelle log10.",
+      "en": "Low threshold must be > 0 for log10 scale."
+    },
+    {
+      "fr": "Le seuil haut doit être > 0 en échelle log10.",
+      "en": "High threshold must be > 0 for log10 scale."
+    },
+    {
+      "fr": "Chargez un jeu spatial pour évaluer les ensembles booléens.",
+      "en": "Load a spatial dataset to evaluate Boolean sets."
+    },
+    {
+      "fr": "Source : IDs saisis manuellement",
+      "en": "Source: manually entered IDs"
+    },
+    {
+      "fr": "Source : quadrants par défaut (x >= médiane, y >= médiane)",
+      "en": "Source: default quadrants (x >= median, y >= median)"
+    },
+    {
+      "fr": "Veuillez saisir ou encoder un signet URL-safe.",
+      "en": "Please enter or encode a URL-safe bookmark."
+    },
+    {
+      "fr": "Cliquez sur 'Encoder la vue actuelle' pour générer un signet URL-safe.",
+      "en": "Click 'Encode current view' to generate a URL-safe bookmark."
+    },
+    {
+      "fr": "Erreur signet : ",
+      "en": "Bookmark error: "
+    },
+    {
+      "fr": "État décodé :",
+      "en": "Decoded state:"
+    },
+    {
+      "fr": "Vues S-Tier Bulk (BE-01..04)",
+      "en": "S-Tier Bulk Views (BE-01..04)"
+    },
+    {
+      "fr": "BE-01 Coordonnées parallèles",
+      "en": "BE-01 Parallel Coordinates"
+    },
+    {
+      "fr": "Normalisation z-score",
+      "en": "Z-score scaling"
+    },
+    {
+      "fr": "Top N gènes",
+      "en": "Top N genes"
+    },
+    {
+      "fr": "Matrice insuffisante pour les coordonnées parallèles (min 2 échantillons).",
+      "en": "Insufficient matrix for parallel coordinates (min 2 samples)."
+    },
+    {
+      "fr": "Au moins 2 conditions distinctes sans NA sont requises pour les coordonnées parallèles.",
+      "en": "At least 2 distinct non-NA conditions are required for parallel coordinates."
+    },
+    {
+      "fr": "BE-02 Espace des features (PCA)",
+      "en": "BE-02 Feature Space (PCA)"
+    },
+    {
+      "fr": "Mise à l'échelle (scale)",
+      "en": "Scale columns"
+    },
+    {
+      "fr": "Gènes mis en évidence",
+      "en": "Highlighted genes"
+    },
+    {
+      "fr": "Matrice insuffisante pour la PCA des features (min 3 gènes × 2 échantillons).",
+      "en": "Insufficient matrix for feature-space PCA (min 3 genes × 2 samples)."
+    },
+    {
+      "fr": "BE-03 Nuage de mots enrichissement",
+      "en": "BE-03 Enrichment Word Cloud"
+    },
+    {
+      "fr": "Max termes",
+      "en": "Max terms"
+    },
+    {
+      "fr": "Aucun terme d'enrichissement ou résultat DE disponible pour le nuage de mots.",
+      "en": "No enrichment terms or DE results available for the word cloud."
+    },
+    {
+      "fr": "BE-04 Réordonnancement heatmap",
+      "en": "BE-04 Heatmap Reorder"
+    },
+    {
+      "fr": "Ordre des lignes",
+      "en": "Row ordering"
+    },
+    {
+      "fr": "Ordre des colonnes",
+      "en": "Column ordering"
+    },
+    {
+      "fr": "Clustering (hclust)",
+      "en": "Clustering (hclust)"
+    },
+    {
+      "fr": "Variance",
+      "en": "Variance"
+    },
+    {
+      "fr": "Aucun",
+      "en": "None"
+    },
+    {
+      "fr": "Top N lignes affichées",
+      "en": "Top N rows displayed"
+    },
+    {
+      "fr": "Matrice insuffisante pour le réordonnancement heatmap.",
+      "en": "Insufficient matrix for heatmap reordering."
+    },
+    {
+      "fr": "Ordre appliqué — lignes :",
+      "en": "Applied order — rows:"
+    },
+    {
+      "fr": "colonnes :",
+      "en": "columns:"
     }
   ]
 }

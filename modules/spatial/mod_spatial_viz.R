@@ -858,6 +858,154 @@ mod_spatial_viz_ui <- function(id) {
           numericInput(ns("stier_sp_zthresh"), i18n$t("Seuil z-score robuste"), value = 2.5, min = 0.5, max = 8.0, step = 0.5, width = "160px")
         ),
         plotOutput(ns("spatial_stier_core_plot"), height = "540px")
+      ),
+      nav_panel(
+        i18n$t("Extensions S-Tier (Frontières, ObsSets, Signet, Histogramme)"),
+        layout_columns(
+          col_widths = c(6, 6),
+          fill = FALSE,
+          card(
+            full_screen = TRUE,
+            fill = FALSE,
+            card_header(i18n$t("Frontières cellule & noyau (SP-02)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                selectInput(
+                  ns("sp_ext_boundary_mode"),
+                  i18n$t("Mode de rendu"),
+                  choices = stats::setNames(
+                    c("both", "filled", "outlined"),
+                    c(.tr_plain("Rempli + contour"),
+                      .tr_plain("Rempli uniquement"),
+                      .tr_plain("Contour uniquement"))
+                  ),
+                  selected = "both",
+                  width = "190px"
+                ),
+                numericInput(
+                  ns("sp_ext_cell_radius"),
+                  i18n$t("Rayon cellule"),
+                  value = 1.0, min = 0.05, max = 500, step = 0.5,
+                  width = "130px"
+                ),
+                numericInput(
+                  ns("sp_ext_nucleus_ratio"),
+                  i18n$t("Ratio noyau"),
+                  value = 0.45, min = 0.1, max = 0.9, step = 0.05,
+                  width = "120px"
+                )
+              ),
+              plotOutput(ns("sp_ext_boundaries_plot"), height = "380px")
+            )
+          ),
+          card(
+            full_screen = TRUE,
+            fill = FALSE,
+            card_header(i18n$t("Histogramme d'intensité (SP-11)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                selectInput(
+                  ns("sp_ext_hist_scale"),
+                  i18n$t("Échelle X"),
+                  choices = stats::setNames(
+                    c("linear", "log10"),
+                    c(.tr_plain("Linéaire"), "log10")
+                  ),
+                  selected = "linear",
+                  width = "130px"
+                ),
+                numericInput(
+                  ns("sp_ext_hist_bins"),
+                  i18n$t("Nombre de classes"),
+                  value = 40L, min = 5L, max = 200L, step = 5L,
+                  width = "140px"
+                ),
+                numericInput(
+                  ns("sp_ext_hist_wlow"),
+                  i18n$t("Seuil bas"),
+                  value = NA,
+                  width = "110px"
+                ),
+                numericInput(
+                  ns("sp_ext_hist_whigh"),
+                  i18n$t("Seuil haut"),
+                  value = NA,
+                  width = "110px"
+                )
+              ),
+              plotOutput(ns("sp_ext_intensity_hist_plot"), height = "380px")
+            )
+          )
+        ),
+        layout_columns(
+          col_widths = c(6, 6),
+          fill = FALSE,
+          class = "mt-3",
+          card(
+            fill = FALSE,
+            card_header(i18n$t("Ensembles booléens obsSets (SP-05)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                selectInput(
+                  ns("sp_ext_bool_op"),
+                  i18n$t("Opérateur booléen"),
+                  choices = c("AND" = "AND", "OR" = "OR", "NOT" = "NOT"),
+                  selected = "AND",
+                  width = "150px"
+                ),
+                textInput(
+                  ns("sp_ext_bool_set_a"),
+                  i18n$t("Ensemble A (IDs ou vide)"),
+                  value = "",
+                  placeholder = .tr_plain("id1, id2, ..."),
+                  width = "200px"
+                ),
+                textInput(
+                  ns("sp_ext_bool_set_b"),
+                  i18n$t("Ensemble B (IDs ou vide)"),
+                  value = "",
+                  placeholder = .tr_plain("id2, id3, ..."),
+                  width = "200px"
+                )
+              ),
+              verbatimTextOutput(ns("sp_ext_obsset_summary"), placeholder = TRUE)
+            )
+          ),
+          card(
+            fill = FALSE,
+            card_header(i18n$t("Signet de vue URL-safe (SP-07)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                actionButton(
+                  ns("sp_ext_btn_bookmark_encode"),
+                  i18n$t("Encoder la vue actuelle"),
+                  class = "btn-sm btn-outline-primary"
+                ),
+                actionButton(
+                  ns("sp_ext_btn_bookmark_decode"),
+                  i18n$t("Décoder le signet"),
+                  class = "btn-sm btn-outline-secondary"
+                )
+              ),
+              textInput(
+                ns("sp_ext_bookmark_input"),
+                i18n$t("Chaîne de signet URL-safe"),
+                value = "",
+                placeholder = .tr_plain("j1. ... ou k1. ..."),
+                width = "100%"
+              ),
+              verbatimTextOutput(ns("sp_ext_bookmark_output"), placeholder = TRUE)
+            )
+          )
+        )
       )
     )
 }
@@ -3021,6 +3169,190 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         ts_plot_spatial_qc_outlier_strip(res)
       }
     }, res = 100)
+
+    # ── Wave 2 Spatial S-Tier Extensions (SP-02, SP-05, SP-07, SP-11) ────────
+    output$sp_ext_boundaries_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_plot_spatial_boundaries", mode = "function"))
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(
+        is.data.frame(df) && nrow(df) > 0L,
+        .tr("Chargez un jeu spatial pour afficher les frontières cellule/noyau.")
+      ))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
+      if (nrow(df) > 1500L) {
+        set.seed(42L)
+        df <- df[sample.int(nrow(df), 1500L), , drop = FALSE]
+      }
+      fill_c <- if ("value" %in% names(df) && any(!is.na(df$value))) {
+        "value"
+      } else if ("cluster" %in% names(df) && any(!is.na(df$cluster))) {
+        "cluster"
+      } else {
+        NULL
+      }
+      c_rad <- suppressWarnings(as.numeric(input$sp_ext_cell_radius %||% 1.0)[1L])
+      validate(need(is.finite(c_rad) && c_rad > 0, .tr("Le rayon cellule doit être strictement positif.")))
+      n_rat <- suppressWarnings(as.numeric(input$sp_ext_nucleus_ratio %||% 0.45)[1L])
+      validate(need(is.finite(n_rat) && n_rat > 0 && n_rat < 1, .tr("Le ratio noyau doit être compris entre 0 et 1.")))
+      ts_plot_spatial_boundaries(
+        coords = df,
+        fill_col = fill_c,
+        mode = input$sp_ext_boundary_mode %||% "both",
+        x_col = x_c,
+        y_col = y_c,
+        cell_radius = c_rad,
+        nucleus_ratio = n_rat
+      )
+    }, res = 100)
+
+    output$sp_ext_intensity_hist_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_plot_spatial_intensity_hist", mode = "function"))
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(
+        is.data.frame(df) && nrow(df) > 0L,
+        .tr("Chargez un jeu spatial pour afficher l'histogramme d'intensité.")
+      ))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      vals <- if ("value" %in% names(df) && is.numeric(df$value) && any(is.finite(df$value))) {
+        df$value
+      } else {
+        num_cols <- setdiff(names(df)[vapply(df, is.numeric, logical(1L))], c(x_c, y_c))
+        validate(need(length(num_cols) >= 1L, .tr("Aucune variable numérique disponible pour l'histogramme.")))
+        df[[num_cols[1L]]]
+      }
+      sc <- input$sp_ext_hist_scale %||% "linear"
+      if (identical(sc, "log10")) {
+        validate(need(any(is.finite(vals) & vals > 0), .tr("Aucune valeur strictement positive disponible pour l'échelle log10.")))
+      } else {
+        validate(need(any(is.finite(vals)), .tr("Aucune valeur numérique finie disponible pour l'histogramme.")))
+      }
+      wlow_raw <- suppressWarnings(as.numeric(input$sp_ext_hist_wlow %||% NA_real_)[1L])
+      whigh_raw <- suppressWarnings(as.numeric(input$sp_ext_hist_whigh %||% NA_real_)[1L])
+      wlow <- if (is.finite(wlow_raw)) wlow_raw else NULL
+      whigh <- if (is.finite(whigh_raw)) whigh_raw else NULL
+      if (!is.null(wlow) && !is.null(whigh)) {
+        validate(need(wlow <= whigh, .tr("Le seuil bas doit être inférieur ou égal au seuil haut.")))
+      }
+      if (identical(sc, "log10")) {
+        if (!is.null(wlow)) validate(need(wlow > 0, .tr("Le seuil bas doit être > 0 en échelle log10.")))
+        if (!is.null(whigh)) validate(need(whigh > 0, .tr("Le seuil haut doit être > 0 en échelle log10.")))
+      }
+      bins <- suppressWarnings(as.integer(input$sp_ext_hist_bins %||% 40L)[1L])
+      if (!is.finite(bins) || is.na(bins)) bins <- 40L
+      ts_plot_spatial_intensity_hist(
+        values = vals,
+        scale = sc,
+        window_low = wlow,
+        window_high = whigh,
+        bins = bins
+      )
+    }, res = 100)
+
+    output$sp_ext_obsset_summary <- renderText({
+      global_data$language
+      req(exists("ts_spatial_obsset_boolean", mode = "function"))
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(
+        is.data.frame(df) && nrow(df) > 0L,
+        .tr("Chargez un jeu spatial pour évaluer les ensembles booléens.")
+      ))
+      op <- input$sp_ext_bool_op %||% "AND"
+      parse_ids <- function(txt) {
+        s <- trimws(as.character(txt %||% "")[1L])
+        if (!nzchar(s)) return(character(0))
+        parts <- trimws(unlist(strsplit(s, ",", fixed = TRUE), use.names = FALSE))
+        unique(parts[nzchar(parts)])
+      }
+      set_a <- parse_ids(input$sp_ext_bool_set_a)
+      set_b <- parse_ids(input$sp_ext_bool_set_b)
+      all_ids <- if ("id" %in% names(df)) as.character(df$id) else as.character(seq_len(nrow(df)))
+      if (length(set_a) > 0L || length(set_b) > 0L) {
+        sets_list <- Filter(function(x) length(x) > 0L, list(set_a, set_b))
+        res <- ts_spatial_obsset_boolean(sets_list, op = op, universe = all_ids)
+        src_note <- .tr("Source : IDs saisis manuellement")
+      } else {
+        x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+        y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+        validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
+        mask_a <- is.finite(df[[x_c]]) & df[[x_c]] >= stats::median(df[[x_c]], na.rm = TRUE)
+        mask_b <- is.finite(df[[y_c]]) & df[[y_c]] >= stats::median(df[[y_c]], na.rm = TRUE)
+        res <- ts_spatial_obsset_boolean(list(mask_a, mask_b), op = op)
+        src_note <- .tr("Source : quadrants par défaut (x >= médiane, y >= médiane)")
+      }
+      pct <- if (length(all_ids) > 0L) (100 * res$n_selected / length(all_ids)) else 0
+      paste(
+        src_note,
+        sprintf("Opérateur : %s | Ensembles : %d", res$op, res$n_sets),
+        sprintf("Sélectionnés : %d / %d (%.1f%%)", res$n_selected, length(all_ids), pct),
+        sep = "\n"
+      )
+    })
+
+    sp_ext_bookmark_rv <- reactiveVal(NULL)
+
+    observeEvent(input$sp_ext_btn_bookmark_encode, {
+      req(exists("ts_spatial_bookmark_encode", mode = "function"),
+          exists("ts_spatial_bookmark_decode", mode = "function"))
+      state <- list(
+        color_by = input$color_by %||% "qc",
+        color_palette = input$color_palette %||% "default",
+        pt_radius = as.numeric(input$pt_radius %||% 6),
+        pt_opacity = as.numeric(input$pt_opacity %||% 0.85),
+        boundary_mode = input$sp_ext_boundary_mode %||% "both",
+        hist_scale = input$sp_ext_hist_scale %||% "linear",
+        obsset_op = input$sp_ext_bool_op %||% "AND"
+      )
+      enc <- tryCatch(ts_spatial_bookmark_encode(state), error = function(e) {
+        sp_ext_bookmark_rv(list(error = conditionMessage(e)))
+        NULL
+      })
+      req(!is.null(enc))
+      updateTextInput(session, "sp_ext_bookmark_input", value = enc)
+      dec <- tryCatch(ts_spatial_bookmark_decode(enc), error = function(e) NULL)
+      sp_ext_bookmark_rv(list(encoded = enc, decoded = dec, error = NULL))
+    })
+
+    observeEvent(input$sp_ext_btn_bookmark_decode, {
+      req(exists("ts_spatial_bookmark_decode", mode = "function"))
+      raw_txt <- trimws(as.character(input$sp_ext_bookmark_input %||% "")[1L])
+      if (!nzchar(raw_txt)) {
+        sp_ext_bookmark_rv(list(error = .tr("Veuillez saisir ou encoder un signet URL-safe.")))
+        return()
+      }
+      dec <- tryCatch(ts_spatial_bookmark_decode(raw_txt), error = function(e) {
+        sp_ext_bookmark_rv(list(error = conditionMessage(e)))
+        NULL
+      })
+      req(!is.null(dec))
+      sp_ext_bookmark_rv(list(encoded = raw_txt, decoded = dec, error = NULL))
+    })
+
+    output$sp_ext_bookmark_output <- renderText({
+      global_data$language
+      info <- sp_ext_bookmark_rv()
+      if (is.null(info)) {
+        return(.tr("Cliquez sur 'Encoder la vue actuelle' pour générer un signet URL-safe."))
+      }
+      if (!is.null(info$error) && nzchar(info$error)) {
+        return(paste0(.tr("Erreur signet : "), info$error))
+      }
+      dec_lines <- if (is.list(info$decoded) && length(info$decoded) > 0L) {
+        paste(sprintf("  %s = %s", names(info$decoded), vapply(info$decoded, function(v) paste(as.character(v), collapse = ","), character(1L))), collapse = "\n")
+      } else {
+        "  (empty)"
+      }
+      paste(
+        sprintf("Signet (%d car.) : %s", nchar(info$encoded), info$encoded),
+        .tr("État décodé :"),
+        dec_lines,
+        sep = "\n"
+      )
+    })
     
     # --------------------------------------------------------------------------
     # ROI

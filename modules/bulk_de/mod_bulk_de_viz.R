@@ -1146,6 +1146,87 @@
                 )
               ),
               plotOutput(ns("perseus_gnps_mirror_plot"), height = "400px")
+            ),
+            bslib::nav_panel(
+              .trl("Vues S-Tier Bulk (BE-01..04)"),
+              bslib::navset_tab(
+                id = ns("bulk_stier_ext_tabs"),
+                bslib::nav_panel(
+                  .trl("BE-01 Coordonnées parallèles"),
+                  div(
+                    class = "d-flex flex-wrap gap-3 align-items-end my-1",
+                    checkboxInput(ns("be01_z_scale"), .trl("Normalisation z-score"), value = TRUE),
+                    numericInput(
+                      ns("be01_top_n"),
+                      .trl("Top N gènes"),
+                      value = 25L, min = 5L, max = 100L, step = 5L,
+                      width = "120px"
+                    )
+                  ),
+                  plotOutput(ns("be01_parallel_coords_plot"), height = "380px")
+                ),
+                bslib::nav_panel(
+                  .trl("BE-02 Espace des features (PCA)"),
+                  div(
+                    class = "d-flex flex-wrap gap-3 align-items-end my-1",
+                    checkboxInput(ns("be02_scale"), .trl("Mise à l'échelle (scale)"), value = TRUE),
+                    numericInput(
+                      ns("be02_highlight_n"),
+                      .trl("Gènes mis en évidence"),
+                      value = 8L, min = 0L, max = 30L, step = 1L,
+                      width = "150px"
+                    )
+                  ),
+                  plotOutput(ns("be02_feature_space_plot"), height = "380px")
+                ),
+                bslib::nav_panel(
+                  .trl("BE-03 Nuage de mots enrichissement"),
+                  div(
+                    class = "d-flex flex-wrap gap-3 align-items-end my-1",
+                    numericInput(
+                      ns("be03_max_terms"),
+                      .trl("Max termes"),
+                      value = 25L, min = 5L, max = 60L, step = 5L,
+                      width = "150px"
+                    )
+                  ),
+                  plotOutput(ns("be03_enrichment_wordcloud_plot"), height = "380px")
+                ),
+                bslib::nav_panel(
+                  .trl("BE-04 Réordonnancement heatmap"),
+                  div(
+                    class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                    selectInput(
+                      ns("be04_row_method"),
+                      .trl("Ordre des lignes"),
+                      choices = stats::setNames(
+                        c("hclust", "variance", "mean", "none"),
+                        c(.trl("Clustering (hclust)"), .trl("Variance"), .trl("Moyenne"), .trl("Aucun"))
+                      ),
+                      selected = "hclust",
+                      width = "180px"
+                    ),
+                    selectInput(
+                      ns("be04_col_method"),
+                      .trl("Ordre des colonnes"),
+                      choices = stats::setNames(
+                        c("none", "hclust", "mean"),
+                        c(.trl("Aucun"), .trl("Clustering (hclust)"), .trl("Moyenne"))
+                      ),
+                      selected = "none",
+                      width = "180px"
+                    ),
+                    numericInput(
+                      ns("be04_top_n"),
+                      .trl("Top N lignes affichées"),
+                      value = 25L, min = 5L, max = 60L, step = 5L,
+                      width = "150px"
+                    )
+                  ),
+                  verbatimTextOutput(ns("be04_reorder_summary")),
+                  plotOutput(ns("be04_reorder_heatmap_plot"), height = "400px")
+                )
+              )
             )
           )
         )
@@ -1755,5 +1836,265 @@
       .trl("Aucune entité numérique valide pour le tracé miroir GNPS2.")
     ))
     built$plot
+  })
+
+  # ── Wave 1 Bulk S-Tier Extensions (BE-01..04) ─────────────────────────────
+  .be_expr_mat <- function() {
+    mat <- if (!is.null(shared_rv$vst_mat) && is.matrix(shared_rv$vst_mat) &&
+               is.numeric(shared_rv$vst_mat) && nrow(shared_rv$vst_mat) > 0L) {
+      shared_rv$vst_mat
+    } else if (!is.null(shared_rv$filtered_counts)) {
+      m <- tryCatch(as.matrix(shared_rv$filtered_counts), error = function(e) NULL)
+      if (!is.null(m) && is.numeric(m)) m else NULL
+    } else {
+      NULL
+    }
+    mat
+  }
+
+  .be_top_genes <- function(mat, top_n = 25L) {
+    if (is.null(mat) || nrow(mat) == 0L) return(character(0))
+    n_k <- max(1L, min(as.integer(top_n %||% 25L), nrow(mat)))
+    rn <- rownames(mat)
+    if (is.null(rn)) return(seq_len(n_k))
+    res <- tryCatch(active_de_results(), error = function(e) NULL)
+    if (is.data.frame(res) && nrow(res) > 0L && "gene" %in% names(res)) {
+      ord <- if ("padj" %in% names(res)) order(res$padj, na.last = TRUE) else seq_len(nrow(res))
+      cand <- intersect(as.character(res$gene[ord]), rn)
+      if (length(cand) >= min(3L, n_k)) return(utils::head(cand, n_k))
+    }
+    rv <- apply(mat, 1L, stats::var, na.rm = TRUE)
+    rv[!is.finite(rv)] <- -Inf
+    rn[utils::head(order(rv, decreasing = TRUE), n_k)]
+  }
+
+  output$be01_parallel_coords_plot <- renderPlot({
+    global_data$language
+    req(exists("ts_plot_bulk_parallel_coords", mode = "function"))
+    mat <- .be_expr_mat()
+    validate(need(
+      is.matrix(mat) && is.numeric(mat) && nrow(mat) >= 1L && ncol(mat) >= 2L,
+      .trl("Matrice insuffisante pour les coordonnées parallèles (min 2 échantillons).")
+    ))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    cond_vec <- grp_info$groups
+    if (!is.null(cond_vec)) {
+      keep <- !is.na(cond_vec) & nzchar(trimws(as.character(cond_vec)))
+      if (sum(keep) >= 2L) {
+        mat <- mat[, keep, drop = FALSE]
+        cond_vec <- as.character(cond_vec[keep])
+      } else {
+        cond_vec <- NULL
+      }
+    }
+    validate(need(
+      !is.null(cond_vec) && length(unique(cond_vec)) >= 2L,
+      .trl("Au moins 2 conditions distinctes sans NA sont requises pour les coordonnées parallèles.")
+    ))
+    top_n <- suppressWarnings(as.integer(input$be01_top_n %||% 25L))
+    if (is.na(top_n) || top_n < 1L) top_n <- 25L
+    sel <- .be_top_genes(mat, top_n = top_n)
+    sub_mat <- mat[sel, , drop = FALSE]
+    res <- tryCatch(active_de_results(), error = function(e) NULL)
+    hl_genes <- NULL
+    if (is.data.frame(res) && nrow(res) > 0L && "gene" %in% names(res) && !is.null(rownames(sub_mat))) {
+      ord <- if ("padj" %in% names(res)) order(res$padj, na.last = TRUE) else seq_len(nrow(res))
+      hl_genes <- utils::head(intersect(as.character(res$gene[ord]), rownames(sub_mat)), 5L)
+      if (length(hl_genes) == 0L) hl_genes <- NULL
+    }
+    p <- tryCatch(
+      ts_plot_bulk_parallel_coords(
+        sub_mat,
+        conditions = cond_vec,
+        highlight_genes = hl_genes,
+        z_scale = isTRUE(input$be01_z_scale)
+      ),
+      error = function(e) e
+    )
+    validate(need(!inherits(p, "error"), if (inherits(p, "error")) conditionMessage(p) else ""))
+    p
+  })
+
+  output$be02_feature_space_plot <- renderPlot({
+    global_data$language
+    req(exists("ts_bulk_feature_pca", mode = "function"),
+        exists("ts_plot_bulk_feature_space", mode = "function"))
+    mat <- .be_expr_mat()
+    validate(need(
+      is.matrix(mat) && is.numeric(mat) && nrow(mat) >= 3L && ncol(mat) >= 2L,
+      .trl("Matrice insuffisante pour la PCA des features (min 3 gènes × 2 échantillons).")
+    ))
+    pca_res <- tryCatch(
+      ts_bulk_feature_pca(mat, n_pcs = 2L, scale = isTRUE(input$be02_scale)),
+      error = function(e) e
+    )
+    validate(need(!inherits(pca_res, "error"), if (inherits(pca_res, "error")) conditionMessage(pca_res) else ""))
+    hl_n <- suppressWarnings(as.integer(input$be02_highlight_n %||% 8L))
+    if (is.na(hl_n) || hl_n < 0L) hl_n <- 8L
+    hl_genes <- NULL
+    if (hl_n > 0L) {
+      res <- tryCatch(active_de_results(), error = function(e) NULL)
+      if (is.data.frame(res) && nrow(res) > 0L && "gene" %in% names(res)) {
+        ord <- if ("padj" %in% names(res)) order(res$padj, na.last = TRUE) else seq_len(nrow(res))
+        hl_genes <- utils::head(intersect(as.character(res$gene[ord]), pca_res$coords$gene), hl_n)
+        if (length(hl_genes) == 0L) hl_genes <- NULL
+      }
+    }
+    p <- tryCatch(ts_plot_bulk_feature_space(pca_res, highlight_genes = hl_genes), error = function(e) e)
+    validate(need(!inherits(p, "error"), if (inherits(p, "error")) conditionMessage(p) else ""))
+    p
+  })
+
+  output$be03_enrichment_wordcloud_plot <- renderPlot({
+    global_data$language
+    req(exists("ts_plot_enrichment_word_cloud", mode = "function"))
+    terms <- character(0)
+    scores <- numeric(0)
+
+    # 1. Try metabolomics MSEA
+    msea <- tryCatch(metab_msea_res(), error = function(e) NULL)
+    if (is.list(msea) && is.data.frame(msea$table) && nrow(msea$table) > 0L) {
+      t_col <- intersect(c("pathway", "term", "name", "description"), names(msea$table))[1L]
+      s_col <- intersect(c("NES", "nes", "score", "padj", "pval"), names(msea$table))[1L]
+      if (!is.na(t_col) && !is.na(s_col)) {
+        terms <- as.character(msea$table[[t_col]])
+        raw_s <- suppressWarnings(as.numeric(msea$table[[s_col]]))
+        scores <- if (s_col %in% c("padj", "pval")) -log10(pmax(raw_s, 1e-300)) else raw_s
+      }
+    }
+
+    # 2. Try lipidomics LION enrichment
+    if (length(terms) == 0L) {
+      lion <- tryCatch(lipid_lion_res(), error = function(e) NULL)
+      if (is.data.frame(lion) && nrow(lion) > 0L) {
+        t_col <- intersect(c("term", "description", "pathway", "name"), names(lion))[1L]
+        s_col <- intersect(c("score", "NES", "es", "padj", "pval"), names(lion))[1L]
+        if (!is.na(t_col) && !is.na(s_col)) {
+          terms <- as.character(lion[[t_col]])
+          raw_s <- suppressWarnings(as.numeric(lion[[s_col]]))
+          scores <- if (s_col %in% c("padj", "pval")) -log10(pmax(raw_s, 1e-300)) else raw_s
+        }
+      }
+    }
+
+    # 3. Try PTM KSEA
+    if (length(terms) == 0L) {
+      ksea <- tryCatch(ptm_ksea_res(), error = function(e) NULL)
+      if (is.data.frame(ksea) && nrow(ksea) > 0L) {
+        t_col <- intersect(c("kinase", "term", "pathway"), names(ksea))[1L]
+        s_col <- intersect(c("z_score", "zscore", "score", "padj", "pval"), names(ksea))[1L]
+        if (!is.na(t_col) && !is.na(s_col)) {
+          terms <- as.character(ksea[[t_col]])
+          raw_s <- suppressWarnings(as.numeric(ksea[[s_col]]))
+          scores <- if (s_col %in% c("padj", "pval")) -log10(pmax(raw_s, 1e-300)) else raw_s
+        }
+      }
+    }
+
+    # 4. Fallback to top DE features
+    if (length(terms) == 0L) {
+      res <- tryCatch(active_de_results(), error = function(e) NULL)
+      if (is.data.frame(res) && nrow(res) > 0L && "gene" %in% names(res)) {
+        if ("padj" %in% names(res)) {
+          ord <- order(res$padj, na.last = TRUE)
+          sub <- utils::head(res[ord, , drop = FALSE], 60L)
+          terms <- as.character(sub$gene)
+          scores <- -log10(pmax(suppressWarnings(as.numeric(sub$padj)), 1e-300))
+        } else if ("log2FoldChange" %in% names(res)) {
+          ord <- order(-abs(suppressWarnings(as.numeric(res$log2FoldChange))), na.last = TRUE)
+          sub <- utils::head(res[ord, , drop = FALSE], 60L)
+          terms <- as.character(sub$gene)
+          scores <- suppressWarnings(as.numeric(sub$log2FoldChange))
+        }
+      }
+    }
+
+    ok <- !is.na(terms) & nzchar(trimws(terms)) & is.finite(scores)
+    terms <- terms[ok]
+    scores <- scores[ok]
+    validate(need(
+      length(terms) >= 1L,
+      .trl("Aucun terme d'enrichissement ou résultat DE disponible pour le nuage de mots.")
+    ))
+    max_t <- suppressWarnings(as.integer(input$be03_max_terms %||% 25L))
+    if (is.na(max_t) || max_t < 1L) max_t <- 25L
+    p <- tryCatch(
+      ts_plot_enrichment_word_cloud(terms, scores, max_terms = max_t),
+      error = function(e) e
+    )
+    validate(need(!inherits(p, "error"), if (inherits(p, "error")) conditionMessage(p) else ""))
+    p
+  })
+
+  be04_reorder_res <- reactive({
+    global_data$language
+    req(exists("ts_heatmap_reorder_matrix", mode = "function"))
+    mat <- .be_expr_mat()
+    validate(need(
+      is.matrix(mat) && is.numeric(mat) && nrow(mat) >= 2L && ncol(mat) >= 2L,
+      .trl("Matrice insuffisante pour le réordonnancement heatmap.")
+    ))
+    top_n <- suppressWarnings(as.integer(input$be04_top_n %||% 25L))
+    if (is.na(top_n) || top_n < 2L) top_n <- 25L
+    sel <- .be_top_genes(mat, top_n = top_n)
+    sub_mat <- mat[sel, , drop = FALSE]
+    if (is.null(rownames(sub_mat))) rownames(sub_mat) <- paste0("Gene_", seq_len(nrow(sub_mat)))
+    if (is.null(colnames(sub_mat))) colnames(sub_mat) <- paste0("Sample_", seq_len(ncol(sub_mat)))
+    rm_val <- input$be04_row_method %||% "hclust"
+    if (!rm_val %in% c("hclust", "variance", "mean", "none")) rm_val <- "hclust"
+    cm_val <- input$be04_col_method %||% "none"
+    if (!cm_val %in% c("none", "hclust", "mean")) cm_val <- "none"
+    reord <- tryCatch(
+      ts_heatmap_reorder_matrix(sub_mat, row_method = rm_val, col_method = cm_val),
+      error = function(e) e
+    )
+    validate(need(!inherits(reord, "error"), if (inherits(reord, "error")) conditionMessage(reord) else ""))
+    list(reord = reord, row_method = rm_val, col_method = cm_val)
+  })
+
+  output$be04_reorder_summary <- renderText({
+    global_data$language
+    out <- tryCatch(be04_reorder_res(), error = function(e) NULL)
+    if (is.null(out)) return("")
+    r_idx <- paste(utils::head(out$reord$row_idx, 10L), collapse = ", ")
+    if (length(out$reord$row_idx) > 10L) r_idx <- paste0(r_idx, ", ...")
+    c_idx <- paste(utils::head(out$reord$col_idx, 10L), collapse = ", ")
+    if (length(out$reord$col_idx) > 10L) c_idx <- paste0(c_idx, ", ...")
+    sprintf(
+      "%s [%s] (%s) | %s [%s] (%s)",
+      .trl("Ordre appliqué — lignes :"), out$row_method, r_idx,
+      .trl("colonnes :"), out$col_method, c_idx
+    )
+  })
+
+  output$be04_reorder_heatmap_plot <- renderPlot({
+    global_data$language
+    out <- be04_reorder_res()
+    m <- out$reord$mat
+    # Row-wise z-score for display clarity
+    m_z <- t(apply(m, 1L, function(v) {
+      mu <- mean(v, na.rm = TRUE)
+      sdv <- stats::sd(v, na.rm = TRUE)
+      if (!is.finite(sdv) || sdv == 0) rep(0, length(v)) else (v - mu) / sdv
+    }))
+    if (!is.matrix(m_z)) m_z <- matrix(m_z, nrow = nrow(m), ncol = ncol(m))
+    rn <- rownames(m)
+    cn <- colnames(m)
+    df <- data.frame(
+      row = factor(rep(rn, times = ncol(m_z)), levels = rev(rn)),
+      col = factor(rep(cn, each = nrow(m_z)), levels = cn),
+      val = as.numeric(m_z),
+      stringsAsFactors = FALSE
+    )
+    ggplot2::ggplot(df, ggplot2::aes(x = .data[["col"]], y = .data[["row"]], fill = .data[["val"]])) +
+      ggplot2::geom_tile() +
+      ggplot2::scale_fill_gradient2(low = "#2563EB", mid = "#F8FAFC", high = "#DC2626", midpoint = 0, name = "z-score") +
+      ggplot2::labs(
+        title = sprintf("Heatmap (%s / %s)", out$row_method, out$col_method),
+        x = NULL,
+        y = NULL
+      ) +
+      ggplot2::theme_minimal(base_size = 10) +
+      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   })
 }

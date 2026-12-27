@@ -28,7 +28,52 @@ mod_sc_qc_ui <- function(id, i18n) {
       id = ns("qc_stier_tabs"),
       bslib::nav_panel(i18n$t("Top gènes exprimés"), plotOutput(ns("qc_highest_expr_plot"), height = "340px")),
       bslib::nav_panel(i18n$t("HVG (moyenne–variance)"), plotOutput(ns("qc_hvg_plot"), height = "340px")),
-      bslib::nav_panel(i18n$t("PCA Elbow"), plotOutput(ns("qc_elbow_plot"), height = "320px"))
+      bslib::nav_panel(i18n$t("PCA Elbow"), plotOutput(ns("qc_elbow_plot"), height = "320px")),
+      bslib::nav_panel(
+        i18n$t("Vues avancées (S-tier)"),
+        div(
+          class = "d-flex align-items-center justify-content-between my-2",
+          checkboxInput(ns("sc_dark_theme"), i18n$t("Thème sombre (SC-15)"), value = FALSE)
+        ),
+        fluidRow(
+          column(
+            6,
+            tags$strong(i18n$t("Tracks d'expression (SC-02)")),
+            fluidRow(
+              column(8, textInput(ns("tracks_genes"), i18n$t("Gènes (séparés par des virgules)"), value = "")),
+              column(4, numericInput(ns("tracks_max_cells"), i18n$t("Max cellules"), value = 300L, min = 20L, max = 2000L, step = 50L))
+            ),
+            plotOutput(ns("qc_tracks_plot"), height = "340px")
+          ),
+          column(
+            6,
+            tags$strong(i18n$t("Heatmap PCA (SC-05)")),
+            fluidRow(
+              column(6, numericInput(ns("dim_heatmap_ndims"), i18n$t("Nombre de composantes"), value = 2L, min = 1L, max = 10L, step = 1L)),
+              column(6, numericInput(ns("dim_heatmap_ngenes"), i18n$t("Top gènes par composante"), value = 10L, min = 2L, max = 30L, step = 1L))
+            ),
+            plotOutput(ns("qc_dim_heatmap_plot"), height = "340px")
+          )
+        ),
+        tags$hr(class = "my-2"),
+        fluidRow(
+          column(
+            6,
+            tags$strong(i18n$t("Scatter cellules (SC-07)")),
+            fluidRow(
+              column(4, selectInput(ns("scatter_cell_a"), i18n$t("Cellule A"), choices = character(0))),
+              column(4, selectInput(ns("scatter_cell_b"), i18n$t("Cellule B"), choices = character(0))),
+              column(4, div(class = "pt-4", checkboxInput(ns("scatter_log"), i18n$t("Transformation log1p"), value = FALSE)))
+            ),
+            plotOutput(ns("qc_cell_scatter_plot"), height = "340px")
+          ),
+          column(
+            6,
+            tags$strong(i18n$t("Centroïdes de clusters (SC-15)")),
+            plotOutput(ns("qc_centroids_plot"), height = "340px")
+          )
+        )
+      )
     )
   )
 }
@@ -54,6 +99,12 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
       opt_choices <- c("(aucune)" = "", stats::setNames(cols, cols))
       updateSelectInput(session, "doublets_col", choices = opt_choices, selected = "")
       updateSelectInput(session, "ambient_col", choices = opt_choices, selected = "")
+      cells <- tryCatch(colnames(obj), error = function(e) character(0))
+      cells_sub <- utils::head(cells, 200L)
+      updateSelectInput(session, "scatter_cell_a", choices = cells_sub,
+                        selected = if (length(cells_sub) >= 1L) cells_sub[1L] else character(0))
+      updateSelectInput(session, "scatter_cell_b", choices = cells_sub,
+                        selected = if (length(cells_sub) >= 2L) cells_sub[2L] else if (length(cells_sub) >= 1L) cells_sub[1L] else character(0))
     }, ignoreInit = FALSE)
 
     observeEvent(input$run_qc, {
@@ -169,6 +220,126 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
       sdev <- tryCatch(SeuratObject::Stdev(obj, reduction = "pca"), error = function(e) NULL)
       validate(need(!is.null(sdev) && length(sdev) >= 2L, .tr("Écarts-types PCA indisponibles.")))
       ts_plot_sc_elbow(sdev, ndims = min(30L, length(sdev)))
+    })
+
+    .apply_sc_theme <- function(p) {
+      if (isTRUE(input$sc_dark_theme) && exists("ts_theme_dark", mode = "function")) {
+        p <- p + ts_theme_dark()
+      }
+      p
+    }
+
+    .get_sc_clusters <- function(obj) {
+      sc_col <- input$sample_col %||% "orig.ident"
+      md <- tryCatch(obj@meta.data, error = function(e) NULL)
+      if (!is.null(md) && sc_col %in% colnames(md)) {
+        return(as.character(md[[sc_col]]))
+      }
+      id_vec <- tryCatch(as.character(SeuratObject::Idents(obj)), error = function(e) NULL)
+      if (!is.null(id_vec) && length(id_vec) == ncol(obj)) return(id_vec)
+      rep("all", ncol(obj))
+    }
+
+    output$qc_tracks_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_plot_sc_tracks", mode = "function"))
+      mat <- .get_sc_expr_mat(obj, "data")
+      if (is.null(mat) || nrow(mat) == 0L) mat <- .get_sc_expr_mat(obj, "counts")
+      validate(need(!is.null(mat) && nrow(mat) > 0L && ncol(mat) > 0L, .tr("Matrice d'expression indisponible.")))
+      raw_genes <- trimws(strsplit(input$tracks_genes %||% "", ",", fixed = TRUE)[[1L]])
+      raw_genes <- raw_genes[nzchar(raw_genes)]
+      genes_ok <- if (length(raw_genes) > 0L) {
+        unique(raw_genes[raw_genes %in% rownames(mat)])
+      } else {
+        utils::head(rownames(mat), 5L)
+      }
+      validate(need(length(genes_ok) > 0L, .tr("Aucun gène valide trouvé dans la matrice.")))
+      sub_mat <- as.matrix(mat[genes_ok, , drop = FALSE])
+      p <- ts_plot_sc_tracks(
+        sub_mat,
+        genes = genes_ok,
+        clusters = .get_sc_clusters(obj),
+        max_cells = input$tracks_max_cells %||% 300L
+      )
+      .apply_sc_theme(p)
+    })
+
+    output$qc_dim_heatmap_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_plot_sc_dim_heatmap", mode = "function"))
+      reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) character(0))
+      validate(need("pca" %in% reds, .tr("Exécutez une PCA pour afficher la heatmap des loadings.")))
+      loadings_mat <- tryCatch(SeuratObject::Loadings(obj, reduction = "pca"), error = function(e) NULL)
+      validate(need(!is.null(loadings_mat) && nrow(loadings_mat) > 0L && ncol(loadings_mat) > 0L,
+                    .tr("Loadings PCA indisponibles.")))
+      nd <- max(1L, min(as.integer(input$dim_heatmap_ndims %||% 2L), ncol(loadings_mat)))
+      p <- ts_plot_sc_dim_heatmap(
+        as.matrix(loadings_mat),
+        dims = seq_len(nd),
+        n_genes = max(1L, as.integer(input$dim_heatmap_ngenes %||% 10L))
+      )
+      .apply_sc_theme(p)
+    })
+
+    output$qc_cell_scatter_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_plot_sc_cell_scatter", mode = "function"))
+      mat <- .get_sc_expr_mat(obj, "data")
+      if (is.null(mat) || nrow(mat) == 0L) mat <- .get_sc_expr_mat(obj, "counts")
+      validate(need(!is.null(mat) && nrow(mat) > 0L && ncol(mat) > 0L, .tr("Matrice d'expression indisponible.")))
+      id_a <- input$scatter_cell_a %||% ""
+      id_b <- input$scatter_cell_b %||% ""
+      validate(need(nzchar(id_a) && nzchar(id_b) && id_a %in% colnames(mat) && id_b %in% colnames(mat),
+                    .tr("Sélectionnez deux cellules valides.")))
+      sub_cols <- unique(c(id_a, id_b))
+      p <- ts_plot_sc_cell_scatter(
+        as.matrix(mat[, sub_cols, drop = FALSE]),
+        id_a = id_a,
+        id_b = id_b,
+        log_transform = isTRUE(input$scatter_log)
+      )
+      .apply_sc_theme(p)
+    })
+
+    output$qc_centroids_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      req(obj, exists("ts_sc_label_centroids", mode = "function"))
+      reds <- tryCatch(SeuratObject::Reductions(obj), error = function(e) character(0))
+      red_use <- intersect(c("umap", "tsne", "pca"), reds)
+      validate(need(length(red_use) > 0L,
+                    .tr("Aucune réduction 2D (UMAP/tSNE/PCA) disponible pour les centroïdes.")))
+      red_name <- red_use[1L]
+      emb <- tryCatch(SeuratObject::Embeddings(obj, reduction = red_name), error = function(e) NULL)
+      validate(need(!is.null(emb) && nrow(emb) > 0L && ncol(emb) >= 2L,
+                    .tr("Coordonnées d'embedding insuffisantes pour les centroïdes.")))
+      coords <- data.frame(
+        x = as.numeric(emb[, 1L]),
+        y = as.numeric(emb[, 2L]),
+        cluster = as.character(.get_sc_clusters(obj)),
+        stringsAsFactors = FALSE
+      )
+      cent <- ts_sc_label_centroids(coords, group_col = "cluster", x_col = "x", y_col = "y")
+      axis_names <- colnames(emb)[1:2]
+      p <- ggplot2::ggplot(coords, ggplot2::aes(x = .data$x, y = .data$y, color = .data$cluster)) +
+        ggplot2::geom_point(alpha = 0.65, size = 1.4) +
+        ggplot2::geom_label(
+          data = cent,
+          ggplot2::aes(x = .data$x, y = .data$y, label = .data$cluster),
+          color = if (isTRUE(input$sc_dark_theme)) "#F8FAFC" else "#0F172A",
+          fill = if (isTRUE(input$sc_dark_theme)) "#1E293B" else "#FFFFFF",
+          alpha = 0.85,
+          size = 3.2,
+          show.legend = FALSE,
+          inherit.aes = FALSE
+        ) +
+        ggplot2::labs(
+          title = sprintf("%s (%s)", toupper(red_name), .tr("Centroïdes de clusters (SC-15)")),
+          x = axis_names[1L],
+          y = axis_names[2L],
+          color = "Cluster"
+        ) +
+        ggplot2::theme_minimal(base_size = 11)
+      .apply_sc_theme(p)
     })
   })
 }
