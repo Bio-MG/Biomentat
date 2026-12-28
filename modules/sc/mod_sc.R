@@ -803,8 +803,7 @@ run_markers <- function(input, global_data, shared_rv, session) {
     class = "ts-sc-step-sync-bar",
     div(
       class = "d-flex align-items-center gap-2 text-truncate",
-      span(class = "badge bg-primary", tr("Single-Cell Workflow")),
-      span(class = "fw-semibold text-truncate", lbl),
+      span(class = "small text-muted fw-semibold text-truncate", lbl),
       if (!is.null(reason_key)) {
         span(
           class = "badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-truncate",
@@ -988,7 +987,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
         ".bslib-card:has(#", ns("main_tabs"), ") > .tab-content > .tab-pane .card { min-height: min-content; }\n",
         ".bslib-card:has(#", ns("main_tabs"), ") .card-header:has(.card-header-pills) { flex-wrap: wrap; gap: 0.4rem; }\n",
         ".bslib-card:has(#", ns("main_tabs"), ") .card-header-pills { flex-wrap: wrap; max-width: 100%; margin-left: 0; }\n",
-        ".ts-sc-step-sync-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.75rem; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.85rem; }\n",
+        ".ts-sc-step-sync-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.12rem 0.5rem; min-height: 26px; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.76rem; }\n",
         "#", ns("acc_workflow"), " .accordion-body { padding: 0.5rem 0.65rem; }\n",
         "#", ns("acc_workflow"), " .accordion-button { padding: 0.45rem 0.75rem; }\n",
         ".ts-sc-side-head { position: sticky; top: 0; z-index: 3; background: var(--bs-body-bg, #fff); padding-bottom: 0.35rem; margin-bottom: 0.35rem; }\n",
@@ -1255,7 +1254,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
     # intacts ; bslib dessine lui-même le caret des menus (pas de « ▾ » dans
     # les libellés).
     navset_card_underline(
-      id = ns("main_tabs"), title = i18n$t("Résultats"),
+      id = ns("main_tabs"), title = NULL,
       header = bslib::card_body(fill = FALSE, class = "p-0",
                                 uiOutput(ns("active_step_breadcrumb_ui")),
                                 uiOutput(ns("sc_step_sync_bar"))),

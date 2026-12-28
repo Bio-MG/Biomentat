@@ -7,7 +7,7 @@ mod_sc_communication_nichenet_ui <- function(id) {
   tagList(
     div(class = "alert alert-light", style = "font-size:0.85em;border-left:3px solid #0D9488;",
         icon("project-diagram"), " ",
-        i18n$t("NicheNet (H-12) : estime l'activite des ligands emetteurs sur les genes cibles d'une population receptrice. Mode local-first par defaut, ou matrice officielle Zenodo (.rds) optionnelle.")),
+        i18n$t("NicheNet : estime l'activite des ligands emetteurs sur les genes cibles d'une population receptrice. Mode local-first par defaut, ou matrice officielle Zenodo (.rds) optionnelle.")),
     fluidRow(
       column(3, selectInput(ns("nn_group_col"), i18n$t("Colonne de populations"),
                             choices = character(0), width = "100%")),

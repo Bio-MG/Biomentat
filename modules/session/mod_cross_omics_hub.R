@@ -454,15 +454,15 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     pal_info <- isolate(.conc_palette_info())
     showModal(modalDialog(
       title = div(
-        class = "d-flex flex-wrap justify-content-between align-items-center gap-2 w-100",
-        span(.tr("🔬 Vue Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)")),
+        class = "d-flex flex-wrap justify-content-between align-items-center gap-2 w-100 pe-1",
+        span(class = "fw-semibold", .tr("🔬 Vue Concordance Cross-Omics (SC ↔ Spatial ↔ Bulk)")),
         div(
-          class = "d-flex flex-wrap align-items-center gap-2 ms-auto",
-          tags$span(class = "badge text-bg-light border",
+          class = "d-flex flex-nowrap align-items-center gap-2 ms-auto",
+          tags$span(class = "badge text-bg-light border text-nowrap",
                     sprintf("%s: %s", .tr("Palette active"), pal_info$name)),
           downloadButton("conc_pub_bundle_dl", .tr("📦 Bundle Publication 1-clic (.zip)"),
-                         class = "btn-success btn-sm"),
-          tags$button(type = "button", class = "btn-close ms-1",
+                         icon = NULL, class = "btn-success btn-sm text-nowrap"),
+          tags$button(type = "button", class = "btn-close ms-1 flex-shrink-0",
                       `data-bs-dismiss` = "modal", `aria-label` = "Close")
         )
       ),
@@ -472,8 +472,9 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       div(
         class = "p-1",
         tags$style(shiny::HTML(
-          ".modal-dialog.modal-xl { max-width: min(1140px, 95vw) !important; } ",
-          ".modal-dialog.modal-xl .modal-body { max-height: 82vh; overflow-y: auto; } ",
+          ".modal-dialog.modal-xl { max-width: min(1140px, 95vw) !important; margin: 1rem auto !important; } ",
+          ".modal-dialog.modal-xl .modal-content { max-height: 92vh; } ",
+          ".modal-dialog.modal-xl .modal-body { max-height: 76vh; overflow-y: auto; } ",
           "#conc_plot_sc img, #conc_plot_spatial img, #conc_plot_bulk img, #conc_alluvial_plot img, #conc_marsilea_plot img, #conc_me_plot img, #conc_chord_plot img { max-width: 100% !important; height: auto !important; display: block; }"
         )),
         bslib::navset_card_pill(

@@ -973,7 +973,11 @@
   output$generic_omics_viz_ui <- renderUI({
     global_data$language                     # i18n trigger
     bo <- global_data$bulk_obj
-    if (is.null(bo) || !identical(bo$data_type, "generic_omics")) return(NULL)
+    is_generic <- !is.null(bo) && identical(bo$data_type, "generic_omics")
+    has_bulk_matrix <- !is.null(shared_rv$filtered_counts) &&
+      nrow(shared_rv$filtered_counts) >= 10L &&
+      ncol(shared_rv$filtered_counts) >= 4L
+    if (!is_generic && !has_bulk_matrix) return(NULL)
     res <- tryCatch(active_de_results(), error = function(e) NULL)
     has_res <- !is.null(res) && nrow(res) > 0L
     res_ids <- if (has_res) {
@@ -982,18 +986,18 @@
       else rownames(res)
     } else character(0)
 
-    has_lipid <- has_res && (
+    has_lipid <- is_generic && has_res && (
       identical(bo$modality, "lipidomics") ||
         (exists("ts_parse_lipid_species", mode = "function") &&
            sum(!is.na(ts_parse_lipid_species(res_ids)$total_carbons)) >= 3L)
     )
-    has_ptm <- has_res && (
+    has_ptm <- is_generic && has_res && (
       !is.null(bo$ptm_data) ||
       tolower(bo$modality %||% "") %in% c("ptm", "phosphoproteomics", "phospho") ||
         (exists("ts_ptm_parse_sites", mode = "function") &&
            sum(!is.na(ts_ptm_parse_sites(res_ids)$position)) >= 3L)
     )
-    has_metab <- has_res && (
+    has_metab <- is_generic && has_res && (
       tolower(bo$modality %||% "") %in% c("metabolomics", "metabo") ||
         (exists("ts_metabolomics_curated_pathways", mode = "function") &&
            exists("ts_normalize_metabolite_id", mode = "function") &&
@@ -1002,8 +1006,9 @@
              unique(unlist(lapply(ts_metabolomics_curated_pathways(), `[[`, "metabolites"), use.names = FALSE))
            )) >= 3L)
     )
-    has_na <- !is.null(shared_rv$filtered_counts) && anyNA(shared_rv$filtered_counts)
-    if (!has_lipid && !has_na && !has_ptm && !has_metab) return(NULL)
+    has_na <- is_generic && !is.null(shared_rv$filtered_counts) && anyNA(shared_rv$filtered_counts)
+    has_generic_panel <- has_lipid || has_na || has_ptm || has_metab
+    if (!has_generic_panel && !has_bulk_matrix) return(NULL)
 
     has_2grp <- FALSE
     if (has_na) {
@@ -1019,8 +1024,10 @@
 
     div(
       class = "mt-3 border rounded p-2 bg-light",
-      tags$h6(class = "fw-bold mb-2",
-              paste(.trl("Diagnostics Omiques Génériques"), "—", bo$modality %||% "generic")),
+      if (has_generic_panel) tags$h6(
+        class = "fw-bold mb-2",
+        paste(.trl("Diagnostics Omiques Génériques"), "—", bo$modality %||% "generic")
+      ),
       if (has_lipid) tagList(
         div(class = "d-flex justify-content-end gap-1 mb-1",
             downloadButton(ns("dl_lipid_chain_plot"), "Chain PNG", class = "btn-sm btn-outline-secondary"),
@@ -1148,11 +1155,11 @@
               plotOutput(ns("perseus_gnps_mirror_plot"), height = "400px")
             ),
             bslib::nav_panel(
-              .trl("Vues S-Tier Bulk (BE-01..04)"),
+              .trl("Vues avancées Bulk"),
               bslib::navset_tab(
                 id = ns("bulk_stier_ext_tabs"),
                 bslib::nav_panel(
-                  .trl("BE-01 Coordonnées parallèles"),
+                  .trl("Coordonnées parallèles"),
                   div(
                     class = "d-flex flex-wrap gap-3 align-items-end my-1",
                     checkboxInput(ns("be01_z_scale"), .trl("Normalisation z-score"), value = TRUE),
@@ -1166,7 +1173,7 @@
                   plotOutput(ns("be01_parallel_coords_plot"), height = "380px")
                 ),
                 bslib::nav_panel(
-                  .trl("BE-02 Espace des features (PCA)"),
+                  .trl("Espace des features (PCA)"),
                   div(
                     class = "d-flex flex-wrap gap-3 align-items-end my-1",
                     checkboxInput(ns("be02_scale"), .trl("Mise à l'échelle (scale)"), value = TRUE),
@@ -1180,7 +1187,7 @@
                   plotOutput(ns("be02_feature_space_plot"), height = "380px")
                 ),
                 bslib::nav_panel(
-                  .trl("BE-03 Nuage de mots enrichissement"),
+                  .trl("Nuage de mots enrichissement"),
                   div(
                     class = "d-flex flex-wrap gap-3 align-items-end my-1",
                     numericInput(
@@ -1193,7 +1200,7 @@
                   plotOutput(ns("be03_enrichment_wordcloud_plot"), height = "380px")
                 ),
                 bslib::nav_panel(
-                  .trl("BE-04 Réordonnancement heatmap"),
+                  .trl("Réordonnancement heatmap"),
                   div(
                     class = "d-flex flex-wrap gap-2 align-items-end my-1",
                     selectInput(

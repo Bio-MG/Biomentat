@@ -201,6 +201,67 @@ ts_remove_dataset_dir <- function(path,
   kept
 }
 
+# ── Dossier de sortie par défaut (persistant via dataset_dirs.json) ────────
+
+#' Resolve the default output directory for exports and reports.
+#'
+#' Resolution order:
+#' (1) explicit `dir` argument;
+#' (2) env `BIOMENTAT_OUTPUT_DIR`;
+#' (3) saved `output_dir` entry in `dataset_dirs.json`;
+#' (4) `<project root>/output`.
+#' Read-only: never creates the directory on disk.
+#'
+#' @param dir Optional explicit directory override.
+#' @param config_path Optional explicit config file path.
+#' @return Normalized absolute path (forward slashes).
+ts_output_dir <- function(dir = NULL, config_path = NULL) {
+  d_arg <- .sc_scalar_text(dir)
+  if (!is.null(d_arg) && nzchar(trimws(d_arg))) {
+    return(normalizePath(trimws(d_arg), winslash = "/", mustWork = FALSE))
+  }
+  env_out <- trimws(Sys.getenv("BIOMENTAT_OUTPUT_DIR", ""))
+  if (nzchar(env_out)) {
+    return(normalizePath(env_out, winslash = "/", mustWork = FALSE))
+  }
+  cfg <- .ts_read_dataset_dirs_cfg(config_path)
+  saved <- .sc_scalar_text(cfg[["output_dir"]])
+  if (!is.null(saved) && nzchar(trimws(saved))) {
+    return(normalizePath(trimws(saved), winslash = "/", mustWork = FALSE))
+  }
+  normalizePath(file.path(.sc_project_root(), "output"),
+                winslash = "/", mustWork = FALSE)
+}
+
+#' Save a custom output directory into persistent options.
+#'
+#' @param path Folder path to persist as default output directory.
+#' @param config_path Optional explicit config file path.
+#' @return Normalized saved output directory path.
+ts_save_output_dir <- function(path, config_path = NULL) {
+  p <- .sc_scalar_text(path)
+  if (is.null(p) || !nzchar(trimws(p))) {
+    stop(errorCondition("ts_save_output_dir() : chemin de dossier requis.",
+                        class = "output_dir_error"))
+  }
+  p_norm <- normalizePath(trimws(p), winslash = "/", mustWork = FALSE)
+  cfg <- .ts_read_dataset_dirs_cfg(config_path)
+  cfg[["output_dir"]] <- p_norm
+  .ts_write_dataset_dirs_cfg(cfg, config_path = config_path)
+  p_norm
+}
+
+#' Reset the saved output directory back to the default project output folder.
+#'
+#' @param config_path Optional explicit config file path.
+#' @return Default normalized output directory path.
+ts_reset_output_dir <- function(config_path = NULL) {
+  cfg <- .ts_read_dataset_dirs_cfg(config_path)
+  cfg[["output_dir"]] <- NULL
+  .ts_write_dataset_dirs_cfg(cfg, config_path = config_path)
+  ts_output_dir(config_path = config_path)
+}
+
 #' Resolve all dataset discovery roots (default + saved folders) for a modality.
 #'
 #' @param dir Optional explicit root(s) overriding default + saved.

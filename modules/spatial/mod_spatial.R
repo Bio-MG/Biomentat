@@ -148,7 +148,7 @@ mod_spatial_ui <- function(id) {
       width = 340,
       title = i18n$t("Workflow Spatial"),
       tags$style(HTML(sprintf(
-        "#%s { display: none; }\n.ts-spatial-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.75rem; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.85rem; }",
+        "#%s { display: none; }\n.ts-spatial-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.12rem 0.5rem; min-height: 26px; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.76rem; }",
         ns("results")
       ))),
       # SPATIAL-SIDEBAR-A (proposal 2026-11-14 — option A, suite) :
@@ -263,7 +263,7 @@ mod_spatial_ui <- function(id) {
       uiOutput(ns("wf_mode_style"))
     ),
     navset_card_underline(
-      id = ns("results"), title = i18n$t("Résultats"),
+      id = ns("results"), title = NULL,
       header = bslib::card_body(fill = FALSE, class = "p-0",
                                 uiOutput(ns("active_step_breadcrumb_ui"))),
 
@@ -272,11 +272,11 @@ mod_spatial_ui <- function(id) {
       nav_panel(i18n$t("Résumé Pipeline"), value = "results_pipeline",
                 mod_spatial_pipeline_summary_ui(ns("pipeline"))),
 
-      nav_panel(i18n$t("1. QC & Autocorrelation"), icon = icon("filter"),
+      nav_panel(i18n$t("1. QC"), icon = icon("filter"),
                 value = "results_qc",
                 mod_spatial_qc_ui(ns("qc"))),
 
-      nav_panel(i18n$t("2. Clustering (BANKSY-lite)"), icon = icon("shapes"),
+      nav_panel(i18n$t("2. Clustering"), icon = icon("shapes"),
                 value = "results_cluster",
                 mod_spatial_cluster_ui(ns("cluster"))),
 
@@ -292,7 +292,7 @@ mod_spatial_ui <- function(id) {
                 value = "results_multi",
                 mod_spatial_multi_ui(ns("multi"))),
 
-      nav_panel(i18n$t("6. Niches & Ligand-Récepteur"), icon = icon("diagram-project"),
+      nav_panel(i18n$t("6. Niches & LR"), icon = icon("diagram-project"),
                 value = "results_niche",
                 navset_pill(
                   id = ns("niche_lr_tabs"),
@@ -802,8 +802,6 @@ mod_spatial_server <- function(id, global_data) {
         class = "ts-spatial-step-bar",
         div(
           class = "d-flex align-items-center gap-2 text-truncate",
-          span(class = "badge bg-primary", .tr("Workflow Spatial")),
-          span(class = "fw-semibold text-truncate", lbl),
           if (!is.null(reason_key)) {
             span(class = "badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-truncate",
                  "\U0001F512 ", .tr(reason_key))

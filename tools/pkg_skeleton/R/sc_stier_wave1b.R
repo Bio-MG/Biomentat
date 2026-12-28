@@ -193,7 +193,7 @@ ts_plot_sc_mixscape_density <- function(mix_res) {
     ggplot2::scale_fill_manual(values = pal, drop = TRUE) +
     ggplot2::scale_color_manual(values = pal, drop = TRUE) +
     ggplot2::labs(
-      title = "Mixscape Perturbation Score Density (SC-09)",
+      title = "Mixscape Perturbation Score Density",
       subtitle = sprintf("Cells: %d | Control: %s", nrow(df), ctrl_lbl),
       x = "Perturbation score",
       y = "Density",
@@ -293,7 +293,7 @@ ts_plot_sc_edistance <- function(dist_mat) {
     ggplot2::scale_fill_gradient(low = "#EFF6FF", high = "#DC2626", na.value = "#CBD5E1") +
     ggplot2::coord_fixed() +
     ggplot2::labs(
-      title = "Pairwise Energy Distance Heatmap (SC-10)",
+      title = "Pairwise Energy Distance Heatmap",
       x = "Group",
       y = "Group",
       fill = "E-distance"
@@ -472,7 +472,7 @@ ts_plot_sc_paga <- function(paga_res) {
     ) +
     ggplot2::scale_size_continuous(range = c(5, 13)) +
     ggplot2::labs(
-      title = "PAGA Cluster Connectivity Graph (SC-11)",
+      title = "PAGA Cluster Connectivity Graph",
       subtitle = sub_txt,
       x = "Dim 1",
       y = "Dim 2",
@@ -618,7 +618,7 @@ ts_plot_sc_adaptive_coldata <- function(df, x_col, y_col) {
 #'   `"MUT"`, `"AMP"`, `"DEL"`, `"CNV"` (case-insensitive; `NA` treated as `""`).
 #' @param title Plot title (default `"Cohort OncoPrint (SC-17)"`).
 #' @return A `ggplot` object.
-ts_plot_sc_oncoprint <- function(alt_mat, title = "Cohort OncoPrint (SC-17)") {
+ts_plot_sc_oncoprint <- function(alt_mat, title = "Cohort OncoPrint") {
   if (!is.matrix(alt_mat) || !is.character(alt_mat) ||
       nrow(alt_mat) < 1L || ncol(alt_mat) < 1L) {
     stop(.sc_w1b_stop("'alt_mat' must be a non-empty character matrix (genes x samples)."))

@@ -141,7 +141,7 @@ ts_plot_spatial_auto_density <- function(coords,
   p <- p +
     ggplot2::coord_fixed() +
     ggplot2::labs(
-      title = "Spatial Auto-Switching View (SP-01)",
+      title = "Spatial Auto-Switching View",
       subtitle = sub_txt,
       x = x_col,
       y = y_col
@@ -312,7 +312,7 @@ ts_plot_spatial_concentric_infiltration <- function(infilt_res,
     ggplot2::geom_line(linewidth = 1.0) +
     ggplot2::geom_point(size = 2.1) +
     ggplot2::labs(
-      title = "ROI Concentric Distance & Infiltration (SP-03)",
+      title = "ROI Concentric Distance & Infiltration",
       subtitle = sprintf(
         "Inside ROI: n = %s | Outside ROI: n = %s | Negative = inside boundary, positive = outside",
         format(infilt_res$n_roi, big.mark = ","),
@@ -447,7 +447,7 @@ ts_spatial_treemap_layout <- function(df,
 #' @param title Plot title.
 #' @return A `ggplot` object.
 ts_plot_spatial_treemap <- function(layout_df,
-                                    title = "Hierarchical Observation-Set Treemap (SP-04)") {
+                                    title = "Hierarchical Observation-Set Treemap") {
   req_cols <- c("xmin", "xmax", "ymin", "ymax", "parent", "label", "pct")
   if (!is.data.frame(layout_df) || !all(req_cols %in% names(layout_df)) || nrow(layout_df) == 0L) {
     stop(.sp_core_stop("'layout_df' must be a valid output of ts_spatial_treemap_layout()."))
@@ -601,7 +601,7 @@ ts_spatial_qc_outlier_strip <- function(df,
 #' @param title Plot title.
 #' @return A `ggplot` object.
 ts_plot_spatial_qc_outlier_strip <- function(strip_res,
-                                             title = "FOV & Negative-Probe Outlier Strip (SP-12)") {
+                                             title = "FOV & Negative-Probe Outlier Strip") {
   if (!is.list(strip_res) || !is.data.frame(strip_res$long) || nrow(strip_res$long) == 0L) {
     stop(.sp_core_stop("'strip_res' must be a valid output of ts_spatial_qc_outlier_strip()."))
   }

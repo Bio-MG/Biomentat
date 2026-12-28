@@ -105,7 +105,7 @@ mod_bulk_ui <- function(id) {
         width = 420,
         title = i18n$t("RNA Bulk \u2014 Analyse"),
         tags$style(HTML(sprintf(
-          "#%s .accordion-body { padding: 0.5rem 0.65rem; }\n#%1$s .accordion-button { padding: 0.45rem 0.75rem; }\n.ts-bulk-side-head { position: sticky; top: 0; z-index: 3; background: var(--bs-body-bg, #fff); padding-bottom: 0.35rem; margin-bottom: 0.35rem; }\n.ts-bulk-side-head::after { content: \"\"; display: block; position: absolute; left: -0.5rem; right: -0.5rem; bottom: 0; height: 1px; background: var(--bs-border-color, #dee2e6); }\n.ts-bulk-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.75rem; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.85rem; }\n.ts-bulk-sidebar-layout > .sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto !important; align-self: start; }",
+          "#%s .accordion-body { padding: 0.5rem 0.65rem; }\n#%1$s .accordion-button { padding: 0.45rem 0.75rem; }\n.ts-bulk-side-head { position: sticky; top: 0; z-index: 3; background: var(--bs-body-bg, #fff); padding-bottom: 0.35rem; margin-bottom: 0.35rem; }\n.ts-bulk-side-head::after { content: \"\"; display: block; position: absolute; left: -0.5rem; right: -0.5rem; bottom: 0; height: 1px; background: var(--bs-border-color, #dee2e6); }\n.ts-bulk-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.12rem 0.5rem; min-height: 26px; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.76rem; }\n.ts-bulk-sidebar-layout > .sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto !important; align-self: start; }",
           ns("acc_bulk")
         ))),
         div(class = "ts-bulk-side-head",
@@ -204,7 +204,7 @@ mod_bulk_ui <- function(id) {
         uiOutput(ns("wf_mode_style"))
       ),
       navset_card_underline(
-        id = ns("main_tabs"), title = i18n$t("R\u00e9sultats Bulk RNA-seq"),
+        id = ns("main_tabs"), title = NULL,
         # B2-D (round 5) : sélecteur persistant du contraste actif — la barre
         # sticky se monte EN TÊTE des onglets de visualisation DE (slot header
         # du navset). Miroir bidirectionnel de `active_contrast_view` (sidebar
@@ -484,8 +484,8 @@ mod_bulk_server <- function(id, global_data) {
         class = "ts-bulk-step-bar",
         div(
           class = "d-flex align-items-center gap-2 text-truncate",
-          span(class = "badge bg-primary", .tr("Bulk RNA")),
-          span(class = "fw-semibold text-truncate", lbl)
+          span(class = "small text-muted", .tr("Bulk RNA")),
+          span(class = "small fw-semibold text-truncate", lbl)
         ),
         div(
           class = "d-flex align-items-center gap-1 flex-shrink-0",

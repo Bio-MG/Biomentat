@@ -27,15 +27,17 @@ palette_pip_ui <- function(i18n, .tr_plain) {
         ),
         tags$button(
           type = "button",
-          class = "btn-close btn-close-white btn-sm",
+          class = "btn btn-link text-white p-0 px-1 text-decoration-none fw-bold",
+          style = "font-size:1.15rem;line-height:1;color:#ffffff !important;",
           `aria-label` = "Close",
-          onclick = "document.getElementById('global_palette_pip').style.display='none'; var dp=document.getElementById('ts_dock_pill_palette'); if(dp){dp.classList.add('d-none');dp.classList.remove('d-inline-flex');}"
+          onclick = "document.getElementById('global_palette_pip').style.display='none'; var dp=document.getElementById('ts_dock_pill_palette'); if(dp){dp.classList.add('d-none');dp.classList.remove('d-inline-flex');}",
+          "\u00d7"
         )
       )
     ),
     div(
       class = "card-body p-2",
-      style = "max-height:calc(78vh - 42px); overflow-y:auto;",
+      style = "max-height:calc(78vh - 38px); overflow-y:auto;",
       div(
         class = "nav nav-pills nav-fill gap-1 mb-2 small",
         role = "tablist",

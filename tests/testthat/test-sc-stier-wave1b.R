@@ -159,7 +159,7 @@ testthat::test_that("SC-17 OncoPrint plots discrete alteration matrix and reject
   fx <- make_sc_w1b_fixture()
   p <- ts_plot_sc_oncoprint(fx$alt_mat)
   testthat::expect_s3_class(p, "ggplot")
-  testthat::expect_equal(p$labels$title, "Cohort OncoPrint (SC-17)")
+  testthat::expect_equal(p$labels$title, "Cohort OncoPrint")
   testthat::expect_equal(nrow(p$data), length(fx$alt_mat))
 
   bad_mat <- fx$alt_mat

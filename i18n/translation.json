@@ -19080,6 +19080,182 @@
     {
       "fr": "Chargez un jeu spatial (>= 3 points) pour calculer les enveloppes convexes.",
       "en": "Load a spatial dataset (>= 3 points) to compute convex hulls."
+    },
+    {
+      "fr": "6. Niches & LR",
+      "en": "6. Niches & LR"
+    },
+    {
+      "fr": "Densité, ROI & QC FOV",
+      "en": "Density, ROI & FOV QC"
+    },
+    {
+      "fr": "Mode d'affichage",
+      "en": "Display Mode"
+    },
+    {
+      "fr": "Frontières & Histogramme",
+      "en": "Boundaries & Histogram"
+    },
+    {
+      "fr": "Frontières cellule & noyau",
+      "en": "Cell & Nucleus Boundaries"
+    },
+    {
+      "fr": "Histogramme d'intensité",
+      "en": "Intensity Histogram"
+    },
+    {
+      "fr": "Ensembles booléens (obsSets)",
+      "en": "Boolean Sets (obsSets)"
+    },
+    {
+      "fr": "Signet de vue (URL-safe)",
+      "en": "View Bookmark (URL-safe)"
+    },
+    {
+      "fr": "Calques, Coordonnées & ROI",
+      "en": "Layers, Coordinates & ROI"
+    },
+    {
+      "fr": "Coordination & Disposition",
+      "en": "Coordination & Layout"
+    },
+    {
+      "fr": "Clés synchronisées",
+      "en": "Linked Keys"
+    },
+    {
+      "fr": "Disposition tri-mode",
+      "en": "Tri-Mode Layout"
+    },
+    {
+      "fr": "Coordonnées & Pile de couches",
+      "en": "Coordinates & Layer Stack"
+    },
+    {
+      "fr": "Système affine",
+      "en": "Affine System"
+    },
+    {
+      "fr": "Couche active",
+      "en": "Active Layer"
+    },
+    {
+      "fr": "Enveloppes convexes ROI par groupe",
+      "en": "ROI Convex Hulls by Group"
+    },
+    {
+      "fr": "Exporter SVG",
+      "en": "Export SVG"
+    },
+    {
+      "fr": "Diagnostics avancés (top gènes, HVG, PCA elbow)",
+      "en": "Advanced Diagnostics (top genes, HVG, PCA elbow)"
+    },
+    {
+      "fr": "Vues avancées",
+      "en": "Advanced Views"
+    },
+    {
+      "fr": "Thème sombre",
+      "en": "Dark Theme"
+    },
+    {
+      "fr": "Tracks d'expression",
+      "en": "Expression Tracks"
+    },
+    {
+      "fr": "Heatmap PCA",
+      "en": "PCA Heatmap"
+    },
+    {
+      "fr": "Scatter cellules",
+      "en": "Cell Scatter"
+    },
+    {
+      "fr": "Centroïdes de clusters",
+      "en": "Cluster Centroids"
+    },
+    {
+      "fr": "Perturbation & Topologie",
+      "en": "Perturbation & Topology"
+    },
+    {
+      "fr": "Densité Mixscape",
+      "en": "Mixscape Density"
+    },
+    {
+      "fr": "Distance d'énergie",
+      "en": "Energy Distance"
+    },
+    {
+      "fr": "Graphe PAGA",
+      "en": "PAGA Graph"
+    },
+    {
+      "fr": "Comparaison adaptative métadonnées",
+      "en": "Adaptive Metadata Plot"
+    },
+    {
+      "fr": "OncoPrint proxy expression",
+      "en": "Expression Proxy OncoPrint"
+    },
+    {
+      "fr": "Vues avancées Bulk",
+      "en": "Advanced Bulk Views"
+    },
+    {
+      "fr": "Coordonnées parallèles",
+      "en": "Parallel Coordinates"
+    },
+    {
+      "fr": "Espace des features (PCA)",
+      "en": "Feature Space (PCA)"
+    },
+    {
+      "fr": "Nuage de mots enrichissement",
+      "en": "Enrichment Word Cloud"
+    },
+    {
+      "fr": "Réordonnancement heatmap",
+      "en": "Heatmap Reorder"
+    },
+    {
+      "fr": "NicheNet : estime l'activite des ligands emetteurs sur les genes cibles d'une population receptrice. Mode local-first par defaut, ou matrice officielle Zenodo (.rds) optionnelle.",
+      "en": "NicheNet: estimates sender ligand activity on receiver target genes. Local-first mode by default, or optional official Zenodo matrix (.rds)."
+    },
+    {
+      "fr": "Chargez un jeu spatial pour afficher les vues de densité, ROI et QC FOV.",
+      "en": "Load a spatial dataset to display density, ROI and FOV QC views."
+    },
+    {
+      "fr": "Dossier de sortie",
+      "en": "Output directory"
+    },
+    {
+      "fr": "Chemin du dossier de sortie...",
+      "en": "Output directory path..."
+    },
+    {
+      "fr": "Par défaut",
+      "en": "Default"
+    },
+    {
+      "fr": "Actuel : ",
+      "en": "Current: "
+    },
+    {
+      "fr": "Dossier de sortie enregistré.",
+      "en": "Output directory saved."
+    },
+    {
+      "fr": "Dossier de sortie réinitialisé.",
+      "en": "Output directory reset."
+    },
+    {
+      "fr": "Enregistrer",
+      "en": "Save"
     }
   ]
 }

@@ -840,17 +840,17 @@ mod_spatial_viz_ui <- function(id) {
         plotOutput(ns("spatial_ext_view_plot"), height = "540px")
       ),
       nav_panel(
-        i18n$t("Vues S-Tier (Densité, ROI, Treemap, QC FOV)"),
+        i18n$t("Densité, ROI & QC FOV"),
         div(
           class = "d-flex flex-wrap gap-2 align-items-end mb-2",
           selectInput(
             ns("stier_sp_mode"),
-            i18n$t("Mode S-Tier"),
+            i18n$t("Mode d'affichage"),
             choices = c(
-              "Auto-Density (SP-01)" = "auto_density",
-              "ROI Infiltration (SP-03)" = "concentric_roi",
-              "Obs-Set Treemap (SP-04)" = "treemap",
-              "FOV Outlier Strip (SP-12)" = "fov_outlier"
+              "Auto-Density" = "auto_density",
+              "ROI Infiltration" = "concentric_roi",
+              "Obs-Set Treemap" = "treemap",
+              "FOV Outlier Strip" = "fov_outlier"
             ),
             width = "220px"
           ),
@@ -860,14 +860,14 @@ mod_spatial_viz_ui <- function(id) {
         plotOutput(ns("spatial_stier_core_plot"), height = "540px")
       ),
       nav_panel(
-        i18n$t("Extensions S-Tier (Frontières, ObsSets, Signet, Histogramme)"),
+        i18n$t("Frontières & Histogramme"),
         layout_columns(
           col_widths = c(6, 6),
           fill = FALSE,
           card(
             full_screen = TRUE,
             fill = FALSE,
-            card_header(i18n$t("Frontières cellule & noyau (SP-02)")),
+            card_header(i18n$t("Frontières cellule & noyau")),
             card_body(
               fillable = FALSE,
               div(
@@ -903,7 +903,7 @@ mod_spatial_viz_ui <- function(id) {
           card(
             full_screen = TRUE,
             fill = FALSE,
-            card_header(i18n$t("Histogramme d'intensité (SP-11)")),
+            card_header(i18n$t("Histogramme d'intensité")),
             card_body(
               fillable = FALSE,
               div(
@@ -947,7 +947,7 @@ mod_spatial_viz_ui <- function(id) {
           class = "mt-3",
           card(
             fill = FALSE,
-            card_header(i18n$t("Ensembles booléens obsSets (SP-05)")),
+            card_header(i18n$t("Ensembles booléens (obsSets)")),
             card_body(
               fillable = FALSE,
               div(
@@ -979,7 +979,7 @@ mod_spatial_viz_ui <- function(id) {
           ),
           card(
             fill = FALSE,
-            card_header(i18n$t("Signet de vue URL-safe (SP-07)")),
+            card_header(i18n$t("Signet de vue (URL-safe)")),
             card_body(
               fillable = FALSE,
               div(
@@ -1008,18 +1008,18 @@ mod_spatial_viz_ui <- function(id) {
         )
       ),
       nav_panel(
-        i18n$t("Contrôles Wave 1B (SP-06/08/09/10/13/14)"),
+        i18n$t("Calques, Coordonnées & ROI"),
         layout_columns(
           col_widths = c(6, 6),
           fill = FALSE,
           card(
             fill = FALSE,
-            card_header(i18n$t("Espace de coordination & Mode tri-panneau (SP-06, SP-10)")),
+            card_header(i18n$t("Coordination & Disposition")),
             card_body(
               fillable = FALSE,
               checkboxGroupInput(
                 ns("sp_w1b_link_keys"),
-                i18n$t("Clés synchronisées (coordinationSpace)"),
+                i18n$t("Clés synchronisées"),
                 choices = c("zoom" = "zoom", "gene" = "gene", "selection" = "selection", "layer" = "layer"),
                 selected = c("zoom", "gene", "selection", "layer"),
                 inline = TRUE
@@ -1028,7 +1028,7 @@ mod_spatial_viz_ui <- function(id) {
               tags$hr(class = "my-2"),
               radioButtons(
                 ns("sp_w1b_trimode"),
-                i18n$t("Disposition tri-mode (SP-10)"),
+                i18n$t("Disposition tri-mode"),
                 choices = c("mixed" = "mixed", "spatial" = "spatial", "embedding" = "embedding"),
                 selected = "mixed",
                 inline = TRUE
@@ -1038,14 +1038,14 @@ mod_spatial_viz_ui <- function(id) {
           ),
           card(
             fill = FALSE,
-            card_header(i18n$t("Système de coordonnées & Pile 4 couches (SP-08, SP-09)")),
+            card_header(i18n$t("Coordonnées & Pile de couches")),
             card_body(
               fillable = FALSE,
               div(
                 class = "d-flex flex-wrap gap-2 align-items-end mb-2",
                 selectInput(
                   ns("sp_w1b_coordsys"),
-                  i18n$t("Système affine (SP-08)"),
+                  i18n$t("Système affine"),
                   choices = c("raw" = "raw", "um_scaled" = "um_scaled", "rotated_90" = "rotated_90"),
                   selected = "raw",
                   width = "180px"
@@ -1063,7 +1063,7 @@ mod_spatial_viz_ui <- function(id) {
                 class = "d-flex flex-wrap gap-2 align-items-end mb-2",
                 selectInput(
                   ns("sp_w1b_layer_name"),
-                  i18n$t("Couche active (SP-09)"),
+                  i18n$t("Couche active"),
                   choices = c("images" = "images", "labels" = "labels", "points" = "points", "shapes" = "shapes"),
                   selected = "points",
                   width = "150px"
@@ -1082,8 +1082,8 @@ mod_spatial_viz_ui <- function(id) {
           card_header(
             div(
               class = "d-flex justify-content-between align-items-center",
-              span(i18n$t("Enveloppes convexes ROI par groupe (SP-13)")),
-              downloadButton(ns("sp_w1b_dl_svg"), i18n$t("Exporter SVG (SP-14)"), class = "btn-sm btn-outline-primary")
+              span(i18n$t("Enveloppes convexes ROI par groupe")),
+              downloadButton(ns("sp_w1b_dl_svg"), i18n$t("Exporter SVG"), class = "btn-sm btn-outline-primary")
             )
           ),
           card_body(
@@ -3200,12 +3200,26 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     output$spatial_stier_core_plot <- renderPlot({
       df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
       validate(need(is.data.frame(df) && nrow(df) > 1L,
-                    .tr("Chargez un jeu spatial pour afficher les vues S-Tier (SP-01/03/04/12).")))
+                    .tr("Chargez un jeu spatial pour afficher les vues de densité, ROI et QC FOV.")))
       x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
       y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
       mode <- input$stier_sp_mode %||% "auto_density"
       num_cols <- setdiff(names(df)[vapply(df, is.numeric, logical(1L))], c(x_c, y_c))
-      cat_cols <- setdiff(names(df)[!vapply(df, is.numeric, logical(1L))], c(x_c, y_c))
+      raw_cat_cols <- setdiff(names(df)[!vapply(df, is.numeric, logical(1L))], c(x_c, y_c))
+      id_pat <- "^(barcode|barcodes|cell_id|spot_id|cell|spot|id|rowname|rownames|X|\\.\\.\\..*)$"
+      max_levels <- max(2L, min(30L, floor(nrow(df) * 0.5)))
+      cat_cols <- raw_cat_cols[
+        !grepl(id_pat, raw_cat_cols, ignore.case = TRUE) &
+        vapply(raw_cat_cols, function(nm) {
+          ux <- unique(df[[nm]])
+          ux <- ux[!is.na(ux) & nzchar(as.character(ux))]
+          length(ux) >= 1L && length(ux) <= max_levels
+        }, logical(1L))
+      ]
+      pref_cat <- intersect(c("cluster", "seurat_clusters", "cell_type", "celltype", "domain", "niche", "annotation", "group", "sample_id", "sample", "slice"), cat_cols)
+      if (length(pref_cat) > 0L) {
+        cat_cols <- c(pref_cat, setdiff(cat_cols, pref_cat))
+      }
 
       if (identical(mode, "auto_density")) {
         req(exists("ts_plot_spatial_auto_density", mode = "function"))

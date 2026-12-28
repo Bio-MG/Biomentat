@@ -567,7 +567,7 @@ ui_static <- page_navbar(
   # sans fill (page scroll unique, validé).
   fillable = c("tab_spatial", "tab_sc"),
 
-  title = paste0("Biomentat ", if (exists("BIOMENTAT_VERSION")) BIOMENTAT_VERSION else "v1.7.0", " - Multi-Omics Platform"),
+  title = paste0("Biomentat ", if (exists("BIOMENTAT_VERSION")) BIOMENTAT_VERSION else "v1.7.0"),
   
   theme = my_theme,
 
@@ -643,12 +643,15 @@ ui_static <- page_navbar(
       "details.ts-import-details { margin: 4px 0 8px 0; } ",
       "details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color: var(--bs-secondary-color); user-select: none; margin-bottom: 4px; } ",
       ".ts-import-log-pre pre.shiny-text-output { max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-bottom: 0; } ",
-      "/* UX-01: responsive navbar & value-box word-wrap protection */ ",
+      "/* UX-01: compact navbar & value-box word-wrap protection */ ",
+      ".navbar { min-height: 40px !important; padding-top: 0.18rem !important; padding-bottom: 0.18rem !important; } ",
+      ".navbar .navbar-brand { font-size: 0.95rem !important; padding-top: 0.1rem !important; padding-bottom: 0.1rem !important; margin-right: 0.65rem !important; white-space: nowrap !important; } ",
+      ".navbar .nav-link, .navbar .dropdown-toggle { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; padding-left: 0.5rem !important; padding-right: 0.5rem !important; font-size: 0.86rem !important; white-space: nowrap !important; } ",
       ".bslib-value-box .value-box-value, .bslib-value-box .value-box-title { min-width: 110px; word-break: normal !important; overflow-wrap: normal !important; } ",
       "@media (max-width: 1280px) { ",
       "  .navbar .navbar-nav { flex-wrap: nowrap !important; } ",
-      "  .navbar .nav-link, .navbar .dropdown-toggle { padding-left: 0.45rem !important; padding-right: 0.45rem !important; font-size: 0.85rem !important; white-space: nowrap !important; } ",
-      "  .navbar .navbar-brand { font-size: 0.98rem !important; margin-right: 0.5rem !important; } ",
+      "  .navbar .nav-link, .navbar .dropdown-toggle { padding-left: 0.4rem !important; padding-right: 0.4rem !important; font-size: 0.82rem !important; white-space: nowrap !important; } ",
+      "  .navbar .navbar-brand { font-size: 0.9rem !important; margin-right: 0.45rem !important; } ",
       "} ",
       "/* UX-08: keep notification toasts above Study Cart dock pill */ ",
       "#shiny-notification-panel { bottom: 58px !important; } ",
@@ -868,6 +871,25 @@ ui_static <- page_navbar(
                        value = 5, min = 1, max = 50, step = 1),
           actionButton("apply_ram_settings", i18n$t("Appliquer"),
                        class = "btn-sm btn-outline-primary w-100"),
+          hr(class = "my-2"),
+          # Output Directory setting (reuses dataset_dirs.json persistence)
+          div(class = "small fw-semibold mb-1", i18n$t("Dossier de sortie")),
+          textInput(
+            "custom_output_dir",
+            label = NULL,
+            placeholder = .tr_plain("Chemin du dossier de sortie..."),
+            value = if (exists("ts_output_dir", mode = "function")) ts_output_dir() else ""
+          ),
+          div(
+            class = "d-flex gap-1 mb-1",
+            actionButton("btn_save_output_dir", i18n$t("Enregistrer"),
+                         class = "btn-sm btn-outline-primary flex-fill",
+                         icon = icon("bookmark")),
+            actionButton("btn_reset_output_dir", i18n$t("Par défaut"),
+                         class = "btn-sm btn-outline-secondary",
+                         icon = icon("rotate-left"))
+          ),
+          uiOutput("current_output_dir_ui"),
           hr(class = "my-2"),
           # ASR-3 (O29) — checkpoints de session
           mod_session_checkpoint_ui("session_ckpt")
@@ -1657,6 +1679,43 @@ server <- function(input, output, session) {
   }, ignoreInit = TRUE)
 
   # Track 2b Slice 4: apply_ram_settings extracted to modules/session/mod_status_ram.R
+  # Output Directory setting (reuses dataset_dirs.json persistence)
+  output_dir_rv <- reactiveVal(
+    if (exists("ts_output_dir", mode = "function")) ts_output_dir() else normalizePath(file.path(getwd(), "output"), winslash = "/", mustWork = FALSE)
+  )
+  observe({ global_data$output_dir <- output_dir_rv() })
+  output$current_output_dir_ui <- renderUI({
+    global_data$language
+    div(class = "text-muted text-break", style = "font-size:0.72rem;",
+        tags$span(class = "fw-semibold", .tr_plain("Actuel : ")),
+        output_dir_rv())
+  })
+  observeEvent(input$btn_save_output_dir, {
+    p <- trimws(as.character(input$custom_output_dir %||% ""))
+    if (!nzchar(p)) {
+      showNotification(.tr_plain("Veuillez saisir un chemin de dossier."), type = "warning")
+      return()
+    }
+    saved <- tryCatch(ts_save_output_dir(p), error = function(e) {
+      showNotification(conditionMessage(e), type = "error")
+      NULL
+    })
+    if (!is.null(saved)) {
+      output_dir_rv(saved)
+      global_data$output_dir <- saved
+      updateTextInput(session, "custom_output_dir", value = saved)
+      showNotification(.tr_plain("Dossier de sortie enregistré."), type = "message")
+    }
+  })
+  observeEvent(input$btn_reset_output_dir, {
+    if (exists("ts_reset_output_dir", mode = "function")) {
+      def <- ts_reset_output_dir()
+      output_dir_rv(def)
+      global_data$output_dir <- def
+      updateTextInput(session, "custom_output_dir", value = def)
+      showNotification(.tr_plain("Dossier de sortie réinitialisé."), type = "message")
+    }
+  })
   
   # ── ASR-3 (O29) — checkpoints de session (toggle/bannière/ligne d'état) ───
   # Monté EN DERNIER : jamais avant la première instruction session$allowReconnect

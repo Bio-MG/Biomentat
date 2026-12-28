@@ -23,22 +23,22 @@ mod_sc_qc_ui <- function(id, i18n) {
     uiOutput(ns("qc_status_ui")),
     DT::DTOutput(ns("qc_table")),
     tags$hr(class = "my-2"),
-    h6(i18n$t("Diagnostics S-tier (gènes les plus exprimés, HVG, PCA elbow)"), style = "font-weight:bold;"),
+    h6(i18n$t("Diagnostics avancés (top gènes, HVG, PCA elbow)"), style = "font-weight:bold;"),
     bslib::navset_tab(
       id = ns("qc_stier_tabs"),
       bslib::nav_panel(i18n$t("Top gènes exprimés"), plotOutput(ns("qc_highest_expr_plot"), height = "340px")),
       bslib::nav_panel(i18n$t("HVG (moyenne–variance)"), plotOutput(ns("qc_hvg_plot"), height = "340px")),
       bslib::nav_panel(i18n$t("PCA Elbow"), plotOutput(ns("qc_elbow_plot"), height = "320px")),
       bslib::nav_panel(
-        i18n$t("Vues avancées (S-tier)"),
+        i18n$t("Vues avancées"),
         div(
           class = "d-flex align-items-center justify-content-between my-2",
-          checkboxInput(ns("sc_dark_theme"), i18n$t("Thème sombre (SC-15)"), value = FALSE)
+          checkboxInput(ns("sc_dark_theme"), i18n$t("Thème sombre"), value = FALSE)
         ),
         fluidRow(
           column(
             6,
-            tags$strong(i18n$t("Tracks d'expression (SC-02)")),
+            tags$strong(i18n$t("Tracks d'expression")),
             fluidRow(
               column(8, textInput(ns("tracks_genes"), i18n$t("Gènes (séparés par des virgules)"), value = "")),
               column(4, numericInput(ns("tracks_max_cells"), i18n$t("Max cellules"), value = 300L, min = 20L, max = 2000L, step = 50L))
@@ -47,7 +47,7 @@ mod_sc_qc_ui <- function(id, i18n) {
           ),
           column(
             6,
-            tags$strong(i18n$t("Heatmap PCA (SC-05)")),
+            tags$strong(i18n$t("Heatmap PCA")),
             fluidRow(
               column(6, numericInput(ns("dim_heatmap_ndims"), i18n$t("Nombre de composantes"), value = 2L, min = 1L, max = 10L, step = 1L)),
               column(6, numericInput(ns("dim_heatmap_ngenes"), i18n$t("Top gènes par composante"), value = 10L, min = 2L, max = 30L, step = 1L))
@@ -59,7 +59,7 @@ mod_sc_qc_ui <- function(id, i18n) {
         fluidRow(
           column(
             6,
-            tags$strong(i18n$t("Scatter cellules (SC-07)")),
+            tags$strong(i18n$t("Scatter cellules")),
             fluidRow(
               column(4, selectInput(ns("scatter_cell_a"), i18n$t("Cellule A"), choices = character(0))),
               column(4, selectInput(ns("scatter_cell_b"), i18n$t("Cellule B"), choices = character(0))),
@@ -69,17 +69,17 @@ mod_sc_qc_ui <- function(id, i18n) {
           ),
           column(
             6,
-            tags$strong(i18n$t("Centroïdes de clusters (SC-15)")),
+            tags$strong(i18n$t("Centroïdes de clusters")),
             plotOutput(ns("qc_centroids_plot"), height = "340px")
           )
         )
       ),
       bslib::nav_panel(
-        i18n$t("Vues Wave 1B (S-tier)"),
+        i18n$t("Perturbation & Topologie"),
         fluidRow(
           column(
             6,
-            tags$strong(i18n$t("Densité Mixscape (SC-09)")),
+            tags$strong(i18n$t("Densité Mixscape")),
             fluidRow(
               column(7, selectInput(ns("w1b_mixscape_col"), i18n$t("Colonne perturbation"), choices = c("orig.ident"))),
               column(5, textInput(ns("w1b_mixscape_ctrl"), i18n$t("Label contrôle"), value = "NT"))
@@ -88,7 +88,7 @@ mod_sc_qc_ui <- function(id, i18n) {
           ),
           column(
             6,
-            tags$strong(i18n$t("Distance d'énergie (SC-10)")),
+            tags$strong(i18n$t("Distance d'énergie")),
             selectInput(ns("w1b_edist_col"), i18n$t("Colonne groupe (E-distance)"), choices = c("orig.ident")),
             plotOutput(ns("qc_w1b_edistance_plot"), height = "340px")
           )
@@ -97,13 +97,13 @@ mod_sc_qc_ui <- function(id, i18n) {
         fluidRow(
           column(
             6,
-            tags$strong(i18n$t("Graphe PAGA (SC-11)")),
+            tags$strong(i18n$t("Graphe PAGA")),
             numericInput(ns("w1b_paga_k"), i18n$t("Voisins kNN (PAGA)"), value = 10L, min = 2L, max = 50L, step = 1L),
             plotOutput(ns("qc_w1b_paga_plot"), height = "340px")
           ),
           column(
             6,
-            tags$strong(i18n$t("Comparaison adaptative métadonnées (SC-16)")),
+            tags$strong(i18n$t("Comparaison adaptative métadonnées")),
             fluidRow(
               column(6, selectInput(ns("w1b_coldata_x"), i18n$t("Variable X"), choices = character(0))),
               column(6, selectInput(ns("w1b_coldata_y"), i18n$t("Variable Y"), choices = character(0)))
@@ -115,7 +115,7 @@ mod_sc_qc_ui <- function(id, i18n) {
         fluidRow(
           column(
             12,
-            tags$strong(i18n$t("OncoPrint proxy expression (SC-17)")),
+            tags$strong(i18n$t("OncoPrint proxy expression")),
             textInput(ns("w1b_onco_genes"), i18n$t("Gènes OncoPrint (séparés par des virgules)"), value = ""),
             plotOutput(ns("qc_w1b_oncoprint_plot"), height = "360px")
           )
