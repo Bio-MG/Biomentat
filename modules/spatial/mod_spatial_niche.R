@@ -1075,30 +1075,58 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
     # ── LIT-12 : Multi-Scale Cross-L(r) + Interface Gene Gradients ──────────
     .lit12_labels <- reactive({
       cm <- .litw3_coords_meta()
-      lbl <- input$group_by_enrich %||% input$group_by
-      if (is.null(lbl) || !(lbl %in% colnames(cm$df))) {
-        cats <- names(cm$df)[vapply(cm$df, function(z) is.character(z) || is.factor(z), logical(1))]
-        lbl <- cats[1L]
+      ids <- if ("id" %in% colnames(cm$df)) as.character(cm$df$id) else rownames(cm$df)
+      # 1. Resolve logical grouping keys via .resolve_group_labels() (deconv / cluster / niche)
+      grp_key <- input$group_by_enrich %||% input$group_by
+      vec <- NULL
+      lbl <- NULL
+      if (!is.null(grp_key) && nzchar(grp_key)) {
+        resolved <- tryCatch(.resolve_group_labels(grp_key), error = function(e) NULL)
+        if (!is.null(resolved) && length(resolved) > 0L) {
+          r_nm <- names(resolved)
+          if (!is.null(r_nm) && !is.null(ids) && all(ids %in% r_nm)) {
+            vec <- as.character(resolved[ids])
+            lbl <- grp_key
+          } else if (length(resolved) == nrow(cm$df)) {
+            vec <- as.character(resolved)
+            lbl <- grp_key
+          }
+        }
       }
-      req(!is.null(lbl), !is.na(lbl), lbl %in% colnames(cm$df))
-      lvls <- unique(as.character(cm$df[[lbl]]))
-      lvls <- lvls[!is.na(lvls) & nzchar(lvls)]
+      # 2. Fallback: pick first sensible categorical column (2..50 unique values, never barcode/id)
+      if (is.null(vec)) {
+        drop_names <- c("id", "barcode", "spot_id", "cell_id", "sample_id", cm$x_col, cm$y_col)
+        cand <- setdiff(colnames(cm$df), drop_names)
+        for (cn in cand) {
+          z <- cm$df[[cn]]
+          if (is.character(z) || is.factor(z)) {
+            u <- unique(as.character(z[!is.na(z) & nzchar(as.character(z))]))
+            if (length(u) >= 2L && length(u) <= 50L) {
+              vec <- as.character(z)
+              lbl <- cn
+              break
+            }
+          }
+        }
+      }
+      req(!is.null(vec), !is.null(lbl))
+      lvls <- unique(vec[!is.na(vec) & nzchar(vec)])
       req(length(lvls) >= 2L)
-      list(vec = as.character(cm$df[[lbl]]), levels = sort(lvls), col = lbl,
+      list(vec = vec, levels = sort(lvls), col = lbl,
            x = cm$df[[cm$x_col]], y = cm$df[[cm$y_col]], so = cm$so)
     })
 
     output$lit12_type_a_ui <- renderUI({
       li <- .lit12_labels()
       selectInput(ns("lit12_type_a"), .tr("Type A (référence)"), choices = li$levels,
-                  selected = li$levels[1L], width = "200px")
+                  selected = li$levels[1L], width = "220px")
     })
 
     output$lit12_type_b_ui <- renderUI({
       li <- .lit12_labels()
       sel_b <- if (length(li$levels) >= 2L) li$levels[2L] else li$levels[1L]
       selectInput(ns("lit12_type_b"), .tr("Type B (cible)"), choices = li$levels,
-                  selected = sel_b, width = "200px")
+                  selected = sel_b, width = "220px")
     })
 
     output$lit12_cross_l_plot <- renderPlot({
