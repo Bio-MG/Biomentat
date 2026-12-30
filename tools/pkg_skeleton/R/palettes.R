@@ -54,7 +54,18 @@
   ylorrd         = c("#FFFFB2", "#FED976", "#FEB24C", "#FD8D3C",
                      "#FC4E2A", "#E31A1C", "#B10026"),
   blues          = c("#F7FBFF", "#DEEBF7", "#C6DBEF", "#9ECAE1",
-                     "#6BAED6", "#4292C6", "#2171B5", "#084594")
+                     "#6BAED6", "#4292C6", "#2171B5", "#084594"),
+  # LIT-41 : Crameri / scico scientific perceptually uniform palettes
+  batlow         = c("#011959", "#134361", "#33675E", "#647E4D",
+                     "#A1913E", "#DF9E4C", "#FCAE87", "#FACCFA"),
+  vik            = c("#001260", "#024A87", "#488AB5", "#B5CFE2",
+                     "#E7D3C5", "#C77D52", "#9A341C", "#590007"),
+  roma           = c("#7E1700", "#A64B00", "#CE903A", "#C4D77B",
+                     "#6BC4A3", "#2A83B1", "#1A3399"),
+  lipari         = c("#031326", "#1F3B5C", "#4E5C75", "#8B696E",
+                     "#C7755E", "#E69F6E", "#F8D7A8", "#FDF5DC"),
+  bam            = c("#65014B", "#A73B87", "#DA8BC4", "#F2E2ED",
+                     "#C8E0BC", "#72A85D", "#336D28", "#0C3B0C")
 )
 
 .ts_expand_pal <- function(cols, n) {
@@ -64,7 +75,8 @@
 
 ts_palette_choices <- function(tr = function(x) x, include_manual = TRUE) {
   ids <- c("default", "okabeito", "viridis", "plasma", "magma", "inferno",
-           "cividis", "turbo", "rdbu", "spectral", "ylorrd", "blues",
+           "cividis", "turbo", "batlow", "vik", "roma", "lipari", "bam",
+           "rdbu", "spectral", "ylorrd", "blues",
            "set2", "npg", "nejm", "lancet", "aaas", "jama", "jco",
            "salmon_coral", "wes_zissou", "wes_darjeeling")
   lbls <- c(
@@ -76,6 +88,11 @@ ts_palette_choices <- function(tr = function(x) x, include_manual = TRUE) {
     "Inferno",
     tr("Cividis (daltonien)"),
     "Turbo",
+    "Batlow (scico)",
+    "Vik (scico div.)",
+    "Roma (scico div.)",
+    "Lipari (scico)",
+    "Bam (scico div.)",
     "RdBu (Divergent)",
     "Spectral",
     "YlOrRd (Chaleur)",
@@ -219,7 +236,8 @@ sc_continuous_scale <- function(palette = "default", aesthetic = "color", gradie
     return(fn_g(low = gradient$low %||% "#2166AC", high = gradient$high %||% "#B2182B",
                limits = limits, na.value = na.value))
 
-  if ((palette %||% "default") %in% c("rdbu", "spectral", "ylorrd", "blues", "turbo")) {
+  if ((palette %||% "default") %in% c("rdbu", "spectral", "ylorrd", "blues", "turbo",
+                                      "batlow", "vik", "roma", "lipari", "bam")) {
     cols <- .ts_extra_palettes[[palette]]
     fn_gn <- if (aesthetic == "color") ggplot2::scale_color_gradientn else ggplot2::scale_fill_gradientn
     return(fn_gn(colours = cols, limits = limits, na.value = na.value))

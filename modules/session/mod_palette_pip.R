@@ -9,6 +9,7 @@ palette_pip_ui <- function(i18n, .tr_plain) {
     id = "global_palette_pip",
     class = "card shadow-lg border-primary",
     style = "display:none; position:fixed; bottom:58px; right:18px; width:355px; max-height:78vh; overflow:hidden; z-index:1045;",
+    if (exists("ts_cvd_svg_filter_defs", mode = "function")) ts_cvd_svg_filter_defs(),
     div(
       id = "global_palette_pip_header",
       class = "card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3",
@@ -335,6 +336,11 @@ palette_pip_ui <- function(i18n, .tr_plain) {
                 warn.style.display = 'none';
               }
             }
+            // LIT-41: Live Machado-2009 linearRGB SVG <feColorMatrix> lens on all plots
+            var filterVal = (mode && mode !== 'normal') ? 'url(#ts-cvd-' + mode + ')' : '';
+            document.querySelectorAll('.shiny-plot-output, .plotly.html-widget, .girafe_container_std').forEach(function(el){
+              el.style.filter = filterVal;
+            });
           };
           pip.querySelectorAll('.pip-cvd-btn').forEach(function(btn){
             btn.addEventListener('click', function(){

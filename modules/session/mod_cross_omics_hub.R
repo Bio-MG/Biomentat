@@ -656,7 +656,7 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                       "science_double", "science_single"),
                     c("Nature Double (183 mm)", "Nature Single (89 mm)",
                       "Cell Double (174 mm)", "Cell Single (85 mm)",
-                      "Science Double (178 mm)", "Science Single (89 mm)")
+                      "Science Double (120 mm)", "Science Single (55 mm)")
                   ),
                   selected = "nature_double",
                   width = "220px"
