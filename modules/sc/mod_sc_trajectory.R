@@ -320,6 +320,12 @@ mod_sc_trajectory_output_ui <- function(id) {
         downloadButton(ns("dl_dist_png"), i18n$t("Export Distribution"), class = "btn-sm btn-secondary w-100 mt-2")
       ),
       nav_panel(
+        i18n$t("Dynamiques GAM & Destins"),
+        div(class = "small text-muted my-1",
+            i18n$t("Courbe GAM pondérée par lignage (IC 95 %) pour le premier gène sélectionné dans 'Gènes vs Pseudotemps'.")),
+        plotOutput(ns("lw5_traj_gam_plot"), height = "460px")
+      ),
+      nav_panel(
         i18n$t("Gènes vs Pseudotemps"),
         fluidRow(
           column(6,
@@ -1306,5 +1312,30 @@ mod_sc_trajectory_server <- function(id, global_data, shared_rv) {
         utils::write.csv(res$table, file, row.names = FALSE)
       }
     )
+
+    # ── LIT-25 : Trajectory GAM Branching Dynamics ─────────────────────────
+    output$lw5_traj_gam_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      validate(need(!is.null(obj) && exists("ts_compute_trajectory_gam", mode = "function"),
+                    .tr("Lancez d'abord une analyse de trajectoire.")))
+      meta <- obj@meta.data
+      pt_col <- intersect(c("pseudotime", "slingPseudotime_1", "monocle_pseudotime"), colnames(meta))
+      validate(need(length(pt_col) > 0L, .tr("Aucune colonne de pseudotemps trouvée.")))
+      pt <- as.numeric(meta[[pt_col[1L]]])
+      g_sel <- input$traj_genes %||% character(0)
+      g_use <- if (length(g_sel) > 0L) g_sel[1L] else rownames(obj)[1L]
+      expr <- tryCatch(as.numeric(Seurat::GetAssayData(obj, layer = "data")[g_use, ]),
+                       error = function(e) tryCatch(as.numeric(Seurat::GetAssayData(obj, slot = "data")[g_use, ]),
+                                                    error = function(e2) NULL))
+      validate(need(!is.null(expr) && length(expr) == length(pt), .tr("Expression indisponible pour ce gène.")))
+      lw_cols <- grep("^slingPseudotime_", colnames(meta), value = TRUE)
+      lw <- if (length(lw_cols) >= 2L) {
+        sapply(lw_cols, function(cn) as.numeric(!is.na(meta[[cn]])))
+      } else {
+        NULL
+      }
+      res <- ts_compute_trajectory_gam(expr, pt, lineage_weights = lw)
+      ts_plot_trajectory_gam(res, gene_name = g_use)
+    })
   }) # /moduleServer
 }

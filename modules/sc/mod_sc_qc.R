@@ -30,6 +30,12 @@ mod_sc_qc_ui <- function(id, i18n) {
       bslib::nav_panel(i18n$t("HVG (moyenne–variance)"), plotOutput(ns("qc_hvg_plot"), height = "340px")),
       bslib::nav_panel(i18n$t("PCA Elbow"), plotOutput(ns("qc_elbow_plot"), height = "320px")),
       bslib::nav_panel(
+        i18n$t("Ambiant & Doublets"),
+        div(class = "small text-muted my-1",
+            i18n$t("Fraction de RNA ambiant (rho), score de doublets et enrichissement kNN (UMAP).")),
+        plotOutput(ns("qc_lw5_amb_dbl_plot"), height = "420px")
+      ),
+      bslib::nav_panel(
         i18n$t("Vues avancées"),
         div(
           class = "d-flex align-items-center justify-content-between my-2",
@@ -517,6 +523,21 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
       alt_m[z_m > 1.8] <- "AMP"
       alt_m[z_m < -1.8] <- "DEL"
       .apply_sc_theme(ts_plot_sc_oncoprint(alt_m, title = .tr("OncoPrint (proxy z-score expression, SC-17)")))
+    })
+
+    # ── LIT-23 : Ambient RNA & Doublet QC ──────────────────────────────────
+    output$qc_lw5_amb_dbl_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      validate(need(!is.null(obj) && exists("ts_compute_ambient_doublet_qc", mode = "function"),
+                    .tr("Chargez un objet Single-Cell pour afficher le diagnostic Ambiant & Doublets.")))
+      meta <- obj@meta.data
+      umap_df <- tryCatch({
+        if ("umap" %in% names(obj@reductions)) as.data.frame(Seurat::Embeddings(obj, "umap")[, 1:2, drop = FALSE]) else NULL
+      }, error = function(e) NULL)
+      dcol <- if (nzchar(input$doublets_col %||% "")) input$doublets_col else NULL
+      acol <- if (nzchar(input$ambient_col %||% "")) input$ambient_col else NULL
+      res <- ts_compute_ambient_doublet_qc(meta, umap_df = umap_df, soup_col = acol, doublet_col = dcol)
+      ts_plot_ambient_doublet_qc(res)
     })
   })
 }

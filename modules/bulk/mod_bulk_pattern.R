@@ -397,6 +397,13 @@ mod_bulk_pattern_output_ui <- function(id) {
             actionButton(ns("btn_enrich_clusters"), i18n$t("Enrichir les clusters"),
                          class = "btn-outline-primary btn-sm mb-3")),
         DTOutput(ns("pattern_enrich_table"))
+      ),
+      nav_panel(
+        i18n$t("Fuzzy C-Means"),
+        div(class = "d-flex flex-wrap align-items-end gap-3 my-2",
+            numericInput(ns("lw5_fz_k"), i18n$t("Clusters (k)"), value = 4L, min = 2L, max = 10L, width = "120px"),
+            sliderInput(ns("lw5_fz_alpha"), i18n$t("Seuil alpha-core"), min = 0.2, max = 0.9, value = 0.5, step = 0.05, width = "220px")),
+        plotOutput(ns("lw5_fuzzy_plot"), height = "500px")
       )
     )
   )
@@ -623,6 +630,18 @@ mod_bulk_pattern_server <- function(id, global_data, shared_rv) {
     # the offline tests can reach it.
     ts_drive_publish_export(global_data, "bulk_pattern", function() {
       bulk_pattern_export_clusters_csv(shared_rv, global_data)
+    })
+
+    # ── LIT-32 : Temporal Fuzzy C-Means (alpha-core) ───────────────────────
+    output$lw5_fuzzy_plot <- renderPlot({
+      pr <- shared_rv$pattern_result
+      validate(need(!is.null(pr) && exists("ts_compute_fuzzy_temporal", mode = "function"),
+                    .tr("Lancez d'abord le clustering de profils.")))
+      mat <- pr$z_mat %||% pr$mat %||% pr$expr_mat
+      validate(need(!is.null(mat) && is.matrix(mat) && nrow(mat) >= 6L && ncol(mat) >= 3L,
+                    .tr("Matrice temporelle indisponible dans le résultat.")))
+      res <- ts_compute_fuzzy_temporal(mat, k = input$lw5_fz_k %||% 4L, alpha = input$lw5_fz_alpha %||% 0.5)
+      ts_plot_fuzzy_temporal(res)
     })
   })
 }

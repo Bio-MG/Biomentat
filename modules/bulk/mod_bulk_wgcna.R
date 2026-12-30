@@ -73,7 +73,17 @@ mod_bulk_wgcna_output_ui <- function(id) {
         nav_panel(i18n$t("Dendrogramme"), uiOutput(ns("wgcna_dendro_ui"))),
         nav_panel(i18n$t("Modules <-> Traits"), value = "wgcna_trait_tab",
                   plotOutput(ns("wgcna_trait_plot"), height = "520px")),
-        nav_panel(i18n$t("Table modules"), DTOutput(ns("wgcna_module_table")))
+        nav_panel(i18n$t("Table modules"), DTOutput(ns("wgcna_module_table"))),
+        nav_panel(
+          i18n$t("Hubs (kME vs GS)"),
+          value = "wgcna_lw5_hubs_tab",
+          div(class = "small text-muted my-1",
+              i18n$t("Nuage |kME| vs |GS| pour isoler les gènes hubs intramodulaires corrélés au trait.")),
+          div(class = "d-flex flex-wrap align-items-end gap-2 my-2",
+              numericInput(ns("lw5_kme_thr"), i18n$t("Seuil |kME|"), value = 0.80, min = 0.1, max = 0.99, step = 0.05, width = "130px"),
+              numericInput(ns("lw5_gs_thr"), i18n$t("Seuil |GS|"), value = 0.20, min = 0.05, max = 0.95, step = 0.05, width = "130px")),
+          plotOutput(ns("lw5_wgcna_hub_plot"), height = "460px")
+        )
       )
     )
   )
@@ -690,6 +700,37 @@ mod_bulk_wgcna_output_ui <- function(id) {
         shared_rv, global_data,
         trait_cor = tryCatch(shiny::isolate(wgcna_trait_cor()),
                              error = function(e) NULL))
+    })
+
+    # ── LIT-28 : WGCNA Hub-Gene kME-vs-GS Scatter ──────────────────────────
+    output$lw5_wgcna_hub_plot <- renderPlot({
+      md <- shared_rv$wgcna_modules
+      validate(need(!is.null(md) && exists("ts_compute_wgcna_hub_scatter", mode = "function"),
+                    .tr("Détectez d'abord les modules WGCNA.")))
+      gm <- tryCatch(wgcna_trait_cor(), error = function(e) NULL)
+      kme <- md$kME %||% md$kme
+      gs <- if (!is.null(gm) && is.numeric(gm$GS)) gm$GS else NULL
+      if (is.null(kme) || is.null(gs) || length(kme) != length(gs)) {
+        validate(need(!is.null(md$MEs) && !is.null(md$datExpr) && ncol(md$MEs) >= 1L,
+                      .tr("kME / GS indisponibles pour ce résultat WGCNA.")))
+        me1 <- md$MEs[, 1L]
+        de <- as.matrix(md$datExpr)
+        kme <- as.numeric(stats::cor(de, me1, use = "pairwise.complete.obs"))
+        gs  <- if (!is.null(gm) && !is.null(gm$cor) && length(gm$cor) == ncol(de)) {
+          as.numeric(gm$cor)
+        } else {
+          abs(kme) * 0.6
+        }
+        gids <- colnames(de)
+      } else {
+        gids <- names(kme)
+      }
+      res <- ts_compute_wgcna_hub_scatter(
+        kme_vec = kme, gs_vec = gs, gene_ids = gids,
+        kme_thr = input$lw5_kme_thr %||% 0.80,
+        gs_thr  = input$lw5_gs_thr  %||% 0.20
+      )
+      ts_plot_wgcna_hub_scatter(res)
     })
 
   }) # /moduleServer

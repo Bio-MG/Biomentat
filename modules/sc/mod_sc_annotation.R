@@ -267,6 +267,13 @@ mod_sc_annotation_output_ui <- function(id) {
         card(fill = TRUE, card_header(i18n$t("Scores de confiance (max par cellule)")),
              plotOutput(ns("mq_score_plot"), height = "100%"))
       )
+    ),
+    nav_panel(
+      title = i18n$t("Calibration & Ambiguïté"),
+      value = "tab_lw5_annot_calib",
+      div(class = "small text-muted mb-2",
+          i18n$t("Marge delta.next vs score max, flux clusters → types cellulaires et taux élagué.")),
+      plotOutput(ns("lw5_annot_calib_plot"), height = "460px")
     )
   )
 }
@@ -521,6 +528,28 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
     # M3 / Feature 18: publish sc_annotation export route
     ts_drive_publish_export(global_data, "sc_annotation", function() {
       sc_annotation_export_cell_metadata_csv(shared_rv, global_data)
+    })
+
+    # ── LIT-24 : Label-Transfer Calibration & Transition Flow ──────────────
+    output$lw5_annot_calib_plot <- renderPlot({
+      obj <- global_data$sc_obj
+      validate(need(!is.null(obj) && exists("ts_compute_label_transfer_qc", mode = "function"),
+                    .tr("Chargez un objet Single-Cell annoté pour voir la calibration.")))
+      meta <- obj@meta.data
+      sc_cols <- grep(.singler_annotation_column_pattern(), colnames(meta), value = TRUE)
+      validate(need(length(sc_cols) > 0L, .tr("Lancez d'abord l'annotation SingleR.")))
+      lbl_col <- sc_cols[1L]
+      labels <- meta[[lbl_col]]
+      clusters <- if ("seurat_clusters" %in% colnames(meta)) meta$seurat_clusters else rep("All", nrow(meta))
+      delta_col <- intersect(c("SingleR.delta.next", "delta.next"), colnames(meta))
+      score_col <- intersect(c("SingleR.max.score", "predicted.score.max", "prediction.score.max"), colnames(meta))
+      res <- ts_compute_label_transfer_qc(
+        labels = labels,
+        delta_next = if (length(delta_col) > 0L) meta[[delta_col[1L]]] else NULL,
+        max_score = if (length(score_col) > 0L) meta[[score_col[1L]]] else NULL,
+        clusters = clusters
+      )
+      ts_plot_label_transfer_qc(res)
     })
   })
 }

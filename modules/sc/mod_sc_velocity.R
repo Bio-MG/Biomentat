@@ -241,7 +241,11 @@ mod_sc_velocity_output_ui <- function(id) {
       nav_panel(i18n$t("Couverture vecteurs"), value = "velocity_tab_coverage",
                 plotOutput(ns("velocity_coverage_plot"), height = "450px")),
       nav_panel(i18n$t("QC alignement"), value = "velocity_tab_qc",
-                plotOutput(ns("velocity_qc_plot"), height = "450px"))
+                plotOutput(ns("velocity_qc_plot"), height = "450px")),
+      nav_panel(i18n$t("Fidélité mathématique (CBDir)"), value = "velocity_tab_lw5_cbdir",
+                div(class = "small text-muted my-1",
+                    i18n$t("Matrice CBDir inter-clusters, longueur vs confiance et cohérence ICVCoh.")),
+                plotOutput(ns("lw5_velocity_fidelity_plot"), height = "460px"))
     ),
     # Tiroir offcanvas (DEUXIÈME enfant de la carte — motif comm_drawer /
     # milo_drawer / sccoda_drawer / cross_drawer) :
@@ -1843,6 +1847,25 @@ mod_sc_velocity_server <- function(id, global_data, shared_rv = NULL) {
         utils::write.csv(df, file, row.names = FALSE)
       }
     )
+
+    # ── LIT-26 : Velocity Mathematical Fidelity (CBDir / ICVCoh) ───────────
+    output$lw5_velocity_fidelity_plot <- renderPlot({
+      res_v <- velocity_state$result
+      validate(need(!is.null(res_v) && exists("ts_compute_velocity_fidelity", mode = "function"),
+                    .tr("Lancez d'abord le calcul RNA Velocity.")))
+      emb <- res_v$embedding %||% res_v$coords
+      vel <- res_v$velocity_embedding %||% res_v$vel_coords %||% res_v$arrows
+      cl  <- res_v$clusters
+      if (is.null(cl) && !is.null(global_data$sc_obj)) {
+        meta <- global_data$sc_obj@meta.data
+        cl <- if ("seurat_clusters" %in% colnames(meta)) meta$seurat_clusters else rep("C0", nrow(meta))
+      }
+      validate(need(!is.null(emb) && !is.null(vel) && !is.null(cl) &&
+                      nrow(emb) == nrow(vel) && nrow(emb) == length(cl) && nrow(emb) >= 12L,
+                    .tr("Vecteurs Velocity ou coordonnées UMAP indisponibles.")))
+      vf <- ts_compute_velocity_fidelity(emb, vel, cl, k = 15L)
+      ts_plot_velocity_fidelity(vf)
+    })
 
     # Expose state for tests (optional)
     return(velocity_state)
