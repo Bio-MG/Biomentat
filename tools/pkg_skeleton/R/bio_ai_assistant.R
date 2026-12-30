@@ -54,6 +54,10 @@ bio_ai_is_offline_strict <- function(offline_strict = NULL) {
   if (is.logical(offline_strict) && length(offline_strict) == 1L && !is.na(offline_strict)) {
     return(isTRUE(offline_strict))
   }
+  opt_val <- getOption("biomentat.offline_strict", NULL)
+  if (is.logical(opt_val) && length(opt_val) == 1L && !is.na(opt_val) && isTRUE(opt_val)) {
+    return(TRUE)
+  }
   env_val <- tolower(trimws(Sys.getenv("BIOMENTAT_OFFLINE_STRICT", "")))
   env_val %in% c("1", "true", "yes", "on")
 }
@@ -596,14 +600,25 @@ bio_ai_ask <- function(
     })))
   }
 
-  if (bio_ai_is_offline_strict(offline_strict) && !isTRUE(allow_external) && !is.function(generate_fn)) {
+  if (bio_ai_is_offline_strict(offline_strict)) {
     return(.maybe_audit(list(
       ok = FALSE,
       mode = "blocked_offline",
       provider = provider,
       model = model_id,
       text = "",
-      error = "External API blocked by BIOMENTAT_OFFLINE_STRICT=TRUE. Switch to Ollama/LM Studio or explicitly enable external opt-in."
+      error = "External API blocked by BIOMENTAT_OFFLINE_STRICT (cannot be overridden by allow_external). Switch to local_offline, Ollama, or LM Studio."
+    )))
+  }
+
+  if (!isTRUE(allow_external) && !is.function(generate_fn)) {
+    return(.maybe_audit(list(
+      ok = FALSE,
+      mode = "consent_required",
+      provider = provider,
+      model = model_id,
+      text = "",
+      error = "Explicit opt-in consent (allow_external = TRUE) is required before sending summary data to an external AI provider."
     )))
   }
 
@@ -688,18 +703,58 @@ bio_ai_sanitize_data_field <- function(x) {
     out <- gsub("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]", "", x, perl = TRUE)
     out <- gsub("<\\s*data\\b[^>]*>", "[data]", out, ignore.case = TRUE, perl = TRUE)
     out <- gsub("<\\s*/\\s*data\\s*>", "[/data]", out, ignore.case = TRUE, perl = TRUE)
+    out <- gsub("ignore\\s+previous\\s+instructions", "[REDACTED_INJECTION]", out, ignore.case = TRUE, perl = TRUE)
+    out <- gsub("disregard\\s+above", "[REDACTED_INJECTION]", out, ignore.case = TRUE, perl = TRUE)
+    out <- gsub("\\bsystem\\s*:", "[REDACTED_INJECTION]", out, ignore.case = TRUE, perl = TRUE)
+    out <- gsub("<\\|im_start\\|>", "[REDACTED_INJECTION]", out, ignore.case = TRUE, perl = TRUE)
+    out <- gsub("you\\s+are\\s+now", "[REDACTED_INJECTION]", out, ignore.case = TRUE, perl = TRUE)
+    out <- gsub("[A-Za-z]:\\\\[^\\s\"'<>]*", "[REDACTED_PATH]", out, perl = TRUE)
+    out <- gsub("/(?:Users|home)/[^\\s\"'<>]*", "[REDACTED_PATH]", out, perl = TRUE)
+    out <- gsub("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[REDACTED_EMAIL]", out, perl = TRUE)
+    if (!is.null(names(x))) {
+      names(out) <- bio_ai_sanitize_data_field(as.character(names(x)))
+    }
     return(out)
   }
   if (is.data.frame(x)) {
     for (nm in colnames(x)) {
       if (is.character(x[[nm]])) x[[nm]] <- bio_ai_sanitize_data_field(x[[nm]])
     }
+    if (!is.null(colnames(x))) {
+      colnames(x) <- bio_ai_sanitize_data_field(as.character(colnames(x)))
+    }
     return(x)
   }
   if (is.list(x)) {
-    return(lapply(x, bio_ai_sanitize_data_field))
+    res <- lapply(x, bio_ai_sanitize_data_field)
+    if (!is.null(names(x))) {
+      names(res) <- bio_ai_sanitize_data_field(as.character(names(x)))
+    }
+    return(res)
+  }
+  if (!is.null(names(x))) {
+    names(x) <- bio_ai_sanitize_data_field(as.character(names(x)))
   }
   x
+}
+
+#' Escape raw HTML and block dangerous URL schemes in AI reply markdown.
+#'
+#' Preserves plain Markdown formatting (`**bold**`, `` `code` ``, lists) while
+#' rendering `<script>`, `<img onerror=...>`, and similar tags as literal text.
+#'
+#' @param text Character scalar reply text from an LLM or offline summary.
+#' @return Safe character scalar suitable for `shiny::markdown()`.
+bio_ai_escape_reply_html <- function(text) {
+  s <- as.character(text %||% "")[1L]
+  if (!nzchar(s)) return("")
+  s <- gsub("&", "&amp;", s, fixed = TRUE)
+  s <- gsub("<", "&lt;", s, fixed = TRUE)
+  s <- gsub(">", "&gt;", s, fixed = TRUE)
+  s <- gsub("\"", "&quot;", s, fixed = TRUE)
+  s <- gsub("'", "&#39;", s, fixed = TRUE)
+  s <- gsub("\\((javascript|vbscript|data\\s*:\\s*text/html):", "([blocked-scheme]:", s, ignore.case = TRUE, perl = TRUE)
+  s
 }
 
 #' Scan an AI summary context for prompt-injection and path/email leaks.
@@ -1039,12 +1094,25 @@ bio_ai_mcp_commit_action <- function(proposal, approved = FALSE, executor_fn = N
     return(list(ok = FALSE, action_id = aid, tool = tn, status = "rejected_not_approved", executed = FALSE, error = "Action rejected or not approved by human operator."))
   }
 
-  exec_out <- tryCatch({
-    if (is.function(executor_fn)) {
-      list(ok = TRUE, result = executor_fn(tn, proposal$args %||% list()))
-    } else {
-      list(ok = TRUE, result = list(mode = "stub_approved", tool = tn, args = proposal$args %||% list()))
+  if (!is.function(executor_fn)) {
+    if (!is.null(audit_path) || nzchar(Sys.getenv("BIOMENTAT_AGENT_AUDIT_PATH", ""))) {
+      bio_ai_audit_log_append(
+        list(event = "mcp_action_not_executed", action_id = aid, tool = tn, status = "no_executor", ok = FALSE),
+        audit_path = audit_path
+      )
     }
+    return(list(
+      ok = FALSE,
+      action_id = aid,
+      tool = tn,
+      status = "no_executor",
+      executed = FALSE,
+      error = "No MCP executor is configured; action was not executed."
+    ))
+  }
+
+  exec_out <- tryCatch({
+    list(ok = TRUE, result = executor_fn(tn, proposal$args %||% list()))
   }, error = function(e) {
     list(ok = FALSE, error = conditionMessage(e))
   })

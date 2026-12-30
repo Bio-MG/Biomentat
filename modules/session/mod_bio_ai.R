@@ -375,7 +375,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         if (nzchar(rv$reply)) {
           div(
             class = "p-3 border rounded bg-white mb-3",
-            shiny::markdown(rv$reply)
+            shiny::markdown(bio_ai_escape_reply_html(rv$reply))
           )
         },
         bslib::accordion(

@@ -101,23 +101,24 @@ test_that("P2.2 bio_ai_ask routes Ollama and LM Studio under BIOMENTAT_OFFLINE_S
   expect_equal(entries[[2L]]$provider, "lm_studio")
 })
 
-test_that("P2.2 BIOMENTAT_OFFLINE_STRICT blocks external APIs unless allow_external=TRUE", {
+test_that("P2.2 BIOMENTAT_OFFLINE_STRICT blocks external APIs unconditionally even if allow_external=TRUE", {
   withr::local_envvar(BIOMENTAT_OFFLINE_STRICT = "TRUE", OPENAI_API_KEY = "fake-key")
   r_blk <- bio_ai_ask("Test", provider = "openai", allow_external = FALSE)
   expect_false(isTRUE(r_blk$ok))
   expect_equal(r_blk$mode, "blocked_offline")
   expect_match(r_blk$error, "BIOMENTAT_OFFLINE_STRICT")
 
-  r_optin <- bio_ai_ask(
+  r_override_blk <- bio_ai_ask(
     "Test",
     provider = "openai",
     allow_external = TRUE,
     generate_fn = function(model, prompt, system, temperature, max_tokens) {
-      list(text = "External opt-in reply")
+      list(text = "Should never execute")
     }
   )
-  expect_true(isTRUE(r_optin$ok))
-  expect_equal(r_optin$mode, "llm")
+  expect_false(isTRUE(r_override_blk$ok))
+  expect_equal(r_override_blk$mode, "blocked_offline")
+  expect_match(r_override_blk$error, "BIOMENTAT_OFFLINE_STRICT")
 })
 
 test_that("P2.2 MCP RO auto-tools succeed and write/unknown tools require approval", {
@@ -241,12 +242,14 @@ test_that("P2.2 mod_bio_ai_server supports MCP RO inspect, dry-run reject/approv
       session$setInputs(mcp_propose_run = 2L)
       session$setInputs(approve_action = 1L)
       expect_null(rv$pending_action)
-      expect_equal(rv$last_action_outcome$status, "executed")
+      expect_false(isTRUE(rv$last_action_outcome$ok))
+      expect_false(isTRUE(rv$last_action_outcome$executed))
+      expect_equal(rv$last_action_outcome$status, "no_executor")
 
       aud_txt <- output$audit_preview
       expect_match(aud_txt, "mcp_ro_executed")
       expect_match(aud_txt, "mcp_action_rejected")
-      expect_match(aud_txt, "mcp_action_executed")
+      expect_match(aud_txt, "mcp_action_not_executed")
     }
   )
 })
