@@ -49,7 +49,22 @@ mod_bulk_dose_response_output_ui <- function(id) {
                                 downloadButton(ns("dl_dose_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary w-100")))
                 ),
                 plotOutput(ns("dose_plot"), height = "560px")),
-      nav_panel(i18n$t("Table EC50"), DTOutput(ns("dose_table")))
+      nav_panel(i18n$t("Table EC50"), DTOutput(ns("dose_table"))),
+      nav_panel(i18n$t("Métriques GR"),
+                fluidRow(
+                  column(4, numericInput(ns("gr_doubling_time"), i18n$t("Temps de doublement Td (h)"), value = 24, min = 4, max = 200)),
+                  column(4, numericInput(ns("gr_assay_time"), i18n$t("Durée de l'essai T (h)"), value = 72, min = 4, max = 240)),
+                  column(4, div(class = "small text-muted mt-4", i18n$t("Hafner et al. (2016) — GR50/GRmax vs IC50")))
+                ),
+                plotOutput(ns("dose_gr_plot"), height = "460px")),
+      nav_panel(i18n$t("Synergie 2D (Bliss/HSA)"),
+                fluidRow(
+                  column(6, fileInput(ns("syn_csv"), i18n$t("Importer matrice CSV (dose_a, dose_b, response_pct)"), accept = ".csv")),
+                  column(6, radioButtons(ns("syn_method"), i18n$t("Modèle de référence"),
+                                         choices = c("Bliss" = "bliss", "HSA" = "hsa"),
+                                         selected = "bliss", inline = TRUE))
+                ),
+                plotOutput(ns("dose_synergy_plot"), height = "460px"))
     )
   )
 }
@@ -197,6 +212,56 @@ mod_bulk_dose_response_server <- function(id, global_data, shared_rv) {
       tab <- build_dose_table_export(shared_rv$dose_result)
       tab$message[is.na(tab$message)] <- ""
       ts_datatable(tab, page_length = 15L, filename_base = "dose_response")
+    })
+
+    # ── LIT-39 : Growth-Rate Inhibition (GR50 / GRmax / GR_AOC) ─────────
+    output$dose_gr_plot <- renderPlot({
+      global_data$language
+      validate(need(exists("ts_compute_gr_metrics", mode = "function"),
+                    "Engine ts_compute_gr_metrics() unavailable."))
+      res <- shared_rv$dose_result
+      if (is.null(res) || is.null(input$dose_gene) || !nzchar(input$dose_gene)) {
+        return(.lw4_empty_plot(.tr("Lancez d'abord un ajustement dose-réponse et sélectionnez un gène.")))
+      }
+      meta <- global_data$bulk_obj$metadata
+      dose_v <- suppressWarnings(as.numeric(meta[[res$dose_column]]))
+      expr_v <- as.numeric(shared_rv$vst_mat[input$dose_gene, rownames(meta)])
+      # Map expression response to relative normalized viability proxy in [0.05, 1.05]
+      rng <- range(expr_v, na.rm = TRUE)
+      if (!all(is.finite(rng)) || diff(rng) == 0) {
+        return(.lw4_empty_plot(.tr("Signal insuffisant pour calculer GR(c).")))
+      }
+      rel_v <- 1.0 - 0.90 * ((expr_v - rng[1L]) / diff(rng))
+      gr_res <- tryCatch(
+        ts_compute_gr_metrics(dose_v, rel_v,
+                              doubling_time = input$gr_doubling_time %||% 24,
+                              assay_time = input$gr_assay_time %||% 72),
+        error = function(e) NULL
+      )
+      if (is.null(gr_res)) return(.lw4_empty_plot(.tr("Impossible de calculer GR(c) sur cette courbe.")))
+      ts_plot_gr_metrics(gr_res, title = sprintf("GR(c) — %s", input$dose_gene))
+    })
+
+    # ── LIT-38 : 2D Drug Combination Synergy (Bliss / HSA) ──────────────
+    output$dose_synergy_plot <- renderPlot({
+      global_data$language
+      validate(need(exists("ts_compute_synergy_matrix", mode = "function"),
+                    "Engine ts_compute_synergy_matrix() unavailable."))
+      f <- input$syn_csv
+      if (is.null(f)) {
+        return(.lw4_empty_plot(.tr("Importez un fichier CSV avec colonnes : dose_a, dose_b, response_pct (0–100%).")))
+      }
+      df <- tryCatch(utils::read.csv(f$datapath, stringsAsFactors = FALSE), error = function(e) NULL)
+      if (is.null(df) || !all(c("dose_a", "dose_b", "response_pct") %in% colnames(df))) {
+        return(.lw4_empty_plot(.tr("Colonnes requises manquantes : dose_a, dose_b, response_pct.")))
+      }
+      syn_res <- tryCatch(
+        ts_compute_synergy_matrix(df$dose_a, df$dose_b, df$response_pct,
+                                  method = input$syn_method %||% "bliss"),
+        error = function(e) e
+      )
+      if (inherits(syn_res, "error")) return(.lw4_empty_plot(conditionMessage(syn_res)))
+      ts_plot_synergy_heatmap(syn_res)
     })
 
     output$dl_dose <- downloadHandler(

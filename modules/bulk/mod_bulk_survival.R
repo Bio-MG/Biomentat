@@ -63,7 +63,11 @@ mod_bulk_survival_output_ui <- function(id) {
         nav_panel("Cox", value = "surv_cox_tab", DTOutput(ns("surv_cox_table"))),
         nav_panel(i18n$t("Forest Plot (Cox)"), value = "surv_forest_tab", uiOutput(ns("surv_forest_ui"))),
         nav_panel(i18n$t("ROC Survie (AUC(t))"), value = "surv_roc_tab", uiOutput(ns("surv_roc_ui"))),
+        nav_panel(i18n$t("PR vs ROC"), value = "surv_pr_roc_tab", uiOutput(ns("surv_pr_roc_ui"))),
         nav_panel(i18n$t("Diagnostics PH & RMST"), value = "surv_diag_tab", uiOutput(ns("surv_diag_ui"))),
+        nav_panel(i18n$t("Utilité Clinique (DCA)"), value = "surv_dca_tab", uiOutput(ns("surv_dca_ui"))),
+        nav_panel(i18n$t("Non-Linéarité (RCS)"), value = "surv_rcs_tab", uiOutput(ns("surv_rcs_ui"))),
+        nav_panel(i18n$t("Cohorte Clinique"), value = "surv_cohort_tab", uiOutput(ns("surv_cohort_ui"))),
         nav_panel(i18n$t("Signature glmnet"), value = "surv_glmnet_tab", uiOutput(ns("surv_glmnet_ui"))),
         nav_panel(i18n$t("Notes"), value = "surv_notes_tab", uiOutput(ns("surv_notes_ui")))
       ),
@@ -398,67 +402,205 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
       if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
         return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
                    icon("info-circle"), " ",
-                   .tr("Lancez d'abord les modèles Cox pour évaluer la discrimination ROC temps-dépendante.")))
+                   .tr("Lancez d'abord les modèles Cox pour évaluer la discrimination IPCW AUC(t), Brier (IBS) et la calibration GiViTI.")))
       }
-      plotOutput(ns("surv_roc_plot"), height = "520px")
+      plotOutput(ns("surv_roc_plot"), height = "460px")
     })
 
     output$surv_roc_plot <- renderPlot({
       global_data$language
       req(shared_rv$survival_cox, global_data$bulk_obj)
+      validate(need(exists("ts_compute_ipcw_metrics", mode = "function"),
+                    "Engine ts_compute_ipcw_metrics() unavailable."))
       val <- tryCatch(.survival_validated(), error = function(e) NULL)
       req(!is.null(val))
       top_feats <- utils::head(shared_rv$survival_cox$feature, 5L)
       fmat <- tryCatch(.survival_feature_matrix(top_feats), error = function(e) NULL)
       req(!is.null(fmat), ncol(fmat) >= 1L)
 
-      # Fit multivariate Cox (or univariate if 1 feature) for linear predictor risk score
-      df_fit <- data.frame(time = val$time, status = val$status, fmat, check.names = FALSE)
+      df_fit <- data.frame(time = val$time, status = val$status, t(fmat[, val$samples, drop = FALSE]), check.names = FALSE)
       df_fit <- df_fit[stats::complete.cases(df_fit), , drop = FALSE]
-      req(nrow(df_fit) >= 10L, sum(df_fit$status == 1L) >= 3L)
+      req(nrow(df_fit) >= 12L, sum(df_fit$status == 1L) >= 4L)
       pred_cols <- setdiff(colnames(df_fit), c("time", "status"))
       fml <- stats::as.formula(paste("survival::Surv(time, status) ~", paste(sprintf("`%s`", pred_cols), collapse = " + ")))
       fit <- tryCatch(survival::coxph(fml, data = df_fit), error = function(e) NULL)
       req(!is.null(fit))
-      risk_score <- as.numeric(stats::predict(fit, type = "lp"))
-
-      # Compute cumulative/dynamic ROC at 25%, 50%, 75% follow-up quantiles
-      times <- stats::quantile(df_fit$time[df_fit$status == 1L], probs = c(0.25, 0.50, 0.75), na.rm = TRUE)
-      times <- unique(round(as.numeric(times), 2))
-      roc_list <- lapply(times, function(t0) {
-        cases <- df_fit$time <= t0 & df_fit$status == 1L
-        ctrls <- df_fit$time > t0
-        if (sum(cases) < 2L || sum(ctrls) < 2L) return(NULL)
-        cuts <- sort(unique(risk_score), decreasing = TRUE)
-        tpr <- vapply(cuts, function(c0) mean(risk_score[cases] >= c0), numeric(1))
-        fpr <- vapply(cuts, function(c0) mean(risk_score[ctrls] >= c0), numeric(1))
-        tpr <- c(0, tpr, 1); fpr <- c(0, fpr, 1)
-        ord <- order(fpr, tpr)
-        fpr <- fpr[ord]; tpr <- tpr[ord]
-        auc <- sum(diff(fpr) * (tpr[-1] + tpr[-length(tpr)]) / 2)
-        data.frame(
-          fpr = fpr, tpr = tpr,
-          horizon = sprintf("t = %s (AUC = %.3f)", format(t0, digits = 3), auc),
-          stringsAsFactors = FALSE
-        )
-      })
-      roc_df <- do.call(rbind, Filter(Negate(is.null), roc_list))
-      if (is.null(roc_df) || nrow(roc_df) == 0L) {
-        return(ggplot2::ggplot() +
-                 ggplot2::labs(title = .tr("Nombre d'événements/contrôles insuffisant pour ROC temps-dépendante")) +
-                 ts_theme("minimal"))
+      lp <- as.numeric(stats::predict(fit, type = "lp"))
+      risk_prob_fn <- function(t0) .lw4_cox_risk_at_t(fit, lp, t0)
+      ipcw_res <- tryCatch(
+        ts_compute_ipcw_metrics(df_fit$time, df_fit$status, lp, risk_prob_fn = risk_prob_fn),
+        error = function(e) NULL
+      )
+      if (is.null(ipcw_res)) {
+        return(.lw4_empty_plot(.tr("Nombre d'événements/contrôles insuffisant pour IPCW AUC(t).")))
       }
-      roc_df$horizon <- factor(roc_df$horizon, levels = unique(roc_df$horizon))
-      ggplot2::ggplot(roc_df, ggplot2::aes(x = fpr, y = tpr, color = horizon)) +
-        ggplot2::geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "#94A3B8") +
-        ggplot2::geom_path(linewidth = 1.0) +
-        ts_theme("minimal", 12) +
-        ggplot2::labs(
-          title = sprintf(.tr("ROC temps-dépendante (Score Cox, %d variable(s))"), length(pred_cols)),
-          x = .tr("1 - Spécificité (FPR)"),
-          y = .tr("Sensibilité (TPR)"),
-          color = .tr("Horizon")
-        )
+      ts_plot_ipcw_suite(ipcw_res)
+    })
+
+    # ── LIT-36 : PR vs ROC + Risk Deciles ───────────────────────────────
+    output$surv_pr_roc_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox pour comparer les courbes Precision-Recall, ROC et les déciles de risque.")))
+      }
+      plotOutput(ns("surv_pr_roc_plot"), height = "420px")
+    })
+
+    output$surv_pr_roc_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox, global_data$bulk_obj)
+      validate(need(exists("ts_compute_pr_roc", mode = "function"),
+                    "Engine ts_compute_pr_roc() unavailable."))
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      req(!is.null(val))
+      top_feats <- utils::head(shared_rv$survival_cox$feature, 5L)
+      fmat <- tryCatch(.survival_feature_matrix(top_feats), error = function(e) NULL)
+      req(!is.null(fmat), ncol(fmat) >= 1L)
+      df_fit <- data.frame(time = val$time, status = val$status, t(fmat[, val$samples, drop = FALSE]), check.names = FALSE)
+      df_fit <- df_fit[stats::complete.cases(df_fit), , drop = FALSE]
+      req(nrow(df_fit) >= 10L, sum(df_fit$status == 1L) >= 2L, sum(df_fit$status == 0L) >= 2L)
+      pred_cols <- setdiff(colnames(df_fit), c("time", "status"))
+      fml <- stats::as.formula(paste("survival::Surv(time, status) ~", paste(sprintf("`%s`", pred_cols), collapse = " + ")))
+      fit <- tryCatch(survival::coxph(fml, data = df_fit), error = function(e) NULL)
+      req(!is.null(fit))
+      lp <- as.numeric(stats::predict(fit, type = "lp"))
+      pr_res <- tryCatch(ts_compute_pr_roc(df_fit$status, lp), error = function(e) NULL)
+      if (is.null(pr_res)) return(.lw4_empty_plot(.tr("Données insuffisantes pour PR vs ROC.")))
+      ts_plot_pr_roc(pr_res)
+    })
+
+    # ── LIT-33 : Decision Curve Analysis (DCA) ──────────────────────────
+    output$surv_dca_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox pour calculer la courbe de décision clinique (DCA).")))
+      }
+      tagList(
+        radioButtons(ns("surv_dca_mode"), NULL,
+                     choices = stats::setNames(c("net_benefit", "interventions_avoided"),
+                       c(.tr("Bénéfice net"), .tr("Interventions évitées / 100 pts"))),
+                     selected = "net_benefit", inline = TRUE),
+        plotOutput(ns("surv_dca_plot"), height = "420px")
+      )
+    })
+
+    output$surv_dca_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox, global_data$bulk_obj)
+      validate(need(exists("ts_compute_dca", mode = "function"),
+                    "Engine ts_compute_dca() unavailable."))
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      req(!is.null(val))
+      top_feats <- utils::head(shared_rv$survival_cox$feature, 5L)
+      fmat <- tryCatch(.survival_feature_matrix(top_feats), error = function(e) NULL)
+      req(!is.null(fmat), ncol(fmat) >= 1L)
+      df_fit <- data.frame(time = val$time, status = val$status, t(fmat[, val$samples, drop = FALSE]), check.names = FALSE)
+      df_fit <- df_fit[stats::complete.cases(df_fit), , drop = FALSE]
+      req(nrow(df_fit) >= 10L)
+      pred_cols <- setdiff(colnames(df_fit), c("time", "status"))
+      fml_m <- stats::as.formula(paste("survival::Surv(time, status) ~", paste(sprintf("`%s`", pred_cols), collapse = " + ")))
+      fit_m <- tryCatch(survival::coxph(fml_m, data = df_fit), error = function(e) NULL)
+      req(!is.null(fit_m))
+      t_med <- as.numeric(stats::median(df_fit$time, na.rm = TRUE))
+      p_multi <- .lw4_cox_risk_at_t(fit_m, as.numeric(stats::predict(fit_m, type = "lp")), t_med)
+      preds <- list()
+      preds[[sprintf("Cox (%d feat.)", length(pred_cols))]] <- p_multi
+      if (length(pred_cols) > 1L) {
+        fml_1 <- stats::as.formula(sprintf("survival::Surv(time, status) ~ `%s`", pred_cols[1L]))
+        fit_1 <- tryCatch(survival::coxph(fml_1, data = df_fit), error = function(e) NULL)
+        if (!is.null(fit_1)) {
+          preds[[pred_cols[1L]]] <- .lw4_cox_risk_at_t(fit_1, as.numeric(stats::predict(fit_1, type = "lp")), t_med)
+        }
+      }
+      dca_res <- tryCatch(ts_compute_dca(df_fit$status, preds), error = function(e) NULL)
+      if (is.null(dca_res)) return(.lw4_empty_plot(.tr("Données insuffisantes pour DCA.")))
+      ts_plot_dca(dca_res, mode = input$surv_dca_mode %||% "net_benefit")
+    })
+
+    # ── LIT-34 : Restricted Cubic Splines (RCS) ─────────────────────────
+    output$surv_rcs_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox pour tester la non-linéarité (Restricted Cubic Splines).")))
+      }
+      tagList(
+        fluidRow(
+          column(6, selectInput(ns("surv_rcs_feature"), .tr("Variable continue"),
+                                choices = utils::head(shared_rv$survival_cox$feature, 25L),
+                                selected = shared_rv$survival_cox$feature[1L])),
+          column(6, sliderInput(ns("surv_rcs_knots"), .tr("Nombre de nœuds (Harrell)"),
+                                min = 3L, max = 5L, value = 4L, step = 1L))
+        ),
+        plotOutput(ns("surv_rcs_plot"), height = "460px")
+      )
+    })
+
+    output$surv_rcs_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox, global_data$bulk_obj)
+      validate(need(exists("ts_compute_rcs_cox", mode = "function"),
+                    "Engine ts_compute_rcs_cox() unavailable."))
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      req(!is.null(val))
+      feat <- input$surv_rcs_feature %||% shared_rv$survival_cox$feature[1L]
+      fmat <- tryCatch(.survival_feature_matrix(feat), error = function(e) NULL)
+      req(!is.null(fmat), nrow(fmat) >= 1L)
+      x_vals <- as.numeric(fmat[1L, val$samples])
+      rcs_res <- tryCatch(
+        ts_compute_rcs_cox(val$time, val$status, x_vals,
+                           df_knots = input$surv_rcs_knots %||% 4L,
+                           feature_name = feat),
+        error = function(e) e
+      )
+      if (inherits(rcs_res, "error")) {
+        return(.lw4_empty_plot(conditionMessage(rcs_res)))
+      }
+      ts_plot_rcs_cox(rcs_res)
+    })
+
+    # ── LIT-40 : Clinical Cohort Trio (Waterfall + Biomarker + Swimmer) ─
+    output$surv_cohort_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox pour afficher le trio Cohorte Clinique (Waterfall + Biomarqueurs + Swimmer).")))
+      }
+      tagList(
+        div(class = "small text-muted mb-1",
+            .tr("En l'absence de colonne RECIST (% variation tumorale), la réponse affichée est dérivée du score Cox centré (proxy visuel).")),
+        plotOutput(ns("surv_cohort_plot"), height = "540px")
+      )
+    })
+
+    output$surv_cohort_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox, global_data$bulk_obj)
+      validate(need(exists("ts_plot_clinical_cohort_trio", mode = "function"),
+                    "Engine ts_plot_clinical_cohort_trio() unavailable."))
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      req(!is.null(val))
+      top_feats <- utils::head(shared_rv$survival_cox$feature, 8L)
+      fmat <- tryCatch(.survival_feature_matrix(top_feats), error = function(e) NULL)
+      req(!is.null(fmat), ncol(fmat) >= 3L)
+      bm <- as.matrix(fmat[, val$samples, drop = FALSE])
+      z_score <- colMeans(t(scale(t(bm))), na.rm = TRUE)
+      z_score[!is.finite(z_score)] <- 0
+      resp_proxy <- pmin(pmax(z_score * 30, -80), 80)
+      ts_plot_clinical_cohort_trio(
+        patient_id = val$samples,
+        response_pct = resp_proxy,
+        duration = val$time,
+        event_status = val$status,
+        biomarker_mat = bm,
+        title = .tr("Cohorte Clinique — Waterfall (proxy score), Biomarqueurs & Swimmer")
+      )
     })
 
     output$surv_diag_ui <- renderUI({
@@ -582,6 +724,10 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
               icon("triangle-exclamation"), " ", paste(w_msgs, collapse = " · "))
         },
         plotOutput(ns("surv_glmnet_plot"), height = "420px"),
+        hr(class = "my-2"),
+        h6(icon("chart-bar"), " ", .tr("LinearSHAP exact — Beeswarm & Waterfall patient")),
+        numericInput(ns("surv_shap_sample_idx"), .tr("Index patient (Waterfall)"), value = 1L, min = 1L, step = 1L, width = "220px"),
+        plotOutput(ns("surv_glmnet_shap_plot"), height = "400px"),
         DTOutput(ns("surv_glmnet_table"))
       )
     })
@@ -590,6 +736,33 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
       global_data$language
       req(shared_rv$survival_glmnet)
       plot_survival_glmnet_signature(shared_rv$survival_glmnet, tr = .tr_fn(global_data))
+    })
+
+    output$surv_glmnet_shap_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_glmnet, global_data$bulk_obj)
+      validate(need(exists("ts_compute_linear_shap", mode = "function"),
+                    "Engine ts_compute_linear_shap() unavailable."))
+      res <- shared_rv$survival_glmnet
+      sig <- res$signature
+      if (is.null(sig) || nrow(sig) == 0L) {
+        return(.lw4_empty_plot(.tr("Signature vide — aucun coefficient non nul pour SHAP.")))
+      }
+      f_col <- intersect(c("feature", "gene"), colnames(sig))[1L]
+      c_col <- intersect(c("coef", "coefficient", "beta"), colnames(sig))[1L]
+      if (is.na(f_col) || is.na(c_col)) {
+        return(.lw4_empty_plot(.tr("Colonnes feature/coef introuvables dans la signature glmnet.")))
+      }
+      feats <- as.character(sig[[f_col]])
+      coefs <- as.numeric(sig[[c_col]])
+      fmat <- tryCatch(.survival_feature_matrix(feats), error = function(e) NULL)
+      if (is.null(fmat) || ncol(fmat) < 2L) {
+        return(.lw4_empty_plot(.tr("Matrice d'expression indisponible pour LinearSHAP.")))
+      }
+      X <- t(as.matrix(fmat[feats, , drop = FALSE]))
+      shap_res <- tryCatch(ts_compute_linear_shap(X, coefs, sample_ids = rownames(X)), error = function(e) NULL)
+      if (is.null(shap_res)) return(.lw4_empty_plot(.tr("Impossible de calculer LinearSHAP.")))
+      ts_plot_shap_suite(shap_res, sample_idx = input$surv_shap_sample_idx %||% 1L)
     })
 
     output$surv_glmnet_table <- renderDT({
