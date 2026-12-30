@@ -29,7 +29,7 @@ ts_normalize_persona <- function(x) {
 #' @return Logical scalar (TRUE only when persona == "reviewer").
 is_reviewer_readonly <- function(global_data) {
   if (is.null(global_data)) return(FALSE)
-  p <- tryCatch(global_data$persona, error = function(e) NULL)
+  p <- tryCatch(state_get(global_data, "persona"), error = function(e) NULL)
   identical(ts_normalize_persona(p), "reviewer")
 }
 

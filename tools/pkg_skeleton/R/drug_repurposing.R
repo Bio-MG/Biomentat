@@ -195,6 +195,23 @@ drug_write_demo_parquet <- function(path, seed = 42L) {
   invisible(path)
 }
 
+.empty_drug_repurposing_df <- function() {
+  data.frame(
+    drug_id = character(0),
+    drug_name = character(0),
+    moa = character(0),
+    n_overlap = integer(0),
+    connectivity_score = numeric(0),
+    cos_sim = numeric(0),
+    spearman_rho = numeric(0),
+    p_value = numeric(0),
+    padj = numeric(0),
+    direction = character(0),
+    source = character(0),
+    stringsAsFactors = FALSE
+  )
+}
+
 #' Score signed disease/query signature against a BYO perturbation library
 #' @param sig_df data.frame with columns gene, score.
 #' @param lib_df Validated perturbation library data.frame.
@@ -223,20 +240,7 @@ drug_score_connectivity <- function(sig_df, lib_df, min_overlap = 3L) {
   # Restrict to overlapping genes before per-compound aggregation
   lib_ov <- lib[lib$gene %in% names(sig_map), , drop = FALSE]
   if (nrow(lib_ov) == 0L) {
-    return(data.frame(
-      drug_id = character(0),
-      drug_name = character(0),
-      moa = character(0),
-      n_overlap = integer(0),
-      connectivity_score = numeric(0),
-      cos_sim = numeric(0),
-      spearman_rho = numeric(0),
-      p_value = numeric(0),
-      padj = numeric(0),
-      direction = character(0),
-      source = character(0),
-      stringsAsFactors = FALSE
-    ))
+    return(.empty_drug_repurposing_df())
   }
 
   lib_agg <- stats::aggregate(
@@ -294,20 +298,7 @@ drug_score_connectivity <- function(sig_df, lib_df, min_overlap = 3L) {
 
   res <- do.call(rbind, Filter(Negate(is.null), out_rows))
   if (is.null(res) || nrow(res) == 0L) {
-    return(data.frame(
-      drug_id = character(0),
-      drug_name = character(0),
-      moa = character(0),
-      n_overlap = integer(0),
-      connectivity_score = numeric(0),
-      cos_sim = numeric(0),
-      spearman_rho = numeric(0),
-      p_value = numeric(0),
-      padj = numeric(0),
-      direction = character(0),
-      source = character(0),
-      stringsAsFactors = FALSE
-    ))
+    return(.empty_drug_repurposing_df())
   }
   res$padj <- if (any(is.finite(res$p_value))) {
     stats::p.adjust(res$p_value, method = "BH")

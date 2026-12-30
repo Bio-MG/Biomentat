@@ -19408,6 +19408,498 @@
     {
       "fr": "Checkpoint à restaurer",
       "en": "Checkpoint to restore"
+    },
+    {
+      "fr": "Ajustement tests multiples (FDR / pangénomique)",
+      "en": "Multiple testing adjustment (FDR / genome-wide)"
+    },
+    {
+      "fr": "Ambiant & Doublets",
+      "en": "Ambient & Doublets"
+    },
+    {
+      "fr": "Aucun gradient génique significatif détecté.",
+      "en": "No significant gene gradient detected."
+    },
+    {
+      "fr": "Aucun regroupement valide (≥ 2 groupes) trouvé pour la proximité cellulaire.",
+      "en": "No valid grouping (≥ 2 groups) found for cell proximity."
+    },
+    {
+      "fr": "Aucune colonne de pseudotemps trouvée.",
+      "en": "No pseudotime column found."
+    },
+    {
+      "fr": "Aucune réduction disponible.",
+      "en": "No reduction available."
+    },
+    {
+      "fr": "Aucune variable non nulle retenue par glmnet.",
+      "en": "No non-zero variable retained by glmnet."
+    },
+    {
+      "fr": "Balance & ICC",
+      "en": "Balance & ICC"
+    },
+    {
+      "fr": "Bénéfice net",
+      "en": "Net benefit"
+    },
+    {
+      "fr": "CV C-index (1se) = %.3f | (min) = %.3f | lambda = %.4g",
+      "en": "CV C-index (1se) = %.3f | (min) = %.3f | lambda = %.4g"
+    },
+    {
+      "fr": "Calibration & Ambiguïté",
+      "en": "Calibration & Ambiguity"
+    },
+    {
+      "fr": "Calibration p-values",
+      "en": "P-value calibration"
+    },
+    {
+      "fr": "Cellule ancre",
+      "en": "Anchor cell"
+    },
+    {
+      "fr": "Champ de vecteurs directionnels émetteur (ligand) → récepteur lissé sur la paire L-R sélectionnée.",
+      "en": "Directional sender (ligand) → receiver vector field smoothed on the selected L-R pair."
+    },
+    {
+      "fr": "Champ vectoriel L-R",
+      "en": "L-R vector field"
+    },
+    {
+      "fr": "Chargez d'abord un objet Spatial avec coordonnées.",
+      "en": "Load a Spatial object with coordinates first."
+    },
+    {
+      "fr": "Chargez un objet Single-Cell annoté pour voir la calibration.",
+      "en": "Load an annotated Single-Cell object to view calibration."
+    },
+    {
+      "fr": "Chargez un objet Single-Cell pour afficher le diagnostic Ambiant & Doublets.",
+      "en": "Load a Single-Cell object to display the Ambient & Doublets diagnostic."
+    },
+    {
+      "fr": "Classes distance",
+      "en": "Distance bins"
+    },
+    {
+      "fr": "Clusters (k)",
+      "en": "Clusters (k)"
+    },
+    {
+      "fr": "Coefficient pénalisé (beta)",
+      "en": "Penalized coefficient (beta)"
+    },
+    {
+      "fr": "Cohorte Clinique",
+      "en": "Clinical Cohort"
+    },
+    {
+      "fr": "Cohorte Clinique — Waterfall (proxy score), Biomarqueurs & Swimmer",
+      "en": "Clinical Cohort — Waterfall (proxy score), Biomarkers & Swimmer"
+    },
+    {
+      "fr": "Colonnes de coordonnées spatiales (x/y) introuvables.",
+      "en": "Spatial coordinate columns (x/y) not found."
+    },
+    {
+      "fr": "Colonnes feature/coef introuvables dans la signature glmnet.",
+      "en": "Feature/coef columns not found in the glmnet signature."
+    },
+    {
+      "fr": "Colonnes requises manquantes : dose_a, dose_b, response_pct.",
+      "en": "Missing required columns: dose_a, dose_b, response_pct."
+    },
+    {
+      "fr": "Correlation negative",
+      "en": "Negative correlation"
+    },
+    {
+      "fr": "Correlation positive",
+      "en": "Positive correlation"
+    },
+    {
+      "fr": "Corrélation",
+      "en": "Correlation"
+    },
+    {
+      "fr": "Courbe GAM pondérée par lignage (IC 95 %) pour le premier gène sélectionné dans 'Gènes vs Pseudotemps'.",
+      "en": "Lineage-weighted GAM curve (95% CI) for the first gene selected in 'Genes vs Pseudotime'."
+    },
+    {
+      "fr": "Cross-L(r) multi-échelle & co-occurrence conditionnelle entre deux populations cellulaires, et profils de gradients géniques le long de la distance signée à la frontière.",
+      "en": "Multi-scale Cross-L(r) & conditional co-occurrence between two cell populations, and gene gradient profiles along signed boundary distance."
+    },
+    {
+      "fr": "Diagnostic de pseudo-réplication : équilibre donneurs × groupes et ICC intra-donneur (Squair et al. 2021).",
+      "en": "Pseudo-replication diagnostic: donor × group balance and intra-donor ICC (Squair et al. 2021)."
+    },
+    {
+      "fr": "Diagnostics DE",
+      "en": "DE Diagnostics"
+    },
+    {
+      "fr": "Diagnostics DE (Calibration & QC)",
+      "en": "DE Diagnostics (Calibration & QC)"
+    },
+    {
+      "fr": "Diagnostics PH & RMST",
+      "en": "PH & RMST Diagnostics"
+    },
+    {
+      "fr": "Dispersion & LFC",
+      "en": "Dispersion & LFC"
+    },
+    {
+      "fr": "Données insuffisantes pour Cross-L(r).",
+      "en": "Insufficient data for Cross-L(r)."
+    },
+    {
+      "fr": "Données insuffisantes pour DCA.",
+      "en": "Insufficient data for DCA."
+    },
+    {
+      "fr": "Données insuffisantes pour LISA Moran.",
+      "en": "Insufficient data for LISA Moran."
+    },
+    {
+      "fr": "Données insuffisantes pour PR vs ROC.",
+      "en": "Insufficient data for PR vs ROC."
+    },
+    {
+      "fr": "Données insuffisantes pour le champ vectoriel L-R.",
+      "en": "Insufficient data for the L-R vector field."
+    },
+    {
+      "fr": "Données insuffisantes pour le variogramme.",
+      "en": "Insufficient data for the variogram."
+    },
+    {
+      "fr": "Durée de l'essai T (h)",
+      "en": "Assay duration T (h)"
+    },
+    {
+      "fr": "Dynamiques GAM & Destins",
+      "en": "GAM Dynamics & Fates"
+    },
+    {
+      "fr": "Détectez d'abord les modules WGCNA.",
+      "en": "Detect WGCNA modules first."
+    },
+    {
+      "fr": "Effet",
+      "en": "Effect"
+    },
+    {
+      "fr": "En l'absence de colonne RECIST (% variation tumorale), la réponse affichée est dérivée du score Cox centré (proxy visuel).",
+      "en": "Without a RECIST (% tumor change) column, the displayed response is derived from the centered Cox score (visual proxy)."
+    },
+    {
+      "fr": "Entropie de Shannon normalisée, marge top-2 et nombre effectif de types cellulaires par spot (détection des zones ambiguës ou mal couvertes par la référence).",
+      "en": "Normalized Shannon entropy, top-2 margin, and effective number of cell types per spot (detects ambiguous or poorly covered regions)."
+    },
+    {
+      "fr": "Expression indisponible pour ce gène.",
+      "en": "Expression unavailable for this gene."
+    },
+    {
+      "fr": "Expression ligand/récepteur indisponible dans l'objet spatial.",
+      "en": "Ligand/receptor expression unavailable in the spatial object."
+    },
+    {
+      "fr": "Exécutez d'abord le clustering spatial (onglet 2) ou la déconvolution (onglet 3).",
+      "en": "Run spatial clustering (tab 2) or deconvolution (tab 3) first."
+    },
+    {
+      "fr": "Fidélité Embedding",
+      "en": "Embedding Fidelity"
+    },
+    {
+      "fr": "Fidélité Embedding (Sleepwalk / scDEED / Shepard)",
+      "en": "Embedding Fidelity (Sleepwalk / scDEED / Shepard)"
+    },
+    {
+      "fr": "Fidélité mathématique (CBDir)",
+      "en": "Mathematical fidelity (CBDir)"
+    },
+    {
+      "fr": "Fonction ts_spatial_proximity_enrichment indisponible.",
+      "en": "Function ts_spatial_proximity_enrichment unavailable."
+    },
+    {
+      "fr": "Format de paire L-R non reconnu.",
+      "en": "Unrecognized L-R pair format."
+    },
+    {
+      "fr": "Fraction de RNA ambiant (rho), score de doublets et enrichissement kNN (UMAP).",
+      "en": "Ambient RNA fraction (rho), doublet score, and kNN enrichment (UMAP)."
+    },
+    {
+      "fr": "Fuzzy C-Means",
+      "en": "Fuzzy C-Means"
+    },
+    {
+      "fr": "Gradients d'interface & Cross-L(r)",
+      "en": "Interface gradients & Cross-L(r)"
+    },
+    {
+      "fr": "Hafner et al. (2016) — GR50/GRmax vs IC50",
+      "en": "Hafner et al. (2016) — GR50/GRmax vs IC50"
+    },
+    {
+      "fr": "Horizon RMST (tau)",
+      "en": "RMST horizon (tau)"
+    },
+    {
+      "fr": "Hubs (kME vs GS)",
+      "en": "Hubs (kME vs GS)"
+    },
+    {
+      "fr": "Importer matrice CSV (dose_a, dose_b, response_pct)",
+      "en": "Import CSV matrix (dose_a, dose_b, response_pct)"
+    },
+    {
+      "fr": "Importez un fichier CSV avec colonnes : dose_a, dose_b, response_pct (0–100%).",
+      "en": "Import a CSV file with columns: dose_a, dose_b, response_pct (0–100%)."
+    },
+    {
+      "fr": "Impossible de calculer GR(c) sur cette courbe.",
+      "en": "Unable to compute GR(c) on this curve."
+    },
+    {
+      "fr": "Impossible de calculer LinearSHAP.",
+      "en": "Unable to compute LinearSHAP."
+    },
+    {
+      "fr": "Index patient (Waterfall)",
+      "en": "Patient index (Waterfall)"
+    },
+    {
+      "fr": "Interventions évitées / 100 pts",
+      "en": "Interventions avoided / 100 pts"
+    },
+    {
+      "fr": "Lancez d'abord l'annotation SingleR.",
+      "en": "Run SingleR annotation first."
+    },
+    {
+      "fr": "Lancez d'abord le calcul RNA Velocity.",
+      "en": "Run RNA Velocity computation first."
+    },
+    {
+      "fr": "Lancez d'abord le clustering de profils.",
+      "en": "Run profile clustering first."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour afficher le trio Cohorte Clinique (Waterfall + Biomarqueurs + Swimmer).",
+      "en": "Run Cox models first to display the Clinical Cohort trio (Waterfall + Biomarkers + Swimmer)."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour calculer la courbe de décision clinique (DCA).",
+      "en": "Run Cox models first to compute the clinical decision curve (DCA)."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour comparer les courbes Precision-Recall, ROC et les déciles de risque.",
+      "en": "Run Cox models first to compare Precision-Recall, ROC curves, and risk deciles."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour inspecter l'hypothèse PH (Schoenfeld), le RMST et la calibration.",
+      "en": "Run Cox models first to inspect the PH assumption (Schoenfeld), RMST, and calibration."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour tester la non-linéarité (Restricted Cubic Splines).",
+      "en": "Run Cox models first to test non-linearity (Restricted Cubic Splines)."
+    },
+    {
+      "fr": "Lancez d'abord les modèles Cox pour évaluer la discrimination IPCW AUC(t), Brier (IBS) et la calibration GiViTI.",
+      "en": "Run Cox models first to evaluate IPCW AUC(t) discrimination, Brier (IBS), and GiViTI calibration."
+    },
+    {
+      "fr": "Lancez d'abord un ajustement dose-réponse et sélectionnez un gène.",
+      "en": "Run a dose-response fit and select a gene first."
+    },
+    {
+      "fr": "Lancez d'abord une analyse de trajectoire.",
+      "en": "Run a trajectory analysis first."
+    },
+    {
+      "fr": "Lancez la déconvolution pour inspecter la qualité.",
+      "en": "Run deconvolution to inspect quality."
+    },
+    {
+      "fr": "Levier & Colinéarité",
+      "en": "Leverage & Collinearity"
+    },
+    {
+      "fr": "LinearSHAP exact — Beeswarm & Waterfall patient",
+      "en": "Exact LinearSHAP — Beeswarm & patient Waterfall"
+    },
+    {
+      "fr": "Marge delta.next vs score max, flux clusters → types cellulaires et taux élagué.",
+      "en": "delta.next margin vs max score, cluster → cell type flow, and pruned rate."
+    },
+    {
+      "fr": "Matrice CBDir inter-clusters, longueur vs confiance et cohérence ICVCoh.",
+      "en": "Inter-cluster CBDir matrix, length vs confidence, and ICVCoh coherence."
+    },
+    {
+      "fr": "Matrice d'expression indisponible pour LinearSHAP.",
+      "en": "Expression matrix unavailable for LinearSHAP."
+    },
+    {
+      "fr": "Matrice d'expression spatiale non disponible pour le profil de gradient.",
+      "en": "Spatial expression matrix unavailable for the gradient profile."
+    },
+    {
+      "fr": "Matrice de fractionnement indisponible.",
+      "en": "Splitting matrix unavailable."
+    },
+    {
+      "fr": "Matrice temporelle indisponible dans le résultat.",
+      "en": "Temporal matrix unavailable in the result."
+    },
+    {
+      "fr": "Modèle de référence",
+      "en": "Reference model"
+    },
+    {
+      "fr": "Nombre d'événements/contrôles insuffisant pour IPCW AUC(t).",
+      "en": "Insufficient events/controls for IPCW AUC(t)."
+    },
+    {
+      "fr": "Nombre de gènes testés",
+      "en": "Number of genes tested"
+    },
+    {
+      "fr": "Nombre de nœuds (Harrell)",
+      "en": "Number of knots (Harrell)"
+    },
+    {
+      "fr": "Non-Linéarité (RCS)",
+      "en": "Non-Linearity (RCS)"
+    },
+    {
+      "fr": "Nuage |kME| vs |GS| pour isoler les gènes hubs intramodulaires corrélés au trait.",
+      "en": "|kME| vs |GS| scatter to isolate intramodular hub genes correlated with the trait."
+    },
+    {
+      "fr": "PCA requise pour l'audit d'embedding.",
+      "en": "PCA required for embedding audit."
+    },
+    {
+      "fr": "PR vs ROC",
+      "en": "PR vs ROC"
+    },
+    {
+      "fr": "Quadrant local LISA Moran (HH/LL/HL/LH) et semivariogramme empirique isotrope/anisotrope (4 secteurs directionnels).",
+      "en": "Local LISA Moran quadrant (HH/LL/HL/LH) and empirical isotropic/anisotropic semivariogram (4 directional sectors)."
+    },
+    {
+      "fr": "Qualité & Incertitude",
+      "en": "Quality & Uncertainty"
+    },
+    {
+      "fr": "RLE (QC Normalisation)",
+      "en": "RLE (Normalization QC)"
+    },
+    {
+      "fr": "Reseau de Correlation -",
+      "en": "Correlation Network -"
+    },
+    {
+      "fr": "Résolutions & Stabilité",
+      "en": "Resolutions & Stability"
+    },
+    {
+      "fr": "Résolutions & Stabilité (Clustree / Silhouette)",
+      "en": "Resolutions & Stability (Clustree / Silhouette)"
+    },
+    {
+      "fr": "Seuil alpha-core",
+      "en": "Alpha-core threshold"
+    },
+    {
+      "fr": "Seuil |GS|",
+      "en": "|GS| threshold"
+    },
+    {
+      "fr": "Seuil |kME|",
+      "en": "|kME| threshold"
+    },
+    {
+      "fr": "Signal insuffisant pour calculer GR(c).",
+      "en": "Insufficient signal to compute GR(c)."
+    },
+    {
+      "fr": "Signature Cox pénalisée (glmnet, alpha = %.2f, %d variable(s))",
+      "en": "Penalized Cox signature (glmnet, alpha = %.2f, %d variable(s))"
+    },
+    {
+      "fr": "Signature vide — aucun coefficient non nul pour SHAP.",
+      "en": "Empty signature — no non-zero coefficient for SHAP."
+    },
+    {
+      "fr": "Sélectionnez au moins 2 datasets pour RRHO2.",
+      "en": "Select at least 2 datasets for RRHO2."
+    },
+    {
+      "fr": "Sélectionnez une paire L-R.",
+      "en": "Select an L-R pair."
+    },
+    {
+      "fr": "Tables DE indisponibles pour RRHO2.",
+      "en": "DE tables unavailable for RRHO2."
+    },
+    {
+      "fr": "Temps de doublement Td (h)",
+      "en": "Doubling time Td (h)"
+    },
+    {
+      "fr": "Type A (référence)",
+      "en": "Type A (reference)"
+    },
+    {
+      "fr": "Type B (cible)",
+      "en": "Type B (target)"
+    },
+    {
+      "fr": "UMAP ou t-SNE requis pour l'audit d'embedding.",
+      "en": "UMAP or t-SNE required for embedding audit."
+    },
+    {
+      "fr": "Utilité Clinique (DCA)",
+      "en": "Clinical Utility (DCA)"
+    },
+    {
+      "fr": "Variable / Gène",
+      "en": "Variable / Gene"
+    },
+    {
+      "fr": "Variable continue",
+      "en": "Continuous variable"
+    },
+    {
+      "fr": "Variable diagnostiquée",
+      "en": "Diagnosed variable"
+    },
+    {
+      "fr": "Vecteurs Velocity ou coordonnées UMAP indisponibles.",
+      "en": "Velocity vectors or UMAP coordinates unavailable."
+    },
+    {
+      "fr": "Voisins (k)",
+      "en": "Neighbors (k)"
+    },
+    {
+      "fr": "kME / GS indisponibles pour ce résultat WGCNA.",
+      "en": "kME / GS unavailable for this WGCNA result."
+    },
+    {
+      "fr": "Échelles & Variogrammes",
+      "en": "Scales & Variograms"
     }
   ]
 }

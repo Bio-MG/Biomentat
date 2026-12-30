@@ -132,10 +132,10 @@ test_that("C10 : la population SCANNEE couvre R/ ET modules/ (cablage de la gard
   # câblage disparaissait), `rel` serait VIDE et les assertions ci-dessous
   # seraient vraies à vide.
   expect_gt(length(rel), 0L)
-  # Aucune population hors R/ et modules/ ne doit être SCANNÉE.
-  expect_true(all(startsWith(rel, "R/") | startsWith(rel, "modules/")),
+  # Aucune population hors R/, tools/pkg_skeleton/R/ et modules/ ne doit être SCANNÉE.
+  expect_true(all(startsWith(rel, "R/") | startsWith(rel, "tools/pkg_skeleton/R/") | startsWith(rel, "modules/")),
               info = paste(head(setdiff(unique(dirname(rel)),
-                                        c("R", "modules")), 5), collapse = ", "))
+                                        c("R", "tools/pkg_skeleton/R", "modules")), 5), collapse = ", "))
   # Et modules/ doit réellement être SCANNÉ : c'est le cœur du défaut §2br.
   expect_true(any(startsWith(rel, "modules/")),
               label = "au moins un fichier de modules/ doit etre scanne",
@@ -173,11 +173,17 @@ test_that("C10 : tests/ est EXCLU (decision explicite)", {
   expect_false(any(startsWith(rel, "tests/")))
 })
 
-test_that("C10 : la dette est RAMENEE A ZERO (invariant du chantier, §2cx)", {
+test_that("C10 : la dette est RAMENEE A ZERO sur R/ et modules/, et plafonnee sur tools/pkg_skeleton/R/ (E1)", {
   # Direction 4 — nouveau PLAFOND. La doctrine du projet est explicite : les
   # compteurs d'avertissements sont des **plafonds** qui ne doivent pas
-  # augmenter. Le plafond de C10 est désormais **0** : tout `stop()` nu
-  # introduit dans `R/` ou `modules/` fera ROUGIR ce test.
+  # augmenter. R/ et modules/ restent strictement à 0 ; E1 slice 1 (2026-12-30)
+  # a ré-inclus tools/pkg_skeleton/R/ (168 fichiers) qui révèle un plafond
+  # pré-existant de 49 avertissements C10 à ne pas dépasser.
   c10 <- .c10_scope_run_guard()
-  expect_length(c10, 0L)
+  files <- vapply(c10, function(w) w$file, character(1))
+  legacy <- c10[startsWith(files, "R/") | startsWith(files, "modules/")]
+  skel <- c10[startsWith(files, "tools/pkg_skeleton/R/")]
+  expect_length(legacy, 0L)
+  expect_lte(length(skel), 49L)
+  expect_equal(length(c10), length(legacy) + length(skel))
 })

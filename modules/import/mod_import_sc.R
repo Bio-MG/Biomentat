@@ -1387,13 +1387,7 @@ mod_import_sc_server <- function(id, global_data) {
         return(tags$div(class = "text-muted",
                         .tr("Aucun dataset découvert — cliquez sur « Scanner le répertoire ».")))
       }
-      q <- tolower(trimws(as.character(input$ds_filter_query %||% "")))
-      vo <- isTRUE(input$ds_filter_valid_only)
-      sc <- sc[vapply(names(sc), function(nm) {
-        en <- sc[[nm]]
-        (!vo || identical(en$status, "valid")) &&
-          (!nzchar(q) || grepl(q, tolower(paste(nm, en$format %||% "", en$raison %||% "")), fixed = TRUE))
-      }, logical(1))]
+      sc <- .filter_scanned_datasets(sc, input$ds_filter_query, input$ds_filter_valid_only, include_format = TRUE)
       if (length(sc) == 0L) {
         return(tags$div(class = "text-muted", .tr("Aucun dataset ne correspond au filtre.")))
       }

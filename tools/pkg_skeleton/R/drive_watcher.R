@@ -1527,7 +1527,7 @@ ts_drive_project_vocabulary <- function(vocab, module) {
 #' @return The module's vocabulary closure (a function) or NULL.
 .ts_drive_fed_vocabulary_fn <- function(global_data = NULL, module = NULL) {
   if (is.null(global_data) || is.null(module)) return(NULL)
-  slot <- tryCatch(global_data$ts_drive_vocabulary, error = function(e) NULL)
+  slot <- tryCatch(state_get(global_data, "ts_drive_vocabulary"), error = function(e) NULL)
   if (!is.list(slot) && !is.environment(slot)) return(NULL)
   fn <- tryCatch(slot[[module]], error = function(e) NULL)
   if (is.function(fn)) fn else NULL
@@ -2571,7 +2571,7 @@ ts_drive_snapshot <- function(global_data) {
   # same keys either way. The REGISTRY path wins when both exist (a module
   # with a token publishes through it; the feed slot is the buttonless
   # fallback), and a module the registry already covers is left untouched.
-  fed_slot <- tryCatch(global_data$ts_drive_vocabulary, error = function(e) NULL)
+  fed_slot <- tryCatch(state_get(global_data, "ts_drive_vocabulary"), error = function(e) NULL)
   if (is.list(fed_slot) || is.environment(fed_slot)) {
     fed_names <- if (is.environment(fed_slot)) {
       tryCatch(ls(fed_slot), error = function(e) character(0))
@@ -3648,14 +3648,14 @@ ts_drive_apply <- function(session, input, scn, effects = NULL, owner_token = NU
           any(names(scn$inputs) %in%
               c("bulk-de-condition_col", "bulk-de-covariates",
                 "bulk-de-group_ref", "bulk-de-group_target"))) {
-        global_data$ts_drive_de_declared <-
-          (global_data$ts_drive_de_declared %||% 0L) + 1L
+        state_set(global_data, "ts_drive_de_declared",
+                  (state_get(global_data, "ts_drive_de_declared") %||% 0L) + 1L)
       }
       if (!is.null(global_data) && identical(module, "bulk_de") &&
           "bulk-de-condition_col" %in% names(scn$inputs)) {
         cond_val <- scn$inputs[["bulk-de-condition_col"]]
         if (!is.null(cond_val) && length(cond_val) >= 1L && nzchar(as.character(cond_val)[1L])) {
-          global_data$ts_drive_pending_condition_col <- as.character(cond_val)[1L]
+          state_set(global_data, "ts_drive_pending_condition_col", as.character(cond_val)[1L])
         }
       }
     }
@@ -4425,7 +4425,7 @@ ts_drive_compute_state_hash <- function(token, active_module, pipeline_status, e
 .ts_drive_read_manual_pipeline <- function(global_data = NULL) {
   out <- list(status = NULL, step = NULL)
   if (is.null(global_data)) return(out)
-  mp <- tryCatch(global_data$manual_pipeline, error = function(e) NULL)
+  mp <- tryCatch(state_get(global_data, "manual_pipeline"), error = function(e) NULL)
   if (!is.list(mp)) return(out)
   st <- tryCatch(as.character(mp$status)[1], error = function(e) NA_character_)
   if (!is.na(st) && st %in% TS_DRIVE_MANUAL_STATUSES) out$status <- st
@@ -4450,7 +4450,7 @@ ts_drive_compute_state_hash <- function(token, active_module, pipeline_status, e
   bs <- list(has_data = FALSE, object_class = NULL, n_elements = NULL,
              n_clusters = NULL, deconv_done = FALSE)
   if (is.null(global_data)) return(bs)
-  pub <- tryCatch(global_data$business_state, error = function(e) NULL)
+  pub <- tryCatch(state_get(global_data, "business_state"), error = function(e) NULL)
   if (!is.list(pub)) return(bs)
   bs$has_data <- isTRUE(pub$has_data)
   oc <- tryCatch(as.character(pub$object_class)[1], error = function(e) NA_character_)

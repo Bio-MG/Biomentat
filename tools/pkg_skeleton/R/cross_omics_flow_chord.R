@@ -111,17 +111,17 @@ ts_cross_omics_pathway_alluvial <- function(flow_df,
 #' @param weight_col Column name with positive numeric link weights.
 #' @param top_n Maximum number of aggregated links to keep.
 #' @return Numeric matrix with rownames = unique sources and colnames = unique targets.
-ts_cross_omics_chord_matrix <- function(links_df,
+ts_flow_chord_matrix <- function(links_df,
                                         from_col = "from",
                                         to_col = "to",
                                         weight_col = "weight",
                                         top_n = 30L) {
   if (!is.data.frame(links_df) || nrow(links_df) == 0L) {
-    stop("ts_cross_omics_chord_matrix: `links_df` must be a non-empty data.frame.", call. = FALSE)
+    stop("ts_flow_chord_matrix: `links_df` must be a non-empty data.frame.", call. = FALSE)
   }
   missing_cols <- setdiff(c(from_col, to_col, weight_col), names(links_df))
   if (length(missing_cols) > 0L) {
-    stop(sprintf("ts_cross_omics_chord_matrix: missing column(s): %s",
+    stop(sprintf("ts_flow_chord_matrix: missing column(s): %s",
                  paste(missing_cols, collapse = ", ")), call. = FALSE)
   }
 
@@ -135,7 +135,7 @@ ts_cross_omics_chord_matrix <- function(links_df,
                  !is.na(work$to) & nzchar(work$to) &
                  is.finite(work$weight) & work$weight > 0, , drop = FALSE]
   if (nrow(work) == 0L) {
-    stop("ts_cross_omics_chord_matrix: no positive finite links remaining.", call. = FALSE)
+    stop("ts_flow_chord_matrix: no positive finite links remaining.", call. = FALSE)
   }
 
   agg <- stats::aggregate(work$weight, by = list(from = work$from, to = work$to), FUN = sum)
@@ -177,7 +177,7 @@ ts_cross_omics_chord_draw <- function(links_df,
   if (!requireNamespace("circlize", quietly = TRUE)) {
     stop("ts_cross_omics_chord_draw: package 'circlize' is required.", call. = FALSE)
   }
-  mat <- ts_cross_omics_chord_matrix(
+  mat <- ts_flow_chord_matrix(
     links_df,
     from_col = from_col,
     to_col = to_col,

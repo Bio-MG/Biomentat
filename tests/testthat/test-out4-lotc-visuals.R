@@ -97,12 +97,12 @@ test_that("OUT-4 Lot C #8: chord matrix aggregation, top_n, and circlize draw", 
     weight = c(2, 3, 5, 4, 1),
     stringsAsFactors = FALSE
   )
-  mat <- ts_cross_omics_chord_matrix(links, top_n = 10L)
+  mat <- ts_flow_chord_matrix(links, top_n = 10L)
   expect_true(is.matrix(mat))
   expect_equal(mat["Bulk", "LipidA"], 5)
   expect_equal(mat["Bulk", "ProtB"], 5)
 
-  mat_top2 <- ts_cross_omics_chord_matrix(links, top_n = 2L)
+  mat_top2 <- ts_flow_chord_matrix(links, top_n = 2L)
   expect_equal(sum(mat_top2 > 0), 2L)
 
   out_png <- tempfile(fileext = ".png")

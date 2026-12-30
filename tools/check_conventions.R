@@ -1433,17 +1433,31 @@ check_c16_errorcondition_arity <- function(files) {
   }
 }
 
+# Périmètre logique pure : `R/` (historique, quasi vide depuis D2 M5) et
+# `tools/pkg_skeleton/R/` (couche domaine réelle — E1 slice 1).
+.DOMAIN_ROOTS <- c("R", "tools/pkg_skeleton/R")
+
 # ---------------------------------------------------------------------------
 # Rapport final
 # ---------------------------------------------------------------------------
 run_check <- function(strict = FALSE, use_git = TRUE, list_all = FALSE) {
-  r_files  <- .collect_files("R")
+  r_files  <- .collect_files(.DOMAIN_ROOTS)
   m_files  <- .collect_files("modules")
   all_code <- c(r_files, m_files, "app.R", "global.R")
   all_code <- all_code[file.exists(all_code)]
 
-  cat(sprintf("[check_conventions] %d fichier(s) R/ — %d fichier(s) modules/ — git: %s\n",
+  cat(sprintf("[check_conventions] %d fichier(s) domaine (R/ + tools/pkg_skeleton/R/) — %d fichier(s) modules/ — git: %s\n",
               length(r_files), length(m_files), if (use_git) "oui" else "non"))
+
+  # E1 slice 1 : une population déclarée vide n'est JAMAIS verte.
+  if (length(r_files) == 0L) {
+    .add("ERROR", "POP", paste(.DOMAIN_ROOTS, collapse = ", "), NA_integer_,
+         "population domaine vide — aucun fichier .R trouvé (garde potentiellement aveugle).")
+  }
+  if (length(m_files) == 0L) {
+    .add("ERROR", "POP", "modules", NA_integer_,
+         "population modules/ vide — aucun fichier .R trouvé (garde potentiellement aveugle).")
+  }
 
   check_c1_r_modules()
   check_c2_shiny_in_r(r_files)
@@ -1481,13 +1495,14 @@ run_check <- function(strict = FALSE, use_git = TRUE, list_all = FALSE) {
   # dette assumée chiffrée ~971, cf. STATE_ACCESS_ARBITRATION.md).
   check_c17_state_accessors(r_files)
 
-  rules <- c("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C9b", "C10",
+  rules <- c("POP", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C9b", "C10",
              "C11", "C12", "C13", "C16", "C17")
 
   cat("\n--------------------------------------------------------------------\n")
   cat(sprintf("%-5s %-8s %s\n", "RÈGLE", "NIVEAU", "DESCRIPTION"))
   cat("--------------------------------------------------------------------\n")
   desc <- c(
+    POP = "populations déclarées non vides (domaine et modules/)",
     C1  = "R/modules/ ne doit pas exister (R/ = logique pure)",
     C2  = "aucun symbole Shiny dans R/",
     C3  = "toute cible de source() existe et est versionnée",

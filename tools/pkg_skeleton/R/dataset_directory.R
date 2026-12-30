@@ -900,3 +900,26 @@ ts_spatial_dataset_dir_scan <- function(datasets_dir = ts_datasets_dirs(modality
     out
   })
 }
+
+#' Filter a named list of scanned dataset entries by query and status.
+#'
+#' @param sc Named list returned by `ts_*_dataset_dir_scan()`.
+#' @param query Free-text substring query (case-insensitive).
+#' @param valid_only Logical; keep only entries with `status == "valid"`.
+#' @param include_format Logical; include `en$format` in searchable text.
+#' @return Filtered subset of `sc`.
+.filter_scanned_datasets <- function(sc, query = "", valid_only = FALSE, include_format = FALSE) {
+  if (is.null(sc) || length(sc) == 0L) return(sc)
+  q <- tolower(trimws(as.character(query %||% "")))
+  vo <- isTRUE(valid_only)
+  sc[vapply(names(sc), function(nm) {
+    en <- sc[[nm]]
+    hay <- if (isTRUE(include_format)) {
+      paste(nm, en$format %||% "", en$raison %||% "")
+    } else {
+      paste(nm, en$raison %||% "")
+    }
+    (!vo || identical(en$status, "valid")) &&
+      (!nzchar(q) || grepl(q, tolower(hay), fixed = TRUE))
+  }, logical(1))]
+}

@@ -12,11 +12,11 @@
 # Zero Shiny symbols. Zero new package dependencies (base R, stats, utils, ggplot2).
 # =============================================================================
 
-.sp_ext_stop <- function(msg) {
+.sp_view_stop <- function(msg) {
   errorCondition(msg, class = "spatial_views_ext_error")
 }
 
-.sp_ext_theme <- function(base_style = "minimal", base_size = 11) {
+.sp_view_theme <- function(base_style = "minimal", base_size = 11) {
   if (exists("ts_theme", mode = "function")) {
     ts_theme(base_style, base_size)
   } else {
@@ -24,15 +24,15 @@
   }
 }
 
-.sp_ext_check_coords <- function(coords, x_col = "x", y_col = "y") {
+.sp_view_check_coords <- function(coords, x_col = "x", y_col = "y") {
   if (!is.data.frame(coords) || nrow(coords) < 2L) {
-    stop(.sp_ext_stop("'coords' must be a data.frame with at least 2 rows."))
+    stop(.sp_view_stop("'coords' must be a data.frame with at least 2 rows."))
   }
   if (!all(c(x_col, y_col) %in% names(coords))) {
-    stop(.sp_ext_stop(sprintf("Columns '%s' and '%s' must exist in 'coords'.", x_col, y_col)))
+    stop(.sp_view_stop(sprintf("Columns '%s' and '%s' must exist in 'coords'.", x_col, y_col)))
   }
   if (!is.numeric(coords[[x_col]]) || !is.numeric(coords[[y_col]])) {
-    stop(.sp_ext_stop(sprintf("Coordinate columns '%s' and '%s' must be numeric.", x_col, y_col)))
+    stop(.sp_view_stop(sprintf("Coordinate columns '%s' and '%s' must be numeric.", x_col, y_col)))
   }
   coords
 }
@@ -60,14 +60,14 @@ ts_plot_spatial_voronoi <- function(coords,
                                     y_col = "y",
                                     grid_res = 90L,
                                     show_points = TRUE) {
-  coords <- .sp_ext_check_coords(coords, x_col, y_col)
+  coords <- .sp_view_check_coords(coords, x_col, y_col)
   if (!fill_col %in% names(coords)) {
-    stop(.sp_ext_stop(sprintf("fill_col '%s' not found in coords.", fill_col)))
+    stop(.sp_view_stop(sprintf("fill_col '%s' not found in coords.", fill_col)))
   }
   ok <- is.finite(coords[[x_col]]) & is.finite(coords[[y_col]]) & !is.na(coords[[fill_col]])
   df <- coords[ok, , drop = FALSE]
   if (nrow(df) < 3L) {
-    stop(.sp_ext_stop("At least 3 valid spots are required for Voronoi tessellation."))
+    stop(.sp_view_stop("At least 3 valid spots are required for Voronoi tessellation."))
   }
 
   xv <- df[[x_col]]
@@ -125,7 +125,7 @@ ts_plot_spatial_voronoi <- function(coords,
       y = y_col,
       fill = fill_col
     ) +
-    .sp_ext_theme()
+    .sp_view_theme()
 }
 
 # =============================================================================
@@ -150,21 +150,21 @@ ts_spatial_proximity_enrichment <- function(coords,
                                             k = 6L,
                                             n_perm = 100L,
                                             seed = 42L) {
-  coords <- .sp_ext_check_coords(coords, x_col, y_col)
+  coords <- .sp_view_check_coords(coords, x_col, y_col)
   if (!label_col %in% names(coords)) {
-    stop(.sp_ext_stop(sprintf("label_col '%s' not found in coords.", label_col)))
+    stop(.sp_view_stop(sprintf("label_col '%s' not found in coords.", label_col)))
   }
   ok <- is.finite(coords[[x_col]]) & is.finite(coords[[y_col]]) & !is.na(coords[[label_col]])
   df <- coords[ok, , drop = FALSE]
   n <- nrow(df)
-  if (n < 6L) stop(.sp_ext_stop("At least 6 valid spots are required for proximity enrichment."))
+  if (n < 6L) stop(.sp_view_stop("At least 6 valid spots are required for proximity enrichment."))
   k <- max(1L, min(as.integer(k)[1L], n - 1L))
   n_perm <- max(20L, as.integer(n_perm)[1L])
 
   labels <- as.character(df[[label_col]])
   types <- sort(unique(labels))
   if (length(types) < 2L) {
-    stop(.sp_ext_stop("At least 2 distinct cell types are required for proximity enrichment."))
+    stop(.sp_view_stop("At least 2 distinct cell types are required for proximity enrichment."))
   }
 
   dmat <- as.matrix(stats::dist(df[, c(x_col, y_col)]))
@@ -244,7 +244,7 @@ ts_spatial_proximity_enrichment <- function(coords,
 #' @return A `ggplot` object.
 ts_plot_spatial_proximity <- function(prox_df, top_n = 20L) {
   if (!is.data.frame(prox_df) || !all(c("pair", "enrich_log2", "direction", "fdr") %in% names(prox_df))) {
-    stop(.sp_ext_stop("'prox_df' must be the output of ts_spatial_proximity_enrichment()."))
+    stop(.sp_view_stop("'prox_df' must be the output of ts_spatial_proximity_enrichment()."))
   }
   df <- prox_df[order(abs(prox_df$enrich_log2), decreasing = TRUE), , drop = FALSE]
   df <- utils::head(df, max(1L, as.integer(top_n)[1L]))
@@ -267,7 +267,7 @@ ts_plot_spatial_proximity <- function(prox_df, top_n = 20L) {
       y = "Cell-type pair",
       fill = NULL
     ) +
-    .sp_ext_theme()
+    .sp_view_theme()
 }
 
 # =============================================================================
@@ -290,7 +290,7 @@ ts_plot_spatial_hexbin <- function(coords,
                                    y_col = "y",
                                    bins = 30L,
                                    facet_col = NULL) {
-  coords <- .sp_ext_check_coords(coords, x_col, y_col)
+  coords <- .sp_view_check_coords(coords, x_col, y_col)
   ok <- is.finite(coords[[x_col]]) & is.finite(coords[[y_col]])
   df <- coords[ok, , drop = FALSE]
   bins <- max(5L, as.integer(bins)[1L])
@@ -313,7 +313,7 @@ ts_plot_spatial_hexbin <- function(coords,
       y = y_col,
       fill = "Count"
     ) +
-    .sp_ext_theme()
+    .sp_view_theme()
   if (!is.null(facet_col) && facet_col %in% names(df)) {
     p <- p + ggplot2::facet_wrap(stats::as.formula(paste("~", facet_col)))
   }
@@ -341,9 +341,9 @@ ts_plot_spatial_multi_grid <- function(coords,
                                        y_col = "y",
                                        ncol = NULL,
                                        point_size = 1.6) {
-  coords <- .sp_ext_check_coords(coords, x_col, y_col)
+  coords <- .sp_view_check_coords(coords, x_col, y_col)
   if (!all(c(value_col, sample_col) %in% names(coords))) {
-    stop(.sp_ext_stop(sprintf("Columns '%s' and '%s' must exist in 'coords'.", value_col, sample_col)))
+    stop(.sp_view_stop(sprintf("Columns '%s' and '%s' must exist in 'coords'.", value_col, sample_col)))
   }
   p <- ggplot2::ggplot(
     coords,
@@ -357,7 +357,7 @@ ts_plot_spatial_multi_grid <- function(coords,
       y = y_col,
       color = value_col
     ) +
-    .sp_ext_theme()
+    .sp_view_theme()
   if (is.numeric(coords[[value_col]])) {
     p <- p + ggplot2::scale_color_viridis_c(option = "D")
   }
@@ -380,13 +380,13 @@ ts_spatial_composite_score <- function(expr_mat,
                                        method = c("z_score", "pca", "sparsity", "mean")) {
   method <- match.arg(method)
   if (!is.matrix(expr_mat) || !is.numeric(expr_mat) || is.null(rownames(expr_mat))) {
-    stop(.sp_ext_stop("'expr_mat' must be a numeric matrix with rownames."))
+    stop(.sp_view_stop("'expr_mat' must be a numeric matrix with rownames."))
   }
   genes <- unique(as.character(genes))
   genes_used <- genes[genes %in% rownames(expr_mat)]
   genes_missing <- setdiff(genes, genes_used)
   if (length(genes_used) == 0L) {
-    stop(.sp_ext_stop("None of the requested genes were found in rownames(expr_mat)."))
+    stop(.sp_view_stop("None of the requested genes were found in rownames(expr_mat)."))
   }
   sub <- expr_mat[genes_used, , drop = FALSE]
 
@@ -444,12 +444,12 @@ ts_plot_spatial_composite_score <- function(coords,
                                             x_col = "x",
                                             y_col = "y",
                                             point_size = 2.0) {
-  coords <- .sp_ext_check_coords(coords, x_col, y_col)
+  coords <- .sp_view_check_coords(coords, x_col, y_col)
   if (!is.list(score_res) || is.null(score_res$scores)) {
-    stop(.sp_ext_stop("'score_res' must be the output of ts_spatial_composite_score()."))
+    stop(.sp_view_stop("'score_res' must be the output of ts_spatial_composite_score()."))
   }
   if (length(score_res$scores) != nrow(coords)) {
-    stop(.sp_ext_stop("Length of score_res$scores must match nrow(coords)."))
+    stop(.sp_view_stop("Length of score_res$scores must match nrow(coords)."))
   }
   df <- coords
   df$composite_score <- as.numeric(score_res$scores)
@@ -463,7 +463,7 @@ ts_plot_spatial_composite_score <- function(coords,
       y = y_col,
       color = score_res$method
     ) +
-    .sp_ext_theme()
+    .sp_view_theme()
 }
 
 # =============================================================================

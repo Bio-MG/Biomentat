@@ -85,7 +85,8 @@ MIN_BLOCK_DEFAULT <- 15L
       roots <- c(roots, a)
     }
   }
-  if (length(roots) == 0) roots <- "modules"
+  # E1 slice 1 : include domain layer + root scripts by default (not modules/ alone).
+  if (length(roots) == 0) roots <- c("modules", "tools/pkg_skeleton/R", ".")
   list(roots = roots, min_block = flags$min_block, ext = flags$ext,
        fail_on_warning = flags$fail_on_warning)
 }
@@ -338,8 +339,9 @@ run_check <- function(roots, min_block = MIN_BLOCK_DEFAULT, ext = "R", fail_on_w
   cat(sprintf("[check_duplication] %d fichier(s) .%s scanne(s) sous : %s\n",
               length(files), ext, paste(roots, collapse = ", ")))
   if (length(files) == 0) {
-    cat("Aucun fichier trouve — rien a verifier.\n")
-    return(invisible(0L))
+    cat(sprintf("ERREUR : population declaree vide — 0 fichier .%s trouve sous : %s\n",
+                ext, paste(roots, collapse = ", ")))
+    return(invisible(1L))
   }
 
   n_errors   <- 0L
