@@ -170,41 +170,49 @@ ts_plot_proteo_sample_size <- function(ss_res, title = NULL) {
 #' @param top_n Maximum rows to plot.
 #' @param conf_level Confidence level (default `0.95`).
 #' @param padj_thresh Significance threshold for highlighting.
+#' @param df Optional residual degrees of freedom for Student-t intervals
+#'   (when `NULL`, falls back to asymptotic normal `qnorm()`).
 #' @param title Optional plot title.
 #' @return A `ggplot2` object.
 ts_plot_proteo_comparison_ci <- function(comp_df,
                                          top_n = 25L,
                                          conf_level = 0.95,
                                          padj_thresh = 0.05,
+                                         df = NULL,
                                          title = NULL) {
   if (!is.data.frame(comp_df) || nrow(comp_df) == 0L) {
     stop(.proteo_qc_stop("comp_df must be a non-empty data.frame."))
   }
-  df <- comp_df
-  lfc_col <- intersect(c("log2FC", "log2FoldChange", "logFC"), colnames(df))[1L]
+  df_tbl <- comp_df
+  lfc_col <- intersect(c("log2FC", "log2FoldChange", "logFC"), colnames(df_tbl))[1L]
   if (is.na(lfc_col)) {
     stop(.proteo_qc_stop("comp_df must contain a log2FC / log2FoldChange / logFC column."))
   }
-  lbl_col <- intersect(c("label", "contrast", "feature_id", "protein", "gene"), colnames(df))[1L]
-  df$.label <- if (!is.na(lbl_col)) as.character(df[[lbl_col]]) else rownames(df)
-  df$.lfc <- suppressWarnings(as.numeric(df[[lfc_col]]))
+  lbl_col <- intersect(c("label", "contrast", "feature_id", "protein", "gene"), colnames(df_tbl))[1L]
+  df_tbl$.label <- if (!is.na(lbl_col)) as.character(df_tbl[[lbl_col]]) else rownames(df_tbl)
+  df_tbl$.lfc <- suppressWarnings(as.numeric(df_tbl[[lfc_col]]))
 
-  z <- stats::qnorm(1 - (1 - conf_level) / 2)
-  if (all(c("ci_low", "ci_high") %in% colnames(df))) {
-    df$.lo <- as.numeric(df$ci_low)
-    df$.hi <- as.numeric(df$ci_high)
-  } else if ("se" %in% colnames(df)) {
-    se <- as.numeric(df$se)
-    df$.lo <- df$.lfc - z * se
-    df$.hi <- df$.lfc + z * se
-  } else if ("lfcSE" %in% colnames(df)) {
-    se <- as.numeric(df$lfcSE)
-    df$.lo <- df$.lfc - z * se
-    df$.hi <- df$.lfc + z * se
+  crit <- if (!is.null(df) && is.numeric(df) && length(df) == 1L && is.finite(df) && df > 0) {
+    stats::qt(1 - (1 - conf_level) / 2, df = df)
+  } else {
+    stats::qnorm(1 - (1 - conf_level) / 2)
+  }
+  if (all(c("ci_low", "ci_high") %in% colnames(df_tbl))) {
+    df_tbl$.lo <- as.numeric(df_tbl$ci_low)
+    df_tbl$.hi <- as.numeric(df_tbl$ci_high)
+  } else if ("se" %in% colnames(df_tbl)) {
+    se <- as.numeric(df_tbl$se)
+    df_tbl$.lo <- df_tbl$.lfc - crit * se
+    df_tbl$.hi <- df_tbl$.lfc + crit * se
+  } else if ("lfcSE" %in% colnames(df_tbl)) {
+    se <- as.numeric(df_tbl$lfcSE)
+    df_tbl$.lo <- df_tbl$.lfc - crit * se
+    df_tbl$.hi <- df_tbl$.lfc + crit * se
   } else {
     stop(.proteo_qc_stop("comp_df must contain either ('ci_low', 'ci_high') or 'se'/'lfcSE'."))
   }
 
+  df <- df_tbl
   df <- df[is.finite(df$.lfc) & is.finite(df$.lo) & is.finite(df$.hi), , drop = FALSE]
   if (nrow(df) == 0L) {
     stop(.proteo_qc_stop("No finite log2FC confidence intervals to plot."))

@@ -109,7 +109,8 @@
 #' @param expr_mat Spatial expression matrix (genes x spots; matrix, dgCMatrix, or IterableMatrix).
 #' @param coords Data frame of spatial spot coordinates.
 #' @param weights_df Data frame with columns `gene` and `weight` (e.g., log2FC or log(HR)).
-#' @param method Scoring method: `"weighted_z"` (default) or `"ridge_corr"`.
+#' @param method Scoring method: `"weighted_z"` (default) or `"cosine_z"`
+#'   (backward-compatible alias `"ridge_corr"`).
 #' @param top_n Maximum number of overlapping signature genes ordered by `abs(weight)`.
 #' @param min_overlap Minimum required overlapping genes (default `5L`).
 #' @param cluster_labels Optional vector/factor of spatial cluster or niche labels.
@@ -117,7 +118,7 @@
 spatial_transfer_bulk_phenotype <- function(expr_mat,
                                             coords,
                                             weights_df,
-                                            method = c("weighted_z", "ridge_corr"),
+                                            method = c("weighted_z", "cosine_z", "ridge_corr"),
                                             top_n = 100L,
                                             min_overlap = 5L,
                                             cluster_labels = NULL) {

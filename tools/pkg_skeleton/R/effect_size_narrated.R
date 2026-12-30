@@ -113,26 +113,48 @@ ts_diverging_lollipop_plot <- function(df,
   work <- work[order(work$effect), , drop = FALSE]
   work$label <- factor(work$label, levels = work$label)
   work$direction <- ifelse(work$effect >= 0, "Up", "Down")
+  has_sig <- "sig" %in% names(work) && !all(is.na(work$sig))
+  if (has_sig) {
+    if (is.logical(work$sig)) {
+      work$is_sig <- !is.na(work$sig) & work$sig
+    } else {
+      sig_num <- suppressWarnings(as.numeric(work$sig))
+      work$is_sig <- is.finite(sig_num) & sig_num < 0.05
+    }
+  } else {
+    work$is_sig <- TRUE
+  }
 
   up_n <- sum(work$direction == "Up")
   down_n <- sum(work$direction == "Down")
+  ctx_eff <- context
+  if (has_sig && any(!work$is_sig)) {
+    n_ns <- sum(!work$is_sig)
+    ns_note <- sprintf("%d NS (hollow)", n_ns)
+    ctx_eff <- if (!is.null(ctx_eff) && nzchar(ctx_eff)) paste(ctx_eff, "·", ns_note) else ns_note
+  }
   sub_txt <- ts_ggtext_narrated_subtitle(
     up_label = "Up", down_label = "Down",
     up_n = up_n, down_n = down_n,
     up_col = up_col, down_col = down_col,
-    context = context
+    context = ctx_eff
   )
 
-  ggplot2::ggplot(work, ggplot2::aes(y = label)) +
+  p <- ggplot2::ggplot(work, ggplot2::aes(y = label)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed", colour = "#6C757D", linewidth = 0.5) +
     ggplot2::geom_segment(
-      ggplot2::aes(x = 0, xend = effect, yend = label, colour = direction),
+      ggplot2::aes(x = 0, xend = effect, yend = label, colour = direction, alpha = is_sig),
       linewidth = 0.9
     ) +
     ggplot2::geom_point(
-      ggplot2::aes(x = effect, colour = direction),
-      size = 3.2
+      ggplot2::aes(x = effect, colour = direction, shape = is_sig, alpha = is_sig),
+      size = 3.2,
+      fill = "white",
+      stroke = 1.0
     ) +
+    ggplot2::scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 21), guide = "none") +
+    ggplot2::scale_alpha_manual(values = c(`TRUE` = 1.0, `FALSE` = 0.45), guide = "none")
+  p +
     ggplot2::scale_colour_manual(values = c(Up = up_col, Down = down_col)) +
     ggplot2::labs(title = title, subtitle = sub_txt, x = effect_col, y = NULL) +
     ggplot2::theme_minimal(base_size = 11) +

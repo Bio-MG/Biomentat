@@ -498,9 +498,10 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
       tryCatch({
         res <- bulk_survival_glmnet_fit(fmat, val, alpha = alpha_val)
         shared_rv$survival_glmnet <- res
+        c_shown <- if (isTRUE(all.equal(res$lambda_used, res$lambda_min))) res$c_index_min else res$c_index_1se
         showNotification(
           sprintf(.tr("✓ Signature glmnet calculée (%d variable(s), C-index = %.3f)."),
-                  nrow(res$signature), res$c_index_1se),
+                  nrow(res$signature), c_shown),
           type = "message"
         )
         nav_select(id = "survival_tabs", selected = "surv_glmnet_tab", session = session)
@@ -523,7 +524,12 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
                    icon("info-circle"), " ",
                    .tr("Lancez « Signature glmnet » (panneau de gauche) pour sélectionner une signature multi-variables par validation croisée.")))
       }
+      w_msgs <- shared_rv$survival_glmnet$warnings %||% character(0)
       tagList(
+        if (length(w_msgs) > 0L) {
+          div(class = "alert alert-warning py-2 px-3 mb-2", style = "font-size:0.82em;",
+              icon("triangle-exclamation"), " ", paste(w_msgs, collapse = " · "))
+        },
         plotOutput(ns("surv_glmnet_plot"), height = "420px"),
         DTOutput(ns("surv_glmnet_table"))
       )

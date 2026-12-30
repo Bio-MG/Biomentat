@@ -133,17 +133,24 @@ bulk_survival_glmnet_fit <- function(feature_matrix,
 
   y_surv <- survival::Surv(time = t_sub, event = s_sub)
   cv_fit <- tryCatch({
-    set.seed(as.integer(seed))
-    glmnet::cv.glmnet(
-      x = x_sub,
-      y = y_surv,
-      family = "cox",
-      alpha = as.numeric(alpha),
-      nfolds = nf,
-      type.measure = "C",
-      cox.ties = "efron",
-      standardize = isTRUE(standardize)
-    )
+    foldid <- integer(nrow(x_sub))
+    withr::with_seed(as.integer(seed), {
+      ev_idx <- which(s_sub == 1L)
+      ce_idx <- which(s_sub != 1L)
+      if (length(ev_idx) > 0L) foldid[ev_idx] <- sample(rep_len(seq_len(nf), length(ev_idx)))
+      if (length(ce_idx) > 0L) foldid[ce_idx] <- sample(rep_len(seq_len(nf), length(ce_idx)))
+      glmnet::cv.glmnet(
+        x = x_sub,
+        y = y_surv,
+        family = "cox",
+        alpha = as.numeric(alpha),
+        nfolds = nf,
+        foldid = foldid,
+        type.measure = "C",
+        cox.ties = "efron",
+        standardize = isTRUE(standardize)
+      )
+    })
   }, error = function(e) {
     .surv_glmnet_stop(
       paste0("bulk_survival_glmnet_fit() : echec glmnet::cv.glmnet — ", conditionMessage(e)),
@@ -202,13 +209,16 @@ bulk_survival_glmnet_fit <- function(feature_matrix,
       parameters = list(
         alpha = alpha,
         nfolds = nf,
+        stratified_cv = TRUE,
         lambda_rule = lambda_rule,
         lambda_used = lam_used,
         seed = as.integer(seed),
         n_features_used = ncol(x_sub),
-        n_selected = nrow(sig_df)
+        n_selected = nrow(sig_df),
+        n_obs = nrow(x_sub),
+        n_events = n_events
       ),
-      dataset = data.frame(time = t_sub, status = s_sub),
+      dataset = NULL,
       warnings = warnings_out
     )
   } else {

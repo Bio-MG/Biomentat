@@ -96,13 +96,26 @@ ts_figure_studio_compose <- function(plots,
   }
 
   if (!is.null(palette) && nzchar(as.character(palette)[1L])) {
-    pal_cols <- ts_figure_studio_palette(palette, n = 10L)
     plots <- lapply(plots, function(p) {
-      tryCatch(
-        p + ggplot2::scale_color_manual(values = pal_cols, aesthetics = "colour") +
-          ggplot2::scale_fill_manual(values = pal_cols, aesthetics = "fill"),
-        error = function(e) p
-      )
+      has_disc_scale <- function(pl, aes_name) {
+        built <- tryCatch(ggplot2::ggplot_build(pl), error = function(e) NULL)
+        if (is.null(built)) return(0L)
+        sc <- built$plot$scales$get_scales(aes_name)
+        if (is.null(sc)) return(0L)
+        if (inherits(sc, "ScaleContinuous")) return(-1L)
+        lim <- tryCatch(sc$get_limits(), error = function(e) NULL)
+        if (is.null(lim)) 0L else length(lim)
+      }
+      n_col <- has_disc_scale(p, "colour")
+      n_fil <- has_disc_scale(p, "fill")
+      n_need <- max(10L, max(0L, n_col), max(0L, n_fil))
+      pal_cols <- ts_figure_studio_palette(palette, n = n_need)
+      tryCatch({
+        out <- p
+        if (n_col > 0L) out <- out + ggplot2::scale_color_manual(values = pal_cols, aesthetics = "colour")
+        if (n_fil > 0L) out <- out + ggplot2::scale_fill_manual(values = pal_cols, aesthetics = "fill")
+        out
+      }, error = function(e) p)
     })
   }
 

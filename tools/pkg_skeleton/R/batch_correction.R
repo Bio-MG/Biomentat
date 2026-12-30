@@ -264,6 +264,23 @@ bulk_batch_correction_design <- function(metadata, batch_col, condition_col = NU
 
   # group= ne sert que si une condition est déclarée ET séparable du lot.
   use_group <- !is.null(condition_col) && !isTRUE(chk$fully_collinear)
+  warnings_out <- chk$warning_messages
+  if (isTRUE(use_group) && !is.null(chk$cross_table)) {
+    ct <- chk$cross_table
+    rs <- rowSums(ct)
+    cs <- colSums(ct)
+    expected <- outer(rs, cs) / sum(ct)
+    if (length(ct) > 0L && any(abs(ct - expected) > 1e-6)) {
+      warnings_out <- c(
+        warnings_out,
+        paste0(
+          "Plan lot x condition déséquilibré : utiliser ComBat-seq avec group= ",
+          "avant DESeq2/edgeR peut gonfler les faux positifs (Nygaard et al. 2016). ",
+          "Préférez inclure '~ batch + condition' directement dans le modèle DE."
+        )
+      )
+    }
+  }
 
   list(
     design_check          = chk,
@@ -275,7 +292,7 @@ bulk_batch_correction_design <- function(metadata, batch_col, condition_col = NU
     min_samples_required  = TS_BULK_BATCH_MIN_SAMPLES_PER_BATCH,
     use_group             = use_group,
     blocking_messages     = blocking,
-    warning_messages      = chk$warning_messages,
+    warning_messages      = warnings_out,
     can_apply             = length(blocking) == 0L
   )
 }

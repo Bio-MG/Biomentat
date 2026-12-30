@@ -77,6 +77,25 @@
   make.unique(ids, sep = "_")
 }
 
+#' Detect likely Excel-mangled gene symbols (e.g. "1-Mar", "2-Sep", "1-Dec")
+#'
+#' Non-blocking import check complementing export protection (`export_supp_table_s1.R`).
+#'
+#' @param genes Character vector of feature / gene identifiers.
+#' @return Character vector of matched suspicious symbols (empty if none).
+bulk_detect_excel_mangled_genes <- function(genes) {
+  if (is.null(genes) || !length(genes)) return(character(0))
+  g <- trimws(as.character(genes))
+  g <- g[!is.na(g) & nzchar(g)]
+  if (!length(g)) return(character(0))
+  pat_date <- paste0(
+    "^(?:[0-9]{1,2}[-/](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)",
+    "|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-/][0-9]{1,2}",
+    "|[0-9]{1,2}[-/](?:0?[1-9]|1[0-2])[-/](?:19|20)?[0-9]{2})$"
+  )
+  unique(g[grepl(pat_date, g, ignore.case = TRUE)])
+}
+
 .detect_columns_per_sample <- function(df) {
   nms <- names(df)
   if (!length(nms)) {

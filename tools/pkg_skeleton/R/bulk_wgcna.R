@@ -129,14 +129,19 @@ bulk_wgcna_choose_power <- function(power_table, r2_min = NULL) {
   }
   r2_min <- r2_min %||%
     (if (exists("TS_BULK_WGCNA_R2_MIN", inherits = TRUE)) TS_BULK_WGCNA_R2_MIN else 0.80)
-  ok <- !is.na(power_table$SFT.R.sq) & power_table$SFT.R.sq >= r2_min
+  signed_r2 <- if ("slope" %in% colnames(power_table)) {
+    -sign(power_table$slope) * power_table$SFT.R.sq
+  } else {
+    power_table$SFT.R.sq
+  }
+  ok <- !is.na(signed_r2) & signed_r2 >= r2_min
   if (any(ok)) {
     i <- which(ok)[1]
     return(list(power = power_table$Power[i], r2 = power_table$SFT.R.sq[i],
                 mean_k = if ("mean.k." %in% colnames(power_table)) power_table$mean.k.[i] else NA_real_,
                 target_reached = TRUE, warning = NA_character_))
   }
-  i <- which.max(power_table$SFT.R.sq)
+  i <- which.max(signed_r2)
   list(power = power_table$Power[i], r2 = power_table$SFT.R.sq[i],
        mean_k = if ("mean.k." %in% colnames(power_table)) power_table$mean.k.[i] else NA_real_,
        target_reached = FALSE, warning = sprintf(
@@ -442,7 +447,8 @@ bulk_wgcna_module_trait <- function(module_result, traits) {
     method <<- "cor"
     stats::cor(mes_use, traits_use, use = "pairwise.complete.obs")
   })
-  pval_mat <- .bulk_wgcna_cor_pvalue(cor_mat, nrow(mes_use))
+  n_mat <- crossprod(!is.na(as.matrix(mes_use)), !is.na(as.matrix(traits_use)))
+  pval_mat <- .bulk_wgcna_cor_pvalue(cor_mat, n_mat)
   list(
     cor       = cor_mat,
     pval      = pval_mat,

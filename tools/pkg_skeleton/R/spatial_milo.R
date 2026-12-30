@@ -92,8 +92,9 @@ spatial_milo_da <- function(embedding,
   }
   n_nhoods <- max(5L, min(n_spots, as.integer(ceiling(prop * n_spots))))
 
-  set.seed(seed)
-  anchors <- sort(sample.int(n_spots, size = n_nhoods, replace = FALSE))
+  anchors <- withr::with_seed(as.integer(seed), {
+    sort(sample.int(n_spots, size = n_nhoods, replace = FALSE))
+  })
   nn <- RANN::nn2(data = emb, query = emb[anchors, , drop = FALSE], k = k_int)
 
   # Sparse neighbourhood x spot incidence matrix
@@ -126,6 +127,21 @@ spatial_milo_da <- function(embedding,
   qlf <- edgeR::glmQLFTest(fit, coef = 2L)
   tab <- qlf$table
   tab$FDR <- stats::p.adjust(tab$PValue, method = "BH")
+  # Graph-overlap weighted SpatialFDR (miloR principle: inverse overlap degree)
+  ov_deg <- Matrix::rowSums(Matrix::tcrossprod(nhood_spot) > 0)
+  w_sfdr <- 1 / pmax(as.numeric(ov_deg), 1)
+  ord_p <- order(tab$PValue, na.last = TRUE)
+  p_ord <- tab$PValue[ord_p]
+  w_ord <- w_sfdr[ord_p]
+  q_ord <- rep(NA_real_, length(p_ord))
+  fin <- is.finite(p_ord) & is.finite(w_ord)
+  if (any(fin)) {
+    w_tot <- sum(w_ord[fin])
+    q_raw <- p_ord[fin] * w_tot / cumsum(w_ord[fin])
+    q_ord[fin] <- pmin(1, rev(cummin(rev(q_raw))))
+  }
+  tab$SpatialFDR <- numeric(length(p_ord))
+  tab$SpatialFDR[ord_p] <- q_ord
 
   niche_major <- rep(NA_character_, n_nhoods)
   if (!is.null(niche_col) && niche_col %in% names(meta)) {
@@ -146,6 +162,7 @@ spatial_milo_da <- function(embedding,
     F = tab$F,
     PValue = tab$PValue,
     FDR = tab$FDR,
+    SpatialFDR = tab$SpatialFDR,
     niche_major = niche_major,
     stringsAsFactors = FALSE
   )
