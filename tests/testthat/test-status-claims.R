@@ -112,3 +112,90 @@ test_that("deux lignes BILAN dans un relevé -> exit 1 (jamais de vert partiel/a
   expect_identical(st$status, 1L)
   expect_match(st$out, "BILAN", fixed = TRUE)
 })
+
+# --- E2 : garde de provenance preprint_facts.json ---------------------------
+.tc_run_facts <- function(status, results, census, facts, expected_sha = "3328a98") {
+  out <- tempfile("status-claims-e2-")
+  on.exit(unlink(out), add = TRUE)
+  st <- suppressWarnings(system2(
+    .tc_rscript,
+    c(shQuote(.tc_guard), shQuote(status), shQuote(results), shQuote(census),
+      shQuote(facts), shQuote(expected_sha)),
+    stdout = out, stderr = out, timeout = 120
+  ))
+  list(status = st, out = if (file.exists(out)) paste(readLines(out, warn = FALSE), collapse = "\n") else character())
+}
+
+.tc_write_json <- function(name, obj) {
+  p <- file.path(.tc_tmp, name)
+  writeLines(jsonlite::toJSON(obj, auto_unbox = TRUE, pretty = TRUE), p, useBytes = TRUE)
+  p
+}
+
+.tc_facts_ok <- list(
+  schema = "biomentat-preprint-facts/v1",
+  generated_at = "2026-12-30T23:00:00+0100",
+  command = "Rscript tools/export_preprint_facts.R",
+  git_dirty = FALSE,
+  head_sha = "3328a98",
+  static_guards = list(
+    measured = TRUE,
+    measured_at_sha = "3328a98",
+    check_conventions_errors = 0L
+  )
+)
+
+test_that("E2 : preprint_facts.json propre et aligne sur HEAD -> exit 0", {
+  st <- .tc_run_facts(.tc_write("st_e2_ok.md", .tc_status_ok),
+                      .tc_write("res_e2_ok.txt", .tc_results_ok),
+                      .tc_write("cen_e2_ok.txt", .tc_census_ok),
+                      .tc_write_json("facts_ok.json", .tc_facts_ok),
+                      expected_sha = "3328a98")
+  expect_identical(st$status, 0L)
+  expect_match(st$out, "0 desaccord", fixed = TRUE)
+})
+
+test_that("E2 : git_dirty=true -> exit 1", {
+  bad <- .tc_facts_ok; bad$git_dirty <- TRUE
+  st <- .tc_run_facts(.tc_write("st_e2_dirty.md", .tc_status_ok),
+                      .tc_write("res_e2_dirty.txt", .tc_results_ok),
+                      .tc_write("cen_e2_dirty.txt", .tc_census_ok),
+                      .tc_write_json("facts_dirty.json", bad),
+                      expected_sha = "3328a98")
+  expect_identical(st$status, 1L)
+  expect_match(st$out, "git_dirty", fixed = TRUE)
+})
+
+test_that("E2 : head_sha != HEAD -> exit 1", {
+  bad <- .tc_facts_ok; bad$head_sha <- "3e466ce"
+  st <- .tc_run_facts(.tc_write("st_e2_sha.md", .tc_status_ok),
+                      .tc_write("res_e2_sha.txt", .tc_results_ok),
+                      .tc_write("cen_e2_sha.txt", .tc_census_ok),
+                      .tc_write_json("facts_sha.json", bad),
+                      expected_sha = "3328a98")
+  expect_identical(st$status, 1L)
+  expect_match(st$out, "head_sha", fixed = TRUE)
+})
+
+test_that("E2 : champs de provenance manquants (command/git_dirty) -> exit 1", {
+  bad <- .tc_facts_ok; bad$command <- NULL; bad$git_dirty <- NULL
+  st <- .tc_run_facts(.tc_write("st_e2_miss.md", .tc_status_ok),
+                      .tc_write("res_e2_miss.txt", .tc_results_ok),
+                      .tc_write("cen_e2_miss.txt", .tc_census_ok),
+                      .tc_write_json("facts_miss.json", bad),
+                      expected_sha = "3328a98")
+  expect_identical(st$status, 1L)
+  expect_match(st$out, "command", fixed = TRUE)
+  expect_match(st$out, "git_dirty", fixed = TRUE)
+})
+
+test_that("E2 : static_guards.measured_at_sha != head_sha -> exit 1", {
+  bad <- .tc_facts_ok; bad$static_guards$measured_at_sha <- "deadbee"
+  st <- .tc_run_facts(.tc_write("st_e2_sg.md", .tc_status_ok),
+                      .tc_write("res_e2_sg.txt", .tc_results_ok),
+                      .tc_write("cen_e2_sg.txt", .tc_census_ok),
+                      .tc_write_json("facts_sg.json", bad),
+                      expected_sha = "3328a98")
+  expect_identical(st$status, 1L)
+  expect_match(st$out, "measured_at_sha", fixed = TRUE)
+})

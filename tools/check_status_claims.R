@@ -15,8 +15,9 @@
 #   * faits absents (clone frais : §7 exclut docs/ et le relevé est local)
 #     ⇒ « RAS », exit 0 — le garde ne juge pas là où il n'a pas de faits ;
 #   * désaccord fait/relevé ⇒ exit 1.
-# Usage : LC_ALL=French_France.65001 Rscript --vanilla tools/check_status_claims.R
-# (chemins surchargeables en arguments pour les tests : status, results, census).
+# Usage : LC_ALL=French_France.65001 Rscript tools/check_status_claims.R
+# (jsonlite requis pour preprint_facts.json ; chemins surchargeables en
+#  arguments pour les tests : status, results, census, facts_json, expected_sha).
 
 .localectl <- Sys.setlocale("LC_CTYPE", "fr_FR.UTF-8")
 if (!nzchar(.localectl)) {
@@ -26,13 +27,90 @@ args <- commandArgs(trailingOnly = TRUE)
 status_path   <- if (length(args) >= 1L) args[1] else "docs/STATUS.md"
 results_path  <- if (length(args) >= 2L) args[2] else "QC/full_suite_results.txt"
 census_path   <- if (length(args) >= 3L) args[3] else "docs/audits/census.txt"
+facts_path    <- if (length(args) >= 4L) args[4] else "paper/preprint_facts.json"
+expected_sha  <- if (length(args) >= 5L && nzchar(args[5])) args[5] else NA_character_
 
 fail <- function(msg) {
   cat(sprintf("ERREUR : %s\n", msg))
   quit(save = "no", status = 1L)
 }
 
+git_head_short <- function() {
+  out <- tryCatch(
+    suppressWarnings(system2("git", c("rev-parse", "--short", "HEAD"), stdout = TRUE, stderr = FALSE)),
+    error = function(e) character(0)
+  )
+  if (!length(out) || !nzchar(trimws(out[1L]))) return(NA_character_)
+  trimws(out[1L])
+}
+
+check_preprint_facts <- function(path, exp_sha = NA_character_) {
+  errs <- character(0)
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    return("jsonlite requis pour verifier preprint_facts.json")
+  }
+  facts <- tryCatch(
+    jsonlite::fromJSON(path, simplifyVector = FALSE),
+    error = function(e) NULL
+  )
+  if (is.null(facts) || !is.list(facts)) {
+    return(sprintf("%s illisible ou JSON invalide", path))
+  }
+  # Champs de provenance E2 requis
+  for (fld in c("head_sha", "generated_at", "command")) {
+    val <- facts[[fld]]
+    if (is.null(val) || !is.character(val) || length(val) != 1L || !nzchar(trimws(val))) {
+      errs <- c(errs, sprintf("%s : champ de provenance '%s' absent ou vide (E2)", path, fld))
+    }
+  }
+  gd <- facts[["git_dirty"]]
+  if (is.null(gd) || !is.logical(gd) || length(gd) != 1L || is.na(gd)) {
+    errs <- c(errs, sprintf("%s : champ 'git_dirty' absent ou non booleen (E2)", path))
+  } else if (isTRUE(gd)) {
+    errs <- c(errs, sprintf("%s : produit sur un arbre sale (git_dirty=true) — refuser (E2)", path))
+  }
+  # Concordance SHA avec HEAD courant (ou expected_sha injecte)
+  ref_sha <- if (!is.na(exp_sha)) trimws(exp_sha) else git_head_short()
+  f_sha <- facts[["head_sha"]]
+  if (!is.na(ref_sha) && !is.null(f_sha) && is.character(f_sha) && length(f_sha) == 1L && nzchar(trimws(f_sha))) {
+    f_sha_clean <- tolower(trimws(f_sha))
+    ref_sha_clean <- tolower(ref_sha)
+    n <- min(nchar(f_sha_clean), nchar(ref_sha_clean))
+    if (n < 7L || substr(f_sha_clean, 1L, n) != substr(ref_sha_clean, 1L, n)) {
+      errs <- c(errs, sprintf(
+        "%s : head_sha=%s ne correspond pas a HEAD=%s — regenerer (E2)",
+        path, f_sha_clean, ref_sha_clean
+      ))
+    }
+  }
+  # Coherence des gardes statiques (pas de chiffres hard-codes d'un autre SHA)
+  sg <- facts[["static_guards"]]
+  if (is.list(sg)) {
+    sg_sha <- sg[["measured_at_sha"]]
+    if (!is.null(sg_sha) && is.character(sg_sha) && length(sg_sha) == 1L && nzchar(trimws(sg_sha)) &&
+        !is.null(f_sha) && is.character(f_sha) && length(f_sha) == 1L && nzchar(trimws(f_sha))) {
+      n <- min(nchar(trimws(sg_sha)), nchar(trimws(f_sha)))
+      if (n < 7L || tolower(substr(trimws(sg_sha), 1L, n)) != tolower(substr(trimws(f_sha), 1L, n))) {
+        errs <- c(errs, sprintf(
+          "%s : static_guards.measured_at_sha=%s != head_sha=%s (E2)",
+          path, trimws(sg_sha), trimws(f_sha)
+        ))
+      }
+    }
+  }
+  errs
+}
+
 if (!file.exists(status_path)) {
+  if (file.exists(facts_path) && length(args) >= 4L) {
+    f_errs <- check_preprint_facts(facts_path, expected_sha)
+    if (length(f_errs)) {
+      for (p in f_errs) cat(sprintf("ERREUR : %s\n", p))
+      quit(save = "no", status = 1L)
+    }
+    cat(sprintf("---- Resume : 0 desaccord — %s conforme (E2) ----\n", facts_path))
+    quit(save = "no", status = 0L)
+  }
   cat("RAS : pas de STATUS.md à vérifier (clone frais, §7)\n")
   quit(save = "no", status = 0L)
 }
@@ -122,6 +200,13 @@ if (file.exists(census_path)) {
   }
 } else {
   cat("Note : pas de docs/audits/census.txt (clone frais, §7) — régénérer avec tools/build_census.R.\n")
+}
+
+if (file.exists(facts_path)) {
+  f_errs <- check_preprint_facts(facts_path, expected_sha)
+  if (length(f_errs)) problems <- append(problems, f_errs)
+} else if (length(args) >= 4L) {
+  problems <- append(problems, sprintf("preprint_facts.json introuvable : %s", facts_path))
 }
 
 if (length(problems)) {

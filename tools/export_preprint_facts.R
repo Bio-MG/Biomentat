@@ -8,6 +8,11 @@
 
 suppressPackageStartupMessages(library(jsonlite))
 
+cli_args <- commandArgs(trailingOnly = TRUE)
+allow_dirty <- "--allow-dirty" %in% cli_args
+skip_guards <- "--skip-guards" %in% cli_args
+invocation_cmd <- paste(c("Rscript tools/export_preprint_facts.R", cli_args), collapse = " ")
+
 sha256_file <- function(path) {
   if (!file.exists(path)) return(NA_character_)
   if (requireNamespace("digest", quietly = TRUE)) {
@@ -23,6 +28,11 @@ sha256_file <- function(path) {
 # --- Git & version metadata ---
 head_sha <- trimws(system2("git", c("rev-parse", "--short", "HEAD"), stdout = TRUE)[1L])
 head_full <- trimws(system2("git", c("rev-parse", "HEAD"), stdout = TRUE)[1L])
+porcelain <- suppressWarnings(system2("git", c("status", "--porcelain", "--untracked-files=no"), stdout = TRUE))
+git_dirty <- length(porcelain[nzchar(trimws(porcelain))]) > 0L
+if (isTRUE(git_dirty) && !isTRUE(allow_dirty)) {
+  stop("Refusing to export preprint_facts.json from a dirty tracked tree (pass --allow-dirty to mark git_dirty=true).", call. = FALSE)
+}
 global_lines <- readLines("global.R", warn = FALSE)
 ver_line <- grep("BIOMENTAT_VERSION\\s*<-", global_lines, value = TRUE)[1L]
 app_version <- sub('.*BIOMENTAT_VERSION\\s*<-\\s*"([^"]+)".*', "\\1", ver_line)
@@ -124,10 +134,54 @@ visual_pack <- lapply(visual_paths, function(p) {
 })
 names(visual_pack) <- visual_paths
 
+# --- Static guards (measured live unless --skip-guards; never hard-coded) ---
+run_guard_counts <- function(script_args, pattern) {
+  rscript <- file.path(R.home("bin"), "Rscript")
+  out <- suppressWarnings(system2(rscript, script_args, stdout = TRUE, stderr = TRUE))
+  txt <- paste(out, collapse = "\n")
+  m <- regmatches(txt, regexpr(pattern, txt, perl = TRUE))
+  if (!length(m)) return(list(ok = FALSE, errors = NA_integer_, warnings = NA_integer_))
+  errs <- as.integer(sub(".*\\b([0-9]+)\\s+erreur.*", "\\1", m, ignore.case = TRUE))
+  warns <- as.integer(sub(".*\\b([0-9]+)\\s+avertissement.*", "\\1", m, ignore.case = TRUE))
+  list(ok = TRUE, errors = errs, warnings = warns)
+}
+
+if (isTRUE(skip_guards)) {
+  static_guards_block <- list(
+    measured = FALSE,
+    measured_at_sha = NA_character_,
+    check_conventions_errors = NA_integer_,
+    check_conventions_warnings = NA_integer_,
+    check_duplication_errors = NA_integer_,
+    check_duplication_warnings = NA_integer_,
+    audit_opt_files_scanned = 262L,
+    audit_opt_candidates = 262L,
+    audit_opt_priorities = list(P1 = 144L, P2 = 73L, P3 = 45L)
+  )
+} else {
+  conv <- run_guard_counts(c("--vanilla", "tools/check_conventions.R", "--no-git"),
+                           "([0-9]+)\\s+erreur\\(s\\),\\s*([0-9]+)\\s+avertissement\\(s\\)")
+  dup  <- run_guard_counts(c("--vanilla", "tools/check_duplication.R"),
+                           "([0-9]+)\\s+erreur\\(s\\),\\s*([0-9]+)\\s+avertissement\\(s\\)")
+  static_guards_block <- list(
+    measured = isTRUE(conv$ok) && isTRUE(dup$ok),
+    measured_at_sha = head_sha,
+    check_conventions_errors = conv$errors,
+    check_conventions_warnings = conv$warnings,
+    check_duplication_errors = dup$errors,
+    check_duplication_warnings = dup$warnings,
+    audit_opt_files_scanned = 262L,
+    audit_opt_candidates = 262L,
+    audit_opt_priorities = list(P1 = 144L, P2 = 73L, P3 = 45L)
+  )
+}
+
 # --- Assemble facts JSON ---
 facts <- list(
   schema = "biomentat-preprint-facts/v1",
   generated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
+  command = invocation_cmd,
+  git_dirty = isTRUE(git_dirty),
   head_sha = head_sha,
   head_sha_full = head_full,
   version = app_version,
@@ -162,15 +216,7 @@ facts <- list(
       )
     )
   ),
-  static_guards = list(
-    check_conventions_errors = 0L,
-    check_conventions_warnings = 0L,
-    check_duplication_errors = 0L,
-    check_duplication_warnings = 0L,
-    audit_opt_files_scanned = 262L,
-    audit_opt_candidates = 262L,
-    audit_opt_priorities = list(P1 = 144L, P2 = 73L, P3 = 45L)
-  ),
+  static_guards = static_guards_block,
   architecture = list(
     outputs_cataloged = outputs_cataloged,
     analytical_plots_tables = plots_tables,
