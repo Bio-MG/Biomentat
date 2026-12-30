@@ -19,7 +19,10 @@ json_out <- if (length(json_arg)) sub("^--json=", "", json_arg[1]) else NA_chara
 
 # Explicit CLI / library-only / reserved allowlist (with reason)
 ALLOWLIST <- c(
-  # Keep entries minimal and justified; remove once wired or retired.
+  "biomentat_archive.R",  # P3.3 portable .biomentat archive (reserved for H3 E7 versioned data plane)
+  "plugin_loader.R",      # Gate #19 sandboxed plugin manifest loader (library-only; no UI yet)
+  "sc_spatial_regulon.R", # P3.3 decoupleR SC/Spatial regulon engine (pure-R library, tested)
+  "workflow_plan.R"       # Wave 8 W8.2c frozen workflow.json planner (pure-R library, tested)
 )
 
 .read_all <- function(paths) {
@@ -54,7 +57,7 @@ script_sources <- c(
   list.files(file.path(root, "scripts"), pattern = "\\.R$", recursive = TRUE, full.names = TRUE),
   list.files(file.path(root, "tools"), pattern = "\\.R$", recursive = FALSE, full.names = TRUE)
 )
-script_sources <- script_sources[file.exists(script_sources)]
+script_sources <- script_sources[file.exists(script_sources) & basename(script_sources) != "check_reachability.R"]
 
 # Fast read: scan app/global/modules/scripts/tools once, and split lines for
 # instant exact basename matching. Avoid scanning 100k+ test LOC in one giant

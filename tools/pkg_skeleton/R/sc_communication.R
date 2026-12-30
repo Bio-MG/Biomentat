@@ -1032,12 +1032,31 @@ parse_liana_import <- function(tab, rank_column, aggregation_mode,
     column_mapping$p_value <- col[["p_value"]]
   }
 
+  disclosure <- if (exists("ts_stat_disclosure", mode = "function")) {
+    ts_stat_disclosure(
+      method = paste0("LIANA (", mode_val, ")"),
+      test = if (!is.na(col[["p_value"]])) "aggregate_rank (RRA)" else "rank-based",
+      adjustment = "none",
+      adjustment_na_reason = "aggregated LIANA table does not expose adjusted p-values",
+      p_adjusted_has_na = TRUE,
+      n = as.integer(n),
+      notes = if (isTRUE(external_consensus)) {
+        "external multi-method consensus imported as-is"
+      } else {
+        character(0)
+      }
+    )
+  } else {
+    NULL
+  }
+
   list(
     table = table,
     column_mapping = column_mapping,
     n_input_rows = as.integer(n),
     warnings = warnings,
-    external_consensus = external_consensus
+    external_consensus = external_consensus,
+    disclosure = disclosure
   )
 }
 

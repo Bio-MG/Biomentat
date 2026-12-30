@@ -154,6 +154,8 @@ source("tools/pkg_skeleton/R/session_checkpoint.R")
 # dans le même geste).
 source("tools/pkg_skeleton/R/biomentat_handoff.R")
 source("tools/pkg_skeleton/R/dataset_directory.R")
+# E4 slice 2 (Gate #21): canonical input contract & validators for Bulk/Salmon.
+source("tools/pkg_skeleton/R/import_contract.R")
 # N5 dataset-doctor (satellites slice S2, jalon round8, 2026-11-03) : moteur
 # PUR du rapport de santé unifié à l'import (ts_dataset_health) — échelle
 # DÉLÉGUÉE à l'O16 bulk_counts_transformed_signature, jamais bloquant (AC2.4) ;
