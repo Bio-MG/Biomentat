@@ -1023,7 +1023,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             # matche par texte). Clé i18n nouvelle (append scopé),
                             # l'ancienne reste au fichier (append-only).
                             actionButton(ns("btn_auto_pipeline_sc"), i18n$t("▶ Pipeline guidé (paramètres)"),
-                                         icon = icon("play-circle"), class = "btn-outline-success w-100 mb-1"),
+                                         class = "btn-outline-success w-100 mb-1"),
                             uiOutput(ns("sc_ap_inline_ui")),
                             shinyjs::hidden(actionButton(
                               ns("btn_cancel_sc_pipeline"),
@@ -2175,7 +2175,6 @@ mod_sc_server <- function(id, global_data) {
 
     observeEvent(input$btn_auto_pipeline_sc, {
       state_set(shared_rv, "population_rarity_result", NULL)
-      req(global_data$sc_obj)
       sc_ap_panel_open(!isTRUE(sc_ap_panel_open()))
     })
 
@@ -2185,23 +2184,37 @@ mod_sc_server <- function(id, global_data) {
 
     output$sc_ap_inline_ui <- renderUI({
       global_data$language
-      if (!isTRUE(sc_ap_panel_open()) || is.null(global_data$sc_obj)) return(NULL)
+      if (!isTRUE(sc_ap_panel_open())) return(NULL)
       ns_m <- session$ns
-      detected_map_org <- tryCatch(detect_organism_from_ids(rownames(global_data$sc_obj)),
-                                   error = function(e) { ts_log_swallow("mod_sc.auto_pipeline_organism_detect", e); NA_character_ })
+      has_sc <- !is.null(global_data$sc_obj)
+      detected_map_org <- if (has_sc) {
+        tryCatch(detect_organism_from_ids(rownames(global_data$sc_obj)),
+                 error = function(e) { ts_log_swallow("mod_sc.auto_pipeline_organism_detect", e); NA_character_ })
+      } else {
+        NA_character_
+      }
       mapping_org_selected <- if (!is.na(detected_map_org)) detected_map_org else "human"
       # Variables de batch disponibles (catégorielles de l'objet courant) pour
       # le sélecteur d'intégration Harmony (audit 2026-09-27 §1.3).
-      batch_var_choices <- tryCatch({
-        meta <- global_data$sc_obj@meta.data
-        mc <- colnames(meta)
-        cat_cols <- mc[vapply(mc, function(x) is.factor(meta[[x]]) || is.character(meta[[x]]), logical(1))]
-        if (!length(cat_cols)) cat_cols <- "orig.ident"
-        stats::setNames(cat_cols, cat_cols)
-      }, error = function(e) stats::setNames("orig.ident", "orig.ident"))
+      batch_var_choices <- if (has_sc) {
+        tryCatch({
+          meta <- global_data$sc_obj@meta.data
+          mc <- colnames(meta)
+          cat_cols <- mc[vapply(mc, function(x) is.factor(meta[[x]]) || is.character(meta[[x]]), logical(1))]
+          if (!length(cat_cols)) cat_cols <- "orig.ident"
+          stats::setNames(cat_cols, cat_cols)
+        }, error = function(e) stats::setNames("orig.ident", "orig.ident"))
+      } else {
+        stats::setNames("orig.ident", "orig.ident")
+      }
       div(
         class = "pt-1 pb-1 small",
         style = "overflow-x: hidden;",
+        if (!has_sc) {
+          div(class = "alert alert-info py-1 px-2 mb-2", style = "font-size:0.78rem;",
+              icon("info-circle"), " ",
+              .tr("Chargez d'abord un jeu de données Single-Cell avant de lancer le pipeline."))
+        },
 
         # ── Step 0: Mapping ─────────────────────────────────────────────────
         checkboxInput(ns_m("sc_ap_mapping"),

@@ -698,7 +698,6 @@ mod_bulk_server <- function(id, global_data) {
 
     # ── Auto-pipeline inline panel (matches Spatial) ─────────────────────
     observeEvent(input$btn_auto_pipeline, {
-      req(global_data$bulk_obj)
       bulk_ap_panel_open(!isTRUE(bulk_ap_panel_open()))
     })
 
@@ -708,15 +707,26 @@ mod_bulk_server <- function(id, global_data) {
 
     output$bulk_ap_inline_ui <- renderUI({
       global_data$language
-      if (!isTRUE(bulk_ap_panel_open()) || is.null(global_data$bulk_obj)) return(NULL)
+      if (!isTRUE(bulk_ap_panel_open())) return(NULL)
       ns_m   <- session$ns
-      meta   <- global_data$bulk_obj$metadata
-      cat_cols <- names(meta)[sapply(meta, function(x) is.character(x) || is.factor(x))]
-      if (!length(cat_cols)) cat_cols <- names(meta)
+      has_bulk <- !is.null(global_data$bulk_obj)
+      cat_cols <- if (has_bulk) {
+        meta <- global_data$bulk_obj$metadata
+        cc <- names(meta)[sapply(meta, function(x) is.character(x) || is.factor(x))]
+        if (!length(cc)) cc <- names(meta)
+        cc
+      } else {
+        character(0)
+      }
 
       div(
         class = "pt-1 pb-1 small",
         style = "overflow-x: hidden;",
+        if (!has_bulk) {
+          div(class = "alert alert-info py-1 px-2 mb-2", style = "font-size:0.78rem;",
+              icon("info-circle"), " ",
+              .tr("Importez d'abord vos donn\u00e9es dans l'onglet 'Import Donn\u00e9es > RNA Bulk'."))
+        },
         fluidRow(
           column(12,
             h6(.tr("0. Mapping IDs (auto)"), style="font-weight:bold;"),
