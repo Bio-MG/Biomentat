@@ -2871,8 +2871,7 @@ plot_velocity_embedding <- function(
     n_total <- nrow(df)
     subsampled <- FALSE
     if (identical(data_scope, "preview") && n_total > max_cells) {
-        set.seed(1L)
-        keep_idx <- sample.int(n_total, max_cells)
+        keep_idx <- withr::with_seed(1L, sample.int(n_total, max_cells))
         df <- df[keep_idx, , drop = FALSE]
         has_arrow <- has_arrow[keep_idx]
         subsampled <- TRUE
@@ -3189,10 +3188,13 @@ sc_velocity_scvelo_optin_infer <- function(result, embedding, params = list()) {
         # sous-ensemblees sur cells_used (cap 10000), sinon obs_names (10000)
         # ne correspond plus a X (28894 x 300) => ValueError AnnData.
         adata <- ad$AnnData(X = .velopt_csc(spliced))
+        adata$layers["spliced"] <- .velopt_csc(spliced)
         adata$layers["unspliced"] <- .velopt_csc(unspl)
         adata$obs_names <- reticulate::r_to_py(cells_used)
         adata$var_names <- reticulate::r_to_py(rownames(spliced))
         adata$obsm["X_optin"] <- np$array(emb)
+        # Note (SCI-29): normalize_per_cell + log1p intentionally preserves
+        # the validated var_names set without silent gene filtering.
         scv$pp$normalize_per_cell(adata)
         scv$pp$log1p(adata)
         # P0.4 lane 1 (2026-11-13) : show_progress_bar = FALSE sur velocity_graph
@@ -3202,6 +3204,9 @@ sc_velocity_scvelo_optin_infer <- function(result, embedding, params = list()) {
         scv$pp$neighbors(adata, n_pcs = as.integer(p$n_pcs),
                          n_neighbors = as.integer(p$n_neighbors))
         scv$pp$moments(adata)
+        if (identical(p$mode, "dynamical")) {
+            scv$tl$recover_dynamics(adata)
+        }
         scv$tl$velocity(adata, mode = p$mode)
         scv$tl$velocity_graph(adata, show_progress_bar = FALSE)
         scv$tl$velocity_embedding(adata, basis = "optin")

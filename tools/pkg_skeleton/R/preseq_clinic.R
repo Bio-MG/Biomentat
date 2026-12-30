@@ -27,6 +27,9 @@
 #' @param icc Intra-class correlation across FOVs in the same section (Spatial).
 #' @param target_power Desired statistical power threshold (default 0.80).
 #' @param max_n Upper bound when searching for min_n_target.
+#' @param fdr_mode Logical; if TRUE and n_tests > 1, adjusts alpha conservatively
+#'   for genome-wide planning (Bonferroni-equivalent alpha / n_tests).
+#' @param n_tests Integer number of genes/features tested when fdr_mode is TRUE.
 #' @return Named list with modality, power, min_n_target, se, status, warnings, params.
 preseq_compute_power <- function(
     modality = c("bulk_nb", "sc_pseudobulk", "spatial_fov"),
@@ -40,7 +43,9 @@ preseq_compute_power <- function(
     fovs_per_section = 4L,
     icc = 0.25,
     target_power = 0.80,
-    max_n = 50L
+    max_n = 50L,
+    fdr_mode = FALSE,
+    n_tests = 1L
 ) {
   modality <- match.arg(modality)
   n_per_group <- max(2L, as.integer(round(n_per_group)))
@@ -54,9 +59,11 @@ preseq_compute_power <- function(
   icc <- min(0.99, max(0, as.numeric(icc)))
   target_power <- min(0.99, max(0.10, as.numeric(target_power)))
   max_n <- max(n_per_group, as.integer(max_n))
+  fdr_mode <- isTRUE(fdr_mode)
+  n_tests <- max(1L, as.integer(round(n_tests)))
+  alpha_eff <- if (fdr_mode && n_tests > 1L) max(1e-12, alpha / n_tests) else alpha
 
   delta <- abs(lfc) * log(2)
-  z_alpha <- stats::qnorm(1 - alpha / 2)
 
   .calc_one <- function(n) {
     if (identical(modality, "bulk_nb")) {
@@ -64,15 +71,21 @@ preseq_compute_power <- function(
       se <- sqrt(2 * v / n)
     } else if (identical(modality, "sc_pseudobulk")) {
       m_eff <- max(1, cells_per_donor * celltype_prop)
-      v <- dispersion + (1 / (m_eff * max(0.05, mean_counts / 50)))
+      v <- dispersion + (1 / (m_eff * (mean_counts / 50)))
       se <- sqrt(2 * v / n)
     } else {
       deff <- 1 + max(0, fovs_per_section - 1) * icc
       n_eff <- (n * fovs_per_section) / deff
-      se <- sqrt(2 * dispersion / max(1e-6, n_eff))
+      v <- (1 / mean_counts) + dispersion
+      se <- sqrt(2 * v / max(1e-6, n_eff))
     }
-    pwr <- stats::pnorm(delta / se - z_alpha) + stats::pnorm(-delta / se - z_alpha)
-    list(power = min(1, max(0, pwr)), se = se)
+    # Two-sided non-central t-distribution power (SCI-12: avoids normal z overestimation at small n)
+    df <- max(1, 2 * (n - 1))
+    t_crit <- stats::qt(1 - alpha_eff / 2, df = df)
+    ncp <- delta / se
+    pwr <- stats::pt(-t_crit, df = df, ncp = ncp) +
+      stats::pt(t_crit, df = df, ncp = ncp, lower.tail = FALSE)
+    list(power = min(1, max(0, pwr)), se = se, df = df)
   }
 
   cur <- .calc_one(n_per_group)
@@ -126,7 +139,11 @@ preseq_compute_power <- function(
       cells_per_donor = cells_per_donor,
       celltype_prop = celltype_prop,
       fovs_per_section = fovs_per_section,
-      icc = icc
+      icc = icc,
+      alpha_effective = alpha_eff,
+      fdr_mode = fdr_mode,
+      n_tests = n_tests,
+      df = cur$df
     )
   )
 }
@@ -416,8 +433,28 @@ preseq_grant_justification <- function(
   min_n_txt_fr <- if (is.na(power_res$min_n_target)) "> 50" else as.character(power_res$min_n_target)
   min_n_txt_en <- if (is.na(power_res$min_n_target)) "> 50" else as.character(power_res$min_n_target)
 
+  alpha_eff <- power_res$params$alpha_effective %||% power_res$alpha
+  is_fdr <- isTRUE(power_res$params$fdr_mode) && (power_res$params$n_tests %||% 1L) > 1L
+  df_val <- power_res$params$df %||% max(1L, 2L * (power_res$n_per_group - 1L))
+  assump_fr <- sprintf(
+    paste0(
+      "\nHypoth\u00e8ses : test t non central bilat\u00e9ral (ddl = %d, effet de taille log2FC en base 2), ",
+      "comptes moyens = %.1f/g\u00e8ne, dispersion = %.3g, alpha effectif = %.3g (%s)."
+    ),
+    as.integer(df_val), power_res$params$mean_counts, power_res$params$dispersion, alpha_eff,
+    if (is_fdr) sprintf("ajust\u00e9 conservativement pour %d tests", as.integer(power_res$params$n_tests)) else "non ajust\u00e9, g\u00e8ne unique"
+  )
+  assump_en <- sprintf(
+    paste0(
+      "\nAssumptions: two-sided non-central t-distribution (df = %d, log2FC effect size), ",
+      "mean counts = %.1f/gene, dispersion = %.3g, effective alpha = %.3g (%s)."
+    ),
+    as.integer(df_val), power_res$params$mean_counts, power_res$params$dispersion, alpha_eff,
+    if (is_fdr) sprintf("conservatively adjusted for %d tests", as.integer(power_res$params$n_tests)) else "unadjusted single-gene"
+  )
+
   if (identical(lang, "fr")) {
-    txt <- sprintf(
+    txt <- paste0(sprintf(
       paste0(
         "Justification statistique de la taille d'\u00e9chantillon (%s)\n",
         "------------------------------------------------------------\n",
@@ -430,7 +467,7 @@ preseq_grant_justification <- function(
       agency, mod_lbl_fr, power_res$lfc, power_res$alpha,
       power_res$params$dispersion, power_res$n_per_group,
       power_res$power * 100, power_res$target_power * 100, min_n_txt_fr
-    )
+    ), assump_fr)
     if (!is.null(audit_res)) {
       txt <- paste0(
         txt, "\n\n",
@@ -451,7 +488,7 @@ preseq_grant_justification <- function(
       )
     }
   } else {
-    txt <- sprintf(
+    txt <- paste0(sprintf(
       paste0(
         "Statistical Power & Randomization Justification (%s)\n",
         "------------------------------------------------------------\n",
@@ -464,7 +501,7 @@ preseq_grant_justification <- function(
       agency, mod_lbl_en, power_res$lfc, power_res$alpha,
       power_res$params$dispersion, power_res$n_per_group,
       power_res$power * 100, power_res$target_power * 100, min_n_txt_en
-    )
+    ), assump_en)
     if (!is.null(audit_res)) {
       txt <- paste0(
         txt, "\n\n",

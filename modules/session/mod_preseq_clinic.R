@@ -39,14 +39,18 @@ mod_preseq_clinic_ui <- function(id, i18n) {
             sliderInput(ns("lfc"), i18n$t("Effet minimal |log2FC|"),
                         min = 0.25, max = 3.0, value = 1.0, step = 0.05),
             numericInput(ns("alpha"), i18n$t("Seuil alpha (bilat\u00e9ral)"),
-                         value = 0.05, min = 0.001, max = 0.2, step = 0.005),
+                         value = 0.05, min = 1e-6, max = 0.2, step = 0.001),
+            checkboxInput(ns("fdr_mode"), i18n$t("Ajustement tests multiples (FDR / pang\u00e9nomique)"),
+                          value = FALSE),
+            conditionalPanel(
+              condition = sprintf("input['%s']", ns("fdr_mode")),
+              numericInput(ns("n_tests"), i18n$t("Nombre de g\u00e8nes test\u00e9s"),
+                           value = 10000, min = 10, max = 100000, step = 1000)
+            ),
             numericInput(ns("dispersion"), i18n$t("Dispersion biologique"),
                          value = 0.1, min = 0.01, max = 1.5, step = 0.02),
-            conditionalPanel(
-              condition = sprintf("input['%s'] == 'bulk_nb' || input['%s'] == 'sc_pseudobulk'", ns("modality"), ns("modality")),
-              numericInput(ns("mean_counts"), i18n$t("Comptes moyens par g\u00e8ne"),
-                           value = 50, min = 5, max = 5000, step = 10)
-            ),
+            numericInput(ns("mean_counts"), i18n$t("Comptes moyens par g\u00e8ne"),
+                         value = 50, min = 5, max = 5000, step = 10),
             conditionalPanel(
               condition = sprintf("input['%s'] == 'sc_pseudobulk'", ns("modality")),
               numericInput(ns("cells_per_donor"), i18n$t("Cellules captur\u00e9es / donneur"),
@@ -184,7 +188,9 @@ mod_preseq_clinic_server <- function(id, global_data) {
         cells_per_donor = input$cells_per_donor %||% 200L,
         celltype_prop = input$celltype_prop %||% 0.25,
         fovs_per_section = input$fovs_per_section %||% 4L,
-        icc = input$icc %||% 0.25
+        icc = input$icc %||% 0.25,
+        fdr_mode = isTRUE(input$fdr_mode),
+        n_tests = input$n_tests %||% 1L
       )
     })
 
@@ -199,7 +205,9 @@ mod_preseq_clinic_server <- function(id, global_data) {
         cells_per_donor = input$cells_per_donor %||% 200L,
         celltype_prop = input$celltype_prop %||% 0.25,
         fovs_per_section = input$fovs_per_section %||% 4L,
-        icc = input$icc %||% 0.25
+        icc = input$icc %||% 0.25,
+        fdr_mode = isTRUE(input$fdr_mode),
+        n_tests = input$n_tests %||% 1L
       )
     })
 

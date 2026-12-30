@@ -2688,6 +2688,27 @@ nichenet_engine_public_api <- function() {
   )
 }
 
+#' Extract joined normalized expression layer for NicheNet (Assay5-safe)
+#'
+#' Joins split Assay5 layers before reading "data" so multi-sample objects do
+#' not silently fall back to the first raw counts layer (SCI-28).
+#' @keywords internal
+.nichenet_get_expr_matrix <- function(seurat_obj) {
+  lyrs <- SeuratObject::Layers(seurat_obj)
+  if (length(grep("^data", lyrs)) > 1L) {
+    seurat_obj <- tryCatch(SeuratObject::JoinLayers(seurat_obj), error = function(e) seurat_obj)
+    lyrs <- SeuratObject::Layers(seurat_obj)
+  }
+  lyr <- if ("data" %in% lyrs) "data" else lyrs[1L]
+  if (!identical(lyr, "data")) {
+    warning(sprintf(
+      "NicheNet (SCI-28) : couche 'data' absente ; repli sur '%s'. Normalisez l'objet pour des scores fiables.",
+      lyr
+    ), call. = FALSE)
+  }
+  SeuratObject::LayerData(seurat_obj, layer = lyr)
+}
+
 #' Build a local-first ligand-target regulatory potential matrix
 #'
 #' Computes non-negative co-expression weights between receiver background genes
@@ -2703,8 +2724,7 @@ build_local_ligand_target_prior <- function(seurat_obj,
                                             potential_ligands,
                                             receiver_cells,
                                             background_genes) {
-  lyr <- if ("data" %in% SeuratObject::Layers(seurat_obj)) "data" else SeuratObject::Layers(seurat_obj)[1L]
-  mat <- SeuratObject::LayerData(seurat_obj, layer = lyr)
+  mat <- .nichenet_get_expr_matrix(seurat_obj)
   ligs <- intersect(as.character(potential_ligands), rownames(mat))
   targs <- intersect(as.character(background_genes), rownames(mat))
   if (length(ligs) == 0L || length(targs) == 0L) {
@@ -2784,8 +2804,7 @@ compute_nichenet_ligand_activity <- function(seurat_obj,
                         class = "nichenet_engine_error"))
   }
 
-  lyr <- if ("data" %in% SeuratObject::Layers(seurat_obj)) "data" else SeuratObject::Layers(seurat_obj)[1L]
-  mat <- SeuratObject::LayerData(seurat_obj, layer = lyr)
+  mat <- .nichenet_get_expr_matrix(seurat_obj)
   pct_rec <- Matrix::rowMeans(mat[, receiver_cells, drop = FALSE] > 0)
   pct_snd <- Matrix::rowMeans(mat[, sender_cells, drop = FALSE] > 0)
   background_genes <- names(pct_rec)[pct_rec >= min_pct]
@@ -2812,17 +2831,38 @@ compute_nichenet_ligand_activity <- function(seurat_obj,
   }
 
   prior_source <- "custom_rds"
+  prior_disclaimer <- NULL
+  is_curated_ligands <- TRUE
   if (is.null(ligand_target_matrix)) {
     cache_rds <- file.path(tools::R_user_dir("Biomentat", "cache"), "nichenetr", "ligand_target_matrix.rds")
     if (file.exists(cache_rds)) {
       ligand_target_matrix <- readRDS(cache_rds)
       prior_source <- "zenodo_cache"
     } else {
-      pot_cand <- if (!is.null(potential_ligands)) {
-        intersect(as.character(potential_ligands), expressed_sender)
+      curated_ligs <- tryCatch({
+        if (exists("lr_network", envir = asNamespace("nichenetr"), inherits = FALSE)) {
+          unique(as.character(get("lr_network", envir = asNamespace("nichenetr"))$from))
+        } else {
+          character(0)
+        }
+      }, error = function(e) character(0))
+      if (!is.null(potential_ligands)) {
+        pot_cand <- intersect(as.character(potential_ligands), expressed_sender)
       } else {
-        utils::head(expressed_sender, min(40L, length(expressed_sender)))
+        curated_hits <- intersect(expressed_sender, curated_ligs)
+        if (length(curated_hits) > 0L) {
+          pot_cand <- utils::head(curated_hits, min(40L, length(curated_hits)))
+        } else {
+          is_curated_ligands <- FALSE
+          pot_cand <- utils::head(expressed_sender, min(40L, length(expressed_sender)))
+        }
       }
+      prior_disclaimer <- paste0(
+        "Prior local exploratoire par co-expression dans les cellules receiver uniquement ",
+        "(aucune matrice ligand_target_matrix.rds Zenodo en cache)",
+        if (!is_curated_ligands) " — aucun filtre ligand curé disponible, 40 premiers gènes sender utilisés." else "."
+      )
+      warning(sprintf("NicheNet (SCI-28) : %s", prior_disclaimer), call. = FALSE)
       ligand_target_matrix <- build_local_ligand_target_prior(
         seurat_obj = seurat_obj,
         potential_ligands = pot_cand,
@@ -2893,6 +2933,8 @@ compute_nichenet_ligand_activity <- function(seurat_obj,
     ligand_target_links = links_df,
     vis_matrix = vis_mat,
     prior_source = prior_source,
+    prior_disclaimer = prior_disclaimer,
+    is_curated_ligands = is_curated_ligands,
     sender_groups = as.character(sender_groups),
     receiver_group = as.character(receiver_group)[1L],
     n_geneset = length(gs_use),
