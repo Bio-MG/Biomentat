@@ -78,7 +78,7 @@ test_that("lane2 : la défense est branchée au point de choix i18n et au log si
   srcb <- paste(readLines(file.path(ts_project_root(), "modules", "bulk",
                                     "mod_bulk.R"),
                           warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  expect_match(srcb, "renderText({ .ts_nul_free_text(auto_log_rv()) })",
+  expect_match(srcb, "txt <- .ts_nul_free_text(auto_log_rv())",
                fixed = TRUE,
                info = "le log auto-pipeline (vecteur du crash) n'est pas défendu")
 })

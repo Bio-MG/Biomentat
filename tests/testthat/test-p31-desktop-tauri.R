@@ -78,8 +78,10 @@ test_that("P3.1 offline seed builders pin R 4.6.2 and Windows -DryRun succeeds",
 test_that("UX-21 app.R adds Bulk sticky sidebar scrollbar while preserving fillable SC+Spatial", {
   root <- ts_project_root()
   app_txt <- paste(readLines(file.path(root, "app.R"), warn = FALSE), collapse = "\n")
+  css_txt <- paste(readLines(file.path(root, "www", "css", "biomentat_app.css"), warn = FALSE), collapse = "\n")
   expect_match(app_txt, 'fillable = c\\("tab_spatial", "tab_sc"\\)')
-  expect_match(app_txt, "UX-21")
-  expect_match(app_txt, "data-value='tab_bulk'")
-  expect_match(app_txt, "overflow-y: auto")
+  expect_match(app_txt, "css/biomentat_app.css", fixed = TRUE)
+  expect_match(css_txt, "UX-21")
+  expect_match(css_txt, "data-value='tab_bulk'")
+  expect_match(css_txt, "overflow-y: auto")
 })

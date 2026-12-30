@@ -153,10 +153,10 @@ test_that("register_cross_omics_hub_server renders hub outputs and exposes open_
   })
 })
 
-test_that("Wave 2 preserves 236L source() calls, BULK-9, and new FR/EN keys in translation.json", {
+test_that("Wave 2 preserves 252L source() calls, BULK-9, and new FR/EN keys in translation.json", {
   app_lines <- readLines(file.path(ts_project_root(), "app.R"), warn = FALSE)
   n_sources <- sum(grepl('^source\\("[^"]+"\\)', app_lines))
-  expect_identical(n_sources, 236L)
+  expect_identical(n_sources, 252L)
 
   app_ast <- ts_ast_parse("app.R")
   ui_rhs <- .ia2_find_assign_rhs(app_ast, "ui_static")

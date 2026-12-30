@@ -89,6 +89,7 @@ source_project_file("modules/bulk/mod_bulk.R")
     rec(paste0("notify:", paste0(msg))); invisible(NULL)
   }
   e$auto_log_rv <- function(...) { rec("log"); invisible(NULL) }
+  e$bulk_ap_status_rv <- function(...) invisible(NULL)
   # Re-basage (2026-11-09, vague drive/P1) : le prologue du handler publie
   # l'état drive AVANT le prologue DE — `ts_drive_feed_manual_pipeline` /
   # `ts_drive_feed_business_state` (drive_watcher.R:3931/3955). Le harnais ne

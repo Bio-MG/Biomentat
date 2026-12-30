@@ -1133,7 +1133,7 @@ ts_lion_curated_terms <- function(parsed_df) {
 #' @param min_size,max_size Minimum and maximum term sizes (default `3L`, `500L`).
 #' @return Tidy `data.frame(pathway, NES, pval, padj, size, leading_edge, engine)`.
 ts_lipid_lion_enrichment <- function(de_df, feature_meta = NULL, stat_col = NULL,
-                                     min_size = 3L, max_size = 500L) {
+                                     min_size = 3L, max_size = 500L, seed = 42L) {
   ranks <- .pick_stat_vector(de_df, stat_col = stat_col)
   if (length(ranks) < 4L) {
     stop("ts_lipid_lion_enrichment(): at least 4 finite lipid statistics are required.", call. = FALSE)
@@ -1148,18 +1148,22 @@ ts_lipid_lion_enrichment <- function(de_df, feature_meta = NULL, stat_col = NULL
   empty_out <- data.frame(
     pathway = character(0), NES = numeric(0), pval = numeric(0),
     padj = numeric(0), size = integer(0), leading_edge = character(0),
-    engine = character(0), stringsAsFactors = FALSE
+    engine = character(0), score_type = character(0), stringsAsFactors = FALSE
   )
   if (length(pathways) == 0L) return(empty_out)
 
   res_df <- NULL
   engine <- "wilcoxon_fallback"
   if (requireNamespace("fgsea", quietly = TRUE)) {
+    # SCI-23: isolate RNG for deterministic fgseaMultilevel p-values.
     fg <- tryCatch(
-      suppressWarnings(fgsea::fgseaMultilevel(
-        pathways = pathways, stats = ranks,
-        minSize = as.integer(min_size), maxSize = as.integer(max_size)
-      )),
+      withr::with_seed(
+        as.integer(seed),
+        suppressWarnings(fgsea::fgseaMultilevel(
+          pathways = pathways, stats = ranks,
+          minSize = as.integer(min_size), maxSize = as.integer(max_size)
+        ))
+      ),
       error = function(e) NULL
     )
     if (!is.null(fg) && nrow(fg) > 0L) {
@@ -1173,6 +1177,7 @@ ts_lipid_lion_enrichment <- function(de_df, feature_meta = NULL, stat_col = NULL
         size = as.integer(fg$size),
         leading_edge = le,
         engine = engine,
+        score_type = "fgsea_nes",
         stringsAsFactors = FALSE
       )
     }
@@ -1188,7 +1193,7 @@ ts_lipid_lion_enrichment <- function(de_df, feature_meta = NULL, stat_col = NULL
       data.frame(
         pathway = pw, NES = nes, pval = wt$p.value %||% 1, padj = NA_real_,
         size = length(x_in), leading_edge = paste(utils::head(names(x_in), 8L), collapse = ";"),
-        engine = engine, stringsAsFactors = FALSE
+        engine = engine, score_type = "wilcoxon_z", stringsAsFactors = FALSE
       )
     })
     res_df <- do.call(rbind, rows)
@@ -1967,7 +1972,7 @@ ts_read_metabolomics_gmt <- function(path) {
 #' @return List `list(table, n_matched, n_pathways, engine)`.
 ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
                                  stat_col = NULL, min_size = 3L, max_size = 500L,
-                                 fdr_thresh = 0.05) {
+                                 fdr_thresh = 0.05, seed = 42L) {
   ranks_raw <- tryCatch(
     .pick_stat_vector(de_df, stat_col = stat_col),
     error = function(e) numeric(0)
@@ -1990,11 +1995,9 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
       class = "biomentat_metabolomics_error"
     ))
   }
-  ord_abs <- order(-abs(ranks_raw))
-  ranks_raw <- ranks_raw[ord_abs]
-  norm_ids <- norm_ids[ord_abs]
-  dedup <- !duplicated(norm_ids)
-  ranks <- stats::setNames(as.numeric(ranks_raw[dedup]), norm_ids[dedup])
+  # SCI-23: aggregate duplicate normalized metabolite IDs by mean (avoid extreme-value bias).
+  agg_vals <- tapply(as.numeric(ranks_raw), norm_ids, mean, na.rm = TRUE)
+  ranks <- stats::setNames(as.numeric(agg_vals), names(agg_vals))
   ranks <- sort(ranks, decreasing = TRUE)
 
   pw_list <- pathways %||% ts_metabolomics_curated_pathways()
@@ -2026,7 +2029,7 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
     pathway = character(0), source = character(0), pathway_id = character(0),
     NES = numeric(0), pval = numeric(0), padj = numeric(0),
     size = integer(0), total_size = integer(0), pathway_impact = numeric(0),
-    leading_edge = character(0), engine = character(0),
+    leading_edge = character(0), engine = character(0), score_type = character(0),
     stringsAsFactors = FALSE
   )
   if (length(pw_sets) == 0L) {
@@ -2037,11 +2040,15 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
   res_df <- NULL
   engine <- "wilcoxon_fallback"
   if (requireNamespace("fgsea", quietly = TRUE)) {
+    # SCI-23: isolate RNG for deterministic fgseaMultilevel p-values.
     fg <- tryCatch(
-      suppressWarnings(fgsea::fgseaMultilevel(
-        pathways = pw_sets, stats = ranks,
-        minSize = as.integer(min_size), maxSize = as.integer(max_size)
-      )),
+      withr::with_seed(
+        as.integer(seed),
+        suppressWarnings(fgsea::fgseaMultilevel(
+          pathways = pw_sets, stats = ranks,
+          minSize = as.integer(min_size), maxSize = as.integer(max_size)
+        ))
+      ),
       error = function(e) NULL
     )
     if (!is.null(fg) && nrow(fg) > 0L) {
@@ -2055,6 +2062,7 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
         size = as.integer(fg$size),
         leading_edge = vapply(le_list, function(x) paste(utils::head(x, 8L), collapse = ";"), character(1)),
         engine = engine,
+        score_type = "fgsea_nes",
         stringsAsFactors = FALSE
       )
       attr(res_df, ".le_list") <- stats::setNames(le_list, res_df$pathway)
@@ -2074,7 +2082,7 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
         pathway = pw, NES = nes, pval = wt$p.value %||% 1, padj = NA_real_,
         size = length(x_in),
         leading_edge = paste(utils::head(names(x_in), 8L), collapse = ";"),
-        engine = engine, stringsAsFactors = FALSE
+        engine = engine, score_type = "wilcoxon_z", stringsAsFactors = FALSE
       )
     })
     res_df <- do.call(rbind, rows)

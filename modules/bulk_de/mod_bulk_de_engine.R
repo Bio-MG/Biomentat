@@ -180,7 +180,12 @@
     updateSelectInput(session, "group_ref",    label = .trl("Groupe R\u00e9f\u00e9rence"))
     updateSelectInput(session, "group_target", label = .trl("Groupe Cible"))
     updateSelectInput(session, "de_engine",    label = .trl("Moteur Statistique"))
-    updateCheckboxInput(session, "shrink_lfc",  label = .trl("Shrinkage LFC (apeglm) \u2014 DESeq2 uniquement"))
+    # SCI-26: surface missing optional 'apeglm' directly on the checkbox label.
+    shrink_lbl <- .trl("Shrinkage LFC (apeglm) \u2014 DESeq2 uniquement")
+    if (!requireNamespace("apeglm", quietly = TRUE)) {
+      shrink_lbl <- paste0(shrink_lbl, " [apeglm absent]")
+    }
+    updateCheckboxInput(session, "shrink_lfc",  label = shrink_lbl)
     updateNumericInput(session, "lfc_thresh",   label = .trl("Seuil |Log2FC|"))
     updateNumericInput(session, "padj_thresh",  label = .trl("Seuil p-adj"))
     updateSelectInput(session, "padj_method",   label = .trl("M\u00e9thode de correction (p-adj)"))

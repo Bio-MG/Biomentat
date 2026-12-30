@@ -117,18 +117,24 @@ calculate_pseudotime <- function(
     root_cell <- component_cells[[which.max(d_far)]]
     root_cells <- root_cell
   } else {
+    # SCI-25: honor all provided root_cells instead of silently truncating to root_cells[[1L]].
+    root_cells <- unique(as.integer(root_cells))
     root_cell <- root_cells[[1L]]
-    root_component  <- components$membership[[root_cell]]
-    component_cells <- which(components$membership == root_component)
+    root_components <- unique(components$membership[root_cells])
+    component_cells <- which(components$membership %in% root_components)
   }
 
-  root_component <- components$membership[[root_cell]]
-  same_component <- components$membership == root_component
+  root_components <- unique(components$membership[root_cells])
+  same_component <- components$membership %in% root_components
 
-  distances <- igraph::distances(graph, v = root_cell, to = seq_len(n_cells),
+  distances <- igraph::distances(graph, v = root_cells, to = seq_len(n_cells),
                                   weights = igraph::E(graph)$weight)
-  pseudotime <- as.numeric(distances)
-  pseudotime[!same_component] <- NA_real_  # undefined outside root component
+  pseudotime <- if (is.matrix(distances) && nrow(distances) > 1L) {
+    apply(distances, 2L, min)
+  } else {
+    as.numeric(distances)
+  }
+  pseudotime[!same_component] <- NA_real_  # undefined outside root component(s)
 
   finite_pt <- pseudotime[is.finite(pseudotime)]
   if (length(finite_pt) == 0L) {

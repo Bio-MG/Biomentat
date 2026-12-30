@@ -318,8 +318,18 @@ test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs
                           "export_bio_standards.R",
                           # v2.0 / BK-13 (2026-12-25).
                           "batch_manifest.R", "drug_repurposing.R",
-                          "persona_shell.R", "preseq_clinic.R")),
-                   info = "le perimetre du paquet doit etre exactement 144 fichiers R/")
+                          "persona_shell.R", "preseq_clinic.R",
+                          # v1.7.0 / v1.8.0 (2026-12-26..29, re-pinned 144 -> 161).
+                          "bio_ai_btw_adapter.R", "bulk_pca_glimma.R",
+                          "bulk_stier_ext.R", "bulk_survival_glmnet.R",
+                          "cross_omics_ai_views.R", "lipidomics_core.R",
+                          "mcp_router_viewer.R", "perseus_gnps_views.R",
+                          "proteomics_qc_stats.R", "sc_spatial_aucell.R",
+                          "sc_stier_ext.R", "sc_stier_views.R",
+                          "sc_stier_wave1b.R", "spatial_stier_core.R",
+                          "spatial_stier_ext.R", "spatial_stier_wave1b.R",
+                          "spatial_views_ext.R")),
+                   info = "le perimetre du paquet doit etre exactement 161 fichiers R/")
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

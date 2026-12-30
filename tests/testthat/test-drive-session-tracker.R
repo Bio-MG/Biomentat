@@ -412,6 +412,9 @@ test_that("additivity: the MCP tool set stays EXACTLY the frozen set (§6 non-go
   # transcripto_drive_export_audit, transcripto_analyze_cmap.
   # Re-basage 18 -> 20 (Mission 2 Wave 4, 34ef4a0) :
   # transcripto_cross_omics_summary, transcripto_sc_summary (lecture seule).
+  # Re-basage 20 -> 23 (v1.8.0 router & spatial viewer) :
+  # transcripto_router_call_tool, transcripto_router_search_tools,
+  # transcripto_spatial_viewer_state.
   expect_setequal(
     tool_names,
     c("transcripto_drive_export", "transcripto_drive_read",
@@ -423,9 +426,11 @@ test_that("additivity: the MCP tool set stays EXACTLY the frozen set (§6 non-go
       "transcripto_drive_abort_inflight", "transcripto_drive_read_audit",
       "transcripto_drive_export_audit", "transcripto_analyze_cmap",
       "transcripto_capabilities", "transcripto_query_s3_store",
-      "transcripto_cross_omics_summary", "transcripto_sc_summary")
+      "transcripto_cross_omics_summary", "transcripto_sc_summary",
+      "transcripto_router_call_tool", "transcripto_router_search_tools",
+      "transcripto_spatial_viewer_state")
   )
-  expect_identical(length(tool_names), 20L)
+  expect_identical(length(tool_names), 23L)
 })
 
 # ── §3.3 / §8.2 — O18 recency unchanged; manual status fills the idle gap ────

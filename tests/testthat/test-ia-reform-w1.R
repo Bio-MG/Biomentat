@@ -192,11 +192,11 @@ test_that("Preserved Wave 1 invariants: 10 value= IDs, BULK-9 single direct chil
   expect_length(bulk_unnamed, 2L)
   expect_true(ts_ast_is_call_to(bulk_unnamed[[2L]], "mod_bulk_ui"))
 
-  # Sourcing pin: 236L explicit source() calls in app.R
+  # Sourcing pin: 252L explicit source() calls in app.R (re-pinned from 236L, v1.8.0 manifest sync)
   app_src <- paste(readLines(file.path(ts_project_root(), "app.R"), warn = FALSE, encoding = "UTF-8"),
                    collapse = "\n")
   src_hits <- regmatches(app_src, gregexpr('source\\("([^"]+)"\\)', app_src))[[1L]]
-  expect_identical(length(src_hits), 236L)
+  expect_identical(length(src_hits), 252L)
 })
 
 # --- 2. Dynamic Bio-AI Toggle, Smart Shortcuts & .ui_html_cache Safety --------

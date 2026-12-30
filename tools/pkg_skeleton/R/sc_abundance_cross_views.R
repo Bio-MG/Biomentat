@@ -213,16 +213,24 @@ build_da_cross_concordance <- function(milo_result, sccoda_result) {
     if (is.null(scc_by_identity)) character(0) else scc_by_identity$identity
   )))
   rows <- lapply(identities, function(lv) {
-    m <- milo_by_identity[milo_by_identity$identity == lv, , drop = FALSE]
-    s <- scc_by_identity[scc_by_identity$identity == lv, , drop = FALSE]
-    has_m <- nrow(m) == 1L
-    has_s <- nrow(s) == 1L
+    m <- if (!is.null(milo_by_identity)) {
+      milo_by_identity[!is.na(milo_by_identity$identity) & milo_by_identity$identity == lv, , drop = FALSE]
+    } else NULL
+    s <- if (!is.null(scc_by_identity)) {
+      scc_by_identity[!is.na(scc_by_identity$identity) & scc_by_identity$identity == lv, , drop = FALSE]
+    } else NULL
+    has_m <- isTRUE(!is.null(m) && nrow(m) == 1L)
+    has_s <- isTRUE(!is.null(s) && nrow(s) == 1L)
+    m_sig <- isTRUE(has_m && isTRUE(m$milo_has_signal))
+    s_sig <- isTRUE(has_s && isTRUE(s$sccoda_has_signal))
     concordance <- if (!has_m || !has_s) {
       "not_comparable"
-    } else if (has_m && m$milo_has_signal && has_s && s$sccoda_has_signal) {
-      prod_dir <- m$milo_direction * s$sccoda_direction
-      if (prod_dir > 0) {
-        if (m$milo_direction > 0) "concordant_enriched_target"
+    } else if (m_sig && s_sig) {
+      prod_dir <- suppressWarnings(as.numeric(m$milo_direction) * as.numeric(s$sccoda_direction))
+      if (length(prod_dir) != 1L || !is.finite(prod_dir)) {
+        "no_signal"
+      } else if (prod_dir > 0) {
+        if (isTRUE(m$milo_direction > 0)) "concordant_enriched_target"
         else "concordant_enriched_reference"
       } else if (prod_dir < 0) {
         "discordant_direction"
@@ -231,8 +239,8 @@ build_da_cross_concordance <- function(milo_result, sccoda_result) {
         # non definie — classe "no_signal", jamais une direction inventee.
         "no_signal"
       }
-    } else if (has_m && m$milo_has_signal) "milo_only"
-    else if (has_s && s$sccoda_has_signal) "sccoda_only"
+    } else if (m_sig) "milo_only"
+    else if (s_sig) "sccoda_only"
     else "no_signal"
     data.frame(
       identity = lv,

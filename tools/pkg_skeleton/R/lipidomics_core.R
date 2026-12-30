@@ -164,14 +164,17 @@ ts_parse_lipid_characteristics <- function(ids) {
       n_chains[i] <- length(pairs)
       acyl_str[i] <- paste(pairs, collapse = "_")
 
+      # SCI-22: classify per-chain when chains are resolved (so PC(18:2_16:0)
+      # and FA 18:2 are PUFA, not MUFA), while keeping PC(18:1_18:1) as MUFA.
+      max_db <- max(db_vals, na.rm = TRUE)
       sat_cls[i] <- if (total_db[i] == 0L) {
         "SFA"
-      } else if (total_db[i] <= 2L) {
-        "MUFA"
-      } else if (total_db[i] <= 4L) {
+      } else if (total_db[i] > 4L) {
+        "HUFA"
+      } else if (max_db >= 2L || (length(db_vals) == 1L && total_db[i] >= 2L)) {
         "PUFA"
       } else {
-        "HUFA"
+        "MUFA"
       }
 
       len_bin[i] <- if (total_c[i] < 24L) {

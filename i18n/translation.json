@@ -19316,6 +19316,70 @@
     {
       "fr": "Ridge (alpha = 0)",
       "en": "Ridge (alpha = 0)"
+    },
+    {
+      "fr": "LSEA structurelle",
+      "en": "Structural LSEA"
+    },
+    {
+      "fr": "Tendance chaîne / insaturation",
+      "en": "Chain / unsaturation trend"
+    },
+    {
+      "fr": "Corrélation traits",
+      "en": "Trait correlation"
+    },
+    {
+      "fr": "LION-PCA",
+      "en": "LION-PCA"
+    },
+    {
+      "fr": "CV médian",
+      "en": "Median CV"
+    },
+    {
+      "fr": "Détection",
+      "en": "Detection"
+    },
+    {
+      "fr": "Résidus Q-Q",
+      "en": "Q-Q residuals"
+    },
+    {
+      "fr": "Puissance / n",
+      "en": "Power / n"
+    },
+    {
+      "fr": "Diagnostics PCA / MDS (Bulk Glimma / pcaExplorer)",
+      "en": "PCA / MDS diagnostics (Bulk Glimma / pcaExplorer)"
+    },
+    {
+      "fr": "MDS + Scree",
+      "en": "MDS + Scree"
+    },
+    {
+      "fr": "Loadings PC1",
+      "en": "PC1 loadings"
+    },
+    {
+      "fr": "PC × Covariables",
+      "en": "PC × Covariates"
+    },
+    {
+      "fr": "Aucun terme LSEA significatif.",
+      "en": "No significant LSEA terms."
+    },
+    {
+      "fr": "Aucune covariable numérique pour corrélation lipidique.",
+      "en": "No numeric covariate for lipid correlation."
+    },
+    {
+      "fr": "CV médian indisponible.",
+      "en": "Median CV unavailable."
+    },
+    {
+      "fr": "Aucune corrélation PC × covariable calculée.",
+      "en": "No PC × covariate correlation computed."
     }
   ]
 }

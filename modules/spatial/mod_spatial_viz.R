@@ -3563,7 +3563,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           color = g_c,
           fill = g_c
         ) +
-        ggplot2::theme_minimal(base_size = 11)
+        ts_theme("minimal", base_size = 11)
       if (nrow(hulls) > 0L) {
         p <- p + ggplot2::geom_polygon(
           data = hulls,
@@ -3592,7 +3592,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         if (is.null(p)) {
           p <- ggplot2::ggplot() +
             ggplot2::annotate("text", x = 0.5, y = 0.5, label = "No spatial ROI hulls loaded") +
-            ggplot2::theme_void()
+            ts_theme("void")
         }
         ts_spatial_export_svg(p, path = file, width = 8, height = 6)
       }

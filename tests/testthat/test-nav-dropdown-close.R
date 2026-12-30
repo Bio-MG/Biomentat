@@ -21,11 +21,20 @@
     perl = TRUE
   )
   parts <- regmatches(src, m)[[1L]]
-  if (length(parts) < 2L) return(NULL)
-  js <- parts[2L]
-  js <- gsub('\\\\"', '"', js)
-  js <- gsub("\\\\n", "\n", js)
-  js
+  if (length(parts) >= 2L) {
+    js <- parts[2L]
+    js <- gsub('\\\\"', '"', js)
+    js <- gsub("\\\\n", "\n", js)
+    return(js)
+  }
+  # Fallback after CSS/JS extraction to www/js/biomentat_app.js
+  if (grepl("js/biomentat_app.js", src, fixed = TRUE)) {
+    js_path <- file.path(ts_project_root(), "www", "js", "biomentat_app.js")
+    if (file.exists(js_path)) {
+      return(paste(readLines(js_path, warn = FALSE), collapse = "\n"))
+    }
+  }
+  NULL
 }
 
 test_that("nav-dropdown-close extractor rejects empty / missing tags$head script", {
@@ -81,6 +90,7 @@ test_that("nav-dropdown-close JS closes on Escape and outside click, ignores ins
     "}",
     "global.document = {",
     "  addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },",
+    "  getElementById: () => null,",
     "  querySelectorAll: (sel) => {",
     "    if (sel.indexOf('aria-expanded') !== -1 || sel.indexOf('dropdown-toggle') !== -1) {",
     "      return toggleEl.getAttribute('aria-expanded') === 'true' || toggleEl.classList.contains('show') ? [toggleEl] : [];",
@@ -91,7 +101,11 @@ test_that("nav-dropdown-close JS closes on Escape and outside click, ignores ins
     "    return [];",
     "  }",
     "};",
+    "global.setInterval = () => 0;",
+    "global.setTimeout = () => 0;",
     "global.window = {",
+    "  innerWidth: 1400,",
+    "  addEventListener: () => {},",
     "  bootstrap: {",
     "    Dropdown: {",
     "      getInstance: () => ({ hide: () => { hideCalls++; } }),",

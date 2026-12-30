@@ -44,9 +44,13 @@ source_project_file("modules/import/mod_geo.R")
 test_that("app.R keeps BULK-9 fillable and uses .ts-ds-table instead of .ds-chip-grid", {
   app_src <- paste(readLines(file.path(ts_project_root(), "app.R"),
                              warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  css_src <- paste(readLines(file.path(ts_project_root(), "www", "css", "biomentat_app.css"),
+                             warn = FALSE, encoding = "UTF-8"), collapse = "\n")
   expect_match(app_src, 'fillable\\s*=\\s*c\\(\\s*"tab_spatial"\\s*,\\s*"tab_sc"\\s*\\)')
-  expect_match(app_src, ".ts-ds-table { table-layout: fixed;", fixed = TRUE)
+  expect_match(app_src, "css/biomentat_app.css", fixed = TRUE)
+  expect_match(css_src, ".ts-ds-table { table-layout: fixed;", fixed = TRUE)
   expect_false(grepl("ds-chip-grid", app_src, fixed = TRUE))
+  expect_false(grepl("ds-chip-grid", css_src, fixed = TRUE))
 })
 
 test_that("SC and Bulk dataset discovery builders return structured <tr> rows with visible Charger labels", {

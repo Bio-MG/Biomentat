@@ -300,6 +300,9 @@ run_sc_auto_pipeline_core <- function(obj, params = list(), log_file = NULL) {
       if (!is.null(conv) && !is.null(conv$object)) {
         obj <- conv$object
         log_fn(sprintf("✓ Backend disque (BPCells) activé — %s cellules", format(ncol(obj), big.mark = " ")))
+      } else {
+        # SCI-24: surface BPCells RAM fallback visibly instead of failing silently.
+        log_fn("⚠ Repli mémoire (RAM) : la conversion BPCells a échoué — le pipeline continue en mémoire.")
       }
     }
   }

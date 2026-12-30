@@ -2220,6 +2220,10 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
       to_drop <- drop_if_empty[is_empty]
       if (length(to_drop) > 0L) {
         df <- df[, setdiff(colnames(df), to_drop), drop = FALSE]
+        # SCI-24: when p_adjusted is absent, explicitly label raw p_value as unadjusted in display table.
+        if ("p_adjusted" %in% to_drop && "p_value" %in% colnames(df)) {
+          colnames(df)[colnames(df) == "p_value"] <- "p_value (unadjusted)"
+        }
       }
       df
     }

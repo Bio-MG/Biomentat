@@ -293,7 +293,13 @@ test_that("the REAL domain call succeeds and the rule picks a usable metric", {
   # stand-in. A run with a genuinely elevated block must find significant spots,
   # which is also the only way to see the `empty` branch from the other side.
   if (!requireNamespace("RANN", quietly = TRUE)) skip("RANN is not installed")
-  res <- run_spatial_hotspots(.spqc_coords(), .spqc_metrics(n_hot = 12L))
+  # With BH FDR (p_adj < 0.05) on n=40 spots, default k=30 averages 75% of the
+  # grid; k=12 isolates the elevated block and yields Hotspot/Coldspot/NS.
+  res <- run_spatial_hotspots(
+    .spqc_coords(),
+    .spqc_metrics(n_hot = 12L),
+    inputs = utils::modifyList(.spatial_qc_drive_inputs(), list(hotspot_k = 12L))
+  )
   expect_true(isTRUE(res$ok))
   expect_true(is.data.frame(res$record))
   expect_identical(nrow(res$record), 40L)
