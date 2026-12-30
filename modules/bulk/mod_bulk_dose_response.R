@@ -37,9 +37,9 @@ mod_bulk_dose_response_output_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    card_header(div(style = "display:flex;justify-content:space-between;align-items:center;",
+    card_header(div(style = "display:flex;justify-content:space-between;align-items:center;gap:12px;",
                     h5(i18n$t("Dose–réponse (descriptif)"), class = "mb-0"),
-                    downloadButton(ns("dl_dose"), i18n$t("Export CSV"), class = "btn-sm btn-info"))),
+                    downloadButton(ns("dl_dose"), i18n$t("Export CSV"), class = "btn-sm btn-info flex-shrink-0"))),
     navset_tab(
       nav_panel(i18n$t("Courbe"),
                 fluidRow(

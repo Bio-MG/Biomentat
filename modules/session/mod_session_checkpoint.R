@@ -108,12 +108,13 @@ mod_session_checkpoint_ui <- function(id) {
   tagList(
     hr(),
     h6(i18n$t("Checkpoints de session"), style = "font-weight: bold;"),
-    # Toggle OPT-IN — OFF par défaut (contrat §4). La présence du switch est la
-    # seule différence UI visible du mode OFF ; le chemin d'exécution, lui,
-    # reste byte-identique (zéro appel moteur, zéro écriture, zéro bannière).
+    # Toggle activé par défaut (décision opérateur 2026-12-30) : la bannière
+    # de reprise reste non intrusive (jamais d'injection silencieuse — deux
+    # boutons explicites Reprendre / Continuer sans) et l'utilisateur peut
+    # toujours désactiver les checkpoints depuis ce switch.
     bslib::input_switch(ns("enabled"),
                         i18n$t("Activer les checkpoints de session"),
-                        value = FALSE),
+                        value = TRUE),
     uiOutput(ns("settings_area")),
     uiOutput(ns("status_line"))
   )
@@ -230,6 +231,19 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
         # la santé drive le porte aussi (jamais un mensonge par omission).
         .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 Aucun objet lourd \u00e0 enregistrer \u2014 checkpoint non pos\u00e9."))
         return(invisible(FALSE))
+      }
+      # Guard anti-purge : ne jamais écrire (ni laisser la rétention purger un
+      # checkpoint multi-modules réel) lorsque seule la démo synthétique
+      # (ex. Spatial_Demo) est présente dans layer1.
+      if (identical(names(l1), "spatial_datasets")) {
+        sp_nms <- names(l1$spatial_datasets)
+        if (!is.null(sp_nms) && length(sp_nms) > 0L &&
+            all(grepl("^(Spatial_Demo|.*_Demo)$", sp_nms, ignore.case = TRUE))) {
+          skip_msg <- "Jeu de d\u00e9mo uniquement \u2014 checkpoint non pos\u00e9 (les checkpoints r\u00e9els sont prot\u00e9g\u00e9s)."
+          last_write(list(ok = FALSE, skipped = TRUE, reason = skip_msg))
+          .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 ", skip_msg))
+          return(invisible(FALSE))
+        }
       }
       # Couche 2 (A4) : relais VERBATIM de ce que le producteur DSTV-1 publie
       # (global_data$business_state / $manual_pipeline — JAMAIS de
@@ -422,7 +436,7 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
         shiny::numericInput(session$ns("disk_cap_gib"),
                             .tr_ui("Plafond disque (Gio)"),
                             value = TS_SESSION_CHECKPOINT_DISK_CAP_BYTES / 1024^3,
-                            min = 0.1, step = 1),
+                            min = 1, max = 100, step = 1),
         shiny::div(class = "small text-muted", style = "font-size:0.8rem;",
                    .tr_ui("R\u00e9glages valables pour cette session uniquement."))
       )

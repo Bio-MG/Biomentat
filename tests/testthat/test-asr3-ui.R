@@ -218,15 +218,15 @@ test_that("ASR-3 surface: the module exposes ui/banner/server entry points", {
               info = "mod_session_checkpoint_server() absente — jalon ASR-3 non livré")
 })
 
-# ── 2. Toggle OFF par défaut (structurel) ------------------------------------
+# ── 2. Toggle ON par défaut (décision opérateur 2026-12-30) -----------------
 
-test_that("ASR-3 toggle: default OFF (opt-in, no 'checked' attribute), status + banner outputs declared", {
+test_that("ASR-3 toggle: default ON (operator decision 2026-12-30, 'checked' attribute), status + banner outputs declared", {
   panel <- mod_session_checkpoint_ui("session_ckpt")
   html  <- paste(collapse = "", as.character(panel))
   expect_true(grepl('id="session_ckpt-enabled"', html),
-              info = "le switch opt-in doit porter l'id session_ckpt-enabled")
-  expect_false(grepl("checked", html),
-              info = "le toggle doit être DÉSACTIVÉ PAR DÉFAUT (opt-in, contrat §4)")
+              info = "le switch doit porter l'id session_ckpt-enabled")
+  expect_true(grepl("checked", html),
+              info = "le toggle doit être ACTIVÉ PAR DÉFAUT (décision opérateur 2026-12-30)")
   expect_true(grepl('id="session_ckpt-status_line"', html),
               info = "la ligne d'état (uiOutput) doit exister dans le panneau")
   b <- mod_session_checkpoint_banner_ui("session_ckpt")

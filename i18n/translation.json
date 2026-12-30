@@ -66,6 +66,22 @@
       "en": "Journal preset"
     },
     {
+      "fr": "Source de sélection (iSEE)",
+      "en": "Selection source (iSEE)"
+    },
+    {
+      "fr": "Métriques GR",
+      "en": "GR Metrics"
+    },
+    {
+      "fr": "Synergie 2D (Bliss/HSA)",
+      "en": "2D Synergy (Bliss/HSA)"
+    },
+    {
+      "fr": "Jeu de démo uniquement — checkpoint non posé (les checkpoints réels sont protégés).",
+      "en": "Demo dataset only — checkpoint skipped (real checkpoints are protected)."
+    },
+    {
       "fr": "Multi-Track DotPlot",
       "en": "Multi-Track DotPlot"
     },

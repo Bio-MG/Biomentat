@@ -920,7 +920,7 @@ mod_import_bulk_server <- function(id, global_data) {
     }, ignoreInit = TRUE)
 
     # ── Logger (B2-G : garde anti-spam ajoutée, le reste inchangé) ─────────
-    logs <- reactiveVal(.tr("En attente d'import..."))
+    logs <- reactiveVal("En attente d'import...")
     .last_log_msg <- ""
     add_log <- function(msg) {
       # B2-G (O21, 2026-10-28) : une réactive qui ré-invalide ne rejoue plus
@@ -2388,7 +2388,11 @@ mod_import_bulk_server <- function(id, global_data) {
       if (is.null(global_data$bulk_obj)) .tr("⚪ Inactif")
       else sprintf(.tr("🟢 Chargé (%s)"), format(global_data$bulk_obj$timestamp, "%H:%M:%S"))
     })
-    output$console_log <- renderText({ logs() })
+    output$console_log <- renderText({
+      global_data$language
+      txt <- logs()
+      if (identical(txt, "En attente d'import...")) .tr("En attente d'import...") else txt
+    })
 
     # B3-A (round 5, 2026-10-28) — badge PERSISTANT de concordance
     # counts ↔ métadonnées : résumé PUR de bulk_import_engine.R re-rendu à

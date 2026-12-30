@@ -649,7 +649,7 @@ ui_static <- page_navbar(
   
   sidebar = sidebar(
     id = "sys_sidebar",
-    title = i18n$t("Système"),
+    title = i18n_plain("Système"),
     
     width = 270,
     
