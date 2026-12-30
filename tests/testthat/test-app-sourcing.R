@@ -243,10 +243,21 @@ test_that("M2 semantics: 159 explicit sources, zero hidden sourcing loop", {
   # P2.1 (2026-12-25) : re-basage 234 -> 236 (+2 : drug_repurposing.R, mod_drug_repurposing.R).
   # [sapho] H3 Pilots A/B/C (2026-12-26) : re-basage 236 -> 239 (+3 : bulk_survival_glmnet.R, sc_spatial_aucell.R, bio_ai_btw_adapter.R).
   # v1.8.0 (2026-12-30) : re-basage 239 -> 252 (+13 sources added in prior waves).
+  # Derived invariant (replaces stale literal count pin 252L after 20+ manual
+  # rebases): explicit source() calls in app.R must be non-empty, unique, and
+  # match R/.sources_manifest.txt exactly (same count and order).
+  manifest_path <- file.path(ts_project_root(), "R", ".sources_manifest.txt")
+  expect_true(file.exists(manifest_path))
+  manifest_entries <- readLines(manifest_path, warn = FALSE)
+  manifest_entries <- manifest_entries[nzchar(trimws(manifest_entries)) &
+                                         !grepl("^\\s*#", manifest_entries)]
+  explicit_entries <- .app_explicit(.app_src)
+  expect_true(length(explicit_entries) > 0L)
+  expect_false(anyDuplicated(explicit_entries) > 0L)
   expect_identical(
-    length(.app_explicit(.app_src)), 252L,
-    info = paste("app.R doit porter exactement 252 source() explicites",
-                 "-- le compte observe differe")
+    explicit_entries, manifest_entries,
+    info = paste("app.R explicit source() list must match R/.sources_manifest.txt",
+                 "-- rebuild with tools/sources_manifest.R --build")
   )
   # et plus AUCUNE boucle list.files() de sourcing : M2 a deplie la derniere,
   # le tri alphabetique implicite etait une variable cachee.
