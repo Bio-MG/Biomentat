@@ -160,9 +160,9 @@ mod_spatial_transfer_ui <- function(id) {
           selectInput(ns("rankmap_color_by"), i18n$t("Colorer la carte par"),
                       choices = stats::setNames(
                         c("assigned_label", "confidence", "margin"),
-                        c(i18n$t("Type cellulaire"),
-                          i18n$t("Confiance (softmax)"),
-                          i18n$t("Marge (top1 - top2)"))
+                        c(.strip_i18n_html(i18n$t("Type cellulaire")),
+                          .strip_i18n_html(i18n$t("Confiance (softmax)")),
+                          .strip_i18n_html(i18n$t("Marge (top1 - top2)")))
                       ),
                       selected = "assigned_label")),
       layout_columns(
