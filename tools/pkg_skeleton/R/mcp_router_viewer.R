@@ -115,7 +115,8 @@ ts_mcp_router_search <- function(tool_specs,
   }
   q <- trimws(as.character(query %||% "")[1L])
   tokens <- if (nzchar(q)) unique(strsplit(tolower(q), "\\s+")[[1L]]) else character(0L)
-  lim <- max(1L, min(50L, as.integer(limit %||% 15L)))
+  lim_raw <- suppressWarnings(as.integer(limit %||% 15L)[1L])
+  lim <- if (is.finite(lim_raw)) max(1L, min(50L, lim_raw)) else 15L
 
   scored <- list()
   for (spec in tool_specs) {
@@ -169,7 +170,10 @@ ts_mcp_router_validate_call <- function(tool_name,
                                         allowed_tools = character(0L),
                                         schema = NULL,
                                         recursion_block = TS_MCP_ROUTER_RECURSION_BLOCK) {
-  nm <- trimws(as.character(tool_name %||% "")[1L])
+  if (!is.character(tool_name) || length(tool_name) != 1L || is.na(tool_name)) {
+    return(list(ok = FALSE, error = "Target `tool_name` must be a single non-empty string.", tool_name = ""))
+  }
+  nm <- trimws(tool_name)
   if (!nzchar(nm)) {
     return(list(ok = FALSE, error = "Target `tool_name` must be a non-empty string.", tool_name = ""))
   }
@@ -180,7 +184,7 @@ ts_mcp_router_validate_call <- function(tool_name,
       tool_name = nm
     ))
   }
-  if (length(allowed_tools) > 0L && !(nm %in% allowed_tools)) {
+  if (!is.character(allowed_tools) || length(allowed_tools) == 0L || !(nm %in% allowed_tools)) {
     return(list(
       ok = FALSE,
       error = sprintf("Unknown or unallowlisted tool '%s'. Use transcripto_router_search_tools first.", nm),
@@ -190,7 +194,14 @@ ts_mcp_router_validate_call <- function(tool_name,
   if (!is.null(arguments) && !is.list(arguments)) {
     return(list(ok = FALSE, error = "`arguments` must be a JSON object.", tool_name = nm))
   }
-  if (!is.null(schema) && exists("ts_mcp_validate_typed_args", mode = "function")) {
+  if (!is.null(schema)) {
+    if (!exists("ts_mcp_validate_typed_args", mode = "function")) {
+      return(list(
+        ok = FALSE,
+        error = "Typed argument validator unavailable; refusing dynamic router dispatch.",
+        tool_name = nm
+      ))
+    }
     chk <- ts_mcp_validate_typed_args(arguments %||% list(), schema)
     if (!isTRUE(chk$ok)) {
       return(list(
@@ -219,7 +230,7 @@ ts_spatial_viewer_state_summary <- function(state_list = NULL, drive_dir = NULL)
     st_path <- file.path(as.character(drive_dir)[1L], "state.json")
     if (file.exists(st_path) && requireNamespace("jsonlite", quietly = TRUE)) {
       st <- tryCatch(jsonlite::fromJSON(st_path, simplifyVector = FALSE), error = function(e) NULL)
-      state_source <- st_path
+      state_source <- "state.json"
     } else {
       state_source <- "missing"
     }
@@ -362,7 +373,14 @@ ts_spatial_viewer_command_spec <- function(action, params = list()) {
     }
     norm_params <- list(tab = tab)
   } else if (identical(act, "snapshot")) {
-    norm_params <- list(format = as.character(params$format %||% "json")[1L])
+    fmt <- trimws(as.character(params$format %||% "json")[1L])
+    if (!(fmt %in% c("json"))) {
+      return(list(
+        ok = FALSE, action = act,
+        error = sprintf("Unsupported snapshot format '%s'. Allowed: json.", fmt)
+      ))
+    }
+    norm_params <- list(format = fmt)
   }
 
   is_ro <- identical(act, "snapshot")

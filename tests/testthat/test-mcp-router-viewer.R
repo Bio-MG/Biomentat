@@ -191,3 +191,33 @@ test_that("A-AI-06 and A-SP-12 dispatch end-to-end via scripts/mcp_server.R .ts_
   ))
   expect_identical(as.integer(r_bad$error$code), -32602L)
 })
+
+test_that("Security hardening (M2, L1-L3): fail-closed router, safe limit, relative state_source, snapshot format", {
+  # M2: empty allowed_tools fails closed
+  expect_false(ts_mcp_router_validate_call("transcripto_capabilities", list(), allowed_tools = character(0L))$ok)
+
+  # L1: non-scalar and NA tool_name rejected
+  expect_false(ts_mcp_router_validate_call(c("transcripto_capabilities", "other"), list(), allowed_tools = c("transcripto_capabilities"))$ok)
+  expect_false(ts_mcp_router_validate_call(NA_character_, list(), allowed_tools = c("transcripto_capabilities"))$ok)
+
+  # L2: non-numeric limit safely defaults instead of NA crash
+  specs <- list(
+    list(name = "t1", description = "d", annotations = list(title = "t1", readOnlyHint = TRUE),
+         x_semantic = list(category = "observation", modalities = c("spatial"), intents = c("qc")))
+  )
+  r_lim <- ts_mcp_router_search(specs, limit = "not_a_number")
+  expect_true(isTRUE(r_lim$ok))
+  expect_identical(r_lim$returned, 1L)
+
+  # L3: state_source returns relative label, not full filesystem path
+  td <- tempfile("viewer-sec-")
+  dir.create(td, recursive = TRUE)
+  on.exit(unlink(td, recursive = TRUE), add = TRUE)
+  writeLines('{"session_alive": true}', file.path(td, "state.json"))
+  st <- ts_spatial_viewer_state_summary(drive_dir = td)
+  expect_identical(st$state_source, "state.json")
+
+  # L3: snapshot format allowlisted to json
+  expect_true(ts_spatial_viewer_command_spec("snapshot", list(format = "json"))$ok)
+  expect_false(ts_spatial_viewer_command_spec("snapshot", list(format = "html"))$ok)
+})

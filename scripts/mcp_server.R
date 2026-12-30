@@ -5758,10 +5758,12 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
           return(.ts_error(id, -32602, sprintf("Invalid params: %s", paste(chk$errors, collapse = " "))))
         }
       }
-      target_nm <- args$tool_name %||% ""
-      target_args <- args$arguments %||% list()
-      target_schema <- if (nzchar(target_nm) && exists(target_nm, envir = .ts_tool_registry, inherits = FALSE)) {
-        get(target_nm, envir = .ts_tool_registry, inherits = FALSE)$inputSchema
+      target_nm <- args$tool_name
+      target_args <- if (is.null(args$arguments)) list() else args$arguments
+      target_spec <- if (is.character(target_nm) && length(target_nm) == 1L && !is.na(target_nm) &&
+                         nzchar(trimws(target_nm)) &&
+                         exists(trimws(target_nm), envir = .ts_tool_registry, inherits = FALSE)) {
+        get(trimws(target_nm), envir = .ts_tool_registry, inherits = FALSE)
       } else {
         NULL
       }
@@ -5769,10 +5771,21 @@ TS_MCP_SEMANTIC_SIDE_EFFECTS <- c(
         tool_name = target_nm,
         arguments = target_args,
         allowed_tools = .ts_tool_order,
-        schema = target_schema
+        schema = if (is.list(target_spec)) target_spec$inputSchema else NULL
       )
       if (!isTRUE(v$ok)) {
         return(.ts_error(id, -32602, v$error %||% "Invalid router call."))
+      }
+      if (exists("ts_drive_append_audit", mode = "function")) {
+        tryCatch(
+          ts_drive_append_audit(list(
+            event = "mcp_router_dispatch",
+            tool = nm,
+            target = v$tool_name,
+            read_only = isTRUE(target_spec$annotations$readOnlyHint)
+          )),
+          error = function(e) NULL
+        )
       }
       return(.ts_dispatch(list(
         jsonrpc = "2.0",
