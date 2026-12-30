@@ -2,6 +2,7 @@ global.R
 tools/pkg_skeleton/R/defaults.R
 tools/pkg_skeleton/R/thresholds.R
 tools/pkg_skeleton/R/biostat_tree.R
+tools/pkg_skeleton/R/stat_disclosure.R
 tools/pkg_skeleton/R/bio_ai_assistant.R
 tools/pkg_skeleton/R/bio_ai_btw_adapter.R
 tools/pkg_skeleton/R/state.R
@@ -121,6 +122,13 @@ tools/pkg_skeleton/R/lipidomics_core.R
 tools/pkg_skeleton/R/proteomics_qc_stats.R
 tools/pkg_skeleton/R/perseus_gnps_views.R
 tools/pkg_skeleton/R/bulk_pca_glimma.R
+tools/pkg_skeleton/R/bulk_de_diagnostics.R
+tools/pkg_skeleton/R/lit_wave1b_diagnostics.R
+tools/pkg_skeleton/R/lit_wave2_diagnostics.R
+tools/pkg_skeleton/R/lit_wave3_diagnostics.R
+tools/pkg_skeleton/R/lit_wave4_diagnostics.R
+tools/pkg_skeleton/R/lit_wave5_diagnostics.R
+tools/pkg_skeleton/R/lit_wave6_biovis.R
 tools/pkg_skeleton/R/bulk_stier_ext.R
 tools/pkg_skeleton/R/export_supp_table_s1.R
 tools/pkg_skeleton/R/reviewer_dossier.R
@@ -201,6 +209,7 @@ modules/bulk_de/mod_bulk_de_summary.R
 modules/bulk_de/mod_bulk_de_ui.R
 modules/bulk_de/mod_bulk_de_venn.R
 modules/bulk_de/mod_bulk_de_viz.R
+modules/bulk_de/mod_bulk_de_diag.R
 modules/bulk_de/mod_biostat_tree.R
 modules/bulk/mod_bulk_pathways_export.R
 modules/bulk/mod_bulk_pathways.R

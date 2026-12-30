@@ -83,6 +83,8 @@ source("tools/pkg_skeleton/R/thresholds.R")
 # après thresholds.R, bloc 02 — le manifeste R/.sources_manifest.txt suit
 # (régénéré par tools/sources_manifest.R --build, jamais à la main).
 source("tools/pkg_skeleton/R/biostat_tree.R")
+# E5 slice 1: shared statistical disclosure layer (pure R, no shiny::).
+source("tools/pkg_skeleton/R/stat_disclosure.R")
 # W8.2b: Opt-in Bio AI Assistant (pure R logic, offline-safe, privacy-first).
 source("tools/pkg_skeleton/R/bio_ai_assistant.R")
 source("tools/pkg_skeleton/R/bio_ai_btw_adapter.R")  # Pilot B ([sapho] Hidden Gem): read-only btw context adapter
