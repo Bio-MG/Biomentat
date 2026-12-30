@@ -1270,7 +1270,16 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
         # MAJ 2
         nav_panel(i18n$t("Table Marqueurs"), value = "tab_table", mod_sc_markers_output_ui(ns("markers"))),
         nav_panel(i18n$t("Annotation"), value = "tab_annotation", mod_sc_annotation_output_ui(ns("annotation"))),
-        nav_panel(i18n$t("Rareté par population"), value = "tab_rarity", mod_sc_rarity_output_ui(ns("rarity")))
+        nav_panel(i18n$t("Rareté par population"), value = "tab_rarity", mod_sc_rarity_output_ui(ns("rarity"))),
+        nav_panel(i18n$t("Résolutions & Stabilité"), value = "tab_clustree",
+          card(fill = FALSE, full_screen = TRUE,
+            div(class = "card-header bg-light", h5(i18n$t("Résolutions & Stabilité (Clustree / Silhouette)"), class = "card-title mb-0")),
+            card_body(fillable = FALSE,
+              fluidRow(
+                column(7, plotOutput(ns("sc_clustree_plot"), height = "420px")),
+                column(5, plotOutput(ns("sc_silhouette_plot"), height = "420px"))
+              )
+            )))
       ),
       nav_menu(i18n$t("2 · Différentiel & DA"),
         nav_panel(uiOutput(ns("pseudobulk_tab_title")), value = "tab_pseudobulk",
@@ -1323,7 +1332,16 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
         nav_panel(i18n$t("Rapport Complet"), value = "tab_report_complete",
           card(card_header(i18n$t("Rapport Complet")),
                uiOutput(ns("report_complete_preview_ui")))),
-        nav_panel(i18n$t("Rapport consolidé"), value = "tab_report_consolide", mod_sc_report_consolidated_output_ui(ns("report_consolide")))
+        nav_panel(i18n$t("Rapport consolidé"), value = "tab_report_consolide", mod_sc_report_consolidated_output_ui(ns("report_consolide"))),
+        nav_panel(i18n$t("Fidélité Embedding"), value = "tab_embed_qc",
+          card(fill = FALSE, full_screen = TRUE,
+            div(class = "card-header bg-light d-flex justify-content-between align-items-center",
+                h5(i18n$t("Fidélité Embedding (Sleepwalk / scDEED / Shepard)"), class = "card-title mb-0"),
+                numericInput(ns("embed_qc_anchor"), i18n$t("Cellule ancre"), value = 1L, min = 1L, step = 1L, width = "130px")),
+            card_body(fillable = FALSE,
+              plotOutput(ns("sc_embed_qc_plot"), height = "380px"),
+              plotOutput(ns("sc_embed_knn_plot"), height = "220px")
+            )))
       )
     )
   )
@@ -3067,6 +3085,56 @@ mod_sc_server <- function(id, global_data) {
                       length(res$columns), .tr("colonnes"))),
           if (nzchar(top_txt)) div(class = "text-muted mt-1",
                                    paste0(res$group_col %||% "group", ": ", top_txt)))
+    })
+
+    # ── LIT-07 : Multi-resolution Clustree & Silhouette ───────────────────
+    output$sc_clustree_plot <- renderPlot({
+      global_data$language
+      obj <- req(global_data$sc_obj)
+      validate(need(exists("ts_compute_clustree_edges", mode = "function"),
+                    "Engine ts_compute_clustree_edges() unavailable."))
+      tr_res <- ts_compute_clustree_edges(obj@meta.data)
+      ts_plot_clustree_flow(tr_res)
+    })
+
+    output$sc_silhouette_plot <- renderPlot({
+      global_data$language
+      obj <- req(global_data$sc_obj)
+      validate(need(exists("ts_compute_approx_silhouette", mode = "function"),
+                    "Engine ts_compute_approx_silhouette() unavailable."))
+      red_name <- if ("pca" %in% names(obj@reductions)) "pca" else names(obj@reductions)[1L]
+      validate(need(!is.null(red_name) && nzchar(red_name), .tr("Aucune réduction disponible.")))
+      emb <- Seurat::Embeddings(obj, reduction = red_name)
+      emb <- emb[, seq_len(min(15L, ncol(emb))), drop = FALSE]
+      cl <- if ("seurat_clusters" %in% names(obj@meta.data)) obj@meta.data$seurat_clusters else Seurat::Idents(obj)
+      sil_df <- ts_compute_approx_silhouette(emb, cl)
+      ts_plot_approx_silhouette(sil_df)
+    })
+
+    # ── LIT-09 : Embedding Distortion Suite (Sleepwalk / scDEED / Shepard) ─
+    sc_embed_qc_res <- reactive({
+      obj <- req(global_data$sc_obj)
+      validate(need(exists("ts_compute_embedding_qc", mode = "function"),
+                    "Engine ts_compute_embedding_qc() unavailable."))
+      validate(need("pca" %in% names(obj@reductions), .tr("PCA requise pour l'audit d'embedding.")))
+      low_name <- if ("umap" %in% names(obj@reductions)) "umap" else if ("tsne" %in% names(obj@reductions)) "tsne" else NULL
+      validate(need(!is.null(low_name), .tr("UMAP ou t-SNE requis pour l'audit d'embedding.")))
+      h_emb <- Seurat::Embeddings(obj, reduction = "pca")
+      h_emb <- h_emb[, seq_len(min(20L, ncol(h_emb))), drop = FALSE]
+      l_emb <- Seurat::Embeddings(obj, reduction = low_name)
+      ts_compute_embedding_qc(h_emb, l_emb)
+    })
+
+    output$sc_embed_qc_plot <- renderPlot({
+      global_data$language
+      res <- req(sc_embed_qc_res())
+      ts_plot_embedding_qc(res, anchor_idx = input$embed_qc_anchor %||% 1L)
+    })
+
+    output$sc_embed_knn_plot <- renderPlot({
+      global_data$language
+      res <- req(sc_embed_qc_res())
+      ts_plot_knn_preservation(res$knn_df)
     })
 
   }) # /moduleServer

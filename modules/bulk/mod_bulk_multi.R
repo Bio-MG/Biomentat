@@ -55,6 +55,7 @@ mod_bulk_multi_output_ui <- function(id) {
     nav_panel(i18n$t("Concordance de direction"), value = "tab_concordance",
               div(class = "alert alert-light", style = "font-size:0.8rem;",
                   i18n$t("Jaccard = recouvrement des ensembles Up (resp. Down) entre deux jeux. « % même direction » = proportion des gènes significatifs communs qui varient dans le même sens.")),
+              plotOutput(ns("rrho2_plot"), height = "420px"),
               DTOutput(ns("concordance_table"))),
     nav_panel(i18n$t("Détail des datasets"), value = "tab_detail",
               DTOutput(ns("per_dataset_table"))),
@@ -111,6 +112,7 @@ mod_bulk_multi_output_ui <- function(id) {
                                            class = "btn-secondary w-100")))
               ),
               verbatimTextOutput(ns("subcell_summary"), placeholder = TRUE),
+              plotOutput(ns("subcell_pca_plot"), height = "380px"),
               DTOutput(ns("subcell_table")))
   )
 }
@@ -582,6 +584,40 @@ mod_bulk_multi_server <- function(id, global_data) {
     output$subcell_table <- renderDT({
       r <- req(subcell_result())
       ts_datatable(r$assignments, page_length = 15L, filename_base = "bulk_subcellular_localization")
+    })
+
+    # ── LIT-06 : RRHO2 threshold-free 4-quadrant concordance ──────────────
+    output$rrho2_plot <- renderPlot({
+      global_data$language
+      res <- req(last_result())
+      ds <- global_data$bulk_datasets %||% list()
+      validate(need(length(res$datasets) >= 2L,
+                    .tr("Sélectionnez au moins 2 datasets pour RRHO2.")))
+      d1_name <- res$datasets[1L]; d2_name <- res$datasets[2L]
+      df1 <- ds[[d1_name]]$pipeline$contrasts[[res$contrast]]
+      df2 <- ds[[d2_name]]$pipeline$contrasts[[res$contrast]]
+      validate(need(!is.null(df1) && !is.null(df2),
+                    .tr("Tables DE indisponibles pour RRHO2.")))
+      validate(need(exists("ts_compute_rrho2", mode = "function"),
+                    "Engine ts_compute_rrho2() unavailable."))
+      rr <- ts_compute_rrho2(df1, df2)
+      ts_plot_rrho2(rr, label1 = d1_name, label2 = d2_name)
+    })
+
+    # ── LIT-15 : pRoloc-style organelle fractionation PCA map ───────────────
+    output$subcell_pca_plot <- renderPlot({
+      global_data$language
+      r <- req(subcell_result())
+      ds_map <- global_data$bulk_datasets %||% list()
+      picked <- input$datasets %||% names(ds_map)
+      prof_mat <- if (length(picked) >= 1L && !is.null(ds_map[[picked[1L]]]$counts)) {
+        ds_map[[picked[1L]]]$counts
+      } else {
+        global_data$bulk_obj$counts
+      }
+      validate(need(!is.null(prof_mat) && exists("ts_plot_subcellular_pca", mode = "function"),
+                    .tr("Matrice de fractionnement indisponible.")))
+      ts_plot_subcellular_pca(prof_mat, r$assignments)
     })
   })
 }

@@ -1041,7 +1041,8 @@
           bslib::nav_panel(.trl("LSEA structurelle"), plotOutput(ns("lipid_lsea_plot"), height = "380px")),
           bslib::nav_panel(.trl("Tendance chaîne / insaturation"), plotOutput(ns("lipid_chain_trend_plot"), height = "360px")),
           bslib::nav_panel(.trl("Corrélation traits"), plotOutput(ns("lipid_trait_heatmap"), height = "380px")),
-          bslib::nav_panel(.trl("LION-PCA"), plotOutput(ns("lipid_pca_heatmap"), height = "380px"))
+          bslib::nav_panel(.trl("LION-PCA"), plotOutput(ns("lipid_pca_heatmap"), height = "380px")),
+          bslib::nav_panel(.trl("Ratios biophysiques"), plotOutput(ns("lipid_ratio_forest_plot"), height = "340px"))
         )
       ),
       if (has_ptm) tagList(
@@ -1083,8 +1084,22 @@
             )
           )
         ),
-        plotOutput(ns("metab_msea_bubble_plot"), height = "420px"),
-        DT::DTOutput(ns("metab_msea_table"))
+        bslib::navset_tab(
+          id = ns("metab_wave2_tabs"),
+          bslib::nav_panel(
+            .trl("MSEA"),
+            plotOutput(ns("metab_msea_bubble_plot"), height = "420px"),
+            DT::DTOutput(ns("metab_msea_table"))
+          ),
+          bslib::nav_panel(
+            .trl("OPLS-DA (4 panneaux)"),
+            plotOutput(ns("metab_oplsda_plot"), height = "520px")
+          ),
+          bslib::nav_panel(
+            .trl("Biplot CLR (Aitchison)"),
+            plotOutput(ns("metab_clr_biplot"), height = "400px")
+          )
+        )
       ),
       if (has_na) tagList(
         div(class = "d-flex justify-content-end gap-1 mb-1",
@@ -1705,6 +1720,40 @@
     pca_res <- tryCatch(ts_lipid_pca_enrichment(mat, sample_meta = bo$metadata), error = function(e) e)
     validate(need(!inherits(pca_res, "error"), if (inherits(pca_res, "error")) conditionMessage(pca_res) else ""))
     ts_plot_lipid_pca_heatmap(pca_res)
+  })
+
+  # ── LIT-22 : Lipid biophysical ratio forest ──────────────────────────────
+  output$lipid_ratio_forest_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_compute_lipid_ratios", mode = "function"),
+        exists("ts_plot_lipid_ratio_forest", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    validate(need(length(grp_info$lvls) >= 2L, .trl("Au moins 2 groupes requis pour les ratios.")))
+    keep <- grp_info$groups %in% grp_info$lvls[1:2]
+    rdf <- ts_compute_lipid_ratios(mat[, keep, drop = FALSE], grp_info$groups[keep])
+    ts_plot_lipid_ratio_forest(rdf)
+  })
+
+  # ── LIT-14 : Metabolomics OPLS-DA 4-panel cockpit ────────────────────────
+  output$metab_oplsda_plot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_compute_oplsda", mode = "function"),
+        exists("ts_plot_oplsda_cockpit", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    validate(need(length(grp_info$lvls) >= 2L, .trl("Au moins 2 groupes requis pour OPLS-DA.")))
+    keep <- grp_info$groups %in% grp_info$lvls[1:2]
+    ores <- ts_compute_oplsda(mat[, keep, drop = FALSE], grp_info$groups[keep])
+    ts_plot_oplsda_cockpit(ores)
+  })
+
+  # ── LIT-22 : Metabolomics Aitchison CLR biplot ───────────────────────────
+  output$metab_clr_biplot <- renderPlot({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_compute_clr", mode = "function"),
+        exists("ts_plot_clr_biplot", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    clr_m <- ts_compute_clr(t(mat))
+    ts_plot_clr_biplot(clr_m, groups = grp_info$groups)
   })
 
   output$proteo_median_cv_plot <- renderPlot({

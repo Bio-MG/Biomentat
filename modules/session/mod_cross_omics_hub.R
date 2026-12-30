@@ -664,7 +664,13 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 downloadButton("conc_brushing_html_dl", .tr("Export Brushing (.html)"),
                                class = "btn-sm btn-outline-primary"),
                 downloadButton("conc_figure_studio_svg_dl", .tr("Planche Studio (.svg)"),
-                               class = "btn-sm btn-success")
+                               class = "btn-sm btn-success"),
+                selectInput(
+                  "conc_studio_link_source", .tr("Source de sélection (iSEE)"),
+                  choices = if (exists("ts_isee_link_choices", mode = "function")) ts_isee_link_choices() else c("None (unlinked)" = "none"),
+                  selected = "none",
+                  width = "200px"
+                )
               ),
               ggiraph::girafeOutput("conc_brushing_plot", height = "380px")
             )
