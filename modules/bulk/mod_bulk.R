@@ -118,14 +118,17 @@ mod_bulk_ui <- function(id) {
         # 1-click auto pipeline is the FIRST accordion panel (0.).
         accordion(
           id = ns("acc_bulk"), open = "panel_filter",
-          accordion_panel(i18n$t("Pipeline auto (1 clic)"), value = "0_autopipeline",
+          accordion_panel(i18n$t("0. Pipeline auto"), value = "0_autopipeline",
                           icon = icon("bolt"),
                           div(class = "grp_0_preparation", `data-ts-step` = "panel_0_preparation",
                               actionButton(ns("btn_auto_pipeline"),
                                            tagList(icon("play-circle"), i18n$t("Lancer Pipeline Complet")),
                                            class = "btn-outline-success w-100 mb-1"),
-                              verbatimTextOutput(ns("auto_pipeline_log")),
-                              uiOutput(ns("pipeline_status_bar")))),
+                              uiOutput(ns("bulk_ap_inline_ui")),
+                              div(class = "mt-2", uiOutput(ns("bulk_ap_status_ui"))),
+                              div(class = "bg-light border rounded p-2 mt-1",
+                                  style = "max-height:220px; overflow-y:auto; white-space:pre-wrap; font-family:monospace; font-size:0.8rem;",
+                                  verbatimTextOutput(ns("auto_pipeline_log"), placeholder = TRUE)))),
           accordion_panel(i18n$t("0. Mapping IDs (Optionnel)"), value = "panel_mapping",
                           icon = icon("arrows-rotate"), mod_bulk_mapping_ui(ns("mapping"))),
           accordion_panel(i18n$t("1. Pipeline Bulk — Contrôle qualité & filtrage"), value = "panel_filter",
@@ -321,11 +324,27 @@ mod_bulk_server <- function(id, global_data) {
     }, ignoreInit = TRUE)
 
     auto_log_rv <- reactiveVal("")
+    bulk_ap_status_rv <- reactiveVal("idle")
+    output$bulk_ap_status_ui <- renderUI({
+      global_data$language
+      switch(bulk_ap_status_rv(),
+        "idle"    = tags$span(class = "text-muted small", .tr("En attente.")),
+        "running" = tags$span(class = "text-info small", .tr("\u23f3 Pipeline en cours... (voir le journal ci-dessous)")),
+        "done"    = tags$span(class = "text-success small", .tr("\u2705 Pipeline termine.")),
+        "error"   = tags$span(class = "text-danger small", .tr("\u274c Erreur \u2014 voir le journal ci-dessous.")),
+        tags$span(class = "text-muted small", .tr("En attente."))
+      )
+    })
     # Lane 2 (2026-11-14, §H.0) : le log sidebar est le VECTEUR EXACT du crash
     # NUL (19:06:57, « embedded nul in string ») — démaillage au rendu, après
     # la défense .tr() (global.R .strip_i18n_html), au cas où un message non-
     # i18n (sprintf/conditionMessage) porterait aussi des NULs.
-    output$auto_pipeline_log <- renderText({ .ts_nul_free_text(auto_log_rv()) })
+    output$auto_pipeline_log <- renderText({
+      global_data$language
+      txt <- .ts_nul_free_text(auto_log_rv())
+      if (!nzchar(txt)) return(.tr("En attente..."))
+      txt
+    })
 
     observeEvent(shared_rv$active_tab, {
       req(shared_rv$active_tab)
@@ -675,18 +694,31 @@ mod_bulk_server <- function(id, global_data) {
       )
     })
 
-    # ── Auto-pipeline modal ──────────────────────────────────────────────
+    bulk_ap_panel_open <- reactiveVal(TRUE)
+
+    # ── Auto-pipeline inline panel (matches Spatial) ─────────────────────
     observeEvent(input$btn_auto_pipeline, {
       req(global_data$bulk_obj)
+      bulk_ap_panel_open(!isTRUE(bulk_ap_panel_open()))
+    })
+
+    observeEvent(input$ap_cancel, {
+      bulk_ap_panel_open(FALSE)
+    }, ignoreInit = TRUE)
+
+    output$bulk_ap_inline_ui <- renderUI({
+      global_data$language
+      if (!isTRUE(bulk_ap_panel_open()) || is.null(global_data$bulk_obj)) return(NULL)
       ns_m   <- session$ns
       meta   <- global_data$bulk_obj$metadata
       cat_cols <- names(meta)[sapply(meta, function(x) is.character(x) || is.factor(x))]
       if (!length(cat_cols)) cat_cols <- names(meta)
 
-      showModal(modalDialog(
-        title = tagList("\u25b6", .tr("Pipeline Complet \u2014 Param\u00e8tres")), size = "l", easyClose = TRUE,
+      div(
+        class = "pt-1 pb-1 small",
+        style = "overflow-x: hidden;",
         fluidRow(
-          column(6,
+          column(12,
             h6(.tr("0. Mapping IDs (auto)"), style="font-weight:bold;"),
             checkboxInput(ns_m("ap_map_ids"),
                           .tr("D\u00e9tecter + convertir Ensembl/Entrez/Affy \u2192 Symbol"), value = TRUE),
@@ -694,13 +726,19 @@ mod_bulk_server <- function(id, global_data) {
                         stats::setNames(c("human","mouse"), c(.tr("Humain"), .tr("Souris")))),
             helpText(style="font-size:0.78em;",
                      .tr("Ignor\u00e9 automatiquement si vos identifiants sont d\u00e9j\u00e0 des symboles."))
-          ),
-          column(6,
-            h6(.tr("1. Filtrage"), style="font-weight:bold;"),
-            numericInput(ns_m("ap_min_count"),   .tr("Counts min / g\u00e8ne"), 10, min=0),
-            numericInput(ns_m("ap_min_samples"), .tr("Nb \u00e9chantillons min"), 1, min=1)
           )
         ),
+        hr(class = "my-2"),
+        fluidRow(
+          column(12,
+            h6(.tr("1. Filtrage"), style="font-weight:bold;"),
+            fluidRow(
+              column(6, numericInput(ns_m("ap_min_count"),   .tr("Counts min / g\u00e8ne"), 10, min=0)),
+              column(6, numericInput(ns_m("ap_min_samples"), .tr("Nb \u00e9chantillons min"), 1, min=1))
+            )
+          )
+        ),
+        hr(class = "my-2"),
         fluidRow(
           column(12,
             h6(.tr("2. DE"), style="font-weight:bold;"),
@@ -770,11 +808,10 @@ mod_bulk_server <- function(id, global_data) {
           )
         ),
         helpText(.tr("Par d\u00e9faut, seuls les 2 groupes les plus repr\u00e9sent\u00e9s sont compar\u00e9s (case pairwise ci-dessus d\u00e9coch\u00e9e). Le Venn/UpSet multi-contrastes reste disponible manuellement (onglet d\u00e9di\u00e9) d\u00e8s que \u2265 2 contrastes existent.")),
-        footer = tagList(
-          modalButton(.tr("Annuler")),
-          actionButton(ns_m("ap_confirm"), tagList("\u25b6", .tr("Lancer")), class = "btn-success")
-        )
-      ))
+        div(class = "d-flex gap-1 mt-2",
+            actionButton(ns_m("ap_cancel"), .tr("Annuler"), class = "btn-sm btn-outline-secondary flex-fill"),
+            actionButton(ns_m("ap_confirm"), tagList("\u25b6", .tr("Lancer")), class = "btn-sm btn-success flex-fill"))
+      )
     })
 
     # ── Plan sans réplicat (n = p) : même diagnostic que l'onglet DE ────────
@@ -824,6 +861,7 @@ mod_bulk_server <- function(id, global_data) {
 
     # Auto-pipeline execution — logic unchanged; all user-facing strings via .tr()/.t_fmt().
     observeEvent(input$ap_confirm, {
+      if (exists("bulk_ap_panel_open", inherits = TRUE) && is.function(bulk_ap_panel_open)) bulk_ap_panel_open(FALSE)
       removeModal()
       if (is.null(global_data$bulk_obj)) {
         showNotification(.tr("Chargez d'abord un jeu de données Bulk avant de lancer le pipeline."), type = "warning", duration = 6)
@@ -876,6 +914,7 @@ mod_bulk_server <- function(id, global_data) {
       # DSTV-1b (§8.4) : le pas gelé « 0_autopipeline » (valeur de panneau,
       # mod_bulk.R:24) publié au démarrage du travail proprement dit (§8.3 :
       # l'étape ne figure que lorsque le statut EST une étape).
+      bulk_ap_status_rv("running")
       global_data$manual_pipeline <- ts_drive_feed_manual_pipeline(status = "step", step = "0_autopipeline")
 
       tryCatch({
@@ -1325,6 +1364,7 @@ mod_bulk_server <- function(id, global_data) {
 
         # DSTV-1b (§8.4) : « done » + rafraîchissement business_state —
         # counts (remappés le cas échéant) et résultats DE posés.
+        bulk_ap_status_rv("done")
         global_data$manual_pipeline <- ts_drive_feed_manual_pipeline(status = "done", step = "")
         global_data$business_state <- ts_drive_feed_business_state(
           has_data = !is.null(global_data$bulk_obj), object_class = class(global_data$bulk_obj)[1],
@@ -1337,6 +1377,7 @@ mod_bulk_server <- function(id, global_data) {
         showNotification(paste(.tr("Erreur pipeline:"), e$message), type="error", duration=10)
         # DSTV-1b (§8.4) : terminaison en erreur publiée (le module publie,
         # la couche drive décide — gap « idle », récence O18 inchangée).
+        bulk_ap_status_rv("error")
         global_data$manual_pipeline <- ts_drive_feed_manual_pipeline(status = "error", step = "")
         global_data$business_state <- ts_drive_feed_business_state(
           has_data = !is.null(global_data$bulk_obj), object_class = class(global_data$bulk_obj)[1],

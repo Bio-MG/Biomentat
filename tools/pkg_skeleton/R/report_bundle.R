@@ -83,26 +83,34 @@ consolidated_report_export_filename <- function(kind, ext) {
         A$communication$extras$by_sample, "communication",
         "table canonique par echantillon")
   }
-  add("da_design_conditions.csv", A$da_design$extras$condition_summary,
-      "da_design", "resume conditions")
-  add("da_design_samples.csv", A$da_design$extras$sample_summary,
-      "da_design", "resume echantillons")
-  add("da_design_exclusions.csv", A$da_design$extras$exclusions,
-      "da_design", "exclusions")
-  add("milo_da_table.csv", A$da_milo$extras$DA_table,
-      "da_milo", "table DA par voisinage")
-  add("milo_neighbourhood_summary.csv", A$da_milo$extras$neighbourhood_summary,
-      "da_milo", "resume voisinages")
-  add("milo_sample_composition.csv", A$da_milo$extras$sample_composition,
-      "da_milo", "composition par echantillon")
-  add("sccoda_effect_table.csv", A$da_sccoda$extras$effect_table,
-      "da_sccoda", "table effets")
-  add("sccoda_composition_table.csv", A$da_sccoda$extras$composition_table,
-      "da_sccoda", "matrice de composition analysee")
-  conc <- A$da_cross$extras$method_summary$concordance %||% NULL
-  disa <- A$da_cross$extras$method_summary$disagreement %||% NULL
-  add("da_cross_concordance.csv", conc, "da_cross", "concordance par identite")
-  add("da_cross_disagreement.csv", disa, "da_cross", "desaccords")
+  if (!state_of("da_design") %in% c("absent", "blocked")) {
+    add("da_design_conditions.csv", A$da_design$extras$condition_summary,
+        "da_design", "resume conditions")
+    add("da_design_samples.csv", A$da_design$extras$sample_summary,
+        "da_design", "resume echantillons")
+    add("da_design_exclusions.csv", A$da_design$extras$exclusions,
+        "da_design", "exclusions")
+  }
+  if (!state_of("da_milo") %in% c("absent", "blocked")) {
+    add("milo_da_table.csv", A$da_milo$extras$DA_table,
+        "da_milo", "table DA par voisinage")
+    add("milo_neighbourhood_summary.csv", A$da_milo$extras$neighbourhood_summary,
+        "da_milo", "resume voisinages")
+    add("milo_sample_composition.csv", A$da_milo$extras$sample_composition,
+        "da_milo", "composition par echantillon")
+  }
+  if (!state_of("da_sccoda") %in% c("absent", "blocked")) {
+    add("sccoda_effect_table.csv", A$da_sccoda$extras$effect_table,
+        "da_sccoda", "table effets")
+    add("sccoda_composition_table.csv", A$da_sccoda$extras$composition_table,
+        "da_sccoda", "matrice de composition analysee")
+  }
+  if (!state_of("da_cross") %in% c("absent", "blocked")) {
+    conc <- A$da_cross$extras$method_summary$concordance %||% NULL
+    disa <- A$da_cross$extras$method_summary$disagreement %||% NULL
+    add("da_cross_concordance.csv", conc, "da_cross", "concordance par identite")
+    add("da_cross_disagreement.csv", disa, "da_cross", "desaccords")
+  }
   # 4F-EXT : comparaison multi-jeux bulk (resultat global auto-date).
   add("bulk_multi_per_dataset.csv", A$bulk_multi_comparison$extras$per_dataset,
       "bulk_multi_comparison", "detail par dataset compare")

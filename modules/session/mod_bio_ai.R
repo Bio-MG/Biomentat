@@ -38,10 +38,12 @@ mod_bio_ai_ui <- function(id) {
         ),
         selected = "local_offline"
       ),
-      textInput(
+      selectizeInput(
         ns("model"),
         .tr("Modèle"),
-        value = "deterministic-summary"
+        choices = c("deterministic-summary"),
+        selected = "deterministic-summary",
+        options = list(create = TRUE, placeholder = .tr("Sélectionner ou saisir un modèle"))
       ),
       textInput(
         ns("local_endpoint"),
@@ -81,7 +83,7 @@ mod_bio_ai_ui <- function(id) {
       fill = TRUE,
       bslib::card_header(
         class = "d-flex justify-content-between align-items-center",
-        span(icon("robot"), " ", .tr("Assistant scientifique multi-omiques (W8.2b)")),
+        span(icon("robot"), " ", .tr("Assistant scientifique multi-omiques")),
         uiOutput(ns("status_badge"))
       ),
       bslib::card_body(
@@ -123,18 +125,51 @@ mod_bio_ai_ui <- function(id) {
         md <- sc[[]]
         if ("seurat_clusters" %in% colnames(md)) as.list(table(as.character(md$seurat_clusters))) else NULL
       }, error = function(e) NULL)
-      sc_sum <- list(n_cells = n_cells, n_genes = n_genes, clusters = cl, top_markers = NULL)
+      sc_shared <- tryCatch(global_data$sc_shared, error = function(e) NULL)
+      top_mk <- tryCatch({
+        mk <- if (!is.null(sc_shared)) sc_shared$markers_data else NULL
+        if (is.data.frame(mk) && nrow(mk) > 0L) mk else NULL
+      }, error = function(e) NULL)
+      comm_sum <- tryCatch({
+        cr <- if (!is.null(sc_shared)) sc_shared$communication_result else NULL
+        tbl <- if (is.list(cr) && is.data.frame(cr$table)) cr$table else if (is.data.frame(cr)) cr else NULL
+        if (is.data.frame(tbl) && nrow(tbl) > 0L) {
+          pw_col <- intersect(c("pathway_name", "pathway", "pathway_id"), colnames(tbl))[1L]
+          top_pw <- if (!is.na(pw_col)) {
+            pw_tab <- sort(table(as.character(tbl[[pw_col]])), decreasing = TRUE)
+            pw_tab <- pw_tab[nzchar(names(pw_tab))]
+            as.list(utils::head(pw_tab, 20L))
+          } else NULL
+          list(
+            source = as.character(if (is.list(cr)) cr$source %||% "imported" else "imported")[1L],
+            n_interactions = nrow(tbl),
+            n_pathways = if (!is.na(pw_col)) length(unique(stats::na.omit(as.character(tbl[[pw_col]])))) else 0L,
+            top_pathways = top_pw
+          )
+        } else NULL
+      }, error = function(e) NULL)
+      sc_sum <- list(n_cells = n_cells, n_genes = n_genes, clusters = cl, top_markers = top_mk, communication = comm_sum)
     }
   }
 
   if ("spatial" %in% scopes && !is.null(global_data$spatial_obj)) {
     sp <- tryCatch(global_data$spatial_obj, error = function(e) NULL)
     if (!is.null(sp)) {
+      sk <- if (is.list(sp) && !is.null(sp$sketch)) sp$sketch else sp
+      doms <- tryCatch({
+        md <- sk[[]]
+        dom_col <- intersect(c("niche", "spatial_niche", "banksy_cluster", "domain", "seurat_clusters", "cluster"), colnames(md))[1L]
+        if (!is.na(dom_col)) {
+          stats_list <- list()
+          stats_list[[dom_col]] <- as.list(utils::head(sort(table(as.character(md[[dom_col]])), decreasing = TRUE), 30L))
+          stats_list
+        } else NULL
+      }, error = function(e) NULL)
       sp_sum <- list(
-        platform = tryCatch(as.character(attr(sp, "platform") %||% "spatial"), error = function(e) "spatial"),
-        n_spots = tryCatch(ncol(sp), error = function(e) 0L),
-        n_genes = tryCatch(nrow(sp), error = function(e) 0L),
-        domains = NULL
+        platform = tryCatch(as.character(attr(sp, "platform") %||% (if (is.list(sp)) sp$platform else NULL) %||% "spatial"), error = function(e) "spatial"),
+        n_spots = tryCatch(ncol(sk), error = function(e) 0L),
+        n_genes = tryCatch(nrow(sk), error = function(e) 0L),
+        domains = doms
       )
     }
   }
@@ -188,9 +223,27 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       tbl <- bio_ai_providers()
       idx <- match(input$provider, tbl$id)
       if (!is.na(idx)) {
-        updateTextInput(session, "model", value = tbl$default_model[idx])
+        ep <- if ("default_endpoint" %in% colnames(tbl) && nzchar(tbl$default_endpoint[idx])) {
+          tbl$default_endpoint[idx]
+        } else {
+          input$local_endpoint
+        }
         if ("default_endpoint" %in% colnames(tbl) && nzchar(tbl$default_endpoint[idx])) {
           updateTextInput(session, "local_endpoint", value = tbl$default_endpoint[idx])
+        }
+        def_m <- tbl$default_model[idx]
+        if (input$provider %in% c("ollama", "lm_studio")) {
+          pr <- tryCatch(
+            bio_ai_probe_local_server(provider = input$provider, endpoint = ep, timeout_sec = 2),
+            error = function(e) list(ok = FALSE, models = character(0))
+          )
+          if (isTRUE(pr$ok) && length(pr$models) > 0L) {
+            updateSelectizeInput(session, "model", choices = pr$models, selected = pr$models[1L], server = FALSE)
+          } else {
+            updateSelectizeInput(session, "model", choices = c(def_m), selected = def_m, server = FALSE)
+          }
+        } else {
+          updateSelectizeInput(session, "model", choices = c(def_m), selected = def_m, server = FALSE)
         }
       }
     }, ignoreInit = TRUE)
@@ -210,6 +263,9 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rv$probe_ok <- isTRUE(pr$ok)
       if (isTRUE(pr$ok)) {
         n_m <- length(pr$models)
+        if (n_m > 0L) {
+          updateSelectizeInput(session, "model", choices = pr$models, selected = pr$models[1L], server = FALSE)
+        }
         rv$probe_msg <- if (n_m > 0L) {
           paste0(.tr("Serveur local prêt"), " (", n_m, " ", .tr("modèle(s)"), "): ", paste(utils::head(pr$models, 4L), collapse = ", "))
         } else {

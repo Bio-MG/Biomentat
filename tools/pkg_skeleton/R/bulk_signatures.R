@@ -232,9 +232,7 @@ bulk_score_signatures <- function(expr_matrix, gene_sets, method = "ssgsea", ...
     n_genes_matched <- length(unique(net$target))
     prov_method <- "decoupleR::run_ulm"
     filt_sets <- filt$sets
-    dropped <- data.frame(set = character(0), n_genes = integer(0),
-                          n_matched = integer(0), matched_fraction = numeric(0),
-                          reason = character(0), stringsAsFactors = FALSE)
+    dropped <- filt$dropped
     qc <- list(n_input_sets = length(gene_sets), n_used_sets = length(filt$sets),
                dropped = dropped, n_genes_input = nrow(expr_matrix),
                n_genes_matched = n_genes_matched, n_samples = ncol(expr_matrix))
@@ -399,7 +397,16 @@ score_cmap_connectivity <- function(de_stats, signatures_pack, top_k = 150L) {
     # -1 si up en bas & down en haut (reversal).
     raw_conn <- if (sign(es_up) == sign(es_dn) && es_up != 0) 0 else (es_up - es_dn) / 2
     raw_conn <- max(-1, min(1, raw_conn))
-    direction <- if (raw_conn <= -0.1) "reverses" else if (raw_conn >= 0.1) "mimics" else "neutral"
+    n_ov <- length(up_g) + length(dn_g)
+    direction <- if (n_ov < 5L) {
+      "insufficient_overlap"
+    } else if (raw_conn <= -0.1) {
+      "reverses"
+    } else if (raw_conn >= 0.1) {
+      "mimics"
+    } else {
+      "neutral"
+    }
     data.frame(
       id = pid,
       target = as.character(sig$target %||% NA_character_),

@@ -328,8 +328,18 @@
                                          selected = if (identical(cn, sel)) NA,
                                          .opt_label(cn))
                            })),
-               tags$ul(class = "list-unstyled small mt-1 mb-2",
-                       lapply(choices, .verdict_item))),
+               tags$details(
+                 class = "mt-1 mb-2",
+                 tags$summary(
+                   class = "small text-muted",
+                   style = "cursor:pointer; user-select:none;",
+                   .t_fmt(.tr("Détails des colonnes évaluées ({n_ok} ok · {n_warn} ⚠ · {n_danger} ⛔)"),
+                          n_ok = n_ok, n_warn = n_warn, n_danger = n_danger)
+                 ),
+                 tags$ul(class = "list-unstyled small mt-1 mb-0",
+                         style = "max-height:220px; overflow-y:auto; padding-right:4px;",
+                         lapply(choices, .verdict_item))
+               )),
       # Colonne retenue warn/danger : avertissement visible + case « Je
       # confirme » (ok ne l'exige pas).
       if (sel_is_warn || sel_is_danger) {

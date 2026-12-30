@@ -1,0 +1,82 @@
+/* Biomentat app-level layout & UX styles (extracted from app.R) */
+
+.html-fill-container > .html-fill-item.datatables { min-height: 120px !important; }
+main.bslib-page-main.bslib-gap-spacing { gap: 0; padding: 0 !important; }
+
+.ts-ds-table { table-layout: fixed; width: 100%; margin-bottom: 0; font-size: 0.875rem; }
+.ts-ds-table th, .ts-ds-table td { word-break: break-word; overflow-wrap: anywhere; vertical-align: middle; padding: 0.45rem 0.5rem; }
+.ts-ds-table .ts-ds-col-chk { width: 36px; text-align: center; }
+.ts-ds-table .ts-ds-col-chk .form-group,
+.ts-ds-table .ts-ds-col-chk .checkbox,
+.ts-ds-table .ts-ds-col-chk .form-check { margin: 0; padding: 0; display: flex; justify-content: center; }
+.ts-ds-table .ts-ds-col-format { width: 18%; }
+.ts-ds-table .ts-ds-col-status { width: 26%; }
+.ts-ds-table .ts-ds-col-action { width: 112px; text-align: right; white-space: nowrap; }
+.ts-ds-meta { font-size: 0.78rem; color: var(--bs-secondary-color); line-height: 1.3; margin-top: 2px; }
+.ts-ds-reason { font-size: 0.76rem; color: var(--bs-danger-text-emphasis, #842029); margin-top: 2px; line-height: 1.25; }
+details.ts-import-details { margin: 4px 0 8px 0; }
+details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color: var(--bs-secondary-color); user-select: none; margin-bottom: 4px; }
+.ts-import-log-pre pre.shiny-text-output { max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-bottom: 0; }
+
+/* UX-01: compact navbar & value-box word-wrap protection */
+.navbar { min-height: 40px !important; padding-top: 0.18rem !important; padding-bottom: 0.18rem !important; }
+.navbar .navbar-brand { font-size: 0.95rem !important; padding-top: 0.1rem !important; padding-bottom: 0.1rem !important; margin-right: 0.65rem !important; white-space: nowrap !important; }
+.navbar .nav-link, .navbar .dropdown-toggle { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; padding-left: 0.5rem !important; padding-right: 0.5rem !important; font-size: 0.86rem !important; white-space: nowrap !important; }
+.bslib-value-box .value-box-value, .bslib-value-box .value-box-title { min-width: 110px; word-break: normal !important; overflow-wrap: normal !important; }
+@media (max-width: 1280px) {
+  .navbar .navbar-nav { flex-wrap: nowrap !important; }
+  .navbar .nav-link, .navbar .dropdown-toggle { padding-left: 0.4rem !important; padding-right: 0.4rem !important; font-size: 0.82rem !important; white-space: nowrap !important; }
+  .navbar .navbar-brand { font-size: 0.9rem !important; margin-right: 0.45rem !important; }
+}
+
+/* UX-08: keep notification toasts above Study Cart dock pill */
+#shiny-notification-panel { bottom: 58px !important; }
+
+/* UX-20: keep System sidebar header text clear of collapse chevron while using full sidebar width */
+.bslib-sidebar-layout > .sidebar > .sidebar-content { padding: 0.4rem 0.5rem !important; gap: 0.35rem !important; }
+.bslib-sidebar-layout > .sidebar > .sidebar-content > .sidebar-title { padding-right: 1.9rem !important; min-height: 1.6rem; display: flex; align-items: center; }
+
+/* UX-21: Bulk sidebar independent sticky scrollbar without locking main Bulk cards (fillable stays SC+Spatial) */
+.tab-pane[data-value='tab_bulk'] > .bslib-sidebar-layout > aside.sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto; align-self: start; }
+
+/* UX-15: compact dense tab bars so primary tabs stay concise */
+#conc_modal_tabs .nav-link { padding: 0.3rem 0.6rem; font-size: 0.82rem; }
+#conc_modal_tabs { gap: 4px; flex-wrap: wrap; }
+
+/* UX-18: horizontal gap on inline radio options */
+.shiny-input-radiogroup .radio-inline, .shiny-input-radiogroup .form-check-inline { margin-right: 1rem; }
+
+/* UX-22: flatten nested box-in-box padding across SC, Bulk, Spatial */
+.navbar .btn, .navbar .nav-link { white-space: nowrap !important; }
+.bslib-page-navbar .bslib-sidebar-layout > .main, .tab-pane > .bslib-sidebar-layout > .main { padding: 0.2rem 0.3rem !important; gap: 0.3rem !important; }
+.tab-pane .card { margin-bottom: 0.35rem; }
+.tab-pane .card > .card-header { padding: 0.28rem 0.55rem !important; min-height: unset !important; }
+.tab-pane .card > .card-body:not(.p-0) { padding: 0.4rem 0.55rem !important; gap: 0.35rem !important; }
+.tab-pane .card > .card-body.p-0, .bslib-card > .card-body:has(+ .tab-content), .tab-pane .card > .card-body:has(> .card-header) { padding: 0 !important; gap: 0 !important; }
+.bslib-card > .tab-content > .tab-pane > .card-body { padding: 0.15rem 0.35rem !important; gap: 0.2rem !important; }
+.tab-pane .shiny-html-output:empty { height: 0 !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; overflow: hidden !important; }
+.tab-pane .bslib-gap-spacing { gap: 0.35rem !important; }
+.tab-pane .tab-content { padding-top: 0 !important; }
+.ts-sc-step-sync-bar, .ts-bulk-step-bar, .ts-spatial-step-bar { margin-bottom: 0 !important; }
+
+/* UX-23: move bslib Expand-card button to bottom-left so it never overlaps bottom-right Study Cart pill */
+.bslib-card > .bslib-full-screen-enter, .card > .bslib-full-screen-enter { bottom: 8px !important; left: 10px !important; right: auto !important; top: auto !important; }
+
+/* UX-24: clean bordered pill toggles — System toggle lives in top navbar when collapsed; module toggle hugs tab row with zero full-height gutter */
+.bslib-sidebar-layout > button.collapse-toggle { width: 24px !important; height: 24px !important; padding: 0 !important; border-radius: 6px !important; background: var(--bs-body-bg, #fff) !important; border: 1px solid var(--bs-border-color, #ced4da) !important; box-shadow: 0 1px 2px rgba(0,0,0,0.08) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; opacity: 0.92; transition: background-color 0.15s ease, opacity 0.15s ease; }
+.bslib-sidebar-layout > button.collapse-toggle:hover { background: var(--bs-tertiary-bg, #e9ecef) !important; opacity: 1; }
+.bslib-sidebar-layout > button.collapse-toggle[aria-expanded='true'] { top: 6px !important; right: 6px !important; left: auto !important; }
+.bslib-sidebar-layout > button.collapse-toggle[aria-controls='sys_sidebar'][aria-expanded='false'] { display: none !important; }
+.tab-pane > .bslib-sidebar-layout > button.collapse-toggle[aria-expanded='false'] { top: 6px !important; left: 6px !important; right: auto !important; z-index: 1030; }
+.tab-pane > .bslib-sidebar-layout.sidebar-collapsed > .main > .bslib-card > .card-header, .tab-pane > .bslib-sidebar-layout:has(> button.collapse-toggle[aria-expanded='false']) > .main > .bslib-card > .card-header, .tab-pane > .bslib-sidebar-layout.sidebar-collapsed > .main > div > ul.nav, .tab-pane > .bslib-sidebar-layout:has(> button.collapse-toggle[aria-expanded='false']) > .main > div > ul.nav { padding-left: 2.15rem !important; }
+
+/* UX-25: freely slidable bottom utility dock (Chrome-tab style along bottom edge) */
+#ts-utility-dock { touch-action: none; user-select: none; transition: box-shadow 0.15s ease; }
+#ts-utility-dock.ts-dock-dragging { cursor: grabbing !important; opacity: 0.96; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.22)); }
+#ts-utility-dock.ts-dock-dragging button { cursor: grabbing !important; }
+#ts-utility-dock.ts-dock-left { flex-direction: row !important; }
+body.ts-dock-left #global_scratchpad_pip, body.ts-dock-left #global_palette_pip { left: 18px !important; right: auto !important; }
+#ts_dock_swap_btn { width: 24px; height: 24px; padding: 0; font-size: 0.72rem; line-height: 1; opacity: 0.7; cursor: grab; }
+#ts_dock_swap_btn:hover { opacity: 1; }
+.bulk-contrast-select-wrap .form-group { margin-bottom: 0 !important; }
+.bulk-contrast-select-wrap .selectize-control { margin-bottom: 0 !important; }

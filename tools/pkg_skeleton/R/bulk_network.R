@@ -664,6 +664,12 @@ run_bulk_network_pcsf <- function(prizes, network = NULL, species = "hsapiens",
     }
     g <- as.character(prizes[[gcol[1]]])
     s <- suppressWarnings(as.numeric(prizes[[scol[1]]]))
+    # Transform raw DE columns safely instead of passing padj/signed LFC directly (SCI-33).
+    if (identical(scol[1], "padj")) {
+      s <- bulk_network_prize_from_padj(s)
+    } else if (identical(scol[1], "log2FoldChange")) {
+      s <- abs(s)
+    }
   } else if (is.numeric(prizes) && !is.null(names(prizes))) {
     g <- names(prizes)
     s <- as.numeric(prizes)

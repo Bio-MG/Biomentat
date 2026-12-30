@@ -143,10 +143,37 @@
     paste(lines, collapse = "\n")
   })
 
+  ref_viz_effective <- reactive({
+    res <- ref_viz_result()
+    if (!is.null(res) && is.data.frame(res) && nrow(res) > 0L) return(res)
+    sc <- tryCatch(global_data$sc_obj, error = function(e) NULL)
+    if (is.null(sc)) return(NULL)
+    red <- tolower(as.character(input$ref_viz_reduction %||% "umap")[1L])
+    reds <- tryCatch(names(sc@reductions), error = function(e) character(0))
+    use_red <- if (red %in% reds) red else intersect(c("umap", "pca"), reds)[1L]
+    if (is.na(use_red) || !nzchar(use_red)) return(NULL)
+    tryCatch({
+      emb <- as.data.frame(Seurat::Embeddings(sc, use_red)[, 1:2, drop = FALSE])
+      if (nrow(emb) > 15000L) {
+        idx <- unique(as.integer(round(seq.int(1L, nrow(emb), length.out = 15000L))))
+        emb <- emb[idx, , drop = FALSE]
+      }
+      colnames(emb) <- c("dim1", "dim2")
+      emb$id <- rownames(emb)
+      md <- sc[[]]
+      ct_col <- tryCatch(input_ref_celltype_col(), error = function(e) NULL)
+      if (is.null(ct_col) || !ct_col %in% colnames(md)) {
+        ct_col <- intersect(c("cell_type", "SingleR_labels", "annotation", "seurat_clusters"), colnames(md))[1L]
+      }
+      emb$cell_type <- if (!is.na(ct_col) && ct_col %in% colnames(md)) as.character(md[emb$id, ct_col]) else "cell"
+      emb
+    }, error = function(e) NULL)
+  })
+
   output$ref_viz_plot <- renderPlot({
     global_data$language  # i18n: re-render on language switch
-    req(ref_viz_result())
-    emb <- ref_viz_result()
+    emb <- ref_viz_effective()
+    req(emb)
     lv  <- sort(unique(stats::na.omit(as.character(emb$cell_type))))
     pal <- spatial_discrete_colors(lv, shared_rv, kind = "celltype")
     centroids <- stats::aggregate(cbind(dim1, dim2) ~ cell_type, data = emb, FUN = stats::median)
@@ -164,8 +191,8 @@
 
   output$ref_viz_plotly <- plotly::renderPlotly({
     global_data$language  # i18n: re-render on language switch
-    req(ref_viz_result())
-    emb <- ref_viz_result()
+    emb <- ref_viz_effective()
+    req(emb)
     lv  <- sort(unique(stats::na.omit(as.character(emb$cell_type))))
     pal <- spatial_discrete_colors(lv, shared_rv, kind = "celltype")
     plotly::plot_ly(emb, x = ~dim1, y = ~dim2, color = ~cell_type, colors = pal,

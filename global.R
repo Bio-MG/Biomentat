@@ -56,7 +56,7 @@ if (.Platform$OS.type == "windows" && !isTRUE(l10n_info()$`UTF-8`)) {
 
 # --- 1. MEMOIRE & OPTIONS ---
 
-BIOMENTAT_VERSION <- "v1.7.0"
+BIOMENTAT_VERSION <- "v1.8.0"
 
 options(future.globals.maxSize = 10000 * 1024^2)
 
@@ -674,6 +674,8 @@ my_theme <- bslib::bs_add_rules(my_theme, '
      (scroll imbriqué, défaut « UX Flaw » déjà jugé sur Bulk). */
   .sc-viz-plot-slot {
     min-height: 34vh;
+    max-height: calc(100vh - 220px);
+    overflow: hidden;
   }
   /* La card Viz doit pouvoir passer sous son min-content pour laisser la
      flexbox distribuer la hauteur réelle du pane fillable. */

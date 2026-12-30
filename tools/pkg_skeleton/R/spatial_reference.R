@@ -114,7 +114,7 @@ read_reference_scrna <- function(path) {
 prepare_reference_seurat <- function(raw_ref, project_name = "Reference") {
   if (inherits(raw_ref, "Seurat")) {
     obj <- raw_ref
-    if (grepl("^5", as.character(utils::packageVersion("Seurat")))) {
+    if (utils::packageVersion("Seurat") >= "5.0.0") {
       obj <- tryCatch(SeuratObject::JoinLayers(obj), error = function(e) obj)
     }
     return(obj)

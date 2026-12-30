@@ -133,7 +133,8 @@ test_that("compute_getis_ord_hotspots flags a synthetic hot region as significan
   names(values) <- coords$id
 
   res <- compute_getis_ord_hotspots(coords, values, k_neighbors = 10)
-  expect_identical(colnames(res), c("id","value","gi_star","p_value","hotspot"))
+  expect_identical(colnames(res), c("id","value","gi_star","p_value","p_adj","hotspot"))
+  expect_equal(res$p_adj, stats::p.adjust(res$p_value, method = "BH"))
   expect_equal(nrow(res), n)
   # Points inside the hot region should have systematically higher Gi* than
   # points outside it — checks the sign/direction of the statistic, not an

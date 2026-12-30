@@ -64,7 +64,7 @@ bulk_r_script_text <- function(n_genes, n_samp, lfc, padj,
       parts_nm <- strsplit(nm, "_vs_")[[1]]
       tgt <- paste(parts_nm[-length(parts_nm)], collapse = "_")
       rf  <- parts_nm[length(parts_nm)]
-      sprintf('  list(target = "%s", ref = "%s")', tgt, rf)
+      sprintf('  list(target = %s, ref = %s)', encodeString(tgt, quote = '"'), encodeString(rf, quote = '"'))
     }, character(1))
     pairwise_block <- paste0(
 '
@@ -141,6 +141,7 @@ if (requireNamespace("clusterProfiler",quietly=TRUE) && requireNamespace("org.Hs
     de_m <- stats::aggregate(rank_metric ~ ENTREZID, data=de_m, FUN=mean)
     ranked <- sort(setNames(de_m$rank_metric, de_m$ENTREZID), decreasing=TRUE)
     if (length(ranked) >= 10) {
+      set.seed(42L)
       gsea_res <- gseGO(geneList=ranked, OrgDb=org.Hs.eg.db, ont="BP",
                         pvalueCutoff=0.05, pAdjustMethod=PADJ_METHOD_PW, verbose=FALSE)
       if (!is.null(gsea_res) && nrow(as.data.frame(gsea_res)) > 0) {

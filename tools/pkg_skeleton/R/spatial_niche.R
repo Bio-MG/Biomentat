@@ -64,8 +64,10 @@
 #'                        (check.names = FALSE) so labels like "L2/3 IT" are
 #'                        not mangled -- ready for direct display/labeling.
 #' )
+#' @param seed Optional integer seed for reproducible k-means clustering
+#'   (default `42L`; `NULL` uses current RNG state).
 compute_spatial_niches <- function(coords, group_labels, k_neighbors = 30,
-                                    n_niches = 5, log_file = NULL) {
+                                    n_niches = 5, log_file = NULL, seed = 42L) {
   .log <- function(msg, step, total) {
     if (!is.null(log_file)) write_mirai_log(log_file, msg, step, total)
   }
@@ -112,8 +114,13 @@ compute_spatial_niches <- function(coords, group_labels, k_neighbors = 30,
 
   .log(sprintf("Clustering des niches (k-means, k=%d)...", n_niches), 4, 4)
   n_niches_eff <- max(2, min(n_niches, n - 1))
-  km <- tryCatch(
-    stats::kmeans(composition, centers = n_niches_eff, nstart = 10, iter.max = 100),
+  km <- tryCatch({
+    if (!is.null(seed) && is.finite(as.numeric(seed))) {
+      withr::with_seed(as.integer(seed), stats::kmeans(composition, centers = n_niches_eff, nstart = 10, iter.max = 100))
+    } else {
+      stats::kmeans(composition, centers = n_niches_eff, nstart = 10, iter.max = 100)
+    }
+  },
     error = function(e) {
       stop(errorCondition(paste0("k-means a echoue sur la composition de voisinage (", conditionMessage(e), ") — reduisez le nombre de niches ou augmentez neighbors.k."), class = "spatial_niche_error"))
     }
@@ -174,6 +181,8 @@ dominant_group_labels <- function(deconv_props) {
 #' @param max_iter Integer maximum MRF EM iterations (`>= 1`, default `30L`).
 #' @param tol Positive convergence tolerance on max responsibility delta (default `1e-3`).
 #' @param log_file Optional path for `write_mirai_log()` progress lines.
+#' @param seed Optional integer seed for reproducible k-means initialization
+#'   (default `42L`; `NULL` uses current RNG state).
 #' @return Named list with `assignments`, `niche_composition`, `method = "bayesian_mrf"`,
 #'   `beta`, `iterations`, `converged`, `spatial_coherence`, and `posterior_entropy`.
 #' @export
@@ -184,7 +193,8 @@ compute_spatial_niches_mrf <- function(coords,
                                        beta = 1.5,
                                        max_iter = 30L,
                                        tol = 1e-3,
-                                       log_file = NULL) {
+                                       log_file = NULL,
+                                       seed = 42L) {
   .log <- function(msg, step, total) {
     if (!is.null(log_file)) write_mirai_log(log_file, msg, step, total)
   }
@@ -237,8 +247,13 @@ compute_spatial_niches_mrf <- function(coords,
 
   n_niches_eff <- max(2L, min(as.integer(n_niches), n - 1L))
   .log(sprintf("Initialisation k-means + Potts MRF (K=%d)...", n_niches_eff), 3, 4)
-  km <- tryCatch(
-    stats::kmeans(composition, centers = n_niches_eff, nstart = 10L, iter.max = 100L),
+  km <- tryCatch({
+    if (!is.null(seed) && is.finite(as.numeric(seed))) {
+      withr::with_seed(as.integer(seed), stats::kmeans(composition, centers = n_niches_eff, nstart = 10L, iter.max = 100L))
+    } else {
+      stats::kmeans(composition, centers = n_niches_eff, nstart = 10L, iter.max = 100L)
+    }
+  },
     error = function(e) {
       stop(errorCondition(
         paste0("k-means initial MRF a echoue (", conditionMessage(e), ")."),
@@ -263,8 +278,9 @@ compute_spatial_niches_mrf <- function(coords,
     theta <- (t(Z) %*% composition + alpha) / (nk + n_groups * alpha)
     log_theta <- log(pmax(theta, 1e-12))
 
-    # E-step: log-likelihood + spatial Potts neighbor field
-    log_post <- composition %*% t(log_theta)
+    # E-step: Multinomial log-likelihood scaled by neighborhood count kk (SCI-32)
+    # + spatial Potts neighbor field (prevents 1/k under-weighting of data term).
+    log_post <- (kk * composition) %*% t(log_theta)
     if (beta_num > 0) {
       log_post <- log_post + beta_num * as.matrix(W %*% Z)
     }
@@ -332,13 +348,16 @@ compute_spatial_niches_mrf <- function(coords,
 #' @param n_clusters Integer, number of neighborhood clusters for `clustByHood`.
 #' @param tau Optional numeric bandwidth parameter for `hoodscanR::scanHoods`.
 #' @param log_file Optional path for `write_mirai_log()`.
+#' @param seed Optional integer seed for reproducible neighborhood clustering
+#'   (default `42L`; `NULL` uses current RNG state).
 #' @return List with `assignments`, `prob_matrix`, `colocal_matrix`, `cluster_summary`.
 compute_spatial_hoodscan <- function(coords,
                                      group_labels,
                                      k = 30L,
                                      n_clusters = 5L,
                                      tau = NULL,
-                                     log_file = NULL) {
+                                     log_file = NULL,
+                                     seed = 42L) {
   .log <- function(msg, step, total) {
     if (!is.null(log_file)) write_mirai_log(log_file, msg, step, total)
   }
@@ -391,7 +410,11 @@ compute_spatial_hoodscan <- function(coords,
   .log("Calcul d'entropie, perplexite et clustering de voisinage...", 3, 4)
   pm_cols <- colnames(pm_grp)
   spe <- hoodscanR::calcMetrics(spe, pm_cols = pm_cols)
-  spe <- hoodscanR::clustByHood(spe, pm_cols = pm_cols, k = n_clust_eff)
+  spe <- if (!is.null(seed) && is.finite(as.numeric(seed))) {
+    withr::with_seed(as.integer(seed), hoodscanR::clustByHood(spe, pm_cols = pm_cols, k = n_clust_eff))
+  } else {
+    hoodscanR::clustByHood(spe, pm_cols = pm_cols, k = n_clust_eff)
+  }
 
   cd_out <- as.data.frame(SummarizedExperiment::colData(spe), stringsAsFactors = FALSE)
   prob_mat <- as.matrix(cd_out[, pm_cols, drop = FALSE])

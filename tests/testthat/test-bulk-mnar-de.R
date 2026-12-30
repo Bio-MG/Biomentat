@@ -122,8 +122,10 @@ test_that("run_bulk_mnar_de detects pure-MNAR, complete DE, and MAR features and
   expect_equal(mnar_row$regime, "MNAR")
   expect_gt(mnar_row$log2FC, 0.5)
   expect_lt(mnar_row$pvalue_missingness, 0.05)
-  expect_lt(mnar_row$pvalue_combined, mnar_row$pvalue_intensity)
-  expect_lt(mnar_row$FDR, 0.05)
+  # Dependence-safe Bonferroni combination (SCI-05): no Fisher double-counting.
+  expect_equal(mnar_row$pvalue_combined,
+               min(1.0, 2.0 * min(mnar_row$pvalue_intensity, mnar_row$pvalue_missingness)))
+  expect_lt(mnar_row$FDR, 0.10)
 
   # Complete DE row check
   comp_row <- res$table[res$table$feature == "PROT_COMPLETE_DE", , drop = FALSE]

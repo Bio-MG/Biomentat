@@ -84,11 +84,21 @@ ts_build_study_lakehouse <- function(out_dir,
   )
 }
 
-#' Extract a minimal `renv_slice.json` for core delivery packages.
+#' Extract `renv_slice.json` for core delivery, scientific, and loaded packages (REP-02).
 #' @keywords internal
 .ts_capsule_renv_slice <- function(renv_lock_path = NULL) {
-  core_pkgs <- c("openxlsx", "duckdb", "nanoparquet", "ggplot2",
-                 "ggiraph", "rmarkdown", "jsonlite", "shiny", "zip")
+  core_pkgs <- c(
+    "openxlsx", "duckdb", "nanoparquet", "ggplot2", "ggiraph",
+    "rmarkdown", "jsonlite", "shiny", "zip",
+    "DESeq2", "edgeR", "limma", "Seurat", "SeuratObject",
+    "clusterProfiler", "fgsea", "glmnet", "survival",
+    "miloR", "WGCNA", "BPCells", "SingleR", "CellChat", "harmony"
+  )
+  loaded_pkgs <- tryCatch(sort(unique(loadedNamespaces())), error = function(e) character(0))
+  base_pkgs <- c("base", "compiler", "datasets", "graphics", "grDevices",
+                 "grid", "methods", "parallel", "splines", "stats",
+                 "stats4", "tcltk", "tools", "utils")
+  all_pkgs <- sort(unique(c(core_pkgs, setdiff(loaded_pkgs, base_pkgs))))
   lock_pkgs <- list()
   if (!is.null(renv_lock_path) && file.exists(renv_lock_path) &&
       requireNamespace("jsonlite", quietly = TRUE)) {
@@ -96,14 +106,14 @@ ts_build_study_lakehouse <- function(out_dir,
                      error = function(e) NULL)
     if (is.list(lock) && is.list(lock$Packages)) lock_pkgs <- lock$Packages
   }
-  versions <- vapply(core_pkgs, function(p) {
+  versions <- vapply(all_pkgs, function(p) {
     if (is.list(lock_pkgs[[p]]) && !is.null(lock_pkgs[[p]]$Version)) {
       as.character(lock_pkgs[[p]]$Version)[1L]
     } else {
       NA_character_
     }
   }, character(1L))
-  missing_pkgs <- core_pkgs[is.na(versions)]
+  missing_pkgs <- all_pkgs[is.na(versions)]
   if (length(missing_pkgs) > 0L) {
     has_pkg <- vapply(missing_pkgs, requireNamespace, logical(1L), quietly = TRUE)
     present <- missing_pkgs[has_pkg]
@@ -113,9 +123,11 @@ ts_build_study_lakehouse <- function(out_dir,
       }, character(1L))
     }
   }
+  # Keep NA only for core packages (explicitly report missing); drop unloaded non-core NAs
+  keep <- (!is.na(versions)) | (all_pkgs %in% core_pkgs)
   list(
     r_version = R.version.string,
-    packages = as.list(versions)
+    packages = as.list(versions[keep])
   )
 }
 
@@ -185,7 +197,7 @@ ts_export_repro_capsule <- function(zip_path,
   # 1. study.duckdb + data/*.parquet
   lh <- ts_build_study_lakehouse(stage_dir, tables = tables, provenance = prov)
 
-  # 2. report.qmd
+  # 2. report.qmd (REP-02: provenance table, session summary & result previews)
   qmd_lines <- c(
     "---",
     "title: \"Biomentat ReproCapsule Verification Report\"",
@@ -194,16 +206,45 @@ ts_export_repro_capsule <- function(zip_path,
     "  echo: true",
     "---",
     "",
+    "## Session Provenance",
+    "",
     "```{r}",
     "con <- DBI::dbConnect(duckdb::duckdb(), dbdir = 'study.duckdb', read_only = TRUE)",
     "on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)",
-    "DBI::dbListTables(con)",
-    "DBI::dbReadTable(con, 'session_provenance')",
+    "prov <- DBI::dbReadTable(con, 'session_provenance')",
+    "knitr::kable(prov)",
     "```",
     "",
+    "## Exported Tables Summary",
+    "",
     "```{r}",
-    "pq_files <- list.files('data', pattern = '\\\\.parquet$', full.names = TRUE)",
-    "pq_files",
+    "tbls <- setdiff(DBI::dbListTables(con), 'session_provenance')",
+    "if (length(tbls) > 0L) {",
+    "  info <- data.frame(",
+    "    table = tbls,",
+    "    n_rows = vapply(tbls, function(t) DBI::dbGetQuery(con, sprintf('SELECT COUNT(*) AS n FROM \"%s\"', t))$n[1L], integer(1L)),",
+    "    stringsAsFactors = FALSE",
+    "  )",
+    "  knitr::kable(info)",
+    "} else {",
+    "  cat('No analysis tables exported.\\n')",
+    "}",
+    "```",
+    "",
+    "## Result Previews (first 10 rows per table)",
+    "",
+    "```{r}",
+    "for (t in tbls) {",
+    "  cat('\\n### ', t, '\\n', sep = '')",
+    "  df <- DBI::dbGetQuery(con, sprintf('SELECT * FROM \"%s\" LIMIT 10', t))",
+    "  print(knitr::kable(df))",
+    "}",
+    "```",
+    "",
+    "## Parquet Files",
+    "",
+    "```{r}",
+    "list.files('data', pattern = '\\\\.parquet$', full.names = TRUE)",
     "```"
   )
   writeLines(qmd_lines, file.path(stage_dir, "report.qmd"), useBytes = TRUE)

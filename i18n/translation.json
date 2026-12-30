@@ -15502,8 +15502,12 @@
       "en": "Aggregated context to attach"
     },
     {
-      "fr": "Assistant scientifique multi-omiques (W8.2b)",
-      "en": "Multi-omics Scientific Assistant (W8.2b)"
+      "fr": "Assistant scientifique multi-omiques",
+      "en": "Multi-omics Scientific Assistant"
+    },
+    {
+      "fr": "Sélectionner ou saisir un modèle",
+      "en": "Select or type a model"
     },
     {
       "fr": "Désactivé (opt-in)",
@@ -19256,6 +19260,62 @@
     {
       "fr": "Enregistrer",
       "en": "Save"
+    },
+    {
+      "fr": "Détails des colonnes évaluées ({n_ok} ok · {n_warn} ⚠ · {n_danger} ⛔)",
+      "en": "Evaluated column details ({n_ok} ok · {n_warn} ⚠ · {n_danger} ⛔)"
+    },
+    {
+      "fr": "Sauvegarde de la session en cours...",
+      "en": "Saving session..."
+    },
+    {
+      "fr": "La sauvegarde d'une session multi-modules peut prendre quelques minutes. Ne fermez pas la fenêtre.",
+      "en": "Saving a multi-module session may take a few minutes. Please keep this window open."
+    },
+    {
+      "fr": "⚡ Checkpoint disque (rapide)",
+      "en": "⚡ Disk checkpoint (fast)"
+    },
+    {
+      "fr": "Checkpoint disque lancé en arrière-plan.",
+      "en": "Disk checkpoint started in background."
+    },
+    {
+      "fr": "Impossible de lancer le checkpoint (aucune donnée lourde ou pool inactif).",
+      "en": "Unable to start checkpoint (no heavy data loaded or daemon pool inactive)."
+    },
+    {
+      "fr": "Moteur de checkpoint indisponible.",
+      "en": "Checkpoint engine unavailable."
+    },
+    {
+      "fr": "Aucune donnée lourde chargée à enregistrer.",
+      "en": "No heavy data loaded to save."
+    },
+    {
+      "fr": "Checkpoint disque refusé :",
+      "en": "Disk checkpoint refused:"
+    },
+    {
+      "fr": "✓ Checkpoint disque enregistré (%s).",
+      "en": "✓ Disk checkpoint saved (%s)."
+    },
+    {
+      "fr": "Erreur checkpoint disque :",
+      "en": "Disk checkpoint error:"
+    },
+    {
+      "fr": "LASSO (alpha = 1)",
+      "en": "LASSO (alpha = 1)"
+    },
+    {
+      "fr": "Elastic-Net (alpha = 0.5)",
+      "en": "Elastic-Net (alpha = 0.5)"
+    },
+    {
+      "fr": "Ridge (alpha = 0)",
+      "en": "Ridge (alpha = 0)"
     }
   ]
 }

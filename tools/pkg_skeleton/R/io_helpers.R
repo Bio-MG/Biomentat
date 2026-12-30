@@ -971,7 +971,7 @@ prepare_spatial_object <- function(obj) {
   if (!"Spatial" %in% names(obj@assays) && length(obj@images) == 0) {
     warning("L'objet ne contient pas de donnees spatiales detectees.", call. = FALSE)
   }
-  if (grepl("^5", packageVersion("Seurat"))) {
+  if (utils::packageVersion("Seurat") >= "5.0.0") {
     tryCatch({ obj <- Seurat::JoinLayers(obj) }, error = function(e) NULL)
   }
   obj

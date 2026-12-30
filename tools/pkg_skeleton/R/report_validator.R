@@ -65,16 +65,31 @@ validate_consolidated_report_input <- function(report_input) {
     ))
   }
 
+  is_en <- identical(tolower(as.character(report_input$options$language %||% "fr")[1L]), "en")
+  state_labels_active <- if (is_en) {
+    c(
+      absent       = "Analysis not executed for this project.",
+      valid        = "Valid and traceable canonical result.",
+      valid_legacy = "Result present — traced via shared provenance (no frozen identity for this domain).",
+      stale        = "Stale identity: current object changed since computation (result kept for trace).",
+      invalid      = "Result produced but scientifically INVALID (see status).",
+      unknown      = "Identity unverifiable (current object absent or fingerprint unavailable).",
+      blocked      = "Section refused: provenance missing from canonical result — no reconstruction."
+    )
+  } else {
+    .report_state_labels
+  }
+
   verdicts <- setNames(lapply(.report_analysis_domains, function(dm) {
     entry <- report_input$analyses[[dm]]
     state <- "absent"
-    reason <- unname(.report_state_labels[["absent"]])
+    reason <- unname(state_labels_active[["absent"]])
     ids <- character(0)
 
     if (isTRUE(entry$present)) {
       ids <- as.character(entry$analysis_ids %||% character(0))
       state <- "valid"
-      reason <- unname(.report_state_labels[["valid"]])
+      reason <- unname(state_labels_active[["valid"]])
 
       if (dm %in% .report_contract_domains) {
         # Statut scientifique fige : design DA refuse -> section invalide.
@@ -84,18 +99,18 @@ validate_consolidated_report_input <- function(report_input) {
         st <- if (length(st) == 1L && nzchar(st)) st else NA_character_
         if (!is.na(st) && st == "invalid_design") {
           state <- "invalid"
-          reason <- paste(unname(.report_state_labels[["invalid"]]),
-                          "Statut du résultat : invalid_design.")
+          reason <- paste(unname(state_labels_active[["invalid"]]),
+                          if (is_en) "Result status: invalid_design." else "Statut du résultat : invalid_design.")
         } else if (!isTRUE(entry$provenance_available)) {
           state <- "blocked"
-          reason <- unname(.report_state_labels[["blocked"]])
+          reason <- unname(state_labels_active[["blocked"]])
         } else if (isTRUE(entry$identity_checked)) {
           if (isFALSE(entry$identity_ok)) {
             state <- "stale"
-            reason <- unname(.report_state_labels[["stale"]])
+            reason <- unname(state_labels_active[["stale"]])
           } else if (is.na(entry$identity_ok)) {
             state <- "unknown"
-            reason <- unname(.report_state_labels[["unknown"]])
+            reason <- unname(state_labels_active[["unknown"]])
           }
         }
       } else if (dm == "bulk") {
@@ -106,12 +121,18 @@ validate_consolidated_report_input <- function(report_input) {
         # section REFUSÉE (motif règle 7, aucune reconstruction).
         if (!isTRUE(entry$provenance_complete)) {
           state <- "blocked"
-          reason <- unname(.report_state_labels[["blocked"]])
+          reason <- unname(state_labels_active[["blocked"]])
         } else {
           state <- "valid_legacy"
-          reason <- paste("État bulk présent — sources distinctes tracées",
-                          "(horodatage d'enregistrement + provenance des",
-                          "résultats à contrat), compilées sans re-analyse.")
+          reason <- if (is_en) {
+            paste("Bulk state present — distinct sources traced",
+                  "(recording timestamp + provenance of contract results),",
+                  "compiled without re-analysis.")
+          } else {
+            paste("État bulk présent — sources distinctes tracées",
+                  "(horodatage d'enregistrement + provenance des",
+                  "résultats à contrat), compilées sans re-analyse.")
+          }
         }
       } else if (dm == "spatial") {
         # 4F-ext (UPGRADE §3c) : état spatial — datasets importés descriptifs,
@@ -120,26 +141,40 @@ validate_consolidated_report_input <- function(report_input) {
         # -> état descriptif honnête (rien n'est fabriqué).
         if (isFALSE(entry$deconv_traced)) {
           state <- "blocked"
-          reason <- paste("Section refusée : résultat de déconvolution sans",
-                          "deconv_params (provenance absente) — aucune",
-                          "reconstruction.")
+          reason <- if (is_en) {
+            paste("Section refused: deconvolution result missing",
+                  "deconv_params (missing provenance) — no reconstruction.")
+          } else {
+            paste("Section refusée : résultat de déconvolution sans",
+                  "deconv_params (provenance absente) — aucune",
+                  "reconstruction.")
+          }
         } else if (isTRUE(entry$has_deconv)) {
           state <- "valid"
-          reason <- unname(.report_state_labels[["valid"]])
+          reason <- unname(state_labels_active[["valid"]])
         } else {
           state <- "valid_legacy"
-          reason <- paste("État spatial présent (datasets importés) — aucun",
-                          "résultat de déconvolution retenu.")
+          reason <- if (is_en) {
+            paste("Spatial state present (imported datasets) — no",
+                  "retained deconvolution result.")
+          } else {
+            paste("État spatial présent (datasets importés) — aucun",
+                  "résultat de déconvolution retenu.")
+          }
         }
       } else if (dm %in% .report_global_domains) {
         # 4F-EXT : résultat global auto-daté (global_data) — même état
         # valid_legacy (jamais bloqué), libellé dédié (la traçabilité
         # repose sur ran_at, pas sur la provenance partagée).
         state <- "valid_legacy"
-        reason <- "Résultat global présent — auto-daté à la production (ran_at), compilé sans re-analyse."
+        reason <- if (is_en) {
+          "Global result present — self-dated at production (ran_at), compiled without re-analysis."
+        } else {
+          "Résultat global présent — auto-daté à la production (ran_at), compilé sans re-analyse."
+        }
       } else {
         state <- "valid_legacy"
-        reason <- unname(.report_state_labels[["valid_legacy"]])
+        reason <- unname(state_labels_active[["valid_legacy"]])
       }
     }
 

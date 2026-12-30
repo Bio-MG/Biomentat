@@ -110,6 +110,8 @@ aggregate_pseudobulk_counts <- function(obj, sample_col, split_by = NULL,
 
   keep_cells <- group_vec %in% keep_groups   # NA sample/split values -> FALSE, silently dropped
   counts <- counts[, keep_cells, drop = FALSE]
+  sample_kept <- sample_vec[keep_cells]
+  split_kept <- if (!is.null(split_by)) split_vec[keep_cells] else NULL
   group_vec <- group_vec[keep_cells]
 
   lv <- sort(unique(group_vec))
@@ -121,9 +123,11 @@ aggregate_pseudobulk_counts <- function(obj, sample_col, split_by = NULL,
 
   meta <- data.frame(row.names = lv)
   if (!is.null(split_by)) {
-    parts <- strsplit(lv, "__", fixed = TRUE)
-    meta$sample <- vapply(parts, `[`, character(1), 1)
-    meta$split  <- vapply(parts, `[`, character(1), 2)
+    # Map directly via first matching cell instead of strsplit("__") so IDs
+    # containing "__" never corrupt sample/split metadata (SCI-20).
+    idx_first <- match(lv, group_vec)
+    meta$sample <- sample_kept[idx_first]
+    meta$split  <- split_kept[idx_first]
   } else {
     meta$sample <- lv
   }

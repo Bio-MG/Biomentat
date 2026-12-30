@@ -824,7 +824,7 @@ mod_spatial_viz_ui <- function(id) {
           textInput(ns("dual_signal_b"), "Signal B", value = "nFeature_RNA", width = "180px"),
           textInput(ns("dual_niche_col"), "Niche col", value = "", width = "180px")
         ),
-        plotOutput(ns("spatial_dual_scale_plot"), height = "540px")
+        plotOutput(ns("spatial_dual_scale_plot"), height = "500px")
       ),
       nav_panel(
         i18n$t("Voronoi, Hexbin & Multi-Grid"),
@@ -837,7 +837,7 @@ mod_spatial_viz_ui <- function(id) {
           textInput(ns("ext_fill_col"), i18n$t("Colonne / variable"), value = "", width = "180px"),
           numericInput(ns("ext_bins"), i18n$t("Bins (Hexbin)"), value = 30L, min = 5L, max = 100L, width = "130px")
         ),
-        plotOutput(ns("spatial_ext_view_plot"), height = "540px")
+        plotOutput(ns("spatial_ext_view_plot"), height = "500px")
       ),
       nav_panel(
         i18n$t("Densité, ROI & QC FOV"),
@@ -857,7 +857,7 @@ mod_spatial_viz_ui <- function(id) {
           numericInput(ns("stier_sp_threshold"), i18n$t("Seuil Points ↔ Densité"), value = 5000L, min = 50L, max = 200000L, width = "170px"),
           numericInput(ns("stier_sp_zthresh"), i18n$t("Seuil z-score robuste"), value = 2.5, min = 0.5, max = 8.0, step = 0.5, width = "160px")
         ),
-        plotOutput(ns("spatial_stier_core_plot"), height = "540px")
+        plotOutput(ns("spatial_stier_core_plot"), height = "500px")
       ),
       nav_panel(
         i18n$t("Frontières & Histogramme"),
@@ -2638,7 +2638,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         error = function(e) NULL
       ),
       {
-        req(output$combined_spatial_plot, nrow(combined_spatial_binned_df()) > 0L)
+        req(!is.null(global_data$spatial_obj), nrow(combined_spatial_binned_df()) > 0L)
 
         raw_ids <- selected_event_ids(ns("combined_spatial_src"))
         if (length(raw_ids) > 0L) {
@@ -3146,14 +3146,16 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
       y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
       validate(need(!is.na(x_c) && !is.na(y_c), "Spatial coordinates (x/y) not found."))
-      sig_a <- if (nzchar(input$dual_signal_a %||% "") && input$dual_signal_a %in% names(df)) input$dual_signal_a else names(df)[vapply(df, is.numeric, logical(1))][1L]
-      num_cols <- names(df)[vapply(df, is.numeric, logical(1))]
-      sig_b <- if (nzchar(input$dual_signal_b %||% "") && input$dual_signal_b %in% names(df)) input$dual_signal_b else num_cols[min(2L, length(num_cols))]
+      num_cols <- setdiff(names(df)[vapply(df, is.numeric, logical(1))], c(x_c, y_c))
+      sig_a <- if (nzchar(input$dual_signal_a %||% "") && input$dual_signal_a %in% names(df)) input$dual_signal_a else if (length(num_cols) > 0L) num_cols[1L] else names(df)[vapply(df, is.numeric, logical(1))][1L]
+      sig_b <- if (nzchar(input$dual_signal_b %||% "") && input$dual_signal_b %in% names(df)) input$dual_signal_b else if (length(num_cols) >= 2L) num_cols[2L] else sig_a
       nc <- if (nzchar(input$dual_niche_col %||% "") && input$dual_niche_col %in% names(df)) input$dual_niche_col else NULL
       ts_spatial_dual_scale_plot(df, x_col = x_c, y_col = y_c,
                                  signal_a_col = sig_a, signal_b_col = sig_b,
-                                 niche_col = nc)
-    }, res = 100)
+                                 niche_col = nc) +
+        ggplot2::coord_fixed(ratio = 1) +
+        ggplot2::theme(plot.margin = ggplot2::margin(6, 6, 6, 6))
+    }, height = 500, res = 96)
 
     output$spatial_ext_view_plot <- renderPlot({
       df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
@@ -3169,7 +3171,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       if (!nzchar(fill_c) || !(fill_c %in% names(df))) {
         fill_c <- if (length(num_cols) > 0L) num_cols[1L] else setdiff(names(df), c(x_c, y_c))[1L]
       }
-      if (identical(mode, "voronoi")) {
+      p_ext <- if (identical(mode, "voronoi")) {
         req(exists("ts_plot_spatial_voronoi", mode = "function"))
         validate(need(!is.na(fill_c) && fill_c %in% names(df), .tr("Aucune colonne de remplissage disponible.")))
         ts_plot_spatial_voronoi(df, fill_col = fill_c, x_col = x_c, y_col = y_c)
@@ -3195,7 +3197,10 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         sc <- ts_spatial_composite_score(mat, genes = rownames(mat), method = "z_score")
         ts_plot_spatial_composite_score(df, score_res = sc, x_col = x_c, y_col = y_c)
       }
-    }, res = 100)
+      p_ext +
+        (if (identical(mode, "voronoi") || identical(mode, "hexbin")) ggplot2::coord_fixed(ratio = 1) else NULL) +
+        ggplot2::theme(plot.margin = ggplot2::margin(6, 6, 6, 6))
+    }, height = 500, res = 96)
 
     output$spatial_stier_core_plot <- renderPlot({
       df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
@@ -3221,7 +3226,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         cat_cols <- c(pref_cat, setdiff(cat_cols, pref_cat))
       }
 
-      if (identical(mode, "auto_density")) {
+      p_stier <- if (identical(mode, "auto_density")) {
         req(exists("ts_plot_spatial_auto_density", mode = "function"))
         validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
         c_col <- if (length(cat_cols) > 0L) cat_cols[1L] else if (length(num_cols) > 0L) num_cols[1L] else NULL
@@ -3267,7 +3272,11 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         )
         ts_plot_spatial_qc_outlier_strip(res)
       }
-    }, res = 100)
+      if (mode %in% c("auto_density", "concentric_roi")) {
+        p_stier <- p_stier + ggplot2::coord_fixed(ratio = 1)
+      }
+      p_stier + ggplot2::theme(plot.margin = ggplot2::margin(6, 6, 6, 6))
+    }, height = 500, res = 96)
 
     # ── Wave 2 Spatial S-Tier Extensions (SP-02, SP-05, SP-07, SP-11) ────────
     output$sp_ext_boundaries_plot <- renderPlot({

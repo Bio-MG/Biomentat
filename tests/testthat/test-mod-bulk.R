@@ -328,7 +328,7 @@ test_that("mod_bulk.R ne contribue aucun signalement C10", {
                   encoding = "UTF-8")
   i0 <- grep("Reads EXISTING shared_rv fields only", ln, fixed = TRUE)
   stopifnot(length(i0) == 1L)
-  i1 <- grep("Auto-pipeline modal", ln, fixed = TRUE)
+  i1 <- grep("Auto-pipeline inline panel (matches Spatial)", ln, fixed = TRUE)
   i1 <- i1[i1 > i0][1L]
   paste(ln[i0:i1], collapse = "\n")
 }

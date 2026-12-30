@@ -148,7 +148,7 @@ mod_spatial_ui <- function(id) {
       width = 340,
       title = i18n$t("Workflow Spatial"),
       tags$style(HTML(sprintf(
-        "#%s { display: none; }\n.ts-spatial-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.12rem 0.5rem; min-height: 26px; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.76rem; }",
+        "#%s { display: none; }\n.ts-spatial-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.08rem 0.45rem; min-height: 24px; background: transparent; border-bottom: 1px solid var(--bs-border-color, #e9ecef); font-size: 0.74rem; }",
         ns("results")
       ))),
       # SPATIAL-SIDEBAR-A (proposal 2026-11-14 — option A, suite) :
@@ -802,6 +802,7 @@ mod_spatial_server <- function(id, global_data) {
         class = "ts-spatial-step-bar",
         div(
           class = "d-flex align-items-center gap-2 text-truncate",
+          span(class = "fw-semibold text-muted small text-truncate", lbl),
           if (!is.null(reason_key)) {
             span(class = "badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-truncate",
                  "\U0001F512 ", .tr(reason_key))

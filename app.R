@@ -611,126 +611,11 @@ ui_static <- page_navbar(
     # une hauteur minimale aux DT fill-items : la passe de la garde réussit,
     # le card reprend sa hauteur au contenu, et le retry « empoisonné pendant
     # cachée → visible » fonctionne (instance.data survit à la suspension).
-    tags$style(HTML(".html-fill-container > .html-fill-item.datatables { min-height: 120px !important; }")),
-    # FIX 2026-11-08 (feedback opérateur : bande vide sous la navbar).
-    # Cause racine MESURÉE sur le DOM réel (rendu headless de app.R, probe
-    # QC/_ui_dom_probe.html) : <main class="bslib-page-main bslib-gap-spacing
-    # html-fill-item html-fill-container"> empile comme flex-items la div
-    # i18n-state (visibility:hidden), les 3 uiOutput header vides
-    # (drive_badge / drive_not_selected_note / session_ckpt-restore_banner)
-    # et le tab-content — 5 items, soit 4 gaps × 1rem (--bslib-mb-spacer)
-    # = ~4rem de bande morte sous la navbar sur TOUS les onglets. Le gap:0
-    # ciblé ici ne touche QUE le main de la page (les layout_sidebar/cards
-    # internes gardent leur espacement propre) ; quand la bannière ASR ou le
-    # badge drive rendent un contenu réel, celui-ci reste visible, simplement
-    # sans espace réservé au-dessus du tab-content.
-    tags$style(HTML("main.bslib-page-main.bslib-gap-spacing { gap: 0; }")),
-    # Harmonised Import dataset discovery table (.ts-ds-table) & collapsible
-    # helpers (.ts-import-details) — structured 4-column table without horizontal
-    # scrollbar, matching the Spatial layout across SC, Bulk, Spatial, and GEO.
-    tags$style(HTML(paste0(
-      ".ts-ds-table { table-layout: fixed; width: 100%; margin-bottom: 0; font-size: 0.875rem; } ",
-      ".ts-ds-table th, .ts-ds-table td { word-break: break-word; overflow-wrap: anywhere; vertical-align: middle; padding: 0.45rem 0.5rem; } ",
-      ".ts-ds-table .ts-ds-col-chk { width: 36px; text-align: center; } ",
-      ".ts-ds-table .ts-ds-col-chk .form-group, ",
-      ".ts-ds-table .ts-ds-col-chk .checkbox, ",
-      ".ts-ds-table .ts-ds-col-chk .form-check { margin: 0; padding: 0; display: flex; justify-content: center; } ",
-      ".ts-ds-table .ts-ds-col-format { width: 18%; } ",
-      ".ts-ds-table .ts-ds-col-status { width: 26%; } ",
-      ".ts-ds-table .ts-ds-col-action { width: 112px; text-align: right; white-space: nowrap; } ",
-      ".ts-ds-meta { font-size: 0.78rem; color: var(--bs-secondary-color); line-height: 1.3; margin-top: 2px; } ",
-      ".ts-ds-reason { font-size: 0.76rem; color: var(--bs-danger-text-emphasis, #842029); margin-top: 2px; line-height: 1.25; } ",
-      "details.ts-import-details { margin: 4px 0 8px 0; } ",
-      "details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color: var(--bs-secondary-color); user-select: none; margin-bottom: 4px; } ",
-      ".ts-import-log-pre pre.shiny-text-output { max-height: 180px; overflow-y: auto; white-space: pre-wrap; margin-bottom: 0; } ",
-      "/* UX-01: compact navbar & value-box word-wrap protection */ ",
-      ".navbar { min-height: 40px !important; padding-top: 0.18rem !important; padding-bottom: 0.18rem !important; } ",
-      ".navbar .navbar-brand { font-size: 0.95rem !important; padding-top: 0.1rem !important; padding-bottom: 0.1rem !important; margin-right: 0.65rem !important; white-space: nowrap !important; } ",
-      ".navbar .nav-link, .navbar .dropdown-toggle { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; padding-left: 0.5rem !important; padding-right: 0.5rem !important; font-size: 0.86rem !important; white-space: nowrap !important; } ",
-      ".bslib-value-box .value-box-value, .bslib-value-box .value-box-title { min-width: 110px; word-break: normal !important; overflow-wrap: normal !important; } ",
-      "@media (max-width: 1280px) { ",
-      "  .navbar .navbar-nav { flex-wrap: nowrap !important; } ",
-      "  .navbar .nav-link, .navbar .dropdown-toggle { padding-left: 0.4rem !important; padding-right: 0.4rem !important; font-size: 0.82rem !important; white-space: nowrap !important; } ",
-      "  .navbar .navbar-brand { font-size: 0.9rem !important; margin-right: 0.45rem !important; } ",
-      "} ",
-      "/* UX-08: keep notification toasts above Study Cart dock pill */ ",
-      "#shiny-notification-panel { bottom: 58px !important; } ",
-      "/* UX-20: keep System sidebar text clear of collapse chevron */ ",
-      ".bslib-sidebar-layout > .sidebar > .sidebar-content { padding-right: 2rem !important; } ",
-      "/* UX-21: Bulk sidebar independent sticky scrollbar without locking main Bulk cards (fillable stays SC+Spatial) */ ",
-      ".tab-pane[data-value='tab_bulk'] > .bslib-sidebar-layout > aside.sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto; align-self: start; } ",
-      "/* UX-15: compact dense tab bars so primary tabs stay concise */ ",
-      "#conc_modal_tabs .nav-link { padding: 0.3rem 0.6rem; font-size: 0.82rem; } ",
-      "#conc_modal_tabs { gap: 4px; flex-wrap: wrap; } ",
-      "/* UX-18: horizontal gap on inline radio options */ ",
-      ".shiny-input-radiogroup .radio-inline, .shiny-input-radiogroup .form-check-inline { margin-right: 1rem; }"
-    ))),
-    # UX-01: auto-collapse global System sidebar once on narrow viewports (<1280px)
-    tags$script(HTML(
-      "(function(){
-        var collapsedOnce = false;
-        function maybeCollapseSys(){
-          if (window.innerWidth < 1280 && !collapsedOnce) {
-            var btn = document.querySelector('button.collapse-toggle[aria-controls=\"sys_sidebar\"][aria-expanded=\"true\"], .bslib-page-navbar > .bslib-sidebar-layout > button.collapse-toggle[aria-expanded=\"true\"]');
-            if (btn) { btn.click(); collapsedOnce = true; }
-          }
-        }
-        document.addEventListener('DOMContentLoaded', function(){ setTimeout(maybeCollapseSys, 300); });
-        window.addEventListener('resize', function(){
-          if (window.innerWidth >= 1280) { collapsedOnce = false; }
-          else { maybeCollapseSys(); }
-        });
-      })();"
-    )),
-    # Chantier 6 : auto-expire 15 s des notifications persistantes. Les 411
-    # sites showNotification restent INTACTS — le timer client clique le bouton
-    # close des persistantes (elles en ont une) ; les auto-expirantes (duration
-    # fixée) se ferment seules avant les 15 s et n'ont rien à faire. Une
-    # notification expirée d'elle-même est déjà partie : double fermeture
-    # inoffensive.
-    tags$script(HTML(
-      "(function(){
-        var TTL = 15000;
-        setInterval(function(){
-          var panel = document.getElementById('shiny-notification-panel');
-          if (!panel) return;
-          var now = Date.now();
-          panel.querySelectorAll('.shiny-notification').forEach(function(n){
-            if (!n.dataset.tsSeen) { n.dataset.tsSeen = String(now); return; }
-            if (now - parseInt(n.dataset.tsSeen, 10) >= TTL) {
-              var btn = n.querySelector('.shiny-notification-close');
-              if (btn) btn.click();
-            }
-          });
-        }, 1000);
-      })();")),
-    # W1.2 #3b : close open nav_menu Bootstrap dropdowns on Escape or outside click.
-    tags$head(tags$script(HTML(
-      "(function(){
-        function closeOpenNavDropdowns(){
-          document.querySelectorAll('.nav-item.dropdown [data-bs-toggle=\"dropdown\"][aria-expanded=\"true\"], .nav-item.dropdown .dropdown-toggle.show').forEach(function(toggle){
-            try {
-              if (window.bootstrap && window.bootstrap.Dropdown) {
-                var inst = window.bootstrap.Dropdown.getInstance(toggle) || window.bootstrap.Dropdown.getOrCreateInstance(toggle);
-                if (inst && typeof inst.hide === 'function') inst.hide();
-              }
-            } catch (e) {}
-            toggle.classList.remove('show');
-            toggle.setAttribute('aria-expanded', 'false');
-          });
-          document.querySelectorAll('.nav-item.dropdown .dropdown-menu.show').forEach(function(menu){
-            menu.classList.remove('show');
-          });
-        }
-        document.addEventListener('keydown', function(e){
-          if (e.key === 'Escape' || e.key === 'Esc') closeOpenNavDropdowns();
-        });
-        document.addEventListener('click', function(e){
-          if (e.target && typeof e.target.closest === 'function' && e.target.closest('.nav-item.dropdown')) return;
-          closeOpenNavDropdowns();
-        });
-      })();"
-    ))),
+    # App-level CSS/JS extracted to www/ (keeps app.R below the 1850-line guard).
+    tags$head(
+      tags$link(rel = "stylesheet", href = "css/biomentat_app.css"),
+      tags$script(src = "js/biomentat_app.js")
+    ),
     tags$head(tags$script(src = "js/biomentat_shortcuts.js")),
     # P1.1 (Pilier #5) : Guided 5-step stepper + Reviewer banner outside nav_panel() (BULK-9 safe)
     mod_persona_header_ui(i18n),
@@ -810,8 +695,40 @@ ui_static <- page_navbar(
           h6(i18n$t("Session"), class = "small fw-bold text-uppercase text-muted mb-1"),
           downloadButton("save_session_btn", i18n$t("💾 Sauvegarder Session"),
                          class = "btn-sm btn-outline-primary w-100"),
+          tags$script(HTML(sprintf(
+            paste0(
+              "(function(){",
+              "var busyMsg=%s, busyDetail=%s, timer=null;",
+              "function restore(){",
+              "  var b=document.getElementById('save_session_btn');",
+              "  if(b && b.dataset.origHtml){ b.innerHTML=b.dataset.origHtml; b.classList.remove('disabled'); b.removeAttribute('aria-disabled'); b.style.pointerEvents=''; b.style.opacity=''; delete b.dataset.origHtml; }",
+              "  if(window.Shiny && Shiny.notifications && Shiny.notifications.remove){ try{ Shiny.notifications.remove('ts_save_session_busy'); }catch(e){} }",
+              "  if(timer){ clearTimeout(timer); timer=null; }",
+              "}",
+              "document.addEventListener('click', function(ev){",
+              "  var b=ev.target && ev.target.closest ? ev.target.closest('#save_session_btn') : null;",
+              "  if(!b) return;",
+              "  if(!b.dataset.origHtml){ b.dataset.origHtml=b.innerHTML; }",
+              "  b.classList.add('disabled'); b.setAttribute('aria-disabled','true'); b.style.pointerEvents='none'; b.style.opacity='0.65';",
+              "  b.innerHTML='<span class=\"spinner-border spinner-border-sm me-1\" role=\"status\" aria-hidden=\"true\"></span>'+busyMsg;",
+              "  if(window.Shiny && Shiny.notifications && Shiny.notifications.show){",
+              "    try{ Shiny.notifications.show({ html:'<strong>'+busyMsg+'</strong><br><small>'+busyDetail+'</small>', type:'message', duration:null, id:'ts_save_session_busy' }); }catch(e){}",
+              "  }",
+              "  if(timer) clearTimeout(timer); timer=setTimeout(restore, 300000);",
+              "}, true);",
+              "if(window.Shiny && Shiny.addCustomMessageHandler){",
+              "  Shiny.addCustomMessageHandler('ts_save_session_done', function(msg){ setTimeout(restore, 300); });",
+              "}",
+              "})();"
+            ),
+            jsonlite::toJSON(.tr_plain("Sauvegarde de la session en cours..."), auto_unbox = TRUE),
+            jsonlite::toJSON(.tr_plain("La sauvegarde d'une session multi-modules peut prendre quelques minutes. Ne fermez pas la fenêtre."), auto_unbox = TRUE)
+          ))),
           # Lane 3 (2026-11-14) : poids estimé du snapshot AVANT écriture
           div(class = "small text-muted mt-1", textOutput("save_session_weight")),
+          actionButton("save_checkpoint_manual_btn",
+                       i18n$t("⚡ Checkpoint disque (rapide)"),
+                       class = "btn-sm btn-outline-success w-100 mt-1"),
           fileInput("load_session_file", i18n$t("📂 Charger Session (.rds)"),
                     accept = c(".rds", ".rda", ".RData"), width = "100%",
                     buttonLabel = i18n$t("Parcourir..."),
@@ -871,25 +788,6 @@ ui_static <- page_navbar(
                        value = 5, min = 1, max = 50, step = 1),
           actionButton("apply_ram_settings", i18n$t("Appliquer"),
                        class = "btn-sm btn-outline-primary w-100"),
-          hr(class = "my-2"),
-          # Output Directory setting (reuses dataset_dirs.json persistence)
-          div(class = "small fw-semibold mb-1", i18n$t("Dossier de sortie")),
-          textInput(
-            "custom_output_dir",
-            label = NULL,
-            placeholder = .tr_plain("Chemin du dossier de sortie..."),
-            value = if (exists("ts_output_dir", mode = "function")) ts_output_dir() else ""
-          ),
-          div(
-            class = "d-flex gap-1 mb-1",
-            actionButton("btn_save_output_dir", i18n$t("Enregistrer"),
-                         class = "btn-sm btn-outline-primary flex-fill",
-                         icon = icon("bookmark")),
-            actionButton("btn_reset_output_dir", i18n$t("Par défaut"),
-                         class = "btn-sm btn-outline-secondary",
-                         icon = icon("rotate-left"))
-          ),
-          uiOutput("current_output_dir_ui"),
           hr(class = "my-2"),
           # ASR-3 (O29) — checkpoints de session
           mod_session_checkpoint_ui("session_ckpt")
@@ -1139,6 +1037,17 @@ ui_static <- page_navbar(
   ),
   nav_spacer(),
   nav_item(
+    tags$button(
+      type = "button",
+      id = "ts_sys_sidebar_nav_btn",
+      class = "btn btn-sm btn-outline-light my-1 me-1 px-2 py-1 d-inline-flex align-items-center gap-1",
+      title = i18n$t("Système"),
+      `aria-label` = i18n$t("Système"),
+      onclick = "var b=document.querySelector('button.collapse-toggle[aria-controls=\"sys_sidebar\"]'); if(b){b.click();}",
+      icon("sliders")
+    )
+  ),
+  nav_item(
     actionButton(
       "open_global_palette_modal",
       i18n$t("🎨 Palette"),
@@ -1153,9 +1062,18 @@ ui_static <- page_navbar(
       style = "position:fixed; bottom:14px; right:18px; display:flex; flex-direction:row-reverse; align-items:center; gap:8px; z-index:1044;",
       tags$button(
         type = "button",
+        id = "ts_dock_swap_btn",
+        class = "btn btn-sm btn-outline-secondary bg-body shadow-sm rounded-circle d-inline-flex align-items-center justify-content-center",
+        title = "Slide dock along bottom (or click to jump left / right)",
+        `aria-label` = "Slide dock along bottom (or click to jump left / right)",
+        onclick = "if(window.__tsDockMove && !window.__tsDockMove.justDragged()){window.__tsDockMove.toggle();}",
+        "\u21c4"
+      ),
+      tags$button(
+        type = "button",
         id = "ts_dock_pill_palette",
         class = "btn btn-sm btn-primary shadow-sm rounded-pill d-none align-items-center gap-2 px-3 py-1",
-        onclick = "if(window.__tsDock){window.__tsDock.restore('global_palette_pip','ts_dock_pill_palette');}",
+        onclick = "if(window.__tsDock && !(window.__tsDockMove && window.__tsDockMove.justDragged())){window.__tsDock.restore('global_palette_pip','ts_dock_pill_palette');}",
         span(class = "small fw-semibold", i18n$t("🎨 Palette")),
         span(id = "ts_dock_dots_palette", class = "d-inline-flex align-items-center gap-1")
       ),
@@ -1163,11 +1081,12 @@ ui_static <- page_navbar(
         type = "button",
         id = "ts_dock_pill_scratchpad",
         class = "btn btn-sm btn-outline-primary bg-body shadow-sm rounded-pill d-inline-flex align-items-center gap-2 px-3 py-1",
-        onclick = "if(window.__tsDock){window.__tsDock.restore('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
+        onclick = "if(window.__tsDock && !(window.__tsDockMove && window.__tsDockMove.justDragged())){window.__tsDock.restore('global_scratchpad_pip','ts_dock_pill_scratchpad');}",
         span(class = "small fw-semibold", i18n$t("🧬 Panier d'étude")),
         span(id = "ts_dock_count_scratchpad", class = "badge rounded-pill text-bg-primary", "0")
       )
     ),
+    tags$script(src = "js/biomentat_dock.js"),
     # Track 2b Slice 4: extracted to modules/session/mod_palette_pip.R
     palette_pip_ui(i18n, .tr_plain),
     # Track 2b Slice 4: extracted to modules/session/mod_study_cart.R
@@ -1679,43 +1598,6 @@ server <- function(input, output, session) {
   }, ignoreInit = TRUE)
 
   # Track 2b Slice 4: apply_ram_settings extracted to modules/session/mod_status_ram.R
-  # Output Directory setting (reuses dataset_dirs.json persistence)
-  output_dir_rv <- reactiveVal(
-    if (exists("ts_output_dir", mode = "function")) ts_output_dir() else normalizePath(file.path(getwd(), "output"), winslash = "/", mustWork = FALSE)
-  )
-  observe({ global_data$output_dir <- output_dir_rv() })
-  output$current_output_dir_ui <- renderUI({
-    global_data$language
-    div(class = "text-muted text-break", style = "font-size:0.72rem;",
-        tags$span(class = "fw-semibold", .tr_plain("Actuel : ")),
-        output_dir_rv())
-  })
-  observeEvent(input$btn_save_output_dir, {
-    p <- trimws(as.character(input$custom_output_dir %||% ""))
-    if (!nzchar(p)) {
-      showNotification(.tr_plain("Veuillez saisir un chemin de dossier."), type = "warning")
-      return()
-    }
-    saved <- tryCatch(ts_save_output_dir(p), error = function(e) {
-      showNotification(conditionMessage(e), type = "error")
-      NULL
-    })
-    if (!is.null(saved)) {
-      output_dir_rv(saved)
-      global_data$output_dir <- saved
-      updateTextInput(session, "custom_output_dir", value = saved)
-      showNotification(.tr_plain("Dossier de sortie enregistré."), type = "message")
-    }
-  })
-  observeEvent(input$btn_reset_output_dir, {
-    if (exists("ts_reset_output_dir", mode = "function")) {
-      def <- ts_reset_output_dir()
-      output_dir_rv(def)
-      global_data$output_dir <- def
-      updateTextInput(session, "custom_output_dir", value = def)
-      showNotification(.tr_plain("Dossier de sortie réinitialisé."), type = "message")
-    }
-  })
   
   # ── ASR-3 (O29) — checkpoints de session (toggle/bannière/ligne d'état) ───
   # Monté EN DERNIER : jamais avant la première instruction session$allowReconnect

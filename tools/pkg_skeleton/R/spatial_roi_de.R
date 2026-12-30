@@ -12,8 +12,8 @@
 
 .roi_de_subsample <- function(ids, max_n, seed) {
   if (length(ids) <= max_n) return(ids)
-  set.seed(seed)
-  sort(sample(ids, size = max_n, replace = FALSE))
+  # SCI-07: isolate RNG mutation from caller's .Random.seed
+  withr::with_seed(as.integer(seed), sort(sample(ids, size = max_n, replace = FALSE)))
 }
 
 .roi_de_slice_sparse <- function(counts_mat, cell_ids) {
@@ -103,8 +103,14 @@ spatial_roi_de_bpcells <- function(counts_mat,
   mean2 <- Matrix::rowMeans(expm1(log_mat[, idx2, drop = FALSE]))
   avg_log2fc <- log2((mean1 + 1) / (mean2 + 1))
 
+  # SCI-07: adjust BH across all expressed genes (not only post-logFC survivors)
+  # to avoid post-selection FDR underestimation, and flag spatial pseudoreplication.
+  n_bh_universe <- sum(pmax(pct1, pct2) >= min_pct)
   keep <- (pmax(pct1, pct2) >= min_pct) & (abs(avg_log2fc) >= logfc_threshold)
   genes <- rownames(sub_mat)
+  roi_warnings <- c(
+    "Spot-level Wilcoxon test treats spatially autocorrelated spots as independent replicates (exploratory; confirm on biological replicates)."
+  )
 
   if (!any(keep)) {
     empty_df <- data.frame(
@@ -117,7 +123,9 @@ spatial_roi_de_bpcells <- function(counts_mat,
       markers = empty_df,
       n_roi_total = length(roi_clean), n_roi_used = n1,
       n_ctrl_total = length(ctrl_clean), n_ctrl_used = n2,
-      backend = backend
+      n_bh_universe = as.integer(n_bh_universe),
+      backend = backend,
+      warnings = roi_warnings
     ))
   }
 
@@ -127,7 +135,7 @@ spatial_roi_de_bpcells <- function(counts_mat,
     .roi_de_wilcox_row(dense_log[i, idx1], dense_log[i, idx2])
   }, numeric(1))
   p_vals[!is.finite(p_vals)] <- 1.0
-  p_adj <- stats::p.adjust(p_vals, method = "BH")
+  p_adj <- stats::p.adjust(p_vals, method = "BH", n = max(length(p_vals), n_bh_universe))
 
   markers <- data.frame(
     gene = genes[keep_idx],
@@ -148,6 +156,8 @@ spatial_roi_de_bpcells <- function(counts_mat,
     n_roi_used = n1,
     n_ctrl_total = length(ctrl_clean),
     n_ctrl_used = n2,
-    backend = backend
+    n_bh_universe = as.integer(max(length(p_vals), n_bh_universe)),
+    backend = backend,
+    warnings = roi_warnings
   )
 }

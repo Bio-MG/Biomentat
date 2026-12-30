@@ -129,11 +129,12 @@ compute_getis_ord_hotspots <- function(coords, values, k_neighbors = 30) {
   denom <- S * sqrt((n * Wsum - Wsum^2) / (n - 1))
   gi_star <- numerator / denom
   p_value <- 2 * stats::pnorm(-abs(gi_star))
-  hotspot <- ifelse(gi_star > 1.96 & p_value < 0.05, "Hotspot (chaud)",
-                    ifelse(gi_star < -1.96 & p_value < 0.05, "Coldspot (froid)", "NS"))
+  p_adj <- stats::p.adjust(p_value, method = "BH")
+  hotspot <- ifelse(gi_star > 0 & p_adj < 0.05, "Hotspot (chaud)",
+                    ifelse(gi_star < 0 & p_adj < 0.05, "Coldspot (froid)", "NS"))
   
   data.frame(id = cd$id, value = x, gi_star = gi_star, p_value = p_value,
-             hotspot = hotspot, row.names = NULL, stringsAsFactors = FALSE)
+             p_adj = p_adj, hotspot = hotspot, row.names = NULL, stringsAsFactors = FALSE)
 }
 
 # -----------------------------------------------------------------------------

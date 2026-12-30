@@ -68,15 +68,34 @@ ts_generate_live_r_script <- function(global_data) {
   prov <- ts_collect_session_provenance(global_data)
   genes <- utils::head(prov$study_cart$genes, 20L)
   gene_vec_str <- if (length(genes) > 0L) {
-    paste0("c(", paste(sprintf("%s", jsonlite::toJSON(genes, auto_unbox = FALSE)), collapse = ""), ")")
-  } else {
-    "character(0)"
-  }
-  # Ensure c("A", "B") format rather than c(["A","B"])
-  gene_vec_str <- if (length(genes) > 0L) {
     paste0("c(", paste(vapply(genes, function(g) deparse(g), character(1)), collapse = ", "), ")")
   } else {
     "character(0)"
+  }
+
+  # Collect executed provenance entries if present in session state (REP-01)
+  gd <- global_data %||% list()
+  prov_log <- tryCatch({
+    sh <- gd$sc_shared %||% gd$bulk_shared_rv
+    if (is.list(sh) && is.data.frame(sh$provenance)) sh$provenance
+    else if (is.data.frame(gd$provenance)) gd$provenance
+    else NULL
+  }, error = function(e) NULL)
+  prov_lines <- if (!is.null(prov_log) && nrow(prov_log) > 0L) {
+    rows <- utils::head(seq_len(nrow(prov_log)), 25L)
+    step_col <- intersect(c("step", "action", "domain", "operation", "module"), names(prov_log))[1L]
+    id_col <- intersect(c("analysis_id", "id", "timestamp"), names(prov_log))[1L]
+    c(
+      "# 2b. Recorded Provenance Log (executed steps)",
+      vapply(rows, function(i) {
+        st <- if (!is.na(step_col)) as.character(prov_log[[step_col]][i]) else paste0("step_", i)
+        aid <- if (!is.na(id_col)) as.character(prov_log[[id_col]][i]) else ""
+        sprintf("#   - %s%s", st, if (nzchar(aid)) paste0(" [", aid, "]") else "")
+      }, character(1)),
+      ""
+    )
+  } else {
+    character(0)
   }
 
   lines <- c(
@@ -86,7 +105,8 @@ ts_generate_live_r_script <- function(global_data) {
     sprintf("# Runtime: %s", prov$r_version),
     "# =============================================================================",
     "",
-    "# 1. Session Parameters & Active PiP Palette",
+    "# 1. Reproducibility Seed, Session Parameters & Active PiP Palette",
+    "set.seed(42L)",
     sprintf("active_palette <- %s", deparse(prov$active_palette)),
     sprintf("active_language <- %s", deparse(prov$language)),
     sprintf("study_cart_genes <- %s", gene_vec_str),
@@ -106,6 +126,7 @@ ts_generate_live_r_script <- function(global_data) {
             prov$modalities$bulk_rna$n_obs,
             prov$active_bulk_de_method),
     "",
+    prov_lines,
     "# 3. Cross-Omics Marsilea Composable Heatmap (F-05)",
     "if (exists(\"build_cross_omics_marsilea_matrix\", mode = \"function\")) {",
     "  marsilea_bundle <- build_cross_omics_marsilea_matrix(",

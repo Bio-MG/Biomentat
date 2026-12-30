@@ -1330,7 +1330,8 @@ ts_ptm_ksea <- function(de_df, ks_table = NULL, stat_col = NULL,
   ks$kinase <- as.character(ks$kinase)
   ks$site_id <- toupper(as.character(ks$site_id))
 
-  engine <- if (isTRUE(use_phosr) && requireNamespace("PhosR", quietly = TRUE)) "PhosR_hook" else "ksea_zscore"
+  # Accurate provenance: always runs built-in z-score KSEA loop (SCI-11).
+  engine <- "ksea_zscore"
   mu_all <- mean(stats_vec)
   sd_all <- stats::sd(stats_vec)
   if (!is.finite(sd_all) || sd_all <= 1e-8) sd_all <- 1

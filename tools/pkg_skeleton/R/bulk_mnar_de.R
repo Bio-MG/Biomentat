@@ -322,7 +322,15 @@ run_bulk_mnar_de <- function(mat,
     }
     obs_vals <- mat_imp[i, -na_idx]
     if (reg_i == "MAR") {
-      mat_imp[i, na_idx] <- mean(obs_vals)
+      # Group-aware mean imputation avoids shrinking between-group differences (SCI-05).
+      for (g_lvl in c(ctrl_level, case_level)) {
+        g_idx <- which(groups_chr == g_lvl)
+        g_na <- intersect(na_idx, g_idx)
+        if (length(g_na) == 0L) next
+        g_obs <- mat_imp[i, setdiff(g_idx, g_na)]
+        g_obs <- g_obs[is.finite(g_obs)]
+        mat_imp[i, g_na] <- if (length(g_obs) > 0L) mean(g_obs) else mean(obs_vals)
+      }
     } else if (reg_i == "MNAR") {
       mean_obs <- if (length(obs_vals) >= 1L) mean(obs_vals) else global_mean
       sd_obs <- if (length(obs_vals) >= 2L) stats::sd(obs_vals) else global_sd
@@ -358,7 +366,12 @@ run_bulk_mnar_de <- function(mat,
   }
 
   need_fallback <- which(is.na(pval_int))
-  if (length(need_fallback) > 0L) {
+  used_welch_fallback <- length(need_fallback) > 0L
+  if (used_welch_fallback) {
+    warning(sprintf(
+      "bulk_mnar_de: limma fallback to Welch t.test used for %d feature(s) (SCI-05).",
+      length(need_fallback)
+    ), call. = FALSE)
     for (i in need_fallback) {
       pval_int[i] <- tryCatch(
         stats::t.test(mat_imp[i, case_idx], mat_imp[i, ctrl_idx])$p.value,
@@ -370,15 +383,15 @@ run_bulk_mnar_de <- function(mat,
     }
   }
 
-  # PolySTest / MissTest combination: Fisher's method (df = 4) for features with NAs
+  # Dependence-safe combination: Bonferroni upper bound avoids inflating Type I error
+  # from dependent Fisher df=4 on the same missing values (SCI-05).
   pval_miss <- cls_df$pvalue_missingness
   pval_comb <- pval_int
   has_na <- cls_df$regime != "complete"
   if (any(has_na)) {
     p_i <- pmax(pval_int[has_na], .Machine$double.xmin)
     p_m <- pmax(pval_miss[has_na], .Machine$double.xmin)
-    chi2 <- -2 * (log(p_i) + log(p_m))
-    pval_comb[has_na] <- stats::pchisq(chi2, df = 4, lower.tail = FALSE)
+    pval_comb[has_na] <- pmin(1.0, 2.0 * pmin(p_i, p_m))
   }
 
   fdr <- stats::p.adjust(pval_comb, method = fdr_method)

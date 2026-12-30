@@ -289,6 +289,9 @@ bio_ai_redact_summary_context <- function(
       clusters = sc_summary$clusters,
       top_markers = .bio_ai_clean_gene_table(sc_summary$top_markers, max_genes = max_genes)
     )
+    if (!is.null(sc_summary$communication) && is.list(sc_summary$communication)) {
+      ctx$single_cell$communication <- sc_summary$communication
+    }
   }
 
   if (!is.null(spatial_summary) && is.list(spatial_summary)) {

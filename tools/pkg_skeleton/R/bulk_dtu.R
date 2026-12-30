@@ -154,8 +154,10 @@ run_bulk_dtu <- function(counts,
   gene_vec <- gene_vec[keep_multi]
   counts_sub <- counts[common_tx, , drop = FALSE]
 
-  # --- Build DGEList and filter ---
-  dge <- edgeR::DGEList(counts = counts_sub)
+  # --- Build DGEList on FULL transcript counts for unbiased lib.sizes/TMM (SCI-09) ---
+  dge_full <- edgeR::DGEList(counts = counts)
+  dge_full <- edgeR::calcNormFactors(dge_full)
+  dge <- dge_full[common_tx, , keep.lib.sizes = TRUE]
   keep_expr <- edgeR::filterByExpr(
     dge,
     design = design,
@@ -166,7 +168,7 @@ run_bulk_dtu <- function(counts,
     stop(.stop("Fewer than 2 transcripts remain after edgeR::filterByExpr filtering."))
   }
 
-  dge <- dge[keep_expr, , keep.lib.sizes = FALSE]
+  dge <- dge[keep_expr, , keep.lib.sizes = TRUE]
   common_tx <- common_tx[keep_expr]
   gene_vec <- gene_vec[keep_expr]
 
@@ -178,13 +180,12 @@ run_bulk_dtu <- function(counts,
   }
   keep_post <- gene_vec %in% multi_genes_post
   if (!all(keep_post)) {
-    dge <- dge[keep_post, , keep.lib.sizes = FALSE]
+    dge <- dge[keep_post, , keep.lib.sizes = TRUE]
     common_tx <- common_tx[keep_post]
     gene_vec <- gene_vec[keep_post]
   }
 
   # --- Fit edgeR QLF + diffSpliceDGE ---
-  dge <- edgeR::calcNormFactors(dge)
   dge <- edgeR::estimateDisp(dge, design)
   fit <- edgeR::glmQLFit(dge, design, robust = isTRUE(robust))
   sp <- edgeR::diffSpliceDGE(
@@ -199,7 +200,7 @@ run_bulk_dtu <- function(counts,
     test_method,
     Simes = "Simes",
     F = "gene",
-    t = "Simes"
+    t = "exon"
   )
 
   gene_table <- edgeR::topSpliceDGE(sp, test = top_test, number = Inf)

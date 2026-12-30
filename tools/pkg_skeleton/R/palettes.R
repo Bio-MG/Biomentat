@@ -204,7 +204,7 @@ sc_discrete_scale <- function(palette = "default", manual_colors = NULL, aesthet
       aesthetics = aesthetic,
       palette = function(n) .ts_expand_pal(.sc_okabe, n)
     ),
-    viridis  = fn_v(option = "turbo"),
+    viridis  = fn_v(option = "viridis"),
     set2     = fn_b(palette = "Set2"),
     NULL)
 }
@@ -290,7 +290,7 @@ sc_discrete_colors <- function(levels, palette = "default", manual_colors = NULL
   switch(palette %||% "default",
     okabeito = .ts_expand_pal(.sc_okabe, n),
     viridis  = {
-      if (requireNamespace("viridis", quietly = TRUE)) viridis::viridis(n, option = "turbo")
+      if (requireNamespace("viridis", quietly = TRUE)) viridis::viridis(n, option = "viridis")
       else if (requireNamespace("viridisLite", quietly = TRUE)) viridisLite::viridis(n)
       else .ts_expand_pal(.sc_okabe, n)
     },

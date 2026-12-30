@@ -80,7 +80,7 @@ ts_multiomics_extract_signals <- function(bulk_de = NULL,
     g_col <- intersect(c("gene", "Gene", "feature"), names(bulk_de))[1L]
     genes <- if (!is.na(g_col)) bulk_de[[g_col]] else rownames(bulk_de)
     v_col <- if (identical(input_mode, "pvalue")) {
-      intersect(c("padj", "p_val_adj", "pvalue", "PValue"), names(bulk_de))[1L]
+      intersect(c("pvalue", "PValue", "p_val", "padj", "p_val_adj"), names(bulk_de))[1L]
     } else {
       intersect(c("log2FoldChange", "logFC", "avg_log2FC"), names(bulk_de))[1L]
     }
@@ -94,7 +94,7 @@ ts_multiomics_extract_signals <- function(bulk_de = NULL,
     g_col <- intersect(c("gene", "features", "Feature"), names(sc_markers))[1L]
     genes <- if (!is.na(g_col)) sc_markers[[g_col]] else rownames(sc_markers)
     v_col <- if (identical(input_mode, "pvalue")) {
-      intersect(c("p_val_adj", "p_val", "padj"), names(sc_markers))[1L]
+      intersect(c("p_val", "pvalue", "PValue", "p_val_adj", "padj"), names(sc_markers))[1L]
     } else {
       intersect(c("avg_log2FC", "avg_logFC", "log2FC"), names(sc_markers))[1L]
     }
@@ -110,9 +110,9 @@ ts_multiomics_extract_signals <- function(bulk_de = NULL,
     genes <- rownames(sp_mat)
     if (!is.null(genes) && length(rm_vals) == length(genes)) {
       if (identical(input_mode, "pvalue")) {
-        n_g <- length(rm_vals)
-        emp_p <- 1 - (rank(rm_vals, ties.method = "average") / (n_g + 1))
-        vec <- .mo_dedup_named_vec(genes, emp_p, mode = "pvalue")
+        warning("ts_multiomics_extract_signals(): skipping Spatial in 'pvalue' mode — no genuine DE/SVG p-value table provided (raw mean expression is not a valid null p-value).",
+                call. = FALSE)
+        vec <- numeric(0)
       } else {
         sd_val <- stats::sd(rm_vals, na.rm = TRUE)
         z_vals <- if (is.finite(sd_val) && sd_val > 0) {
@@ -157,6 +157,7 @@ ts_multiomics_aggregate_omics <- function(signals_list,
     return(list(
       table = data.frame(
         gene = character(0), meta_score = numeric(0), meta_pvalue = numeric(0),
+        meta_padj = numeric(0),
         n_modalities = integer(0), concordant = logical(0),
         stringsAsFactors = FALSE
       ),
@@ -184,6 +185,7 @@ ts_multiomics_aggregate_omics <- function(signals_list,
     return(list(
       table = data.frame(
         gene = character(0), meta_score = numeric(0), meta_pvalue = numeric(0),
+        meta_padj = numeric(0),
         n_modalities = integer(0), concordant = logical(0),
         stringsAsFactors = FALSE
       ),
@@ -212,10 +214,17 @@ ts_multiomics_aggregate_omics <- function(signals_list,
     length(nz) >= 2L && length(unique(sign(nz))) == 1L
   })
 
+  meta_pv <- if (!is.null(raw_agg$pvalue)) as.numeric(raw_agg$pvalue) else rep(NA_real_, length(genes))
+  meta_padj <- if (any(is.finite(meta_pv))) {
+    stats::p.adjust(meta_pv, method = "BH")
+  } else {
+    rep(NA_real_, length(genes))
+  }
   df <- data.frame(
     gene = genes,
     meta_score = round(as.numeric(raw_agg$score), 4L),
-    meta_pvalue = if (!is.null(raw_agg$pvalue)) signif(as.numeric(raw_agg$pvalue), 4L) else NA_real_,
+    meta_pvalue = if (!is.null(raw_agg$pvalue)) signif(meta_pv, 4L) else NA_real_,
+    meta_padj = signif(meta_padj, 4L),
     n_modalities = as.integer(n_mod),
     concordant = as.logical(concordant),
     stringsAsFactors = FALSE

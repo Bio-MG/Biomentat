@@ -127,7 +127,15 @@ run_spatial_deconv_body <- function(bpcells_dir, pass_idx, coords, mode,
     rctd <- spacexr::create.RCTD(puck, reference, max_cores = 1)
     rctd <- spacexr::run.RCTD(rctd, doublet_mode = "full")
     w <- as.matrix(rctd@results$weights)
-    w <- sweep(w, 1, rowSums(w), "/")
+    # SCI-36: guard against 0/0 -> NaN rows when RCTD returns zero total weight.
+    rs <- rowSums(w)
+    zero_rows <- !is.finite(rs) | rs == 0
+    rs[zero_rows] <- 1
+    w <- sweep(w, 1, rs, "/")
+    if (any(zero_rows)) {
+      w[zero_rows, ] <- 0
+      write_mirai_log(log_file, sprintf("RCTD : %d spot(s) avec somme des poids nulle remis a 0 (evite NaN).", sum(zero_rows)), 4, 5)
+    }
 
     write_mirai_log(log_file, "Termine.", 5, 5)
     return(data.frame(id = rownames(w), w, row.names = NULL, check.names = FALSE))
@@ -196,10 +204,12 @@ run_spatial_deconv_body <- function(bpcells_dir, pass_idx, coords, mode,
 
     write_mirai_log(log_file, sprintf("FindTransferAnchors (methode %s)...",
                                        if (use_sct) "SCT" else "LogNormalize"), 4, 5)
+    n_anchor_pc <- min(30L, as.integer(n_pc))
     anchors <- Seurat::FindTransferAnchors(
       reference = ref_obj, query = query,
       normalization.method = if (use_sct) "SCT" else "LogNormalize",
-      npcs = min(30, n_pc)
+      npcs = n_anchor_pc,
+      dims = seq_len(n_anchor_pc)
     )
     predictions <- Seurat::TransferData(
       anchorset = anchors, refdata = ref_obj$cell_type,
@@ -231,6 +241,11 @@ run_spatial_deconv_body <- function(bpcells_dir, pass_idx, coords, mode,
   }
   write_mirai_log(log_file, "Pretraitement (genes surdisperses)...", 2, 5)
   counts_dense <- as.matrix(methods::as(cap$matrix, "dgCMatrix"))
+  # SCI-36: round fractional counts with explicit log instead of silent truncation.
+  if (any(abs(counts_dense - round(counts_dense)) > 1e-8, na.rm = TRUE)) {
+    write_mirai_log(log_file, "STdeconvolve : comptes fractionnaires detectes — arrondis a l'entier le plus proche avant LDA.", 2, 5)
+    counts_dense <- round(counts_dense)
+  }
   storage.mode(counts_dense) <- "integer"
   corpus <- STdeconvolve::restrictCorpus(
     counts_dense, alpha = 0.05,

@@ -99,13 +99,15 @@
 #' Table HTML plafonnée (affichage) — les exports restent complets
 .report_html_table <- function(df,
                                max_rows = .ts_report_const("TS_REPORT_MAX_TABLE_ROWS", 200L),
-                               caption = NULL) {
+                               caption = NULL,
+                               language = "fr") {
   tg <- htmltools::tags
+  is_en <- identical(tolower(as.character(language %||% "fr")[1L]), "en")
   if (!is.data.frame(df)) {
-    return(tg$p(class = "note", "Table non disponible."))
+    return(tg$p(class = "note", if (is_en) "Table unavailable." else "Table non disponible."))
   }
   if (nrow(df) == 0L) {
-    return(tg$p(class = "note", "Aucune entrée."))
+    return(tg$p(class = "note", if (is_en) "No entries." else "Aucune entrée."))
   }
   df <- df[seq_len(min(nrow(df), max_rows)), , drop = FALSE]
   cells <- lapply(seq_len(nrow(df)), function(i) {
@@ -119,7 +121,9 @@
     tg$tbody(cells),
     if (nrow(df) >= max_rows)
       tg$p(class = "note", sprintf(
-        "Affichage plafonné à %d lignes — export complet dans le bundle.", max_rows))
+        if (is_en) "Display capped at %d rows — full export available in bundle."
+        else "Affichage plafonné à %d lignes — export complet dans le bundle.",
+        max_rows))
     else NULL
   )
 }
@@ -211,7 +215,7 @@ build_consolidated_report_html <- function(report_input, validation) {
         c("n_cellules", "n_genes", "assays", "assay_defaut",
           "reductions", "identites", "colonnes_metadata", "backend")
       }
-    ))),
+    )), language = if (is_en) "en" else "fr"),
     tg$p(class = "note", sprintf(
       L("Empreinte objet (v2) : %s", "Object fingerprint (v2): %s"),
       ds$fingerprint$fingerprint %||% L("indisponible", "unavailable")
@@ -219,9 +223,10 @@ build_consolidated_report_html <- function(report_input, validation) {
   )
 
   # ── Pipeline ────────────────────────────────────────────────────────────────
+  lang_cur <- if (is_en) "en" else "fr"
   pipeline_section <- tl(
     tg$h2(L("2. Pipeline", "2. Pipeline")),
-    .report_html_table(report_input$pipeline$summary),
+    .report_html_table(report_input$pipeline$summary, language = lang_cur),
     if (isTRUE(report_input$pipeline$qc_present))
       tg$p(class = "note", L("Snapshot QC du panneau 1 présent dans l'état (restitué tel quel).",
                              "Panel 1 QC snapshot present in state (rendered as-is)."))
@@ -259,11 +264,11 @@ build_consolidated_report_html <- function(report_input, validation) {
     liana_tables <- if (has_liana && isTRUE(report_input$options$include_tables)) {
       tl(
         tg$h4(L("Manifeste des échantillons", "Sample Manifest")),
-        .report_html_table(communication$extras$sample_manifest),
+        .report_html_table(communication$extras$sample_manifest, language = lang_cur),
         tg$h4(L("Résumé descriptif des conditions", "Descriptive Condition Summary")),
-        .report_html_table(communication$extras$condition_summary),
+        .report_html_table(communication$extras$condition_summary, language = lang_cur),
         tg$h4(L("Interactions canoniques par échantillon", "Canonical Interactions per Sample")),
-        .report_html_table(communication$extras$by_sample)
+        .report_html_table(communication$extras$by_sample, language = lang_cur)
       )
     } else {
       NULL
@@ -278,9 +283,10 @@ build_consolidated_report_html <- function(report_input, validation) {
       .report_banner(v$state, v$label),
       if (length(v$identity_note)) tg$p(class = "note", v$identity_note) else NULL,
       tg$p(tg$strong("analysis_id : "), tg$span(class = "ids", ids)),
-       if (isTRUE(report_input$options$include_tables))
+       if (isTRUE(report_input$options$include_tables) && !identical(v$state, "blocked"))
          .report_html_table(v$summary, caption = L("Résumé descriptif (aucune re-analyse)",
-                                                   "Descriptive summary (no re-analysis)"))
+                                                   "Descriptive summary (no re-analysis)"),
+                            language = lang_cur)
        else NULL,
        liana_note,
        liana_tables
@@ -296,11 +302,12 @@ build_consolidated_report_html <- function(report_input, validation) {
     .report_html_table(prov,
                        max_rows = .ts_report_const("TS_REPORT_MAX_PROVENANCE_ROWS", 500L),
                        caption = L("Entrées PRODUITES à chaque étape d'analyse (règle 7) — consolidées ici, jamais reconstruites.",
-                                   "Entries PRODUCED at each analysis step (rule 7) — consolidated here, never reconstructed.")),
+                                   "Entries PRODUCED at each analysis step (rule 7) — consolidated here, never reconstructed."),
+                       language = lang_cur),
     tg$h3(L("Configuration (constantes TS_*)", "Configuration (TS_* constants)")),
-    .report_html_table(report_input$config_snapshot),
+    .report_html_table(report_input$config_snapshot, language = lang_cur),
     tg$h3(L("Versions logicielles clés", "Key Software Versions")),
-    .report_html_table(report_input$session_info$key_packages),
+    .report_html_table(report_input$session_info$key_packages, language = lang_cur),
     tg$h3(L("Session R", "R Session")),
     tg$pre(report_input$session_info$full_text),
     tg$h3(L("Limitations connues", "Known Limitations")),

@@ -334,7 +334,7 @@ build_communication_spatial_context <- function(communication_result,
     .spc_stop(paste0(
       "build_communication_spatial_context() : aucune paire sender/receiver du ",
       "résultat ne correspond aux identités fournies — vérifiez la colonne ",
-      "d'identités et les coordonnées.", state = "invalid_identity_mapping"
+      "d'identités et les coordonnées."
     ), state = "invalid_identity_mapping")
   }
 
@@ -345,22 +345,24 @@ build_communication_spatial_context <- function(communication_result,
   if (n_perm > 0L && !is.na(radius)) {
     obs <- vapply(mapped, function(x) x$stats$frac_receiver_within_radius, numeric(1))
     null <- matrix(NA_real_, nrow = n_perm, ncol = length(mapped))
-    set.seed(as.integer(perm_seed))
     lab <- unname(ids_matched)
     nm <- names(ids_matched)
-    for (b in seq_len(n_perm)) {
-      # Null d'échangeabilité des étiquettes : les ensembles sender/receiver
-      # de chaque paire sont relus depuis la permutation GLOBALE des labels.
-      perm <- setNames(sample(lab), nm)
-      for (p in seq_along(mapped)) {
-        x <- mapped[[p]]
-        si <- which(perm == x$pair[1L])
-        ri <- which(perm == x$pair[2L])
-        if (length(si) == 0L || length(ri) == 0L) next
-        st <- .spc_pair_stats(si, ri, coords, radius)
-        null[b, p] <- st$frac_receiver_within_radius
+    # Isolate RNG mutations via withr::with_seed (SCI-35).
+    withr::with_seed(as.integer(perm_seed), {
+      for (b in seq_len(n_perm)) {
+        # Null d'échangeabilité des étiquettes : les ensembles sender/receiver
+        # de chaque paire sont relus depuis la permutation GLOBALE des labels.
+        perm <- setNames(sample(lab), nm)
+        for (p in seq_along(mapped)) {
+          x <- mapped[[p]]
+          si <- which(perm == x$pair[1L])
+          ri <- which(perm == x$pair[2L])
+          if (length(si) == 0L || length(ri) == 0L) next
+          st <- .spc_pair_stats(si, ri, coords, radius)
+          null[b, p] <- st$frac_receiver_within_radius
+        }
       }
-    }
+    })
     for (p in seq_along(mapped)) {
       v <- null[, p]
       v <- v[!is.na(v)]
@@ -374,6 +376,11 @@ build_communication_spatial_context <- function(communication_result,
       ", seed = ", perm_seed, ") : contrainte spatiale sous hypothèse nulle ",
       "d'échangeabilité — PAS une preuve de communication."
     ))
+  }
+  p_perm_adj <- if (any(is.finite(p_perm))) {
+    stats::p.adjust(p_perm, method = "BH")
+  } else {
+    rep(NA_real_, length(mapped))
   }
 
   pair_table <- do.call(rbind, lapply(seq_along(mapped), function(p) {
@@ -395,6 +402,9 @@ build_communication_spatial_context <- function(communication_result,
       stringsAsFactors = FALSE
     )
   }))
+  # Attach BH-adjusted permutation p-values as attribute to preserve the frozen
+  # 16-column pair_table schema contract (SCI-35).
+  attr(pair_table, "p_perm_adj") <- p_perm_adj
 
   entry <- new_provenance_entry(
     analysis_id = "sc-communication-spatial",

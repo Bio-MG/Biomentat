@@ -99,6 +99,10 @@ register_session_io_server <- function(input, output, session, global_data, .tr)
     filename = function() paste0("biomentat_session_", Sys.Date(), ".rds"),
     
     content  = function(file) {
+      on.exit(
+        tryCatch(session$sendCustomMessage("ts_save_session_done", list()), error = function(e) NULL),
+        add = TRUE
+      )
 
       # Lane 3 (2026-11-14) : résultats d'analyse embarqués dans le snapshot —
       # velocity (vecteurs d'embedding consommés par Communication/viz) +
@@ -115,7 +119,7 @@ register_session_io_server <- function(input, output, session, global_data, .tr)
         "pathway_dir_results", "pathway_comp_results", "multimethod_de",
         "multimethod_consensus", "wgcna_power", "wgcna_modules",
         "signature_scores", "pattern_result", "dose_result", "survival_km",
-        "survival_cox", "network_result", "de_bypass", "de_decl_valid",
+        "survival_cox", "survival_glmnet", "network_result", "de_bypass", "de_decl_valid",
         "lfc_thresh", "padj_thresh", "heatmap_top_n", "heatmap_annot",
         "pca_color_by", "pca_shape_by", "pca_manual_colors",
         "volcano_role_colors", "bulk_palette", "provenance"
@@ -192,17 +196,28 @@ register_session_io_server <- function(input, output, session, global_data, .tr)
           } else NULL
         }),
 
-        app_version     = "Biomentat v1.5"
+        app_version     = if (exists("BIOMENTAT_VERSION", inherits = TRUE)) {
+          paste0("Biomentat ", BIOMENTAT_VERSION)
+        } else {
+          "Biomentat v1.7.0"
+        }
 
       )
 
-      saveRDS(session_snapshot, file)
+      saveRDS(session_snapshot, file, compress = FALSE)
 
       sz <- suppressWarnings(file.info(file)$size)
       if (!is.na(sz)) {
+        is_en_toast <- identical(tolower(as.character(global_data$language %||% "fr")[1L]), "en")
+        fmt_toast <- if (is_en_toast) {
+          paste0("💾 Session saved (%.1f MB). Analysis results included: ",
+                 "velocity %s · communication %s · CellChat registry %d run(s) · CCC contexts %s · viz basket %d.")
+        } else {
+          paste0("💾 Session sauvegardée (%.1f Mo). Résultats d'analyse inclus : ",
+                 "velocity %s · communication %s · registre CellChat %d run(s) · contextes CCC %s · panier viz %d.")
+        }
         showNotification(
-          sprintf(paste0("💾 Session sauvegardée (%.1f Mo). Résultats d'analyse inclus : ",
-                         "velocity %s · communication %s · registre CellChat %d run(s) · contextes CCC %s · panier viz %d."),
+          sprintf(fmt_toast,
                   sz / 1024^2,
                   if (is.null(session_snapshot$results) ||
                       is.null(session_snapshot$results$velocity_result)) "✗" else "✓",
@@ -523,5 +538,84 @@ register_session_io_server <- function(input, output, session, global_data, .tr)
       
     })
     
+  })
+
+  # ── Fast manual disk checkpoint (Wave B) ──────────────────────────────────
+  observeEvent(input$save_checkpoint_manual_btn, {
+    if (is.function(global_data$session_checkpoint_publish)) {
+      ok <- isTRUE(tryCatch(global_data$session_checkpoint_publish("manual"),
+                            error = function(e) FALSE))
+      if (ok) {
+        showNotification(.tr("Checkpoint disque lancé en arrière-plan."),
+                         type = "message", duration = 5)
+      } else {
+        showNotification(.tr("Impossible de lancer le checkpoint (aucune donnée lourde ou pool inactif)."),
+                         type = "warning", duration = 6)
+      }
+      return()
+    }
+    if (!exists("ts_session_checkpoint_write_async", mode = "function") ||
+        !exists("TS_SESSION_CHECKPOINT_LAYER1_TARGETS", inherits = TRUE)) {
+      showNotification(.tr("Moteur de checkpoint indisponible."),
+                       type = "error", duration = 6)
+      return()
+    }
+    l1 <- list()
+    for (nm in TS_SESSION_CHECKPOINT_LAYER1_TARGETS) {
+      v <- tryCatch(global_data[[nm]], error = function(e) NULL)
+      if (identical(nm, "spatial_datasets")) {
+        if (is.list(v) && length(v) > 0L) l1[[nm]] <- v
+      } else if (!is.null(v)) {
+        l1[[nm]] <- v
+      }
+    }
+    if (length(l1) == 0L) {
+      showNotification(.tr("Aucune donnée lourde chargée à enregistrer."),
+                       type = "warning", duration = 5)
+      return()
+    }
+    if (exists("init_spatial_daemons", mode = "function")) {
+      tryCatch(init_spatial_daemons(), error = function(e) NULL)
+    }
+    l2 <- ts_session_checkpoint_layer2(
+      pipeline_steps_completed = character(0),
+      manual_pipeline = global_data$manual_pipeline,
+      business_state = global_data$business_state
+    )
+    l3 <- ts_session_checkpoint_layer3(list())
+    res <- tryCatch(
+      ts_session_checkpoint_write_async(
+        layers = list(layer1 = l1, layer2 = l2, layer3 = l3),
+        trigger = "manual",
+        dataset_ids = character(0)
+      ),
+      error = function(e) list(ok = FALSE, reasons = conditionMessage(e))
+    )
+    if (!isTRUE(res$ok)) {
+      showNotification(
+        paste(.tr("Checkpoint disque refusé :"),
+              paste(as.character(res$reasons %||% "raison inconnue"), collapse = " | ")),
+        type = "warning", duration = 8
+      )
+      return()
+    }
+    showNotification(.tr("Checkpoint disque lancé en arrière-plan."),
+                     type = "message", duration = 5)
+    promises::then(
+      res$deferred,
+      onFulfilled = function(val) {
+        ck_id <- tryCatch(as.character(val$id)[1], error = function(e) "?")
+        showNotification(
+          sprintf(.tr("✓ Checkpoint disque enregistré (%s)."), ck_id),
+          type = "message", duration = 6
+        )
+      },
+      onRejected = function(err) {
+        showNotification(
+          paste(.tr("Erreur checkpoint disque :"), conditionMessage(err)),
+          type = "error", duration = 8
+        )
+      }
+    )
   })
 }

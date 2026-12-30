@@ -169,6 +169,16 @@ mod_drug_repurposing_server <- function(id, global_data) {
         return(sig_rv())
       }
       dn_g <- setdiff(dn_g, up_g)
+      cur <- sig_rv()
+      # SCI-01: preserve continuous log2FoldChange weights when the text areas
+      # still match the imported/loaded signature gene sets.
+      if (is.data.frame(cur) && nrow(cur) > 0L && all(c("gene", "score") %in% colnames(cur))) {
+        cur_up <- unique(toupper(trimws(as.character(cur$gene[cur$score > 0]))))
+        cur_dn <- unique(toupper(trimws(as.character(cur$gene[cur$score < 0]))))
+        if (setequal(up_g, cur_up) && setequal(dn_g, cur_dn)) {
+          return(cur)
+        }
+      }
       data.frame(
         gene = c(up_g, dn_g),
         score = c(rep(1.5, length(up_g)), rep(-1.5, length(dn_g))),

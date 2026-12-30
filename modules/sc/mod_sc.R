@@ -1013,7 +1013,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
           accordion(id = ns("acc_prep"), open = "1_pipeline", multiple = FALSE,
             # Mutualized paradigm (V1.x UX): auto pipeline first, same panel
             # title/position as Bulk and Spatial (ids unchanged).
-            accordion_panel(i18n$t("Pipeline auto (1 clic)"), icon = icon("bolt"),
+            accordion_panel(i18n$t("0. Pipeline auto"), icon = icon("bolt"),
                             value = "0_autopipeline",
                             # P1-9 (fix 2026-11-07, plan post-E2E #9) : le texte
                             # « Lancer Pipeline » matchait 2 boutons — celui-ci
@@ -1024,6 +1024,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             # l'ancienne reste au fichier (append-only).
                             actionButton(ns("btn_auto_pipeline_sc"), i18n$t("▶ Pipeline guidé (paramètres)"),
                                          icon = icon("play-circle"), class = "btn-outline-success w-100 mb-1"),
+                            uiOutput(ns("sc_ap_inline_ui")),
                             shinyjs::hidden(actionButton(
                               ns("btn_cancel_sc_pipeline"),
                               i18n$t("Annuler le calcul"),
@@ -1036,9 +1037,11 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             # conteneur force le repli des lignes longues
                             # (white-space: pre-wrap) au lieu de la troncature
                             # mesurée (« ✓ QC : 2698 cellules (retirées: »).
+                            div(class = "mt-2", uiOutput(ns("sc_ap_status_ui"))),
                             div(class = "sc-auto-log-wrap",
-                                verbatimTextOutput(ns("sc_auto_log"))),
-                            uiOutput(ns("sc_pipeline_status_bar"))),
+                                div(class = "bg-light border rounded p-2 mt-1",
+                                    style = "max-height:220px; overflow-y:auto; white-space:pre-wrap; font-family:monospace; font-size:0.8rem;",
+                                    verbatimTextOutput(ns("sc_auto_log"), placeholder = TRUE)))),
             accordion_panel(i18n$t("0. Mapping IDs (Optionnel)"), icon = icon("arrows-rotate"),
                             value = "0_mapping",
                             mod_sc_mapping_ui(ns("mapping"))),
@@ -1956,9 +1959,9 @@ mod_sc_server <- function(id, global_data) {
       div(
         class = "ts-sc-progress-ribbon",
         style = paste0(
-          "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;",
-          "font-size:0.7rem;line-height:1.2;background:#f8f9fa;",
-          "border:1px solid #e3e6e8;border-radius:6px;padding:3px 5px;margin-top:4px;"
+          "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px;",
+          "font-size:0.67rem;line-height:1.2;background:#f8f9fa;",
+          "border:1px solid #e3e6e8;border-radius:6px;padding:2px 4px;margin-top:4px;"
         ),
         lapply(items, function(it) {
           tip_lbl <- if (isTRUE(it$i18n_key)) .tr(it$label) else it$label
@@ -2128,7 +2131,23 @@ mod_sc_server <- function(id, global_data) {
     # AUTO-PIPELINE MODAL
     # =========================================================================
     sc_log_rv <- reactiveVal("")
-    output$sc_auto_log <- renderText({ sc_log_rv() })
+    sc_ap_status_rv <- reactiveVal("idle")
+    output$sc_ap_status_ui <- renderUI({
+      global_data$language
+      switch(sc_ap_status_rv(),
+        "idle"    = tags$span(class = "text-muted small", .tr("En attente.")),
+        "running" = tags$span(class = "text-info small", .tr("\u23f3 Pipeline en cours... (voir le journal ci-dessous)")),
+        "done"    = tags$span(class = "text-success small", .tr("\u2705 Pipeline termine.")),
+        "error"   = tags$span(class = "text-danger small", .tr("\u274c Erreur \u2014 voir le journal ci-dessous.")),
+        tags$span(class = "text-muted small", .tr("En attente."))
+      )
+    })
+    output$sc_auto_log <- renderText({
+      global_data$language
+      txt <- sc_log_rv()
+      if (!nzchar(txt)) return(.tr("En attente..."))
+      txt
+    })
 
     # ── Step-3.8A: sketch preset hint + PCA-dims sync ──────────────────────
     output$sc_ap_sketch_hint <- renderUI({
@@ -2152,9 +2171,21 @@ mod_sc_server <- function(id, global_data) {
       updateSliderInput(session, "sc_ap_pca_dim", value = params$npcs)
     }, ignoreInit = TRUE)
 
+    sc_ap_panel_open <- reactiveVal(TRUE)
+
     observeEvent(input$btn_auto_pipeline_sc, {
       state_set(shared_rv, "population_rarity_result", NULL)
       req(global_data$sc_obj)
+      sc_ap_panel_open(!isTRUE(sc_ap_panel_open()))
+    })
+
+    observeEvent(input$sc_ap_cancel, {
+      sc_ap_panel_open(FALSE)
+    }, ignoreInit = TRUE)
+
+    output$sc_ap_inline_ui <- renderUI({
+      global_data$language
+      if (!isTRUE(sc_ap_panel_open()) || is.null(global_data$sc_obj)) return(NULL)
       ns_m <- session$ns
       detected_map_org <- tryCatch(detect_organism_from_ids(rownames(global_data$sc_obj)),
                                    error = function(e) { ts_log_swallow("mod_sc.auto_pipeline_organism_detect", e); NA_character_ })
@@ -2168,8 +2199,9 @@ mod_sc_server <- function(id, global_data) {
         if (!length(cat_cols)) cat_cols <- "orig.ident"
         stats::setNames(cat_cols, cat_cols)
       }, error = function(e) stats::setNames("orig.ident", "orig.ident"))
-      showModal(modalDialog(
-        title=paste("\u25b6", .tr("Pipeline SC — Paramètres")), size="m", easyClose=TRUE,
+      div(
+        class = "pt-1 pb-1 small",
+        style = "overflow-x: hidden;",
 
         # ── Step 0: Mapping ─────────────────────────────────────────────────
         checkboxInput(ns_m("sc_ap_mapping"),
@@ -2318,10 +2350,10 @@ mod_sc_server <- function(id, global_data) {
         checkboxInput(ns_m("sc_ap_communication"),
                       paste("\U0001f9ec", .tr("Communication cellulaire (CellChat + contextes multi-modaux)")), value=FALSE),
 
-        footer=tagList(
-          modalButton(.tr("Annuler")),
-          actionButton(ns_m("sc_ap_confirm"), paste("\u25b6", .tr("Lancer")), class="btn-success"))
-      ))
+        div(class = "d-flex gap-1 mt-2",
+            actionButton(ns_m("sc_ap_cancel"), .tr("Annuler"), class = "btn-sm btn-outline-secondary flex-fill"),
+            actionButton(ns_m("sc_ap_confirm"), paste("\u25b6", .tr("Lancer")), class = "btn-sm btn-success flex-fill"))
+      )
     })
 
     # =========================================================================
@@ -2440,6 +2472,7 @@ mod_sc_server <- function(id, global_data) {
       # l'étape ne figure que lorsque le statut EST une étape). Aucun timer :
       # observer réactif existant, pas de nouvelle boucle (contrat §6.4).
       if (identical(st, "running")) {
+        sc_ap_status_rv("running")
         global_data$manual_pipeline <- ts_drive_feed_manual_pipeline(status = "step", step = "0_autopipeline")
         return()
       }
@@ -2450,6 +2483,7 @@ mod_sc_server <- function(id, global_data) {
             return()
           }
           drive_run_state("done")
+          sc_ap_status_rv("done")
           res <- tryCatch(sc_pipeline_task$result(), error = function(e) e)
           if (inherits(res, "error")) {
             err_msg <- conditionMessage(res)
@@ -2457,6 +2491,7 @@ mod_sc_server <- function(id, global_data) {
             ts_drive_record_error(clean_msg, module = "sc_pipeline")
             showNotification(paste(.tr("Erreur Pipeline SC:"), err_msg), type = "error", duration = 10)
             drive_run_state("error")
+            sc_ap_status_rv("error")
             # DSTV-1b (§8.4) : terminaison en erreur publiée — même pattern que
             # le canal O18 ci-dessus (le module publie, la couche drive décide).
             .obj_pub <- shiny::isolate(global_data$sc_obj)
@@ -2550,6 +2585,7 @@ mod_sc_server <- function(id, global_data) {
           sc_task_context(NULL)
         } else if (identical(st, "error")) {
           drive_run_state("error")
+          sc_ap_status_rv("error")
           err <- tryCatch(sc_pipeline_task$result(), error = function(e) e)
           err_msg <- if (inherits(err, "error")) conditionMessage(err) else "SC auto-pipeline failed in daemon"
           clean_msg <- ts_drive_badge_sanitize(paste0("SC auto-pipeline failed: ", err_msg), 200L)
@@ -2572,6 +2608,7 @@ mod_sc_server <- function(id, global_data) {
     }
 
     observeEvent(input$sc_ap_confirm, {
+      if (exists("sc_ap_panel_open", inherits = TRUE) && is.function(sc_ap_panel_open)) sc_ap_panel_open(FALSE)
       removeModal()
       if (is.null(shiny::isolate(global_data$sc_obj))) {
         showNotification(
@@ -2604,15 +2641,18 @@ mod_sc_server <- function(id, global_data) {
         sc_task_context(list(mode = "ui", job_id = NULL, params = params, obj_before = obj,
                              run_comm = isTRUE(input$sc_ap_communication)))
         drive_run_state("running")
+        sc_ap_status_rv("running")
         sc_pipeline_task$invoke(obj, params, sc_ap_log_file)
       } else {
         # 3A (O28) : capture AVANT le run direct (les mêmes normalisations que
         # le moteur — valeurs identiques à celles que sc_pipeline_qc applique).
         .sc_qc_capture_applied(sc_ap_normalize_params(as.list(input)))
+        sc_ap_status_rv("running")
         .res_sync <- tryCatch(
           run_sc_auto_pipeline(input, global_data, shared_rv, session, sc_log_rv),
           error = function(e) e
         )
+        sc_ap_status_rv(if (inherits(.res_sync, "error")) "error" else "done")
         # DSTV-1b (§8.4) : la voie synchrone n'a pas de task observer —
         # terminaison honnête publiée ici (sinon « running » resterait collé).
         .obj_pub <- shiny::isolate(global_data$sc_obj)
@@ -2622,6 +2662,9 @@ mod_sc_server <- function(id, global_data) {
           has_data = !is.null(.obj_pub), object_class = class(.obj_pub)[1],
           n_elements = .sc_feed_ncol(.obj_pub), n_clusters = .sc_feed_nclusters(.obj_pub),
           deconv_done = FALSE)
+        if (!inherits(.res_sync, "error") && isTRUE(input$sc_ap_communication)) {
+          state_set(shared_rv, "auto_run_comm_token", paste0("ap_", as.numeric(Sys.time())))
+        }
       }
     })
 

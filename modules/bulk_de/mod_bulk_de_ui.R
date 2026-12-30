@@ -166,11 +166,14 @@ mod_bulk_de_contrast_bar_ui <- function(id) {
       "['tab_volcano','tab_ma','tab_heatmap','tab_table','tab_updown',",
       "'tab_multimethod','tab_dtu'].includes(input['bulk-main_tabs'])"
     ),
-    div(class = "bulk-contrast-bar bg-light border-bottom p-1 px-2 mb-2 d-flex align-items-center gap-2",
+    div(class = "bulk-contrast-bar bg-light border-bottom py-0 px-2 mb-1 d-flex align-items-center gap-2",
+        style = "min-height: 32px;",
         tags$span(class = "small fw-semibold text-muted text-nowrap",
                   i18n$t("Contraste actif")),
-        selectInput(ns("active_contrast_sticky"), NULL,
-                    choices = NULL, width = "260px"))
+        div(style = "margin-bottom: 0; line-height: 1;",
+            class = "bulk-contrast-select-wrap",
+            selectInput(ns("active_contrast_sticky"), NULL,
+                        choices = NULL, width = "240px")))
   )
 }
 

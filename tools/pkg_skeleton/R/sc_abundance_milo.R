@@ -441,8 +441,9 @@ run_milo_da <- function(seurat_obj,
   # memes entrees et la meme graine produisent la meme table DA.
   warnings_all <- design_recap$design_warnings
   nhood_assignment <- NULL
+  # SCI-30: isolate RNG mutation from caller's .Random.seed
+  withr::local_seed(as.integer(seed))
   tryCatch({
-    set.seed(seed)
     sce <- .milo_build_sce(
       cell_meta = cell_meta, embeddings = embeddings,
       sample_col = sample_col, condition_col = condition_col,
@@ -476,6 +477,9 @@ run_milo_da <- function(seurat_obj,
     rownames(design.df) <- design.df$sample
     formule <- if (!is.null(batch_col)) "~ 0 + condition + batch" else "~ 0 + condition"
     design <- stats::model.matrix(as.formula(formule), data = design.df)
+    # SCI-30: sanitize design column names consistently with make.names()
+    # so conditions with hyphens, spaces, or leading digits match.
+    colnames(design) <- make.names(colnames(design))
     target_coef <- make.names(paste0("condition", target_condition))
     ref_coef <- make.names(paste0("condition", reference_condition))
     if (!target_coef %in% colnames(design) || !ref_coef %in% colnames(design)) {
@@ -531,6 +535,14 @@ run_milo_da <- function(seurat_obj,
         as.numeric(da_results[[frac_col]])
       } else NA_real_
       da_results$identity <- as.character(da_results[[identity_col]])
+      # SCI-30: enforce contract masking of mixed neighborhoods (< identity_fraction_min)
+      min_frac <- if (exists("TS_DA_MILO_IDENTITY_FRACTION_MIN", inherits = TRUE)) {
+        TS_DA_MILO_IDENTITY_FRACTION_MIN
+      } else {
+        0.7
+      }
+      mixed_mask <- !is.na(da_results$identity_fraction) & da_results$identity_fraction < min_frac
+      da_results$identity[mixed_mask] <- NA_character_
       da_results[[identity_col]] <- NULL
       da_results[[frac_col]] <- NULL
     } else {

@@ -34,7 +34,7 @@
   col_map <- list(
     gene       = c("gene", "features", "Feature"),
     avg_log2FC = c("avg_log2FC", "avg_logFC", "avg_log2FoldChange", "log2FC", "logFC"),
-    p_val_adj  = c("p_val_adj", "p_val", "p.value", "p.value.adj", "adj.P.Val"),
+    p_val_adj  = c("p_val_adj", "p.value.adj", "adj.P.Val"),
     cluster    = c("cluster", "ident", "group"),
     pct.1      = c("pct.1", "pct1", "percent_expressed_1"),
     pct.2      = c("pct.2", "pct2", "percent_expressed_2")
@@ -46,6 +46,16 @@
         colnames(df)[colnames(df) == alt] <- std
         break
       }
+    }
+  }
+
+  # Never silently relabel raw p-values as adjusted p_val_adj (SCI-10):
+  # compute explicit BH adjustment when only raw p_val/p.value is present.
+  if (!"p_val_adj" %in% colnames(df)) {
+    raw_col <- intersect(c("p_val", "p.value"), colnames(df))[1L]
+    if (!is.na(raw_col)) {
+      df$p_val_adj <- stats::p.adjust(as.numeric(df[[raw_col]]), method = "BH")
+      attr(df, "bh_adjusted_on_import") <- TRUE
     }
   }
 
