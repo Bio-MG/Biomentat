@@ -141,8 +141,11 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
   moduleServer(id, function(input, output, session) {
 
     # L'offre courante : le PLAN ASR-2 complet (items + $banner payload) ou
-    # NULL. Une offre est construite UNIQUEMENT à l'activation du toggle.
+    # NULL. Une offre est construite UNIQUEMENT à l'activation du toggle ou
+    # lorsque l'opérateur sélectionne un autre checkpoint dans le sélecteur.
     offer <- shiny::reactiveVal(NULL)
+    # Liste des checkpoints disponibles du magasin (data.frame ASR-1 ou NULL).
+    available_ckpts <- shiny::reactiveVal(NULL)
     # Ligne d'état : le dernier checkpoint complet du magasin (timestamp/scope).
     last_ckpt <- shiny::reactiveVal(NULL)
     # WRITE-SIDE : dernier résultat du publisher (ok : id/trigger/horodatage ;
@@ -233,17 +236,39 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
         return(invisible(FALSE))
       }
       # Guard anti-purge : ne jamais écrire (ni laisser la rétention purger un
-      # checkpoint multi-modules réel) lorsque seule la démo synthétique
-      # (ex. Spatial_Demo) est présente dans layer1 — même si spatial_obj est
-      # renseigné ou si dataset_ids est vide (évite aussi de masquer un
-      # checkpoint réel dans la bannière de reprise avec "0 dataset(s)").
-      sp_nms <- names(l1$spatial_datasets)
-      sp_only_demo <- !is.null(l1$spatial_datasets) &&
-        !is.null(sp_nms) && length(sp_nms) > 0L &&
-        all(grepl("^(Spatial_Demo|.*_Demo)$", sp_nms, ignore.case = TRUE))
-      if (isTRUE(sp_only_demo) &&
-          (all(names(l1) %in% c("spatial_datasets", "spatial_obj")) ||
-           length(dataset_ids) == 0L)) {
+      # checkpoint d'analyse utilisateur) lorsque seuls des jeux de démo
+      # intégrés (Spatial_Demo / SC_Demo / Bulk_Demo — sous-ensembles réels
+      # GSE164073 / GSE96583 / stxBrain) sont présents dans layer1.
+      .is_demo_name <- function(x) {
+        is.character(x) && length(x) > 0L &&
+          all(nzchar(x) & grepl("^(Spatial_Demo|SC_Demo|Bulk_Demo|.*_Demo)$", x, ignore.case = TRUE))
+      }
+      .get_obj_project <- function(obj) {
+        if (is.null(obj)) return(character(0))
+        if (is.list(obj)) {
+          p <- obj$project %sc_ckpt_or% obj$project_name %sc_ckpt_or% NULL
+          return(if (!is.null(p)) as.character(p)[1L] else character(0))
+        }
+        p <- tryCatch(Seurat::Project(obj), error = function(e) NULL)
+        if (is.null(p) || !nzchar(as.character(p)[1L])) {
+          p <- tryCatch(attr(obj, "project.name", exact = TRUE) %sc_ckpt_or% methods::slot(obj, "project.name"),
+                        error = function(e) NULL)
+        }
+        if (!is.null(p)) as.character(p)[1L] else character(0)
+      }
+      .layer_is_demo_only <- function(nm, val) {
+        if (identical(nm, "spatial_datasets")) {
+          return(.is_demo_name(names(val)))
+        }
+        if (identical(nm, "spatial_obj") || identical(nm, "sc_obj") || identical(nm, "bulk_obj")) {
+          return(.is_demo_name(.get_obj_project(val)))
+        }
+        FALSE
+      }
+      all_demo <- length(l1) > 0L && all(vapply(names(l1), function(nm) {
+        .layer_is_demo_only(nm, l1[[nm]])
+      }, logical(1L)))
+      if (isTRUE(all_demo)) {
         skip_msg <- "Jeu de d\u00e9mo uniquement \u2014 checkpoint non pos\u00e9 (les checkpoints r\u00e9els sont prot\u00e9g\u00e9s)."
         last_write(list(ok = FALSE, skipped = TRUE, reason = skip_msg))
         .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 ", skip_msg))
@@ -382,6 +407,7 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
         global_data$session_checkpoint_settings <- NULL  # ASR-4 : OFF = empreinte nulle (contrat §4)
         global_data$session_checkpoint_publish <- NULL   # WRITE-SIDE (A1) : OFF -> publisher purgé,
         last_write(NULL)                                 #   aucun site ne peut plus déclencher (§4/§7.5)
+        available_ckpts(NULL)
         offer(NULL)
         last_ckpt(NULL)
         return(invisible(NULL))
@@ -402,10 +428,12 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
       lst <- tryCatch(ts_session_checkpoint_list(dir = store_dir),
                       error = function(e) NULL)
       if (is.null(lst) || !is.data.frame(lst) || nrow(lst) == 0L) {
+        available_ckpts(NULL)
         offer(NULL)
         last_ckpt(NULL)
         return(invisible(NULL))
       }
+      available_ckpts(lst)
       newest <- lst[1L, ]  # le moteur liste le plus récent d'abord
       last_ckpt(list(
         timestamp   = newest$timestamp,
@@ -420,6 +448,34 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
       offer(plan)
     })
 
+    # Sélecteur de checkpoint : permet à l'opérateur de choisir un checkpoint
+    # précis parmi ceux présents dans le magasin (toggle ON uniquement).
+    shiny::observeEvent(input$ckpt_picker, {
+      if (!isTRUE(input$enabled)) return(invisible(NULL))
+      sel_id <- as.character(input$ckpt_picker)[1L]
+      lst <- available_ckpts()
+      if (is.null(lst) || !is.data.frame(lst) || !nzchar(sel_id) ||
+          !(sel_id %in% lst$id)) {
+        return(invisible(NULL))
+      }
+      cur_pl <- offer()
+      if (!is.null(cur_pl) && identical(as.character(cur_pl$id %sc_ckpt_or% cur_pl$checkpoint_id)[1L], sel_id)) {
+        return(invisible(NULL))
+      }
+      row <- lst[match(sel_id, lst$id), , drop = FALSE]
+      last_ckpt(list(
+        timestamp   = row$timestamp,
+        dataset_ids = as.character(unlist(row$dataset_ids %sc_ckpt_or% character(0)))
+      ))
+      plan <- tryCatch(ts_session_checkpoint_restore_plan(sel_id, dir = store_dir),
+                       error = function(e) NULL)
+      if (is.null(plan) || !isTRUE(plan$ok) || isTRUE(plan$refused)) {
+        offer(NULL)
+        return(invisible(NULL))
+      }
+      offer(plan)
+    }, ignoreInit = TRUE)
+
     # ── ASR-4 : zone de réglages — rendue SEULEMENT toggle ON (contrat §4) ────
     # Aucun input de réglage n'existe tant que le toggle est OFF (uiOutput NULL
     # = empreinte nulle, motif ASR-3). Un changement de réglage re-publie
@@ -432,7 +488,22 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
     output$settings_area <- shiny::renderUI({
       global_data$language          # re-render au changement de langue
       if (!isTRUE(input$enabled)) return(NULL)
+      lst <- available_ckpts()
+      picker_ui <- if (!is.null(lst) && is.data.frame(lst) && nrow(lst) >= 1L) {
+        labels <- vapply(seq_len(nrow(lst)), function(i) {
+          ds <- as.character(unlist(lst$dataset_ids[i] %sc_ckpt_or% character(0)))
+          sc <- if (length(ds)) paste(ds, collapse = ", ") else .tr_ui("(aucun dataset)")
+          paste0(.disp_ts(lst$timestamp[i]), " \u2014 ", sc)
+        }, character(1L))
+        choices <- stats::setNames(as.character(lst$id), labels)
+        sel <- tryCatch(as.character(isolate(input$ckpt_picker))[1L], error = function(e) "")
+        if (!length(sel) || !nzchar(sel) || !(sel %in% choices)) sel <- choices[[1L]]
+        shiny::selectInput(session$ns("ckpt_picker"),
+                           .tr_ui("Checkpoint \u00e0 restaurer"),
+                           choices = choices, selected = sel, width = "100%")
+      } else NULL
       shiny::tagList(
+        picker_ui,
         shiny::numericInput(session$ns("retention_n"),
                             .tr_ui("Checkpoints conserv\u00e9s par dataset"),
                             value = TS_SESSION_CHECKPOINT_RETENTION_N,

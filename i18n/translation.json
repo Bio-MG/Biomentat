@@ -19396,6 +19396,18 @@
     {
       "fr": "Aucune corrélation PC × covariable calculée.",
       "en": "No PC × covariate correlation computed."
+    },
+    {
+      "fr": "Confiance (softmax)",
+      "en": "Confidence (softmax)"
+    },
+    {
+      "fr": "Marge (top1 - top2)",
+      "en": "Margin (top1 - top2)"
+    },
+    {
+      "fr": "Checkpoint à restaurer",
+      "en": "Checkpoint to restore"
     }
   ]
 }
