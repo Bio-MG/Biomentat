@@ -552,6 +552,7 @@ mod_spatial_transfer_server <- function(id, global_data, shared_rv) {
       selectInput(ns("rankmap_label_col"), .tr("Colonne d'annotation SC (référence)"),
                   choices = stats::setNames(cols, cols), selected = sel)
     })
+    outputOptions(output, "rankmap_label_col_ui", suspendWhenHidden = FALSE)
 
     observeEvent(input$btn_run_rankmap, {
       sc <- global_data$sc_obj

@@ -725,6 +725,24 @@ mod_sc_pipeline_server <- function(id, global_data, shared_rv) {
         showNotification(n$msg, type = n$type, duration = if (identical(n$type, "warning")) 8 else 6)
       }
       if (is.function(global_data$session_checkpoint_publish)) global_data$session_checkpoint_publish("pipeline_step_complete")
+      # Auto-compute embedding quality (capped at max_cells = 1500, fast).
+      try({
+        reds <- Seurat::Reductions(res$obj)
+        low_red <- intersect(c(shiny::isolate(input$reduction_method) %||% "umap", "umap", "tsne"), reds)[1L]
+        if ("pca" %in% reds && !is.na(low_red) && !identical(low_red, "pca") &&
+            exists("sc_compute_layout_quality", mode = "function")) {
+          hi <- Seurat::Embeddings(res$obj, reduction = "pca")
+          n_pcs <- min(ncol(hi), as.integer(shiny::isolate(input$pca_dim) %||% 20L))
+          lo <- Seurat::Embeddings(res$obj, reduction = low_red)
+          lq <- sc_compute_layout_quality(hi[, seq_len(n_pcs), drop = FALSE],
+                                          lo[, seq_len(min(2L, ncol(lo))), drop = FALSE],
+                                          k = 15L, max_cells = 1500L)
+          if (!is.null(lq)) {
+            lq$reduction <- toupper(low_red)
+            layout_quality_rv(lq)
+          }
+        }
+      }, silent = TRUE)
       qc_summary <- .sc_pipeline_qc_summary(res$qc_snapshot,
                                             params = shiny::isolate(last_params_rv()),
                                             obj = res$obj, tr = .tr)

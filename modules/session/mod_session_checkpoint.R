@@ -234,16 +234,20 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
       }
       # Guard anti-purge : ne jamais écrire (ni laisser la rétention purger un
       # checkpoint multi-modules réel) lorsque seule la démo synthétique
-      # (ex. Spatial_Demo) est présente dans layer1.
-      if (identical(names(l1), "spatial_datasets")) {
-        sp_nms <- names(l1$spatial_datasets)
-        if (!is.null(sp_nms) && length(sp_nms) > 0L &&
-            all(grepl("^(Spatial_Demo|.*_Demo)$", sp_nms, ignore.case = TRUE))) {
-          skip_msg <- "Jeu de d\u00e9mo uniquement \u2014 checkpoint non pos\u00e9 (les checkpoints r\u00e9els sont prot\u00e9g\u00e9s)."
-          last_write(list(ok = FALSE, skipped = TRUE, reason = skip_msg))
-          .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 ", skip_msg))
-          return(invisible(FALSE))
-        }
+      # (ex. Spatial_Demo) est présente dans layer1 — même si spatial_obj est
+      # renseigné ou si dataset_ids est vide (évite aussi de masquer un
+      # checkpoint réel dans la bannière de reprise avec "0 dataset(s)").
+      sp_nms <- names(l1$spatial_datasets)
+      sp_only_demo <- !is.null(l1$spatial_datasets) &&
+        !is.null(sp_nms) && length(sp_nms) > 0L &&
+        all(grepl("^(Spatial_Demo|.*_Demo)$", sp_nms, ignore.case = TRUE))
+      if (isTRUE(sp_only_demo) &&
+          (all(names(l1) %in% c("spatial_datasets", "spatial_obj")) ||
+           length(dataset_ids) == 0L)) {
+        skip_msg <- "Jeu de d\u00e9mo uniquement \u2014 checkpoint non pos\u00e9 (les checkpoints r\u00e9els sont prot\u00e9g\u00e9s)."
+        last_write(list(ok = FALSE, skipped = TRUE, reason = skip_msg))
+        .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 ", skip_msg))
+        return(invisible(FALSE))
       }
       # Couche 2 (A4) : relais VERBATIM de ce que le producteur DSTV-1 publie
       # (global_data$business_state / $manual_pipeline — JAMAIS de

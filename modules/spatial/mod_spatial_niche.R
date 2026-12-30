@@ -974,20 +974,49 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
 
     spatial_prox_res <- reactive({
       so <- global_data$spatial_obj
-      req(so, so$coords, exists("ts_spatial_proximity_enrichment", mode = "function"))
+      if (is.null(so) || is.null(so$coords)) {
+        return(list(.empty = TRUE, msg = .tr("Chargez d'abord un objet Spatial avec coordonnées.")))
+      }
+      if (!exists("ts_spatial_proximity_enrichment", mode = "function")) {
+        return(list(.empty = TRUE, msg = .tr("Fonction ts_spatial_proximity_enrichment indisponible.")))
+      }
       coords_df <- as.data.frame(so$coords)
       meta_df <- so$meta_data %||% so$metadata %||% so$obs
       if (!is.null(meta_df) && is.data.frame(meta_df) && nrow(meta_df) == nrow(coords_df)) {
         extra <- setdiff(colnames(meta_df), colnames(coords_df))
         if (length(extra) > 0L) coords_df <- cbind(coords_df, meta_df[, extra, drop = FALSE])
       }
-      lbl <- input$group_by_enrich %||% input$group_by
-      req(!is.null(lbl), lbl %in% colnames(coords_df))
+      lbl_key <- input$group_by_enrich %||% input$group_by
+      if (is.null(lbl_key) || !nzchar(as.character(lbl_key))) {
+        return(list(.empty = TRUE, msg = .tr("Exécutez d'abord le clustering spatial (onglet 2) ou la déconvolution (onglet 3).")))
+      }
+      grp_vec <- .resolve_group_labels(lbl_key)
+      lbl_col <- NULL
+      if (!is.null(grp_vec) && length(grp_vec) > 0L) {
+        if (!is.null(names(grp_vec)) && !is.null(rownames(coords_df)) &&
+            any(rownames(coords_df) %in% names(grp_vec))) {
+          coords_df$.giotto_group <- as.character(grp_vec[rownames(coords_df)])
+        } else if (length(grp_vec) == nrow(coords_df)) {
+          coords_df$.giotto_group <- as.character(grp_vec)
+        }
+        if (".giotto_group" %in% colnames(coords_df) &&
+            length(unique(stats::na.omit(coords_df$.giotto_group))) >= 2L) {
+          lbl_col <- ".giotto_group"
+        }
+      } else if (lbl_key %in% colnames(coords_df)) {
+        lbl_col <- lbl_key
+      }
+      if (is.null(lbl_col)) {
+        return(list(.empty = TRUE, msg = .tr("Aucun regroupement valide (≥ 2 groupes) trouvé pour la proximité cellulaire.")))
+      }
       x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), colnames(coords_df))[1L]
       y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), colnames(coords_df))[1L]
-      req(!is.na(x_c), !is.na(y_c))
+      if (is.na(x_c) || is.na(y_c)) {
+        return(list(.empty = TRUE, msg = .tr("Colonnes de coordonnées spatiales (x/y) introuvables.")))
+      }
+      coords_df <- coords_df[!is.na(coords_df[[lbl_col]]), , drop = FALSE]
       tryCatch(
-        ts_spatial_proximity_enrichment(coords_df, label_col = lbl, x_col = x_c, y_col = y_c,
+        ts_spatial_proximity_enrichment(coords_df, label_col = lbl_col, x_col = x_c, y_col = y_c,
                                         k = as.integer(input$k_neighbors_enrich %||% 6L),
                                         n_perm = 100L),
         error = function(e) e
@@ -996,6 +1025,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
 
     output$spatial_proximity_plot <- renderPlot({
       res <- spatial_prox_res()
+      validate(need(!isTRUE(res$.empty), if (isTRUE(res$.empty)) res$msg else ""))
       validate(need(!inherits(res, "error"), if (inherits(res, "error")) conditionMessage(res) else ""))
       validate(need(is.data.frame(res) && nrow(res) > 0L, .tr("Aucune paire de proximité calculée.")))
       req(exists("ts_plot_spatial_proximity", mode = "function"))
@@ -1004,6 +1034,7 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
 
     output$spatial_proximity_table <- DT::renderDT({
       res <- spatial_prox_res()
+      validate(need(!isTRUE(res$.empty), if (isTRUE(res$.empty)) res$msg else ""))
       validate(need(!inherits(res, "error") && is.data.frame(res) && nrow(res) > 0L,
                     .tr("Aucune paire de proximité calculée.")))
       ts_datatable(res, page_length = 10L, filename_base = "spatial_proximity")
