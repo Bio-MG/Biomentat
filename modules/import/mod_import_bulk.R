@@ -1488,18 +1488,34 @@ mod_import_bulk_server <- function(id, global_data) {
       )
     })
 
-    observeEvent(input$btn_scan_datasets, {
-      bulk_dir <- if (exists("ts_datasets_dirs", mode = "function")) {
-        ts_datasets_dirs(modality = "bulk")
-      } else {
-        ts_datasets_dir(modality = "bulk")
+    # Auto-scan lazy (une seule fois à l'ouverture de l'onglet Import) ; le bouton
+    # btn_scan_datasets sert ensuite de bouton Actualiser (Refresh).
+    ds_auto_scanned <- FALSE
+    .run_dataset_scan <- function(silent = FALSE) {
+      bulk_dir <- tryCatch(
+        if (exists("ts_datasets_dirs", mode = "function")) {
+          ts_datasets_dirs(modality = "bulk")
+        } else {
+          ts_datasets_dir(modality = "bulk")
+        },
+        error = function(e) e
+      )
+      if (inherits(bulk_dir, "condition")) {
+        if (!isTRUE(silent)) {
+          showNotification(sprintf(.tr("Erreur scan du répertoire : %s"),
+                                   conditionMessage(bulk_dir)),
+                           type = "error", duration = 10)
+        }
+        return(invisible(FALSE))
       }
       res <- tryCatch(ts_dataset_dir_scan(datasets_dir = bulk_dir, allow_loose = TRUE), error = function(e) e)
       if (inherits(res, "condition")) {
-        showNotification(sprintf(.tr("Erreur scan du répertoire : %s"),
-                                 conditionMessage(res)),
-                         type = "error", duration = 10)
-        return()
+        if (!isTRUE(silent)) {
+          showNotification(sprintf(.tr("Erreur scan du répertoire : %s"),
+                                   conditionMessage(res)),
+                           type = "error", duration = 10)
+        }
+        return(invisible(FALSE))
       }
       ds_dir_rv(paste(bulk_dir, collapse = " ; "))
       ds_scan_rv(res)
@@ -1515,7 +1531,14 @@ mod_import_bulk_server <- function(id, global_data) {
         })
       })
       ds_seen_ids(c(shiny::isolate(ds_seen_ids()), new_ids))
-      add_log(sprintf(.tr("Scan du répertoire des datasets : %d dataset(s)."), length(res)))
+      if (!isTRUE(silent) || length(res) > 0L) {
+        add_log(sprintf(.tr("Scan du répertoire des datasets : %d dataset(s)."), length(res)))
+      }
+      invisible(TRUE)
+    }
+
+    observeEvent(input$btn_scan_datasets, {
+      .run_dataset_scan(silent = FALSE)
     })
 
     # ── MULTI-SELECTOR : chargement par LOT des datasets cochés (2026-11-13)
@@ -1608,6 +1631,10 @@ mod_import_bulk_server <- function(id, global_data) {
     })
 
     output$datasets_table_ui <- renderUI({
+      if (!ds_auto_scanned && is.null(shiny::isolate(ds_scan_rv()))) {
+        ds_auto_scanned <<- TRUE
+        shiny::isolate(.run_dataset_scan(silent = TRUE))
+      }
       sc <- ds_scan_rv()
       if (is.null(sc)) return(NULL)
       if (length(sc) == 0L) {

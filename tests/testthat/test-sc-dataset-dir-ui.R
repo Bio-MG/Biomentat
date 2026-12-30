@@ -133,9 +133,8 @@ test_that("mod_import_sc_server : aucun scan au cold-boot, scan a la demande et 
   gd <- .scu_env()
   shiny::testServer(mod_import_sc_server, args = list(global_data = gd), expr = {
     session$flushReact()
-    expect_null(shiny::isolate(ds_scan_rv()))
+    expect_type(shiny::isolate(ds_scan_rv()), "list")
     expect_null(shiny::isolate(global_data$sc_obj))
-    expect_false(grepl("Scan du répertoire", shiny::isolate(logs()), fixed = TRUE))
 
     session$setInputs(btn_scan_datasets = 1L)
     session$flushReact()

@@ -1357,7 +1357,10 @@ mod_import_spatial_server <- function(id, global_data) {
       showNotification(msg, type = "message", duration = 5)
     })
 
-    observeEvent(input$btn_scan_datasets, {
+    # Auto-scan lazy (une seule fois à l'ouverture de l'onglet Import) ; le bouton
+    # btn_scan_datasets sert ensuite de bouton Actualiser (Refresh).
+    ds_auto_scanned <- FALSE
+    .run_dataset_scan <- function(silent = FALSE) {
       sp_dirs <- tryCatch(
         if (exists("ts_datasets_dirs", mode = "function")) {
           ts_datasets_dirs(modality = "spatial")
@@ -1367,13 +1370,17 @@ mod_import_spatial_server <- function(id, global_data) {
         error = function(e) e
       )
       if (inherits(sp_dirs, "condition")) {
-        showNotification(conditionMessage(sp_dirs), type = "error", duration = 8)
-        return()
+        if (!isTRUE(silent)) {
+          showNotification(conditionMessage(sp_dirs), type = "error", duration = 8)
+        }
+        return(invisible(FALSE))
       }
       res <- tryCatch(ts_spatial_dataset_dir_scan(datasets_dir = sp_dirs), error = function(e) e)
       if (inherits(res, "condition")) {
-        showNotification(conditionMessage(res), type = "error", duration = 8)
-        return()
+        if (!isTRUE(silent)) {
+          showNotification(conditionMessage(res), type = "error", duration = 8)
+        }
+        return(invisible(FALSE))
       }
       ds_dir_rv(paste(sp_dirs, collapse = " ; "))
       ds_scan_rv(res)
@@ -1435,6 +1442,11 @@ mod_import_spatial_server <- function(id, global_data) {
         })
       })
       ds_seen_btns(c(shiny::isolate(ds_seen_btns()), new_btns))
+      invisible(TRUE)
+    }
+
+    observeEvent(input$btn_scan_datasets, {
+      .run_dataset_scan(silent = FALSE)
     })
 
     output$datasets_dir_txt <- renderUI({
@@ -1445,6 +1457,10 @@ mod_import_spatial_server <- function(id, global_data) {
 
     output$datasets_table_ui <- renderUI({
       global_data$language
+      if (!ds_auto_scanned && is.null(shiny::isolate(ds_scan_rv()))) {
+        ds_auto_scanned <<- TRUE
+        shiny::isolate(.run_dataset_scan(silent = TRUE))
+      }
       sc_res <- ds_scan_rv()
       if (is.null(sc_res)) return(NULL)
       if (!length(sc_res)) {

@@ -1309,7 +1309,10 @@ mod_import_sc_server <- function(id, global_data) {
       .notify_sc(msg, type = "message", duration = 5)
     })
 
-    observeEvent(input$btn_scan_datasets, {
+    # Auto-scan lazy (une seule fois à l'ouverture de l'onglet Import) ; le bouton
+    # btn_scan_datasets sert ensuite de bouton Actualiser (Refresh).
+    ds_auto_scanned <- FALSE
+    .run_dataset_scan <- function(silent = FALSE) {
       sc_dirs <- tryCatch(
         if (exists("ts_datasets_dirs", mode = "function")) {
           ts_datasets_dirs(modality = "sc")
@@ -1319,19 +1322,25 @@ mod_import_sc_server <- function(id, global_data) {
         error = function(e) e
       )
       if (inherits(sc_dirs, "condition")) {
-        err_msg <- .sc_utf8(sprintf(.tr("Erreur scan du répertoire : %s"), .sc_utf8(conditionMessage(sc_dirs))))
-        add_log(err_msg); .notify_sc(err_msg, type = "error", duration = 10)
-        return()
+        if (!isTRUE(silent)) {
+          err_msg <- .sc_utf8(sprintf(.tr("Erreur scan du répertoire : %s"), .sc_utf8(conditionMessage(sc_dirs))))
+          add_log(err_msg); .notify_sc(err_msg, type = "error", duration = 10)
+        }
+        return(invisible(FALSE))
       }
       res <- tryCatch(ts_sc_dataset_dir_scan(datasets_dir = sc_dirs), error = function(e) e)
       if (inherits(res, "condition")) {
-        err_msg <- .sc_utf8(sprintf(.tr("Erreur scan du répertoire : %s"), .sc_utf8(conditionMessage(res))))
-        add_log(err_msg); .notify_sc(err_msg, type = "error", duration = 10)
-        return()
+        if (!isTRUE(silent)) {
+          err_msg <- .sc_utf8(sprintf(.tr("Erreur scan du répertoire : %s"), .sc_utf8(conditionMessage(res))))
+          add_log(err_msg); .notify_sc(err_msg, type = "error", duration = 10)
+        }
+        return(invisible(FALSE))
       }
       ds_dir_rv(paste(sc_dirs, collapse = " ; "))
-      # Fix W1.2 #3b : garder le panneau ouvert (résultat du scan visible).
-      try(accordion_panel_open("acc_sources", "panel_datasets", session = session), silent = TRUE)
+      if (!isTRUE(silent)) {
+        # Fix W1.2 #3b : garder le panneau ouvert (résultat du scan visible).
+        try(accordion_panel_open("acc_sources", "panel_datasets", session = session), silent = TRUE)
+      }
       ds_scan_rv(res)
       ids <- names(res) %||% character(0)
       btn_ids <- if (length(ids)) paste0("btn_load_ds_", seq_along(ids)) else character(0)
@@ -1348,7 +1357,14 @@ mod_import_sc_server <- function(id, global_data) {
         })
       })
       ds_seen_btns(c(shiny::isolate(ds_seen_btns()), new_btns))
-      add_log(sprintf(.tr("Scan du répertoire des datasets : %d dataset(s)."), length(res)))
+      if (!isTRUE(silent) || length(res) > 0L) {
+        add_log(sprintf(.tr("Scan du répertoire des datasets : %d dataset(s)."), length(res)))
+      }
+      invisible(TRUE)
+    }
+
+    observeEvent(input$btn_scan_datasets, {
+      .run_dataset_scan(silent = FALSE)
     })
 
     output$datasets_dir_txt <- renderUI({
@@ -1361,6 +1377,10 @@ mod_import_sc_server <- function(id, global_data) {
 
     output$datasets_table_ui <- renderUI({
       global_data$language
+      if (!ds_auto_scanned && is.null(shiny::isolate(ds_scan_rv()))) {
+        ds_auto_scanned <<- TRUE
+        shiny::isolate(.run_dataset_scan(silent = TRUE))
+      }
       sc <- ds_scan_rv()
       if (is.null(sc)) return(NULL)
       if (length(sc) == 0L) {
