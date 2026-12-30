@@ -336,6 +336,8 @@ source("tools/pkg_skeleton/R/lipidomics_core.R")
 source("tools/pkg_skeleton/R/proteomics_qc_stats.R")
 source("tools/pkg_skeleton/R/perseus_gnps_views.R")
 source("tools/pkg_skeleton/R/bulk_pca_glimma.R")
+source("tools/pkg_skeleton/R/bulk_de_diagnostics.R")
+source("tools/pkg_skeleton/R/lit_wave1b_diagnostics.R")
 source("tools/pkg_skeleton/R/bulk_stier_ext.R")
 source("tools/pkg_skeleton/R/export_supp_table_s1.R")
 source("tools/pkg_skeleton/R/reviewer_dossier.R")
@@ -433,6 +435,7 @@ source("modules/bulk_de/mod_bulk_de_summary.R")
 source("modules/bulk_de/mod_bulk_de_ui.R")
 source("modules/bulk_de/mod_bulk_de_venn.R")
 source("modules/bulk_de/mod_bulk_de_viz.R")
+source("modules/bulk_de/mod_bulk_de_diag.R")
 source("modules/bulk_de/mod_biostat_tree.R")  # M3 BIOSTAT O27 : accordéon latéral Bulk DE + miroir lecture SC (contrat BIOSTAT_DECISION_CONTRACT.md §8 row M3)
 source("modules/bulk/mod_bulk_pathways_export.R")  # S2c : route d'export drive (table d'enrichissement)
 source("modules/bulk/mod_bulk_pathways.R")
@@ -613,6 +616,7 @@ ui_static <- page_navbar(
     # cachée → visible » fonctionne (instance.data survit à la suspension).
     # App-level CSS/JS extracted to www/ (keeps app.R below the 1850-line guard).
     tags$head(
+      tags$link(rel = "icon", type = "image/x-icon", href = "favicon.ico"),
       tags$link(rel = "stylesheet", href = "css/biomentat_app.css"),
       tags$script(src = "js/biomentat_app.js")
     ),
@@ -1041,8 +1045,8 @@ ui_static <- page_navbar(
       type = "button",
       id = "ts_sys_sidebar_nav_btn",
       class = "btn btn-sm btn-outline-light my-1 me-1 px-2 py-1 d-inline-flex align-items-center gap-1",
-      title = i18n$t("Système"),
-      `aria-label` = i18n$t("Système"),
+      title = i18n_plain("Système"),
+      `aria-label` = i18n_plain("Système"),
       onclick = "var b=document.querySelector('button.collapse-toggle[aria-controls=\"sys_sidebar\"]'); if(b){b.click();}",
       icon("sliders")
     )

@@ -33,7 +33,7 @@ mod_bulk_wgcna_ui <- function(id) {
     hr(),
     h6(i18n$t("2. Modules et traits cliniques"), style = "font-weight:bold;"),
     numericInput(ns("wgcna_power_override"), i18n$t("Power (vide = retenu \u00e0 l'\u00e9tape 1)"),
-                 value = NA, min = 1, max = 20, step = 1),
+                 value = NULL, min = 1, max = 20, step = 1),
     selectizeInput(ns("wgcna_traits"), i18n$t("Traits cliniques (num\u00e9riques / binaires)"),
                    choices = NULL, multiple = TRUE,
                    options = list(placeholder = .tr_placeholder())),

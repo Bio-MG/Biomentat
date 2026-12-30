@@ -93,6 +93,7 @@ mod_bulk_multi_output_ui <- function(id) {
                                            class = "btn-secondary w-100")))
               ),
               verbatimTextOutput(ns("multiblock_summary"), placeholder = TRUE),
+              plotOutput(ns("multiblock_diag_plot"), height = "380px"),
               DTOutput(ns("multiblock_table"))),
     nav_panel(i18n$t("Protéomique subcellulaire"), value = "tab_subcellular",
               div(class = "alert alert-light", style = "font-size:0.8rem;",
@@ -469,6 +470,14 @@ mod_bulk_multi_server <- function(id, global_data) {
                 r$method_used, length(r$union_samples), r$n_clusters,
                 format(round(r$silhouette_mean, 3), nsmall = 3))
       }
+    })
+
+    output$multiblock_diag_plot <- renderPlot({
+      global_data$language
+      mb <- req(multiblock_result())
+      validate(need(exists("ts_plot_multiblock_diagnostics", mode = "function"),
+                    "Engine ts_plot_multiblock_diagnostics() unavailable."))
+      ts_plot_multiblock_diagnostics(mb_mode = mb$mode, mb_res = mb$res)
     })
 
     output$multiblock_table <- renderDT({

@@ -248,6 +248,10 @@ mod_sc_pseudobulk_output_ui <- function(id) {
                 plotOutput(ns("pb_volcano"), height = "420px"),
                 plotOutput(ns("pb_ma"), height = "380px")),
       nav_panel(i18n$t("Table DE"), DTOutput(ns("pb_de_table"))),
+      nav_panel(i18n$t("Balance & ICC"),
+                div(class = "small text-muted mt-2",
+                    i18n$t("Diagnostic de pseudo-réplication : équilibre donneurs × groupes et ICC intra-donneur (Squair et al. 2021).")),
+                plotOutput(ns("pb_icc_plot"), height = "420px")),
       nav_panel(
         i18n$t("Proportions cellulaires (edgeR binQL)"),
         div(
@@ -633,6 +637,28 @@ mod_sc_pseudobulk_server <- function(id, global_data, shared_rv) {
     output$pb_de_table <- renderDT({
       req(pb$de_result)
       build_de_results_dt(pb$de_result)
+    })
+
+    output$pb_icc_plot <- renderPlot({
+      req(pb$metadata)
+      validate(need(exists("ts_plot_pseudobulk_icc", mode = "function"),
+                    "Engine ts_plot_pseudobulk_icc() unavailable."))
+      expr_mat <- NULL
+      donor_vec <- NULL
+      obj <- global_data$sc_obj
+      if (!is.null(obj) && !is.null(input$sample_col) && input$sample_col %in% colnames(obj@meta.data)) {
+        donor_vec <- as.character(obj@meta.data[[input$sample_col]])
+        expr_mat <- tryCatch(
+          SeuratObject::LayerData(obj, layer = "data"),
+          error = function(e) tryCatch(Seurat::GetAssayData(obj, slot = "data"), error = function(e2) NULL)
+        )
+      }
+      ts_plot_pseudobulk_icc(
+        pb_meta = pb$metadata,
+        expr_mat = expr_mat,
+        donor_vec = donor_vec,
+        min_cells = 20L
+      )
     })
 
     output$dl_pb_csv <- downloadHandler(

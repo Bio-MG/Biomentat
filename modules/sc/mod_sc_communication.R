@@ -299,15 +299,15 @@ mod_sc_communication_output_ui <- function(id) {
           value = "comm_filters_panel",
           fluidRow(
             column(3, numericInput(ns("comm_f_score_min"), i18n$t("Score minimum (importé)"),
-                                   value = NA, min = 0, width = "100%")),
+                                   value = NULL, min = 0, width = "100%")),
             column(3, numericInput(ns("comm_f_pmax"), i18n$t("P-value maximum (importée)"),
-                                   value = NA, min = 0, max = 1, width = "100%")),
+                                   value = NULL, min = 0, max = 1, width = "100%")),
             column(6, selectizeInput(ns("comm_f_pathways"), i18n$t("Pathways"),
                                      choices = character(0), multiple = TRUE,
                                      options = list(placeholder = .tr_plain("Tous"))))),
           fluidRow(
             column(3, numericInput(ns("comm_f_rank_max"), i18n$t("Rang maximum (importé)"),
-                                   value = NA, min = 0, width = "100%"))),
+                                   value = NULL, min = 0, width = "100%"))),
           fluidRow(
             column(4, selectizeInput(ns("comm_f_senders"), i18n$t("Senders"),
                                      choices = character(0), multiple = TRUE,

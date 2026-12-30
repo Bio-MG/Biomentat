@@ -37,7 +37,7 @@ mod_sc_rarity_ui <- function(id) {
                  inline = FALSE),
     # Aucune valeur par defaut : le seuil est DECLARE (contrat §1.3).
     numericInput(ns("rarity_threshold"), i18n$t("Seuil déclaré"),
-                 value = NA, min = 0, step = 1),
+                 value = NULL, min = 0, step = 1),
     selectInput(ns("rarity_sample"), i18n$t("Colonne d'échantillon (optionnel)"),
                 choices = NULL),
     actionButton(ns("rarity_run"), i18n$t("Calculer la rareté"),

@@ -65,6 +65,7 @@ mod_bulk_de_server <- function(id, global_data, shared_rv) {
     .de_run_server(        input, output, session, ns, global_data, shared_rv, helpers)
     .de_pairwise_server(   input, output, session, ns, global_data, shared_rv, helpers)
     .de_viz_server(        input, output, session, ns, global_data, shared_rv)
+    .de_diag_server(       input, output, session, ns, global_data, shared_rv)
     .de_summary_server(    input, output, session, ns, global_data, shared_rv)
     .de_venn_server(       input, output, session, ns, global_data, shared_rv)
     .de_multimethod_server(input, output, session, ns, global_data, shared_rv, helpers)

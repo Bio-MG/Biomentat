@@ -1319,7 +1319,9 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
                        downloadButton(ns("dl_gsea_curve_png"), .tr("Export PNG"), class = "btn-sm btn-secondary w-100")))
         ),
         checkboxInput(ns("gsea_curve_pvalue_table"), .tr("Afficher la table p-value sur le graphique"), value = TRUE),
-        plotOutput(ns("gsea_curve_plot"), height = "500px")
+        plotOutput(ns("gsea_curve_plot"), height = "500px"),
+        hr(),
+        plotOutput(ns("gsea_ridge_tree_plot"), height = "460px")
       )
     })
 
@@ -1345,6 +1347,15 @@ mod_bulk_pathways_server <- function(id, global_data, shared_rv) {
             theme_void()
         }
       )
+    })
+
+    output$gsea_ridge_tree_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$pathway_results)
+      validate(need(exists("ts_plot_gsea_ridge_tree", mode = "function"),
+                    "Engine ts_plot_gsea_ridge_tree() unavailable."))
+      gsea_obj <- attr(shared_rv$pathway_results, "gsea_obj")
+      ts_plot_gsea_ridge_tree(shared_rv$pathway_results, gsea_obj = gsea_obj, top_n = 15L)
     })
 
     output$dl_gsea_curve_png <- downloadHandler(

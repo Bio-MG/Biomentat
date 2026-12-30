@@ -927,13 +927,13 @@ mod_spatial_viz_ui <- function(id) {
                 numericInput(
                   ns("sp_ext_hist_wlow"),
                   i18n$t("Seuil bas"),
-                  value = NA,
+                  value = NULL,
                   width = "110px"
                 ),
                 numericInput(
                   ns("sp_ext_hist_whigh"),
                   i18n$t("Seuil haut"),
-                  value = NA,
+                  value = NULL,
                   width = "110px"
                 )
               ),

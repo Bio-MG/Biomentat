@@ -63,8 +63,9 @@ mod_bulk_survival_output_ui <- function(id) {
         nav_panel("Cox", value = "surv_cox_tab", DTOutput(ns("surv_cox_table"))),
         nav_panel(i18n$t("Forest Plot (Cox)"), value = "surv_forest_tab", uiOutput(ns("surv_forest_ui"))),
         nav_panel(i18n$t("ROC Survie (AUC(t))"), value = "surv_roc_tab", uiOutput(ns("surv_roc_ui"))),
+        nav_panel(i18n$t("Diagnostics PH & RMST"), value = "surv_diag_tab", uiOutput(ns("surv_diag_ui"))),
         nav_panel(i18n$t("Signature glmnet"), value = "surv_glmnet_tab", uiOutput(ns("surv_glmnet_ui"))),
-        nav_panel(i18n$t("Notes"), uiOutput(ns("surv_notes_ui")))
+        nav_panel(i18n$t("Notes"), value = "surv_notes_tab", uiOutput(ns("surv_notes_ui")))
       ),
       fluidRow(
         column(6, downloadButton(ns("dl_surv_cox"), i18n$t("Export CSV (Cox)"),
@@ -458,6 +459,56 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
           y = .tr("Sensibilité (TPR)"),
           color = .tr("Horizon")
         )
+    })
+
+    output$surv_diag_ui <- renderUI({
+      global_data$language
+      if (is.null(shared_rv$survival_cox) || nrow(shared_rv$survival_cox) == 0L) {
+        return(div(class = "alert alert-light", style = "font-size:0.85em;margin:15px;",
+                   icon("info-circle"), " ",
+                   .tr("Lancez d'abord les modèles Cox pour inspecter l'hypothèse PH (Schoenfeld), le RMST et la calibration.")))
+      }
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      max_t <- if (!is.null(val) && length(val$time) > 0L) round(max(val$time, na.rm = TRUE), 2) else 100
+      def_t <- if (!is.null(val) && length(val$time) > 0L) round(as.numeric(stats::quantile(val$time, 0.75, na.rm = TRUE)), 2) else 50
+      tagList(
+        fluidRow(
+          column(6, selectInput(ns("surv_diag_feature"), .tr("Variable diagnostiquée"),
+                                choices = utils::head(shared_rv$survival_cox$feature, 25L),
+                                selected = shared_rv$survival_cox$feature[1L])),
+          column(6, sliderInput(ns("surv_diag_tau"), .tr("Horizon RMST (tau)"),
+                                min = max(0.1, round(max_t * 0.1, 2)),
+                                max = max(1, max_t),
+                                value = min(max(0.1, def_t), max(1, max_t))))
+        ),
+        plotOutput(ns("surv_diag_plot"), height = "430px")
+      )
+    })
+
+    output$surv_diag_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$survival_cox, global_data$bulk_obj)
+      validate(need(exists("ts_plot_survival_ph_rmst", mode = "function"),
+                    "Engine ts_plot_survival_ph_rmst() unavailable."))
+      val <- tryCatch(.survival_validated(), error = function(e) NULL)
+      req(!is.null(val))
+      feat <- input$surv_diag_feature %||% shared_rv$survival_cox$feature[1L]
+      fmat <- tryCatch(.survival_feature_matrix(feat), error = function(e) NULL)
+      req(!is.null(fmat), nrow(fmat) >= 1L)
+      df_d <- data.frame(
+        time = val$time,
+        status = val$status,
+        val = as.numeric(fmat[1L, val$samples]),
+        stringsAsFactors = FALSE
+      )
+      colnames(df_d)[3L] <- feat
+      ts_plot_survival_ph_rmst(
+        df = df_d,
+        time_col = "time",
+        status_col = "status",
+        predictor_col = feat,
+        tau = input$surv_diag_tau
+      )
     })
 
     # ── Signature Cox pénalisée (glmnet — Pilot C) ───────────────────────

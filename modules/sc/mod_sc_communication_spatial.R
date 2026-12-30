@@ -35,7 +35,7 @@ mod_sc_communication_spatial_ui <- function(id) {
                    textOutput(ns("spc_spatial_info")))))),
     fluidRow(
       column(4, numericInput(ns("spc_radius"), i18n$t("Rayon (NA = non calculé)"),
-                             value = NA, min = 0, width = "100%")),
+                             value = NULL, min = 0, width = "100%")),
       column(4, numericInput(ns("spc_nperm"), i18n$t("Permutations (0 = aucune)"),
                              value = 0, min = 0, max = 1000, step = 1, width = "100%")),
       column(4, div(class = "small text-muted mt-4",

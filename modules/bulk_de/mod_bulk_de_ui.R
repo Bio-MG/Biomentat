@@ -163,7 +163,7 @@ mod_bulk_de_contrast_bar_ui <- function(id) {
   # intacte et l'input ne repasse jamais par "".
   conditionalPanel(
     condition = paste0(
-      "['tab_volcano','tab_ma','tab_heatmap','tab_table','tab_updown',",
+      "['tab_volcano','tab_ma','tab_de_diag','tab_heatmap','tab_table','tab_updown',",
       "'tab_multimethod','tab_dtu'].includes(input['bulk-main_tabs'])"
     ),
     div(class = "bulk-contrast-bar bg-light border-bottom py-0 px-2 mb-1 d-flex align-items-center gap-2",

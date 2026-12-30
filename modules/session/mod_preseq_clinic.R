@@ -98,6 +98,7 @@ mod_preseq_clinic_ui <- function(id, i18n) {
               )
             ),
             plotOutput(ns("power_plot"), height = "340px"),
+            div(class = "mt-3", plotOutput(ns("isopower_plot"), height = "300px")),
             uiOutput(ns("power_warnings_ui"))
           )
         )
@@ -128,6 +129,7 @@ mod_preseq_clinic_ui <- function(id, i18n) {
           div(
             class = "col-lg-8",
             uiOutput(ns("audit_verdict_ui")),
+            plotOutput(ns("audit_confounder_plot"), height = "300px"),
             DT::DTOutput(ns("audit_checks_dt")),
             uiOutput(ns("audit_contingency_ui")),
             uiOutput(ns("audit_recs_ui"))
@@ -240,6 +242,29 @@ mod_preseq_clinic_server <- function(id, global_data) {
         current_n = power_res()$n_per_group,
         tr = .tr
       )
+    })
+
+    output$isopower_plot <- renderPlot({
+      global_data$language
+      validate(need(exists("ts_plot_preseq_isopower", mode = "function"),
+                    "Engine ts_plot_preseq_isopower() unavailable."))
+      ts_plot_preseq_isopower(
+        modality = input$modality %||% "bulk_nb",
+        lfc = input$lfc %||% 1.0,
+        alpha = input$alpha %||% 0.05,
+        dispersion = input$dispersion %||% 0.1,
+        fdr_mode = isTRUE(input$fdr_mode),
+        n_tests = input$n_tests %||% 1L
+      )
+    })
+
+    output$audit_confounder_plot <- renderPlot({
+      global_data$language
+      df <- design_df_rv()
+      req(df)
+      validate(need(exists("ts_plot_preseq_confounder_heatmap", mode = "function"),
+                    "Engine ts_plot_preseq_confounder_heatmap() unavailable."))
+      ts_plot_preseq_confounder_heatmap(df)
     })
 
     output$power_warnings_ui <- renderUI({

@@ -90,6 +90,7 @@ mod_drug_repurposing_ui <- function(id, i18n) {
             )
           ),
           shiny::plotOutput(ns("conn_plot"), height = "340px"),
+          shiny::plotOutput(ns("conn_barcode_plot"), height = "270px"),
           shiny::div(
             class = "d-flex justify-content-end my-2",
             shiny::downloadButton(
@@ -132,6 +133,8 @@ mod_drug_repurposing_ui <- function(id, i18n) {
           shiny::textOutput(ns("tf_source_label"))
         ),
         shiny::div(
+          shiny::plotOutput(ns("tf_lollipop_plot"), height = "320px"),
+          shiny::hr(),
           shiny::h6(tr("Activit\u00e9s TF inf\u00e9r\u00e9es (ULM)")),
           DT::DTOutput(ns("tf_activities_dt")),
           shiny::hr(),
@@ -318,6 +321,29 @@ mod_drug_repurposing_server <- function(id, global_data) {
 
     output$conn_plot <- shiny::renderPlot({
       plot_drug_connectivity(conn_rv(), top_n = 15L, tr = .tr)
+    })
+
+    output$conn_barcode_plot <- shiny::renderPlot({
+      df <- conn_rv()
+      req(is.data.frame(df), nrow(df) > 0L)
+      validate(need(exists("ts_plot_drug_reversal_barcode", mode = "function"),
+                    "Engine ts_plot_drug_reversal_barcode() unavailable."))
+      sel_row <- input$conn_dt_rows_selected
+      idx <- if (length(sel_row) >= 1L && sel_row[1L] >= 1L && sel_row[1L] <= nrow(df)) sel_row[1L] else 1L
+      drug_nm <- as.character(df$drug_name[idx])
+      ts_plot_drug_reversal_barcode(sig_rv(), lib_rv(), drug_name = drug_nm)
+    })
+
+    output$tf_lollipop_plot <- shiny::renderPlot({
+      tr_res <- tf_rv()
+      req(tr_res)
+      validate(need(exists("ts_plot_tf_lollipop", mode = "function"),
+                    "Engine ts_plot_tf_lollipop() unavailable."))
+      ts_plot_tf_lollipop(
+        tf_activities = tr_res$tf_activities,
+        tf_targets = tr_res$predicted_targets,
+        selected_tf = tr_res$selected_tf
+      )
     })
 
     output$conn_dt <- DT::renderDT({
