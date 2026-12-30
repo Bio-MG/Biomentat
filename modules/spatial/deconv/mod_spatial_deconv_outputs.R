@@ -69,4 +69,41 @@
                     fill = .tr("Corrélation\n(Pearson)"),
                     title = .tr("Colocalisation des types cellulaires (proportions par spot)"))
   })
+
+  # ── LIT-11 : Quality & Uncertainty (Shannon Entropy, Margin, GoF) ───────
+  deconv_qc_res <- reactive({
+    req(shared_rv$deconv_props, exists("ts_compute_deconv_qc", mode = "function"))
+    coords_df <- tryCatch(global_data$spatial_obj$coords, error = function(e) NULL)
+    sig_mat <- tryCatch(shared_rv$deconv_sig_mat, error = function(e) NULL)
+    expr_mat <- tryCatch({
+      obj <- global_data$spatial_obj$sketch %||% global_data$spatial_obj$full
+      if (!is.null(obj) && inherits(obj, "Seurat") && !is.null(sig_mat)) {
+        tryCatch(SeuratObject::LayerData(obj, layer = "data"),
+                 error = function(e) SeuratObject::GetAssayData(obj, slot = "data"))
+      } else NULL
+    }, error = function(e) NULL)
+    ts_compute_deconv_qc(shared_rv$deconv_props, coords_df = coords_df,
+                         expr_mat = expr_mat, sig_mat = sig_mat)
+  })
+
+  output$deconv_qc_plot <- renderPlot({
+    global_data$language
+    qc <- deconv_qc_res()
+    validate(need(!is.null(qc), .tr("Lancez la déconvolution pour inspecter la qualité.")))
+    ts_plot_deconv_qc(qc)
+  })
+
+  output$deconv_qc_table <- DT::renderDT({
+    qc <- deconv_qc_res()
+    validate(need(!is.null(qc) && is.data.frame(qc$spots) && nrow(qc$spots) > 0L,
+                  .tr("Lancez la déconvolution pour inspecter la qualité.")))
+    tbl <- qc$spots
+    keep_cols <- intersect(c("id", "dominant", "norm_entropy", "eff_k", "max_prop", "margin_top2", "rmse", "r2"),
+                           colnames(tbl))
+    tbl <- tbl[, keep_cols, drop = FALSE]
+    num_cols <- setdiff(keep_cols, c("id", "dominant"))
+    dt <- ts_datatable(tbl, page_length = 10L, filename_base = "deconv_qc_uncertainty")
+    if (length(num_cols) > 0L) dt <- DT::formatRound(dt, num_cols, 3)
+    dt
+  })
 }

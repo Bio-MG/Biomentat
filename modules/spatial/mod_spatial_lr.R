@@ -148,6 +148,14 @@ mod_spatial_lr_ui <- function(id) {
           downloadButton(ns("dl_lr_hist_png"), i18n$t("Export PNG"), class = "btn-sm btn-outline-primary")),
       card(full_screen = TRUE, fill = FALSE,
            card_body(fillable = FALSE, plotOutput(ns("lr_signif_hist"), height = "460px")))
+    ),
+    nav_panel(
+      i18n$t("Champ vectoriel L-R"),
+      value = "lr_vector_tab",
+      div(class = "alert alert-light small mb-2", style = "font-size:0.8rem;",
+          i18n$t("Champ de vecteurs directionnels émetteur (ligand) → récepteur lissé sur la paire L-R sélectionnée.")),
+      card(full_screen = TRUE, fill = FALSE,
+           card_body(fillable = FALSE, plotOutput(ns("lr_vector_field_plot"), height = "520px")))
     )
   )
 }
@@ -449,5 +457,31 @@ mod_spatial_lr_server <- function(id, global_data, shared_rv) {
         ggplot2::ggsave(file, plot = p, width = 9, height = 6, dpi = 300)
       }
     )
+
+    # ── LIT-12c : Directional L-R Quiver Vector Field ───────────────────────
+    output$lr_vector_field_plot <- renderPlot({
+      global_data$language
+      req(shared_rv$lr_result, exists("ts_compute_lr_vector_field", mode = "function"))
+      pair <- input$selected_lr_pair %||% {
+        ps <- shared_rv$lr_result$pair_scores
+        if (!is.null(ps) && nrow(ps) > 0L) ps$pair_name[1L] else NULL
+      }
+      validate(need(!is.null(pair) && nzchar(pair), .tr("Sélectionnez une paire L-R.")))
+      parts <- strsplit(as.character(pair), "_|\\s*-\\s*")[[1L]]
+      validate(need(length(parts) >= 2L, .tr("Format de paire L-R non reconnu.")))
+      so <- global_data$spatial_obj
+      req(so, so$coords)
+      cdf <- as.data.frame(so$coords)
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), colnames(cdf))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), colnames(cdf))[1L]
+      req(!is.na(x_c), !is.na(y_c))
+      lig_expr <- .litw3_extract_spatial_expr(so, parts[1L])
+      rec_expr <- .litw3_extract_spatial_expr(so, parts[2L])
+      validate(need(!is.null(lig_expr) && !is.null(rec_expr),
+                    .tr("Expression ligand/récepteur indisponible dans l'objet spatial.")))
+      vf <- ts_compute_lr_vector_field(cdf[[x_c]], cdf[[y_c]], lig_expr, rec_expr, k = 8L, grid_n = 12L)
+      validate(need(!is.null(vf), .tr("Données insuffisantes pour le champ vectoriel L-R.")))
+      ts_plot_lr_vector_field(vf, pair_name = pair)
+    })
   })
 }

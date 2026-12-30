@@ -241,6 +241,35 @@ mod_spatial_niche_ui <- function(id) {
                   card(full_screen = TRUE, fill = FALSE,
                        card_body(fillable = FALSE, plotOutput(ns("spatial_proximity_plot"), height = "460px"))),
                   DT::DTOutput(ns("spatial_proximity_table"))
+                )),
+
+      nav_panel(i18n$t("Échelles & Variogrammes"),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("Quadrant local LISA Moran (HH/LL/HL/LH) et semivariogramme empirique isotrope/anisotrope (4 secteurs directionnels).")),
+                  div(class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                      uiOutput(ns("lit10_feature_ui")),
+                      numericInput(ns("lit10_k"), i18n$t("Voisins (k)"), value = 8L, min = 3L, max = 30L, step = 1L, width = "110px"),
+                      numericInput(ns("lit10_bins"), i18n$t("Classes distance"), value = 12L, min = 5L, max = 25L, step = 1L, width = "130px")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("lit10_lisa_plot"), height = "420px"))),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("lit10_variogram_plot"), height = "520px")))
+                )),
+
+      nav_panel(i18n$t("Gradients d'interface & Cross-L(r)"),
+                card_body(
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("Cross-L(r) multi-échelle & co-occurrence conditionnelle entre deux populations cellulaires, et profils de gradients géniques le long de la distance signée à la frontière.")),
+                  div(class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                      uiOutput(ns("lit12_type_a_ui")),
+                      uiOutput(ns("lit12_type_b_ui"))),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("lit12_cross_l_plot"), height = "420px"))),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("lit12_gradient_plot"), height = "420px")))
                 ))
     )
 }
@@ -978,6 +1007,140 @@ mod_spatial_niche_server <- function(id, global_data, shared_rv) {
       validate(need(!inherits(res, "error") && is.data.frame(res) && nrow(res) > 0L,
                     .tr("Aucune paire de proximité calculée.")))
       ts_datatable(res, page_length = 10L, filename_base = "spatial_proximity")
+    })
+
+    # ── LIT-10 : LISA Moran Quadrant + Empirical Semivariogram ──────────────
+    .litw3_coords_meta <- reactive({
+      so <- global_data$spatial_obj
+      req(so, so$coords)
+      cdf <- as.data.frame(so$coords)
+      meta_df <- so$meta_data %||% so$metadata %||% so$obs
+      if (!is.null(meta_df) && is.data.frame(meta_df) && nrow(meta_df) == nrow(cdf)) {
+        extra <- setdiff(colnames(meta_df), colnames(cdf))
+        if (length(extra) > 0L) cdf <- cbind(cdf, meta_df[, extra, drop = FALSE])
+      }
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), colnames(cdf))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), colnames(cdf))[1L]
+      req(!is.na(x_c), !is.na(y_c))
+      list(df = cdf, x_col = x_c, y_col = y_c, so = so)
+    })
+
+    output$lit10_feature_ui <- renderUI({
+      cm <- .litw3_coords_meta()
+      num_cols <- names(cm$df)[vapply(cm$df, is.numeric, logical(1))]
+      num_cols <- setdiff(num_cols, c(cm$x_col, cm$y_col))
+      genes <- character(0)
+      obj <- cm$so$sketch %||% cm$so$full
+      if (!is.null(obj)) {
+        genes <- tryCatch(utils::head(rownames(obj), 50L), error = function(e) character(0))
+      }
+      choices <- unique(c(num_cols, genes))
+      req(length(choices) > 0L)
+      selectInput(ns("lit10_feature"), .tr("Variable / Gène"), choices = choices,
+                  selected = choices[1L], width = "220px")
+    })
+
+    .lit10_vec <- reactive({
+      cm <- .litw3_coords_meta()
+      feat <- input$lit10_feature
+      req(!is.null(feat), nzchar(feat))
+      vals <- if (feat %in% colnames(cm$df) && is.numeric(cm$df[[feat]])) {
+        as.numeric(cm$df[[feat]])
+      } else if (exists(".litw3_extract_spatial_expr", mode = "function")) {
+        .litw3_extract_spatial_expr(cm$so, feat)
+      } else NULL
+      req(!is.null(vals), length(vals) == nrow(cm$df))
+      list(x = cm$df[[cm$x_col]], y = cm$df[[cm$y_col]], z = vals, name = feat)
+    })
+
+    output$lit10_lisa_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_compute_lisa_moran", mode = "function"))
+      v <- .lit10_vec()
+      res <- ts_compute_lisa_moran(v$x, v$y, v$z, k = as.integer(input$lit10_k %||% 8L), n_perm = 0L)
+      validate(need(!is.null(res), .tr("Données insuffisantes pour LISA Moran.")))
+      ts_plot_lisa_moran_cockpit(res, feature_name = v$name)
+    })
+
+    output$lit10_variogram_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_compute_variogram", mode = "function"))
+      v <- .lit10_vec()
+      res <- ts_compute_variogram(v$x, v$y, v$z, n_bins = as.integer(input$lit10_bins %||% 12L),
+                                  anisotropic = TRUE)
+      validate(need(!is.null(res), .tr("Données insuffisantes pour le variogramme.")))
+      ts_plot_variogram_suite(res, feature_name = v$name)
+    })
+
+    # ── LIT-12 : Multi-Scale Cross-L(r) + Interface Gene Gradients ──────────
+    .lit12_labels <- reactive({
+      cm <- .litw3_coords_meta()
+      lbl <- input$group_by_enrich %||% input$group_by
+      if (is.null(lbl) || !(lbl %in% colnames(cm$df))) {
+        cats <- names(cm$df)[vapply(cm$df, function(z) is.character(z) || is.factor(z), logical(1))]
+        lbl <- cats[1L]
+      }
+      req(!is.null(lbl), !is.na(lbl), lbl %in% colnames(cm$df))
+      lvls <- unique(as.character(cm$df[[lbl]]))
+      lvls <- lvls[!is.na(lvls) & nzchar(lvls)]
+      req(length(lvls) >= 2L)
+      list(vec = as.character(cm$df[[lbl]]), levels = sort(lvls), col = lbl,
+           x = cm$df[[cm$x_col]], y = cm$df[[cm$y_col]], so = cm$so)
+    })
+
+    output$lit12_type_a_ui <- renderUI({
+      li <- .lit12_labels()
+      selectInput(ns("lit12_type_a"), .tr("Type A (référence)"), choices = li$levels,
+                  selected = li$levels[1L], width = "200px")
+    })
+
+    output$lit12_type_b_ui <- renderUI({
+      li <- .lit12_labels()
+      sel_b <- if (length(li$levels) >= 2L) li$levels[2L] else li$levels[1L]
+      selectInput(ns("lit12_type_b"), .tr("Type B (cible)"), choices = li$levels,
+                  selected = sel_b, width = "200px")
+    })
+
+    output$lit12_cross_l_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_compute_cross_l", mode = "function"))
+      li <- .lit12_labels()
+      ta <- input$lit12_type_a %||% li$levels[1L]
+      tb <- input$lit12_type_b %||% li$levels[min(2L, length(li$levels))]
+      res <- ts_compute_cross_l(li$x, li$y, li$vec, type_a = ta, type_b = tb,
+                                n_radii = 15L, n_perm = 19L)
+      validate(need(!is.null(res), .tr("Données insuffisantes pour Cross-L(r).")))
+      ts_plot_cross_l(res)
+    })
+
+    output$lit12_gradient_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_compute_interface_gradients", mode = "function"))
+      li <- .lit12_labels()
+      # Reuse SP-03 signed distances if available, else compute distance to Type A centroid
+      sdist <- tryCatch(shared_rv$roi_signed_dist, error = function(e) NULL)
+      if (is.null(sdist) || length(sdist) != length(li$x)) {
+        ta <- input$lit12_type_a %||% li$levels[1L]
+        ia <- which(li$vec == ta)
+        req(length(ia) >= 1L)
+        cx <- stats::median(li$x[ia], na.rm = TRUE)
+        cy <- stats::median(li$y[ia], na.rm = TRUE)
+        r_raw <- sqrt((li$x - cx)^2 + (li$y - cy)^2)
+        sdist <- r_raw - stats::median(r_raw, na.rm = TRUE)
+      }
+      obj <- li$so$sketch %||% li$so$full
+      expr_mat <- tryCatch({
+        if (is.matrix(obj) || inherits(obj, "Matrix")) obj
+        else if (inherits(obj, "Seurat")) {
+          tryCatch(SeuratObject::LayerData(obj, layer = "data"),
+                   error = function(e) SeuratObject::GetAssayData(obj, slot = "data"))
+        } else NULL
+      }, error = function(e) NULL)
+      validate(need(!is.null(expr_mat) && ncol(expr_mat) == length(sdist),
+                    .tr("Matrice d'expression spatiale non disponible pour le profil de gradient.")))
+      grad <- ts_compute_interface_gradients(expr_mat, sdist, max_genes = 150L)
+      validate(need(!is.null(grad) && nrow(grad) > 0L, .tr("Aucun gradient génique significatif détecté.")))
+      ts_plot_interface_gradients(grad, expr_mat, sdist, top_n = 15L)
     })
   })
 }

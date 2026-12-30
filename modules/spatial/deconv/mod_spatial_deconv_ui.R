@@ -140,6 +140,17 @@ mod_spatial_deconv_ui <- function(id) {
                        "Corrélation entre proportions de types cellulaires par spot/cellule -- deux types fortement ",
                        "corrélés positivement tendent à co-localiser ; négativement, a s'exclure."))),
                   plotOutput(ns("deconv_coloc_plot"), height = "640px")
+                )),
+
+      nav_panel(i18n$t("Qualité & Incertitude"),
+                card_body(
+                  class = "p-2",
+                  fillable = FALSE,
+                  div(class = "alert alert-light small mb-2",
+                      i18n$t("Entropie de Shannon normalisée, marge top-2 et nombre effectif de types cellulaires par spot (détection des zones ambiguës ou mal couvertes par la référence).")),
+                  card(full_screen = TRUE, fill = FALSE,
+                       card_body(fillable = FALSE, plotOutput(ns("deconv_qc_plot"), height = "460px"))),
+                  DT::DTOutput(ns("deconv_qc_table"))
                 ))
     )
 }
