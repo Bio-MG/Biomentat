@@ -83,3 +83,43 @@ load_project_pkg <- function(quiet = TRUE) {
   pkgload::load_all(file.path(ts_project_root(), "tools", "pkg_skeleton"),
                     quiet = quiet)
 }
+
+# =============================================================================
+# E6 — Default test sandbox profile (drive IPC + session checkpoints)
+# =============================================================================
+# Prevent any test run (`test_file`, `test_dir`, `run_full_suite.R`) from
+# writing runtime IPC files into the live `tools/_drive/` directory or into
+# `datasets/session_checkpoints/` when the caller did not already provide an
+# isolated root. Tests that explicitly assert unset-env fallback still call
+# `Sys.unsetenv(...)` and restore on exit.
+# Opt-out (rare diagnostic use only): BIOMENTAT_TEST_NO_SANDBOX=1.
+ts_test_sandbox_root <- local({
+  sb <- NULL
+  function() {
+    if (is.null(sb)) {
+      sb <<- normalizePath(
+        file.path(tempdir(), paste0("biomentat_test_sandbox_", Sys.getpid())),
+        winslash = "/",
+        mustWork = FALSE
+      )
+    }
+    sb
+  }
+})
+
+.ts_init_test_sandbox <- function() {
+  if (identical(Sys.getenv("BIOMENTAT_TEST_NO_SANDBOX", unset = ""), "1")) {
+    return(invisible(NULL))
+  }
+  sb <- ts_test_sandbox_root()
+  if (!nzchar(Sys.getenv("TRANSCRIPTO_DRIVE_ROOT", unset = ""))) {
+    dir.create(file.path(sb, "drive"), showWarnings = FALSE, recursive = TRUE)
+    Sys.setenv(TRANSCRIPTO_DRIVE_ROOT = file.path(sb, "drive"))
+  }
+  if (!nzchar(Sys.getenv("TRANSCRIPTO_CHECKPOINT_DIR", unset = ""))) {
+    dir.create(file.path(sb, "checkpoints"), showWarnings = FALSE, recursive = TRUE)
+    Sys.setenv(TRANSCRIPTO_CHECKPOINT_DIR = file.path(sb, "checkpoints"))
+  }
+  invisible(sb)
+}
+.ts_init_test_sandbox()

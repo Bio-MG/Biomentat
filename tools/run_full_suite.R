@@ -14,6 +14,27 @@ if (!nzchar(.localectl)) {
   warning("LC_CTYPE fr_FR.UTF-8 unavailable: parse() false failures are likely")
 }
 
+# --- E6 (2026-12-31) : per-process sandbox profile for suite runs -----------
+# Ensure full-suite and sharded runs never rewrite live `tools/_drive/` or
+# `datasets/session_checkpoints/` when the caller did not already pass roots.
+if (!identical(Sys.getenv("BIOMENTAT_TEST_NO_SANDBOX", unset = ""), "1")) {
+  .sb_root <- normalizePath(
+    file.path(tempdir(), paste0("biomentat_suite_sandbox_", Sys.getpid())),
+    winslash = "/",
+    mustWork = FALSE
+  )
+  if (!nzchar(Sys.getenv("TRANSCRIPTO_DRIVE_ROOT", unset = ""))) {
+    .sb_drive <- file.path(.sb_root, "drive")
+    dir.create(.sb_drive, showWarnings = FALSE, recursive = TRUE)
+    Sys.setenv(TRANSCRIPTO_DRIVE_ROOT = .sb_drive)
+  }
+  if (!nzchar(Sys.getenv("TRANSCRIPTO_CHECKPOINT_DIR", unset = ""))) {
+    .sb_ckpt <- file.path(.sb_root, "checkpoints")
+    dir.create(.sb_ckpt, showWarnings = FALSE, recursive = TRUE)
+    Sys.setenv(TRANSCRIPTO_CHECKPOINT_DIR = .sb_ckpt)
+  }
+}
+
 # --- M-SH1 (2026-11-19) : sharding seams, ALL opt-in -------------------------
 # Sans AUCUN flag, le comportement reste byte-identique à la version sérielle
 # (chemin canonique, population complète, format de ligne et BILAN inchangés).
