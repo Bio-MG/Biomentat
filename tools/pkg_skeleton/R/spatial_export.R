@@ -1104,7 +1104,7 @@ ts_inspect_spatialdata_zarr <- function(zarr_dir) {
 
   if (file.exists(obs_pq) && requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)) {
     pq_norm <- .ts_sdata_norm_path(obs_pq)
-    con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
+    con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
     on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
     desc <- DBI::dbGetQuery(con, sprintf("DESCRIBE SELECT * FROM read_parquet(%s)", .ts_sdata_quote_str(pq_norm)))
     obs_columns <- as.character(desc$column_name)
@@ -1182,7 +1182,7 @@ ts_duckdb_query_spatialdata <- function(zarr_dir,
   }
   pq_norm <- .ts_sdata_norm_path(pq_path)
 
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
+  con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
   on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
 
   desc <- DBI::dbGetQuery(con, sprintf("DESCRIBE SELECT * FROM read_parquet(%s)", .ts_sdata_quote_str(pq_norm)))

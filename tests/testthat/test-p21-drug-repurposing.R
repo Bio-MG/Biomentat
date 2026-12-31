@@ -30,6 +30,31 @@ test_that("drug_write_demo_parquet and drug_read_parquet_library support full an
   filt_lib <- drug_read_parquet_library(tf, genes_filter = sub_genes)
   expect_true(all(filt_lib$gene %in% sub_genes))
   expect_equal(nrow(filt_lib), 12L * 3L)
+
+  # E7 slice 2: max_rows guard rejects unfiltered over-cap Parquet lazily
+  expect_error(
+    drug_read_parquet_library(tf, genes_filter = NULL, max_rows = 10L),
+    class = "drug_repurposing_error"
+  )
+
+  # E7 slice 2: upfront schema validation rejects missing required columns without double-read
+  tf_bad <- tempfile(fileext = ".parquet")
+  on.exit(unlink(tf_bad), add = TRUE)
+  nanoparquet::write_parquet(data.frame(gene = "TP53", score = 1.0), tf_bad)
+  expect_error(
+    drug_read_parquet_library(tf_bad, genes_filter = "TP53"),
+    "missing required column"
+  )
+
+  # E7 slice 2: mixed-case Parquet falls back cleanly when exact uppercase returns 0 rows
+  tf_mc <- tempfile(fileext = ".parquet")
+  on.exit(unlink(tf_mc), add = TRUE)
+  mc_df <- drug_demo_library()
+  mc_df$gene <- tolower(mc_df$gene)
+  nanoparquet::write_parquet(mc_df, tf_mc)
+  mc_filt <- drug_read_parquet_library(tf_mc, genes_filter = c("IL6", "TP53"))
+  expect_equal(nrow(mc_filt), 12L * 2L)
+  expect_true(all(mc_filt$gene %in% c("IL6", "TP53")))
 })
 
 test_that("drug_score_connectivity ranks known reversals negative and mimics positive", {

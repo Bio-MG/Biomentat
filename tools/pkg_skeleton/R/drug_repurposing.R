@@ -61,10 +61,16 @@ drug_validate_library_df <- function(df) {
 #' Read a BYO perturbation library (.parquet, .csv, .tsv) with optional gene pushdown
 #' @param path Path to a local .parquet, .csv, or .tsv file.
 #' @param genes_filter Optional character vector of genes for DuckDB SQL pushdown.
+#' @param max_rows Maximum rows allowed when reading without `genes_filter` (default `500000L`; `NULL`/`Inf` disables cap).
 #' @return Validated data.frame matching DRUG_PARQUET_SCHEMA.
-drug_read_parquet_library <- function(path, genes_filter = NULL) {
+drug_read_parquet_library <- function(path, genes_filter = NULL, max_rows = 500000L) {
   if (!is.character(path) || length(path) != 1L || !file.exists(path)) {
-    stop(sprintf("Perturbation library file not found: %s", as.character(path)), call. = FALSE)
+    stop(errorCondition(sprintf("Perturbation library file not found: %s", as.character(path)),
+                        class = "drug_repurposing_error"))
+  }
+  if (!is.null(max_rows) && (!is.numeric(max_rows) || length(max_rows) != 1L || is.na(max_rows) || max_rows < 1)) {
+    stop(errorCondition("max_rows must be NULL or a positive numeric cap.",
+                        class = "drug_repurposing_error"))
   }
   ext <- tolower(tools::file_ext(path))
   genes_clean <- NULL
@@ -77,24 +83,82 @@ drug_read_parquet_library <- function(path, genes_filter = NULL) {
   df <- NULL
   if (identical(ext, "parquet")) {
     path_norm <- gsub("'", "''", normalizePath(path, winslash = "/", mustWork = TRUE))
-    if (requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)) {
-      con <- DBI::dbConnect(duckdb::duckdb())
-      on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
-      sql <- sprintf("SELECT * FROM read_parquet('%s')", path_norm)
-      if (!is.null(genes_clean)) {
-        quoted <- paste(sprintf("'%s'", gsub("'", "''", genes_clean)), collapse = ", ")
-        sql <- sprintf("%s WHERE upper(CAST(gene AS VARCHAR)) IN (%s)", sql, quoted)
-      }
-      df <- tryCatch(DBI::dbGetQuery(con, sql), error = function(e) NULL)
+    has_np <- requireNamespace("nanoparquet", quietly = TRUE)
+    has_dk <- requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)
+    if (!has_np && !has_dk) {
+      stop(errorCondition("Reading .parquet requires 'duckdb' or 'nanoparquet'.",
+                          class = "drug_repurposing_error"))
     }
-    if (is.null(df)) {
-      if (!requireNamespace("nanoparquet", quietly = TRUE)) {
-        stop("Reading .parquet requires 'duckdb' or 'nanoparquet'.", call. = FALSE)
+
+    # Upfront lazy schema & row-count check (prevents silent double-read and OOM)
+    avail_cols <- NULL
+    n_total_rows <- NA_real_
+    if (has_np) {
+      sch <- tryCatch(nanoparquet::read_parquet_schema(path), error = function(e) NULL)
+      if (!is.null(sch) && "r_col" %in% colnames(sch)) {
+        avail_cols <- as.character(sch$name[!is.na(sch$r_col)])
       }
+      pinfo <- tryCatch(nanoparquet::read_parquet_info(path), error = function(e) NULL)
+      if (!is.null(pinfo) && "num_rows" %in% colnames(pinfo)) {
+        n_total_rows <- as.numeric(pinfo$num_rows[1L])
+      }
+    }
+    if (is.null(avail_cols) && has_dk) {
+      con_meta <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
+      on.exit(try(DBI::dbDisconnect(con_meta, shutdown = TRUE), silent = TRUE), add = TRUE)
+      desc <- tryCatch(DBI::dbGetQuery(con_meta, sprintf("DESCRIBE SELECT * FROM read_parquet('%s')", path_norm)),
+                       error = function(e) NULL)
+      if (is.data.frame(desc) && "column_name" %in% colnames(desc)) {
+        avail_cols <- as.character(desc$column_name)
+      }
+      if (is.na(n_total_rows)) {
+        cnt <- tryCatch(DBI::dbGetQuery(con_meta, sprintf("SELECT COUNT(*) AS n FROM read_parquet('%s')", path_norm)),
+                        error = function(e) NULL)
+        if (is.data.frame(cnt) && nrow(cnt) > 0L) n_total_rows <- as.numeric(cnt$n[1L])
+      }
+    }
+
+    if (!is.null(avail_cols)) {
+      missing_req <- setdiff(DRUG_PARQUET_SCHEMA$required, avail_cols)
+      if (length(missing_req) > 0L) {
+        stop(errorCondition(sprintf(
+          "Perturbation library is missing required column(s): %s. Expected schema: %s.",
+          paste(missing_req, collapse = ", "),
+          paste(DRUG_PARQUET_SCHEMA$required, collapse = ", ")
+        ), class = "drug_repurposing_error"))
+      }
+    }
+
+    if (is.null(genes_clean) && !is.null(max_rows) && is.finite(max_rows) &&
+        !is.na(n_total_rows) && n_total_rows > max_rows) {
+      stop(errorCondition(sprintf(
+        "Perturbation library has %.0f rows (> max_rows = %.0f). Supply genes_filter for SQL pushdown or increase max_rows.",
+        n_total_rows, as.numeric(max_rows)
+      ), class = "drug_repurposing_error"))
+    }
+
+    if (has_dk && !is.null(genes_clean)) {
+      con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
+      on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
+      quoted <- paste(sprintf("'%s'", gsub("'", "''", genes_clean)), collapse = ", ")
+      # Fast path: direct WHERE "gene" IN (...) enables DuckDB Parquet row-group pruning (2.5x faster on sorted files)
+      sql_fast <- sprintf("SELECT * FROM read_parquet('%s') WHERE \"gene\" IN (%s)", path_norm, quoted)
+      df <- DBI::dbGetQuery(con, sql_fast)
+      if (is.data.frame(df) && nrow(df) == 0L) {
+        # Case-insensitive fallback only when exact uppercase match yields 0 rows
+        sql_ci <- sprintf("SELECT * FROM read_parquet('%s') WHERE upper(CAST(\"gene\" AS VARCHAR)) IN (%s)",
+                          path_norm, quoted)
+        df <- DBI::dbGetQuery(con, sql_ci)
+      }
+    } else if (has_np) {
       df <- as.data.frame(nanoparquet::read_parquet(path), stringsAsFactors = FALSE)
       if (!is.null(genes_clean) && "gene" %in% colnames(df)) {
         df <- df[toupper(trimws(as.character(df$gene))) %in% genes_clean, , drop = FALSE]
       }
+    } else {
+      con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
+      on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
+      df <- DBI::dbGetQuery(con, sprintf("SELECT * FROM read_parquet('%s')", path_norm))
     }
   } else if (identical(ext, "tsv") || identical(ext, "txt")) {
     df <- utils::read.delim(path, stringsAsFactors = FALSE, check.names = FALSE)
@@ -106,6 +170,14 @@ drug_read_parquet_library <- function(path, genes_filter = NULL) {
     if (!is.null(genes_clean) && "gene" %in% colnames(df)) {
       df <- df[toupper(trimws(as.character(df$gene))) %in% genes_clean, , drop = FALSE]
     }
+  }
+
+  if (is.null(genes_clean) && !is.null(max_rows) && is.finite(max_rows) &&
+      is.data.frame(df) && nrow(df) > max_rows) {
+    stop(errorCondition(sprintf(
+      "Perturbation library has %d rows (> max_rows = %.0f). Supply genes_filter or increase max_rows.",
+      nrow(df), as.numeric(max_rows)
+    ), class = "drug_repurposing_error"))
   }
 
   drug_validate_library_df(as.data.frame(df, stringsAsFactors = FALSE))

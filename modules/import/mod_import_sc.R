@@ -34,6 +34,16 @@
   s
 }
 
+# E7 slice 2: top-level helper so AST-extracted loaders (test-mod-import-sc-drive.R)
+# and mod_import_sc_server both share one definition.
+.sc_is_s3_store_dir <- function(p) {
+  is.character(p) && length(p) == 1L && nzchar(p) && dir.exists(p) && (
+    file.exists(file.path(p, "store_manifest.json")) ||
+      file.exists(file.path(p, ".zgroup")) ||
+      file.exists(file.path(p, "zarr.json"))
+  )
+}
+
 # ── Fallback reader for legacy CSC/CSR .h5ad via hdf5r (W2.4 §2.7) ─────────
 .read_legacy_h5ad_hdf5r <- function(path) {
   if (!requireNamespace("hdf5r", quietly = TRUE)) {
@@ -376,6 +386,7 @@ mod_import_sc_ui <- function(id) {
             textInput(ns("design_name"), i18n$t("Nom du design (optionnel)"),
                       placeholder = .tr_plain("ex : Dose_2026 — sinon MultiSample")),
             verbatimTextOutput(ns("path_display"), placeholder = TRUE),
+            uiOutput(ns("s3_dir_preview_ui")),
             # Roadmap 3.4 : annulation coopérative de la boucle d'import.
             shinyjs::hidden(
               actionButton(ns("btn_cancel_import_a"), i18n$t("⛔ Annuler l'import"),
@@ -906,9 +917,72 @@ mod_import_sc_server <- function(id, global_data) {
     })
 
     dir_path <- reactiveVal(NULL)
+    s3_dir_preview_rv <- reactiveVal(NULL)
+
+    output$s3_dir_preview_ui <- renderUI({
+      global_data$language
+      info <- s3_dir_preview_rv()
+      if (is.null(info)) return(NULL)
+      if (!isTRUE(info$ok)) {
+        return(div(class = "alert alert-warning py-1 px-2 mt-2 mb-2 small",
+                   paste0("\u26a0\ufe0f Store S3 / .zarr : ", .sc_utf8(info$error %||% ""))))
+      }
+      div(
+        class = "card border-info mt-2 mb-2 shadow-sm",
+        div(
+          class = "card-header py-1 px-2 bg-info-subtle d-flex justify-content-between align-items-center",
+          tags$span(class = "small fw-bold", .tr("\u26a1 Aper\u00e7u Store S3 / .zarr (matrice X non charg\u00e9e)")),
+          tags$span(class = "badge text-bg-light border", info$store_type %||% "s3")
+        ),
+        div(
+          class = "card-body p-2 small",
+          div(
+            class = "d-flex flex-wrap gap-1 mb-1",
+            tags$span(class = "badge text-bg-primary",
+                      sprintf("%s cells", ifelse(is.na(info$n_cells), "?", format(info$n_cells, big.mark = " ")))),
+            tags$span(class = "badge text-bg-success",
+                      sprintf("%s genes", ifelse(is.na(info$n_genes), "?", format(info$n_genes, big.mark = " ")))),
+            if (length(info$formats) > 0L) {
+              tags$span(class = "badge text-bg-secondary", paste(info$formats, collapse = " / "))
+            }
+          ),
+          if (length(info$reductions) > 0L) {
+            tags$div(class = "text-muted", .tr("R\u00e9ductions :"), " ", paste(info$reductions, collapse = ", "))
+          },
+          if (isTRUE(info$has_spatial)) {
+            div(class = "alert alert-warning py-1 px-2 mt-2 mb-0 small",
+                .tr("Store spatial d\u00e9tect\u00e9 : utilisez l'onglet Import Spatial (SpatialData Zarr)."))
+          }
+        )
+      )
+    })
+
     observeEvent(input$dir_select, {
       path <- parseDirPath(volumes, input$dir_select)
-      if (length(path) > 0) { dir_path(path); add_log(paste(.tr("Dossier:"), path)) }
+      if (length(path) > 0) {
+        dir_path(path)
+        add_log(paste(.tr("Dossier:"), path))
+        if (.sc_is_s3_store_dir(path) && exists("ts_inspect_s3_store", mode = "function")) {
+          insp <- ts_inspect_s3_store(path)
+          s3_dir_preview_rv(insp)
+          if (isTRUE(insp$ok)) {
+            add_log(sprintf(
+              "\u26a1 Store S3/%s : %s cellules \u00d7 %s g\u00e8nes (%s)",
+              insp$store_type %||% "s3",
+              ifelse(is.na(insp$n_cells), "?", as.character(insp$n_cells)),
+              ifelse(is.na(insp$n_genes), "?", as.character(insp$n_genes)),
+              paste(insp$formats, collapse = ", ")
+            ))
+            if (isTRUE(insp$has_spatial)) {
+              add_log(paste("\u26a0\ufe0f", .tr("Store spatial d\u00e9tect\u00e9 : utilisez l'onglet Import Spatial (SpatialData Zarr).")))
+            }
+          } else {
+            add_log(paste("\u26a0\ufe0f Store S3 :", .sc_utf8(insp$error %||% "")))
+          }
+        } else {
+          s3_dir_preview_rv(NULL)
+        }
+      }
     })
     output$path_display <- renderText({
       global_data$language
@@ -1482,15 +1556,43 @@ mod_import_sc_server <- function(id, global_data) {
         h5_path <- file.path(path, "filtered_feature_bc_matrix.h5")
         if (file.exists(h5_path)) return(Read10X_h5(h5_path))
 
-        # Wave 8: Zarr AnnData store (.zgroup / zarr.json) via anndataR + Rarr
-        if ((file.exists(file.path(path, ".zgroup")) || file.exists(file.path(path, "zarr.json"))) &&
-            requireNamespace("anndataR", quietly = TRUE)) {
-          z_res <- tryCatch(anndataR::read_zarr(path, as = "Seurat"), error = function(e) e)
-          if (!inherits(z_res, "error")) {
-            log("  \u2713 Store .zarr charg\u00e9 via anndataR/Rarr (natif R, sans Python)")
-            return(z_res)
+        # E7 slice 2: hardened S3 store (store_manifest.json) & Zarr AnnData (.zgroup / zarr.json)
+        if (.sc_is_s3_store_dir(path)) {
+          if (exists("ts_inspect_s3_store", mode = "function")) {
+            s3_insp <- ts_inspect_s3_store(path)
+            if (!isTRUE(s3_insp$ok)) {
+              stop(errorCondition(
+                paste0("Store S3 / .zarr invalide : ", .sc_utf8(s3_insp$error %||% "")),
+                class = "sc_import_error"
+              ))
+            }
+            if (isTRUE(s3_insp$has_spatial)) {
+              stop(errorCondition(
+                .tr("Store spatial d\u00e9tect\u00e9 : utilisez l'onglet Import Spatial (SpatialData Zarr)."),
+                class = "sc_import_error"
+              ))
+            }
           }
-          log(paste("  \u26a0 anndataR zarr :", .sc_utf8(conditionMessage(z_res))))
+          if (exists("ts_import_s3_store", mode = "function")) {
+            s3_res <- tryCatch(ts_import_s3_store(path, prefer = "zarr"), error = function(e) e)
+            if (inherits(s3_res, "error")) {
+              stop(errorCondition(
+                paste0("\u00c9chec import Store S3 / .zarr : ", .sc_utf8(conditionMessage(s3_res))),
+                class = "sc_import_error"
+              ))
+            }
+            log("  \u2713 Store S3 / .zarr charg\u00e9 via ts_import_s3_store (natif R, sans Python)")
+            return(s3_res)
+          }
+          if ((file.exists(file.path(path, ".zgroup")) || file.exists(file.path(path, "zarr.json"))) &&
+              requireNamespace("anndataR", quietly = TRUE)) {
+            z_res <- tryCatch(anndataR::read_zarr(path, as = "Seurat"), error = function(e) e)
+            if (!inherits(z_res, "error")) {
+              log("  \u2713 Store .zarr charg\u00e9 via anndataR/Rarr (natif R, sans Python)")
+              return(z_res)
+            }
+            log(paste("  \u26a0 anndataR zarr :", .sc_utf8(conditionMessage(z_res))))
+          }
         }
 
         # Only call Read10X when matrix.mtx actually exists

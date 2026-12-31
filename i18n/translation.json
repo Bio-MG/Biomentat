@@ -19900,6 +19900,18 @@
     {
       "fr": "Échelles & Variogrammes",
       "en": "Scales & Variograms"
+    },
+    {
+      "fr": "⚡ Aperçu Store S3 / .zarr (matrice X non chargée)",
+      "en": "⚡ S3 / .zarr Store Preview (X matrix not loaded)"
+    },
+    {
+      "fr": "Store spatial détecté : utilisez l'onglet Import Spatial (SpatialData Zarr).",
+      "en": "Spatial store detected: use the Spatial Import tab (SpatialData Zarr)."
+    },
+    {
+      "fr": "Réductions :",
+      "en": "Reductions:"
     }
   ]
 }

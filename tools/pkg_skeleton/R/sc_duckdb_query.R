@@ -60,7 +60,7 @@ ts_duckdb_query_parquet <- function(parquet_path,
   }
 
   pq_norm <- .ts_duckdb_norm_path(parquet_path)
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
+  con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
   on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
 
   desc <- .ts_duckdb_describe_parquet(con, pq_norm)
@@ -142,7 +142,7 @@ ts_duckdb_summarize_obs <- function(path, group_col = NULL, numeric_cols = NULL)
 
   if (!is.null(pq_path) && file.exists(pq_path) && ts_duckdb_available()) {
     pq_norm <- .ts_duckdb_norm_path(pq_path)
-    con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
+    con <- DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE))
     on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
 
     desc <- .ts_duckdb_describe_parquet(con, pq_norm)
