@@ -522,7 +522,19 @@
     )
   })
 
-  output$plot_volcano_drilldown <- renderPlot({
+  .drilldown_matrix_for <- function(g) {
+    if (!is.null(shared_rv$vst_mat) && !is.null(rownames(shared_rv$vst_mat)) &&
+        g %in% rownames(shared_rv$vst_mat)) {
+      return(list(mat = shared_rv$vst_mat, is_vst = TRUE))
+    }
+    if (!is.null(shared_rv$filtered_counts) && !is.null(rownames(shared_rv$filtered_counts)) &&
+        g %in% rownames(shared_rv$filtered_counts)) {
+      return(list(mat = shared_rv$filtered_counts, is_vst = FALSE))
+    }
+    list(mat = shared_rv$vst_mat, is_vst = TRUE)
+  }
+
+  .drilldown_plot_obj <- reactive({
     global_data$language
     g <- drilldown_gene()
     req(g, nzchar(g))
@@ -530,20 +542,67 @@
     de_row <- if (!is.null(df) && "gene" %in% names(df)) {
       df[df$gene == g, , drop = FALSE][1L, , drop = FALSE]
     } else NULL
-    vst_mat <- shared_rv$vst_mat
-    meta    <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
+    src <- .drilldown_matrix_for(g)
+    meta <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
     grp_col <- shared_rv$active_condition_col
+    style_val <- input$volcano_drilldown_style %||% "violin"
+    if (!(style_val %in% c("violin", "bar"))) style_val <- "violin"
+    y_lbl <- if (isTRUE(src$is_vst)) NULL else .tr("Intensité / Comptages filtrés")
     plot_volcano_replicate_drilldown(
-      vst_mat      = vst_mat,
+      vst_mat      = src$mat,
       metadata     = meta,
       gene         = g,
       group_col    = grp_col,
       de_row       = de_row,
       theme_choice = input$plot_theme %||% TS_THEME_DEFAULT,
       base_size    = input$base_size %||% TS_BASE_SIZE_DEFAULT,
-      tr           = .tr_fn(global_data)
+      tr           = .tr_fn(global_data),
+      style        = style_val,
+      y_label      = y_lbl
     )
   })
+
+  output$plot_volcano_drilldown <- renderPlot({
+    .drilldown_plot_obj()
+  })
+
+  output$dl_volcano_drilldown_png <- downloadHandler(
+    filename = function() {
+      g <- gsub("[^A-Za-z0-9_.-]+", "_", drilldown_gene() %||% "feature")
+      paste0("volcano_drilldown_", g, "_", Sys.Date(), ".png")
+    },
+    content = function(file) {
+      p <- .drilldown_plot_obj()
+      ts_export_plot(file, p, width = 7, height = 4.5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_volcano_drilldown_csv <- downloadHandler(
+    filename = function() {
+      g <- gsub("[^A-Za-z0-9_.-]+", "_", drilldown_gene() %||% "feature")
+      paste0("volcano_drilldown_", g, "_", Sys.Date(), ".csv")
+    },
+    content = function(file) {
+      g <- drilldown_gene()
+      if (is.null(g) || !nzchar(g)) {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+        return(invisible(NULL))
+      }
+      src <- .drilldown_matrix_for(g)
+      meta <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
+      stats <- summarize_volcano_replicate_stats(
+        src$mat, meta, g, group_col = shared_rv$active_condition_col
+      )
+      if (!is.null(stats) && is.data.frame(stats$samples_df)) {
+        out_df <- stats$samples_df
+        out_df$feature <- g
+        out_df <- out_df[, c("feature", "sample", "group", "expr"), drop = FALSE]
+        utils::write.csv(out_df, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
 
   output$volcano_drilldown_card <- renderUI({
     global_data$language
@@ -562,8 +621,9 @@
     } else "NS"
     badge_cls <- switch(status_lbl, Up = "bg-danger", Down = "bg-primary", "bg-secondary")
 
+    src <- .drilldown_matrix_for(g)
     stats <- summarize_volcano_replicate_stats(
-      shared_rv$vst_mat,
+      src$mat,
       if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL,
       g,
       group_col = shared_rv$active_condition_col
@@ -573,19 +633,32 @@
         class = "d-flex flex-wrap gap-2 mt-2",
         lapply(seq_len(nrow(stats$summary_df)), function(i) {
           r <- stats$summary_df[i, ]
+          na_sfx <- if ("n_missing" %in% names(r) && !is.na(r$n_missing) && r$n_missing > 0L) {
+            sprintf(" (%d NA)", r$n_missing)
+          } else ""
+          val_txt <- if (r$n == 0L) {
+            "NA"
+          } else if (is.finite(r$sd)) {
+            sprintf("%.2f \u00b1 %.2f", r$mean, r$sd)
+          } else {
+            sprintf("%.2f", r$mean)
+          }
           tags$span(
             class = "badge bg-light text-dark border",
-            sprintf("%s: n=%d | %.2f ± %.2f", r$group, r$n, r$mean, r$sd)
+            sprintf("%s: n=%d%s | %s", r$group, r$n, na_sfx, val_txt)
           )
         })
       )
     } else NULL
 
+    cur_style <- isolate(input$volcano_drilldown_style) %||% "violin"
+    style_choices <- stats::setNames(c("violin", "bar"), c(.tr("Violon"), .tr("Barres")))
+
     div(
       id = ns("volcano_drilldown_card_box"),
       class = "card border-info mt-3 mb-2 shadow-sm",
       div(
-        class = "card-header d-flex justify-content-between align-items-center py-2 bg-light",
+        class = "card-header d-flex justify-content-between align-items-center py-2 bg-light flex-wrap gap-1",
         div(
           class = "d-flex align-items-center gap-2 flex-wrap",
           tags$strong(g),
@@ -594,7 +667,16 @@
           if (!is.na(padj_v)) tags$span(class = "small text-muted", sprintf("padj: %.2e", padj_v))
         ),
         div(
-          class = "d-flex align-items-center gap-1",
+          class = "d-flex align-items-center gap-1 flex-wrap",
+          tags$div(
+            style = "width: 105px; margin-bottom: -14px;",
+            selectInput(ns("volcano_drilldown_style"), NULL,
+                        choices = style_choices, selected = cur_style, width = "105px")
+          ),
+          downloadButton(ns("dl_volcano_drilldown_png"), "PNG",
+                         class = "btn-xs btn-outline-secondary"),
+          downloadButton(ns("dl_volcano_drilldown_csv"), "CSV",
+                         class = "btn-xs btn-outline-secondary"),
           actionButton(ns("volcano_drilldown_pin"), paste0("\U0001f4cc ", .tr("Panier")),
                        class = "btn-xs btn-outline-primary"),
           actionButton(ns("volcano_drilldown_close"), "\u2715",
@@ -1088,6 +1170,17 @@
           id = ns("metab_wave2_tabs"),
           bslib::nav_panel(
             .trl("MSEA"),
+            div(
+              class = "d-flex align-items-center gap-2 my-1",
+              tags$span(class = "small text-muted fw-semibold", .trl("Axe Y :")),
+              radioButtons(
+                ns("metab_msea_ymetric"),
+                label = NULL,
+                choices = c("-log10(p)" = "pval", "-log10(FDR)" = "padj"),
+                selected = isolate(input$metab_msea_ymetric) %||% "pval",
+                inline = TRUE
+              )
+            ),
             plotOutput(ns("metab_msea_bubble_plot"), height = "420px"),
             DT::DTOutput(ns("metab_msea_table"))
           ),
@@ -1102,14 +1195,22 @@
         )
       ),
       if (has_na) tagList(
-        div(class = "d-flex justify-content-end gap-1 mb-1",
-            downloadButton(ns("dl_proteo_missingness_csv"), "Missingness CSV", class = "btn-sm btn-outline-secondary")),
+        div(class = "d-flex justify-content-end gap-1 mb-1 flex-wrap",
+            downloadButton(ns("dl_proteo_missingness_csv"), "Missingness CSV", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_proteo_split_export"), .trl("Export Brut / Imputé (.zip)"), class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("proteo_missingness_heatmap"), height = "420px"),
         plotOutput(ns("proteo_imputation_diag"), height = "360px"),
         if (has_2grp) plotOutput(ns("mnar_missingness_plot"), height = "380px"),
         bslib::navset_tab(
           id = ns("proteo_wave1_tabs"),
           bslib::nav_panel(.trl("CV médian"), plotOutput(ns("proteo_median_cv_plot"), height = "340px")),
+          bslib::nav_panel(
+            .trl("Distribution CV"),
+            div(class = "d-flex justify-content-end gap-1 my-1",
+                downloadButton(ns("dl_proteo_cv_dist_png"), "CV PNG", class = "btn-sm btn-outline-secondary"),
+                downloadButton(ns("dl_proteo_cv_dist_csv"), "CV CSV", class = "btn-sm btn-outline-secondary")),
+            plotOutput(ns("proteo_cv_dist_plot"), height = "340px")
+          ),
           bslib::nav_panel(.trl("Détection"), plotOutput(ns("proteo_detect_plot"), height = "340px")),
           bslib::nav_panel(.trl("Résidus Q-Q"), plotOutput(ns("proteo_residuals_qq_plot"), height = "340px")),
           bslib::nav_panel(.trl("Puissance / n"), plotOutput(ns("proteo_sample_size_plot"), height = "340px"))
@@ -1485,7 +1586,9 @@
     validate(need(is.list(out) && is.data.frame(out$table) && nrow(out$table) > 0L,
                   .trl("Aucune voie métabolique enrichie (correspondances insuffisantes).")))
     req(exists("ts_plot_metabolomics_msea_bubble", mode = "function"))
-    ts_plot_metabolomics_msea_bubble(out)
+    ym <- input$metab_msea_ymetric %||% "pval"
+    if (!(ym %in% c("pval", "padj"))) ym <- "pval"
+    ts_plot_metabolomics_msea_bubble(out, y_metric = ym)
   })
 
   output$dl_metab_msea_plot <- downloadHandler(
@@ -1494,7 +1597,10 @@
       out <- metab_msea_res()
       req(!inherits(out, "error"), is.list(out), is.data.frame(out$table), nrow(out$table) > 0L,
           exists("ts_plot_metabolomics_msea_bubble", mode = "function"))
-      ts_export_plot(file, ts_plot_metabolomics_msea_bubble(out), width = 8, height = 5.5, dpi = 300, format = "png")
+      ym <- input$metab_msea_ymetric %||% "pval"
+      if (!(ym %in% c("pval", "padj"))) ym <- "pval"
+      ts_export_plot(file, ts_plot_metabolomics_msea_bubble(out, y_metric = ym),
+                     width = 8, height = 5.5, dpi = 300, format = "png")
     }
   )
 
@@ -1539,6 +1645,40 @@
         stringsAsFactors = FALSE
       )
       utils::write.csv(out_df, file, row.names = FALSE)
+    }
+  )
+
+  output$dl_proteo_split_export <- downloadHandler(
+    filename = function() paste0("proteo_split_imputation_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".zip"),
+    content = function(file) {
+      mat_raw <- shared_rv$filtered_counts
+      req(!is.null(mat_raw), is.matrix(mat_raw), nrow(mat_raw) > 0L, ncol(mat_raw) > 0L,
+          exists("ts_proteo_split_imputation_export", mode = "function"))
+      mat_imp <- if (!is.null(shared_rv$vst_mat) &&
+                     is.matrix(shared_rv$vst_mat) &&
+                     identical(dim(shared_rv$vst_mat), dim(mat_raw)) &&
+                     identical(rownames(shared_rv$vst_mat), rownames(mat_raw)) &&
+                     identical(colnames(shared_rv$vst_mat), colnames(mat_raw)) &&
+                     all(is.finite(shared_rv$vst_mat))) {
+        shared_rv$vst_mat
+      } else {
+        NULL
+      }
+      stage_dir <- tempfile("proteo_split_")
+      on.exit(unlink(stage_dir, recursive = TRUE, force = TRUE), add = TRUE)
+      res <- ts_proteo_split_imputation_export(
+        raw_mat = mat_raw,
+        imputed_mat = mat_imp,
+        out_dir = stage_dir,
+        format = "csv",
+        allowed_roots = tempdir()
+      )
+      files_to_zip <- unname(unlist(res$files))
+      if (requireNamespace("zip", quietly = TRUE)) {
+        zip::zipr(zipfile = file, files = files_to_zip, mode = "cherry-pick")
+      } else {
+        utils::zip(zipfile = file, files = files_to_zip, flags = "-j")
+      }
     }
   )
 
@@ -1766,6 +1906,44 @@
                   .trl("CV médian indisponible.")))
     ts_plot_proteo_median_cv(cv_df)
   })
+
+  .proteo_cv_dist_res <- reactive({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_cv_distribution", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    tryCatch(ts_proteo_cv_distribution(mat, groups = grp_info$groups), error = function(e) e)
+  })
+
+  output$proteo_cv_dist_plot <- renderPlot({
+    cv_dist <- .proteo_cv_dist_res()
+    req(exists("ts_plot_proteo_cv_distribution", mode = "function"))
+    validate(need(!inherits(cv_dist, "error") && is.list(cv_dist) && nrow(cv_dist$cv_long) > 0L,
+                  .trl("Distribution CV indisponible.")))
+    ts_plot_proteo_cv_distribution(cv_dist)
+  })
+
+  output$dl_proteo_cv_dist_png <- downloadHandler(
+    filename = function() paste0("proteo_cv_distribution_", Sys.Date(), ".png"),
+    content = function(file) {
+      cv_dist <- .proteo_cv_dist_res()
+      req(!inherits(cv_dist, "error"), is.list(cv_dist), nrow(cv_dist$cv_long) > 0L,
+          exists("ts_plot_proteo_cv_distribution", mode = "function"))
+      ts_export_plot(file, ts_plot_proteo_cv_distribution(cv_dist),
+                     width = 8, height = 5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_proteo_cv_dist_csv <- downloadHandler(
+    filename = function() paste0("proteo_cv_distribution_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      cv_dist <- tryCatch(.proteo_cv_dist_res(), error = function(e) NULL)
+      if (!is.null(cv_dist) && !inherits(cv_dist, "error") && is.data.frame(cv_dist$group_summary)) {
+        utils::write.csv(cv_dist$group_summary, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
 
   output$proteo_detect_plot <- renderPlot({
     mat <- shared_rv$filtered_counts

@@ -95,4 +95,39 @@ test_that("F-02 UI and server wiring are present in mod_bulk_de_ui.R and mod_bul
   expect_match(vz_txt, "plot_volcano_drilldown")
   expect_match(vz_txt, "volcano_drilldown_pin")
   expect_match(vz_txt, "summarize_volcano_replicate_stats")
+  expect_match(vz_txt, "volcano_drilldown_style")
+  expect_match(vz_txt, "dl_volcano_drilldown_png")
+  expect_match(vz_txt, "dl_volcano_drilldown_csv")
+})
+
+test_that("A-PM-01 tracks n_missing, handles n < 2 honestly, and supports style = 'bar'", {
+  fx <- .vd_make_fixture()
+  vst_na <- fx$vst
+  vst_na["TP53", 4:5] <- NA_real_  # Normal has n=1, n_missing=2
+  vst_na["TP53", 7:9] <- NA_real_  # Treated has n=0, n_missing=3
+
+  st <- summarize_volcano_replicate_stats(vst_na, fx$meta, "TP53", group_col = "condition")
+  expect_true("n_missing" %in% names(st$summary_df))
+  expect_equal(st$summary_df$n_missing[st$summary_df$group == "Tumor"], 0L)
+  expect_equal(st$summary_df$n_missing[st$summary_df$group == "Normal"], 2L)
+  expect_equal(st$summary_df$n[st$summary_df$group == "Normal"], 1L)
+  expect_true(is.na(st$summary_df$sd[st$summary_df$group == "Normal"]))
+  expect_equal(st$summary_df$n[st$summary_df$group == "Treated"], 0L)
+  expect_equal(st$summary_df$n_missing[st$summary_df$group == "Treated"], 3L)
+  expect_true(is.na(st$summary_df$mean[st$summary_df$group == "Treated"]))
+
+  p_bar <- plot_volcano_replicate_drilldown(
+    vst_na, fx$meta, "TP53",
+    group_col = "condition",
+    de_row = fx$de[1L, , drop = FALSE],
+    style = "bar",
+    y_label = "Log2 Intensity"
+  )
+  expect_s3_class(p_bar, "ggplot")
+  layer_classes <- vapply(p_bar$layers, function(l) class(l$geom)[1L], character(1))
+  expect_true("GeomCol" %in% layer_classes)
+  expect_true("GeomErrorbar" %in% layer_classes)
+  expect_identical(p_bar$labels$y, "Log2 Intensity")
+  expect_match(p_bar$labels$caption, "5 NA")
+  expect_match(p_bar$labels$caption, "n < 2")
 })

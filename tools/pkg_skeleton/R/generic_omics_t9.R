@@ -2125,9 +2125,11 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
     min(1, length(matched_mets) / max(1L, length(mets_all)))
   }, numeric(1))
 
+  res_df$hit_ratio <- round(res_df$size / pmax(1L, res_df$total_size), 4)
+
   cols_order <- c(
     "pathway", "source", "pathway_id", "NES", "pval", "padj",
-    "size", "total_size", "pathway_impact", "leading_edge", "engine"
+    "size", "total_size", "hit_ratio", "pathway_impact", "leading_edge", "engine"
   )
   res_df <- res_df[, cols_order, drop = FALSE]
   res_df <- res_df[order(res_df$padj, -res_df$pathway_impact, -abs(res_df$NES)), , drop = FALSE]
@@ -2142,24 +2144,46 @@ ts_metabolomics_msea <- function(de_df, pathways = NULL, custom_gmt = NULL,
   )
 }
 
-#' MetaboAnalyst-style Metabolomics MSEA Topology Bubble Plot (F-23)
+#' MetaboAnalyst-style Metabolomics MSEA Topology Bubble Plot (F-23 / A-PM-12)
 #'
 #' @param msea_res Output list of [ts_metabolomics_msea()] or its `$table` data.frame.
 #' @param top_n Maximum pathways to display (ordered by padj, impact).
-#' @param padj_cutoff FDR threshold summarized in subtitle.
+#' @param padj_cutoff FDR threshold summarized in subtitle (and horizontal cutoff
+#'   when `y_metric = "padj"`).
+#' @param impact_cutoff Topology impact vertical quadrant guide line in `[0, 1]`
+#'   (default `0.10`, set `NULL` or `0` to omit).
+#' @param y_metric Y-axis significance scale: `"pval"` (default, `-log10(p)`)
+#'   or `"padj"` (`-log10(FDR)`).
 #' @param title Optional plot title.
 #' @return A `ggplot2` object.
 ts_plot_metabolomics_msea_bubble <- function(msea_res, top_n = 15L,
-                                             padj_cutoff = 0.25, title = NULL) {
+                                             padj_cutoff = 0.25,
+                                             impact_cutoff = 0.10,
+                                             y_metric = c("pval", "padj"),
+                                             title = NULL) {
+  y_metric <- match.arg(y_metric)
   df <- if (is.list(msea_res) && !is.data.frame(msea_res)) msea_res$table else msea_res
   if (!is.data.frame(df) || nrow(df) == 0L) {
     return(ggplot2::ggplot() + ts_theme("minimal", 12) +
              ggplot2::labs(title = title %||% "Metabolomics MSEA — no enriched pathways"))
   }
   df <- utils::head(df, as.integer(top_n))
-  df$neg_log_p <- -log10(pmax(df$pval, 1e-300))
+  y_raw <- if (identical(y_metric, "padj") && "padj" %in% colnames(df)) df$padj else df$pval
+  y_cut <- if (identical(y_metric, "padj")) padj_cutoff else 0.05
+  df$neg_log_p <- -log10(pmax(y_raw, 1e-300))
   n_sig <- sum(df$padj <= padj_cutoff, na.rm = TRUE)
   eng_lbl <- paste(unique(df$engine), collapse = "/")
+
+  use_imp_cut <- !is.null(impact_cutoff) && is.numeric(impact_cutoff) &&
+    length(impact_cutoff) == 1L && is.finite(impact_cutoff) &&
+    impact_cutoff > 0 && impact_cutoff <= 1
+  sub_txt <- if (use_imp_cut) {
+    n_quad <- sum(y_raw <= y_cut & df$pathway_impact >= impact_cutoff, na.rm = TRUE)
+    sprintf("%d/%d pathways at FDR <= %.2f | high-impact (>= %.2f): %d | engine: %s",
+            n_sig, nrow(df), padj_cutoff, impact_cutoff, n_quad, eng_lbl)
+  } else {
+    sprintf("%d/%d pathways at FDR <= %.2f | engine: %s", n_sig, nrow(df), padj_cutoff, eng_lbl)
+  }
 
   p <- ggplot2::ggplot(
     df,
@@ -2170,18 +2194,22 @@ ts_plot_metabolomics_msea_bubble <- function(msea_res, top_n = 15L,
       fill = .data$NES
     )
   ) +
-    ggplot2::geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "#6B7280") +
+    ggplot2::geom_hline(yintercept = -log10(y_cut), linetype = "dashed", color = "#6B7280")
+  if (use_imp_cut) {
+    p <- p + ggplot2::geom_vline(xintercept = impact_cutoff, linetype = "dashed", color = "#9CA3AF")
+  }
+  p <- p +
     ggplot2::geom_point(shape = 21, color = "#1F2937", stroke = 0.6, alpha = 0.88) +
     ggplot2::scale_fill_gradient2(low = "#2C7BB6", mid = "#F7F7F7", high = "#D7191C", midpoint = 0) +
     ggplot2::scale_size_continuous(range = c(3.5, 11)) +
     ts_theme("minimal", 12) +
     ggplot2::labs(
       x = "Pathway Topology Impact (igraph centrality)",
-      y = expression(-log[10](p)),
+      y = if (identical(y_metric, "padj")) expression(-log[10](FDR)) else expression(-log[10](p)),
       size = "Matched Hits",
       fill = "NES",
       title = title %||% "Metabolomics MSEA & Topology Impact (Reactome / WikiPathways)",
-      subtitle = sprintf("%d/%d pathways at FDR <= %.2f | engine: %s", n_sig, nrow(df), padj_cutoff, eng_lbl)
+      subtitle = sub_txt
     )
 
   if (requireNamespace("ggrepel", quietly = TRUE)) {

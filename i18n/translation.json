@@ -19912,6 +19912,34 @@
     {
       "fr": "Réductions :",
       "en": "Reductions:"
+    },
+    {
+      "fr": "Intensité / Comptages filtrés",
+      "en": "Filtered intensity / counts"
+    },
+    {
+      "fr": "Violon",
+      "en": "Violin"
+    },
+    {
+      "fr": "Barres",
+      "en": "Bar"
+    },
+    {
+      "fr": "Distribution CV",
+      "en": "CV Distribution"
+    },
+    {
+      "fr": "Distribution CV indisponible.",
+      "en": "CV distribution unavailable."
+    },
+    {
+      "fr": "Export Brut / Imputé (.zip)",
+      "en": "Raw / Imputed Export (.zip)"
+    },
+    {
+      "fr": "Axe Y :",
+      "en": "Y-axis:"
     }
   ]
 }

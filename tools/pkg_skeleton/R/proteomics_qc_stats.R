@@ -8,6 +8,8 @@
 #   - AM-PM-04 (DEP / DEP2):   Detection-limit MNAR vs MAR plot (plot_detect)
 #   - AM-PM-05 (DEP / DEP2):   Significant contrast overlap frequency plot
 #   - AM-PM-08 (scp/QFeatures): medianCVperCell QC vs blank + CV guardrail
+#   - A-PM-09  (FragPipe-Analyst): Feature-wise %CV distribution w/ median line
+#   - A-PM-11  (FragPipe-Analyst): Split unimputed vs imputed matrix export
 #
 # Zero Shiny symbols. Zero new package dependencies (base R, stats, utils, ggplot2).
 # =============================================================================
@@ -514,4 +516,514 @@ ts_plot_proteo_median_cv <- function(cv_df,
     p <- p + ggplot2::scale_y_log10()
   }
   p
+}
+
+.proteo_with_seed <- function(seed, expr) {
+  seed_int <- as.integer(seed)[1L]
+  if (!is.finite(seed_int)) seed_int <- 42L
+  if (requireNamespace("withr", quietly = TRUE)) {
+    return(withr::with_seed(seed_int, expr))
+  }
+  has_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+  old_seed <- if (has_seed) get(".Random.seed", envir = globalenv(), inherits = FALSE) else NULL
+  on.exit({
+    if (has_seed) {
+      assign(".Random.seed", old_seed, envir = globalenv())
+    } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+      rm(".Random.seed", envir = globalenv())
+    }
+  }, add = TRUE)
+  set.seed(seed_int)
+  force(expr)
+}
+
+.proteo_confine_dir <- function(out_dir, allowed_roots = NULL) {
+  if (!is.character(out_dir) || length(out_dir) != 1L || !nzchar(trimws(out_dir))) {
+    stop(.proteo_qc_stop("out_dir must be a non-empty character path."))
+  }
+  if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", out_dir)) {
+    stop(.proteo_qc_stop("out_dir must not contain '..' path traversal segments."))
+  }
+  out_norm <- sub("/+$", "", normalizePath(out_dir, winslash = "/", mustWork = FALSE))
+  if (!is.null(allowed_roots)) {
+    if (!is.character(allowed_roots) || length(allowed_roots) == 0L) {
+      stop(.proteo_qc_stop("allowed_roots must be a non-empty character vector when supplied."))
+    }
+    roots_norm <- vapply(allowed_roots, function(r) {
+      sub("/+$", "", normalizePath(r, winslash = "/", mustWork = FALSE))
+    }, character(1))
+    is_win <- identical(.Platform$OS.type, "windows")
+    cmp_out <- if (is_win) tolower(out_norm) else out_norm
+    cmp_roots <- if (is_win) tolower(roots_norm) else roots_norm
+    ok <- any(vapply(cmp_roots, function(r) {
+      nzchar(r) && (identical(cmp_out, r) || startsWith(cmp_out, paste0(r, "/")))
+    }, logical(1)))
+    if (!isTRUE(ok)) {
+      stop(.proteo_qc_stop("out_dir escapes allowed_roots confinement."))
+    }
+  }
+  out_norm
+}
+
+#' Compute feature-wise %CV distribution per group (A-PM-09 / FragPipe-Analyst)
+#'
+#' Computes feature-wise coefficient of variation (`sd / mean`) on the linear
+#' intensity scale within each experimental group, plus per-group median %CV
+#' and proportion of features at or below `cv_cutoff` (default `0.20` = 20%).
+#' Groups with fewer than `min_replicates` samples are honestly reported with
+#' `status = "insufficient_replicates"` rather than fabricating zero CVs.
+#'
+#' @param expr_mat Numeric matrix (features x samples).
+#' @param groups Optional character/factor vector of length `ncol(expr_mat)`.
+#'   If `NULL`, all samples are evaluated in a single `"All"` group.
+#' @param is_log Logical; if `TRUE` (default), transforms via `2^expr_mat`
+#'   before computing linear CVs.
+#' @param cv_cutoff Guardrail CV threshold as a fraction (default `0.20` = 20%).
+#' @param min_replicates Minimum finite positive replicates per feature/group
+#'   required to compute CV (default `2L`).
+#' @return A list with `cv_long`, `group_summary`, `cv_cutoff`, `is_log`,
+#'   `min_replicates`, `n_features_total`, and `n_features_tested`.
+ts_proteo_cv_distribution <- function(expr_mat,
+                                      groups = NULL,
+                                      is_log = TRUE,
+                                      cv_cutoff = 0.20,
+                                      min_replicates = 2L) {
+  if (!is.matrix(expr_mat) || !is.numeric(expr_mat) || nrow(expr_mat) < 2L || ncol(expr_mat) < 2L) {
+    stop(.proteo_qc_stop("expr_mat must be a numeric matrix with >= 2 features and >= 2 samples."))
+  }
+  cv_cutoff <- as.numeric(cv_cutoff)[1L]
+  if (!is.finite(cv_cutoff) || cv_cutoff <= 0) {
+    stop(.proteo_qc_stop("cv_cutoff must be a positive finite number."))
+  }
+  min_replicates <- as.integer(min_replicates)[1L]
+  if (is.na(min_replicates) || min_replicates < 2L) {
+    stop(.proteo_qc_stop("min_replicates must be an integer >= 2."))
+  }
+
+  if (is.null(groups)) {
+    grp_chr <- rep("All", ncol(expr_mat))
+  } else {
+    if (length(groups) != ncol(expr_mat)) {
+      stop(.proteo_qc_stop("'groups' must have length equal to ncol(expr_mat)."))
+    }
+    grp_chr <- trimws(as.character(groups))
+    if (any(is.na(grp_chr) | !nzchar(grp_chr))) {
+      stop(.proteo_qc_stop("'groups' must not contain NA or empty labels."))
+    }
+  }
+
+  fids <- rownames(expr_mat) %||% paste0("F", seq_len(nrow(expr_mat)))
+  lin <- if (isTRUE(is_log)) 2^expr_mat else expr_mat
+  grps <- unique(grp_chr)
+
+  long_list <- vector("list", length(grps))
+  sum_list <- vector("list", length(grps))
+
+  for (gi in seq_along(grps)) {
+    g <- grps[gi]
+    idx <- which(grp_chr == g)
+    n_samp <- length(idx)
+    if (n_samp < min_replicates) {
+      sum_list[[gi]] <- data.frame(
+        group = g,
+        n_samples = as.integer(n_samp),
+        n_features_tested = 0L,
+        n_features_skipped = as.integer(nrow(lin)),
+        median_cv = NA_real_,
+        median_cv_pct = NA_real_,
+        mean_cv = NA_real_,
+        pct_below_cutoff = NA_real_,
+        status = "insufficient_replicates",
+        stringsAsFactors = FALSE
+      )
+      next
+    }
+
+    sub_m <- lin[, idx, drop = FALSE]
+    n_feat <- nrow(sub_m)
+    cvs <- rep(NA_real_, n_feat)
+    n_obs <- integer(n_feat)
+
+    for (i in seq_len(n_feat)) {
+      v <- sub_m[i, ]
+      v <- v[is.finite(v) & v > 0]
+      n_obs[i] <- length(v)
+      if (length(v) >= min_replicates) {
+        mu <- mean(v)
+        if (is.finite(mu) && mu > 0) {
+          cvs[i] <- stats::sd(v) / mu
+        }
+      }
+    }
+
+    ok <- is.finite(cvs) & cvs >= 0
+    n_ok <- sum(ok)
+    if (n_ok > 0L) {
+      cv_ok <- cvs[ok]
+      long_list[[gi]] <- data.frame(
+        feature = fids[ok],
+        group = rep(g, n_ok),
+        n_obs = n_obs[ok],
+        cv = cv_ok,
+        cv_pct = 100 * cv_ok,
+        below_cutoff = cv_ok <= cv_cutoff,
+        stringsAsFactors = FALSE
+      )
+      med_cv <- stats::median(cv_ok)
+      sum_list[[gi]] <- data.frame(
+        group = g,
+        n_samples = as.integer(n_samp),
+        n_features_tested = as.integer(n_ok),
+        n_features_skipped = as.integer(n_feat - n_ok),
+        median_cv = med_cv,
+        median_cv_pct = 100 * med_cv,
+        mean_cv = mean(cv_ok),
+        pct_below_cutoff = round(100 * mean(cv_ok <= cv_cutoff), 2),
+        status = "ok",
+        stringsAsFactors = FALSE
+      )
+    } else {
+      sum_list[[gi]] <- data.frame(
+        group = g,
+        n_samples = as.integer(n_samp),
+        n_features_tested = 0L,
+        n_features_skipped = as.integer(n_feat),
+        median_cv = NA_real_,
+        median_cv_pct = NA_real_,
+        mean_cv = NA_real_,
+        pct_below_cutoff = NA_real_,
+        status = "no_valid_features",
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  non_empty <- Filter(Negate(is.null), long_list)
+  if (length(non_empty) == 0L) {
+    stop(.proteo_qc_stop("No valid feature-wise CVs could be computed (check replicate counts and positive finite values)."))
+  }
+  cv_long <- do.call(rbind, non_empty)
+  rownames(cv_long) <- NULL
+  group_summary <- do.call(rbind, sum_list)
+  rownames(group_summary) <- NULL
+
+  list(
+    cv_long = cv_long,
+    group_summary = group_summary,
+    cv_cutoff = cv_cutoff,
+    is_log = isTRUE(is_log),
+    min_replicates = min_replicates,
+    n_features_total = as.integer(nrow(expr_mat)),
+    n_features_tested = as.integer(length(unique(cv_long$feature)))
+  )
+}
+
+#' Plot feature-wise %CV distribution with per-group vertical median lines (A-PM-09)
+#'
+#' @param cv_dist Output of [ts_proteo_cv_distribution()].
+#' @param max_cv_pct Upper x-axis display cap in percent (default `150`).
+#' @param show_histogram Logical; if `TRUE`, plots overlaid histograms instead of densities.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_proteo_cv_distribution <- function(cv_dist,
+                                           max_cv_pct = 150,
+                                           show_histogram = FALSE,
+                                           title = NULL) {
+  if (!is.list(cv_dist) || !is.data.frame(cv_dist$cv_long) ||
+      !is.data.frame(cv_dist$group_summary) || nrow(cv_dist$cv_long) == 0L) {
+    stop(.proteo_qc_stop("cv_dist must be a valid output of ts_proteo_cv_distribution()."))
+  }
+  max_cv_pct <- as.numeric(max_cv_pct)[1L]
+  if (!is.finite(max_cv_pct) || max_cv_pct <= 0) max_cv_pct <- 150
+
+  df <- cv_dist$cv_long
+  df$group <- factor(df$group, levels = unique(cv_dist$group_summary$group))
+  n_clipped <- sum(df$cv_pct > max_cv_pct, na.rm = TRUE)
+  df_plot <- df[df$cv_pct <= max_cv_pct, , drop = FALSE]
+  if (nrow(df_plot) == 0L) {
+    df_plot <- df
+    n_clipped <- 0L
+  }
+
+  sum_df <- cv_dist$group_summary
+  sum_ok <- sum_df[sum_df$status == "ok" & is.finite(sum_df$median_cv_pct), , drop = FALSE]
+  sum_ok$group <- factor(sum_ok$group, levels = levels(df$group))
+  cut_pct <- 100 * (cv_dist$cv_cutoff %||% 0.20)
+
+  sub_parts <- vapply(seq_len(nrow(sum_df)), function(i) {
+    r <- sum_df[i, ]
+    if (identical(r$status, "ok")) {
+      sprintf("%s: med %.1f%% (%.0f%% <= %.0f%%)", r$group, r$median_cv_pct, r$pct_below_cutoff, cut_pct)
+    } else {
+      sprintf("%s: skipped (%s, n=%d)", r$group, r$status, r$n_samples)
+    }
+  }, character(1))
+  cap_txt <- if (n_clipped > 0L) {
+    sprintf("%d feature-group CVs > %.0f%% omitted from x-axis display (included in medians).", n_clipped, max_cv_pct)
+  } else {
+    sprintf("Dashed colored lines = group median %%CV | dotted line = %.0f%% guardrail.", cut_pct)
+  }
+
+  p <- ggplot2::ggplot(df_plot, ggplot2::aes(x = .data$cv_pct, fill = .data$group, color = .data$group))
+  if (isTRUE(show_histogram)) {
+    p <- p + ggplot2::geom_histogram(bins = 35L, alpha = 0.28, position = "identity", linewidth = 0.4)
+  } else {
+    p <- p + ggplot2::geom_density(alpha = 0.22, linewidth = 0.9)
+  }
+  p <- p +
+    ggplot2::geom_vline(xintercept = cut_pct, linetype = "dotted", color = "#374151", linewidth = 0.8) +
+    ggplot2::geom_vline(
+      data = sum_ok,
+      ggplot2::aes(xintercept = .data$median_cv_pct, color = .data$group),
+      linetype = "dashed",
+      linewidth = 0.85,
+      show.legend = FALSE
+    ) +
+    .proteo_qc_theme("minimal", 11) +
+    ggplot2::labs(
+      title = title %||% "Feature-Wise %CV Distribution by Group",
+      subtitle = paste(sub_parts, collapse = " | "),
+      caption = cap_txt,
+      x = "Coefficient of Variation (%CV, linear scale)",
+      y = if (isTRUE(show_histogram)) "Feature Count" else "Density",
+      fill = "Group",
+      color = "Group"
+    )
+  p
+}
+
+#' Export paired unimputed vs imputed proteomics matrices + manifest (A-PM-11)
+#'
+#' Produces a reproducible split export separating the raw NA-preserving matrix
+#' from the imputed matrix, alongside a binary `0/1` imputation mask and a
+#' provenance manifest (`n_features`, `n_samples`, `n_imputed`, `pct_imputed`,
+#' per-sample missingness, and SHA-256 checksums when written to disk).
+#'
+#' @param raw_mat Numeric matrix (features x samples) containing observed values
+#'   and optional `NA`s.
+#' @param imputed_mat Optional finite numeric matrix with identical dimensions
+#'   and dimnames to `raw_mat`. When `NULL`, imputed values are deterministically
+#'   computed using `method`.
+#' @param out_dir Optional output directory path. If supplied, writes
+#'   `matrix_unimputed.<ext>`, `matrix_imputed.<ext>`, `imputation_mask.<ext>`,
+#'   and `imputation_manifest.json`.
+#' @param format Output tabular format (`"csv"` or `"tsv"`).
+#' @param method Imputation fallback when `imputed_mat` is `NULL`:
+#'   `"perseus_mnar"` (Perseus left-shifted normal), `"min_half"`, or `"median"`.
+#' @param width Downshifted SD multiplier for `"perseus_mnar"` (default `0.3`).
+#' @param downshift Downshift in SD units for `"perseus_mnar"` (default `1.8`).
+#' @param seed Deterministic integer seed for `"perseus_mnar"` (default `42L`).
+#' @param allowed_roots Optional character vector of permitted parent directories
+#'   when `out_dir` is supplied (strict path-confinement guard).
+#' @return A list with `unimputed`, `imputed`, `mask`, `manifest`, and `files`.
+ts_proteo_split_imputation_export <- function(raw_mat,
+                                              imputed_mat = NULL,
+                                              out_dir = NULL,
+                                              format = c("csv", "tsv"),
+                                              method = c("perseus_mnar", "min_half", "median"),
+                                              width = 0.3,
+                                              downshift = 1.8,
+                                              seed = 42L,
+                                              allowed_roots = NULL) {
+  format <- match.arg(format)
+  method <- match.arg(method)
+
+  if (!is.matrix(raw_mat) || !is.numeric(raw_mat) || nrow(raw_mat) < 1L || ncol(raw_mat) < 1L) {
+    stop(.proteo_qc_stop("raw_mat must be a non-empty numeric matrix."))
+  }
+  fids <- rownames(raw_mat) %||% paste0("F", seq_len(nrow(raw_mat)))
+  sids <- colnames(raw_mat) %||% paste0("S", seq_len(ncol(raw_mat)))
+  was_na <- is.na(raw_mat) | !is.finite(raw_mat)
+
+  unimp_m <- raw_mat
+  unimp_m[was_na] <- NA_real_
+  rownames(unimp_m) <- fids
+  colnames(unimp_m) <- sids
+
+  user_supplied <- !is.null(imputed_mat)
+  if (user_supplied) {
+    if (!is.matrix(imputed_mat) || !is.numeric(imputed_mat)) {
+      stop(.proteo_qc_stop("imputed_mat must be a numeric matrix when supplied."))
+    }
+    if (!identical(dim(imputed_mat), dim(raw_mat))) {
+      stop(.proteo_qc_stop("imputed_mat dimensions must match raw_mat."))
+    }
+    if (!is.null(rownames(raw_mat)) && !is.null(rownames(imputed_mat)) &&
+        !identical(rownames(imputed_mat), rownames(raw_mat))) {
+      stop(.proteo_qc_stop("imputed_mat rownames must match raw_mat."))
+    }
+    if (!is.null(colnames(raw_mat)) && !is.null(colnames(imputed_mat)) &&
+        !identical(colnames(imputed_mat), colnames(raw_mat))) {
+      stop(.proteo_qc_stop("imputed_mat colnames must match raw_mat."))
+    }
+    if (any(!is.finite(imputed_mat))) {
+      stop(.proteo_qc_stop("imputed_mat must contain only finite numeric values."))
+    }
+    imp_m <- imputed_mat
+    rownames(imp_m) <- fids
+    colnames(imp_m) <- sids
+    imp_source <- "user_supplied"
+    imp_params <- list()
+  } else {
+    imp_m <- unimp_m
+    if (any(was_na)) {
+      if (identical(method, "perseus_mnar")) {
+        if (!is.finite(width) || width <= 0) {
+          stop(.proteo_qc_stop("width must be a positive finite number."))
+        }
+        if (!is.finite(downshift)) {
+          stop(.proteo_qc_stop("downshift must be finite."))
+        }
+        imp_m <- .proteo_with_seed(seed, {
+          m_out <- unimp_m
+          for (j in seq_len(ncol(m_out))) {
+            miss_j <- was_na[, j]
+            if (!any(miss_j)) next
+            obs <- m_out[!miss_j, j]
+            mu <- if (length(obs) > 0L) mean(obs) else 0
+            sdv <- if (length(obs) > 1L) stats::sd(obs) else 1
+            if (!is.finite(sdv) || sdv <= 0) sdv <- 1
+            m_out[miss_j, j] <- stats::rnorm(sum(miss_j), mean = mu - downshift * sdv, sd = width * sdv)
+          }
+          m_out
+        })
+      } else if (identical(method, "min_half")) {
+        for (j in seq_len(ncol(imp_m))) {
+          miss_j <- was_na[, j]
+          if (!any(miss_j)) next
+          obs <- imp_m[!miss_j, j]
+          fill_v <- if (length(obs) == 0L) {
+            0
+          } else {
+            mn <- min(obs)
+            if (mn > 0) 0.5 * mn else mn - 1
+          }
+          imp_m[miss_j, j] <- fill_v
+        }
+      } else {
+        glob_obs <- imp_m[!was_na]
+        glob_med <- if (length(glob_obs) > 0L) stats::median(glob_obs) else 0
+        for (i in seq_len(nrow(imp_m))) {
+          miss_i <- was_na[i, ]
+          if (!any(miss_i)) next
+          obs <- imp_m[i, !miss_i]
+          imp_m[i, miss_i] <- if (length(obs) > 0L) stats::median(obs) else glob_med
+        }
+      }
+    }
+    imp_source <- paste0("computed:", method)
+    imp_params <- if (identical(method, "perseus_mnar")) {
+      list(method = method, width = width, downshift = downshift, seed = as.integer(seed))
+    } else {
+      list(method = method)
+    }
+  }
+
+  mask_m <- matrix(as.integer(was_na), nrow = nrow(raw_mat), ncol = ncol(raw_mat),
+                   dimnames = list(fids, sids))
+  unimputed_df <- cbind(
+    data.frame(feature_id = fids, stringsAsFactors = FALSE),
+    as.data.frame(unimp_m, check.names = FALSE, stringsAsFactors = FALSE)
+  )
+  rownames(unimputed_df) <- NULL
+  imputed_df <- cbind(
+    data.frame(feature_id = fids, stringsAsFactors = FALSE),
+    as.data.frame(imp_m, check.names = FALSE, stringsAsFactors = FALSE)
+  )
+  rownames(imputed_df) <- NULL
+  mask_df <- cbind(
+    data.frame(feature_id = fids, stringsAsFactors = FALSE),
+    as.data.frame(mask_m, check.names = FALSE, stringsAsFactors = FALSE)
+  )
+  rownames(mask_df) <- NULL
+
+  n_feat <- as.integer(nrow(raw_mat))
+  n_samp <- as.integer(ncol(raw_mat))
+  n_imp <- as.integer(sum(was_na))
+  pct_imp <- round(100 * n_imp / max(1, as.numeric(n_feat) * as.numeric(n_samp)), 4)
+
+  per_sample <- data.frame(
+    sample_id = sids,
+    n_observed = as.integer(colSums(!was_na)),
+    n_imputed = as.integer(colSums(was_na)),
+    pct_imputed = round(100 * colSums(was_na) / max(1L, n_feat), 2),
+    stringsAsFactors = FALSE
+  )
+  rownames(per_sample) <- NULL
+
+  manifest <- list(
+    schema = "biomentat-proteo-split-export/v1",
+    format = format,
+    source = imp_source,
+    params = imp_params,
+    n_features = n_feat,
+    n_samples = n_samp,
+    n_imputed = n_imp,
+    pct_imputed = pct_imp,
+    per_sample = per_sample,
+    files = list()
+  )
+
+  files_out <- NULL
+  if (!is.null(out_dir)) {
+    dir_norm <- .proteo_confine_dir(out_dir, allowed_roots = allowed_roots)
+    if (!dir.exists(dir_norm)) {
+      ok_dir <- dir.create(dir_norm, recursive = TRUE, showWarnings = FALSE)
+      if (!isTRUE(ok_dir) && !dir.exists(dir_norm)) {
+        stop(.proteo_qc_stop(sprintf("Failed to create output directory: %s", dir_norm)))
+      }
+    }
+    ext <- if (identical(format, "tsv")) "tsv" else "csv"
+    write_tbl <- function(df, path) {
+      if (identical(format, "tsv")) {
+        utils::write.table(df, file = path, sep = "\t", quote = FALSE, na = "NA", row.names = FALSE)
+      } else {
+        utils::write.csv(df, file = path, na = "NA", row.names = FALSE)
+      }
+    }
+    sha_file <- function(path) {
+      if (requireNamespace("digest", quietly = TRUE)) {
+        unname(digest::digest(file = path, algo = "sha256", serialize = FALSE))
+      } else {
+        NA_character_
+      }
+    }
+
+    p_unimp <- file.path(dir_norm, paste0("matrix_unimputed.", ext))
+    p_imp <- file.path(dir_norm, paste0("matrix_imputed.", ext))
+    p_mask <- file.path(dir_norm, paste0("imputation_mask.", ext))
+    p_man <- file.path(dir_norm, "imputation_manifest.json")
+
+    write_tbl(unimputed_df, p_unimp)
+    write_tbl(imputed_df, p_imp)
+    write_tbl(mask_df, p_mask)
+
+    manifest$files <- list(
+      unimputed = list(filename = basename(p_unimp), sha256 = sha_file(p_unimp), bytes = as.integer(file.info(p_unimp)$size)),
+      imputed = list(filename = basename(p_imp), sha256 = sha_file(p_imp), bytes = as.integer(file.info(p_imp)$size)),
+      mask = list(filename = basename(p_mask), sha256 = sha_file(p_mask), bytes = as.integer(file.info(p_mask)$size))
+    )
+
+    if (requireNamespace("jsonlite", quietly = TRUE)) {
+      jsonlite::write_json(manifest, path = p_man, auto_unbox = TRUE, pretty = TRUE)
+    } else {
+      writeLines(sprintf('{"schema":"%s","n_features":%d,"n_samples":%d,"n_imputed":%d}',
+                         manifest$schema, n_feat, n_samp, n_imp), p_man)
+    }
+
+    files_out <- list(
+      unimputed = p_unimp,
+      imputed = p_imp,
+      mask = p_mask,
+      manifest = p_man
+    )
+  }
+
+  list(
+    unimputed = unimputed_df,
+    imputed = imputed_df,
+    mask = mask_df,
+    manifest = manifest,
+    files = files_out
+  )
 }

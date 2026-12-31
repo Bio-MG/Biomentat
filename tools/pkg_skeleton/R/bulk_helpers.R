@@ -1663,25 +1663,31 @@ summarize_volcano_replicate_stats <- function(vst_mat, metadata, gene, group_col
 
   expr_vals <- as.numeric(vst_mat[gene, common_samples])
   grp_vals  <- as.character(meta[common_samples, group_col])
-  keep <- !is.na(expr_vals) & !is.na(grp_vals) & nzchar(grp_vals)
+  valid_grp <- !is.na(grp_vals) & nzchar(grp_vals)
+  keep <- !is.na(expr_vals) & valid_grp
   if (!any(keep)) return(NULL)
 
+  all_grps <- unique(grp_vals[valid_grp])
   samples_df <- data.frame(
     sample = common_samples[keep],
-    group  = factor(grp_vals[keep], levels = unique(grp_vals[keep])),
+    group  = factor(grp_vals[keep], levels = all_grps),
     expr   = expr_vals[keep],
     stringsAsFactors = FALSE
   )
 
-  grps <- levels(samples_df$group)
-  summary_df <- do.call(rbind, lapply(grps, function(g) {
-    v <- samples_df$expr[samples_df$group == g]
+  summary_df <- do.call(rbind, lapply(all_grps, function(g) {
+    in_grp <- valid_grp & (grp_vals == g)
+    v_all <- expr_vals[in_grp]
+    v <- v_all[!is.na(v_all)]
+    n_obs <- length(v)
+    n_miss <- sum(is.na(v_all))
     data.frame(
-      group  = g,
-      n      = length(v),
-      mean   = mean(v, na.rm = TRUE),
-      sd     = if (length(v) > 1L) stats::sd(v, na.rm = TRUE) else 0,
-      median = stats::median(v, na.rm = TRUE),
+      group     = g,
+      n         = as.integer(n_obs),
+      n_missing = as.integer(n_miss),
+      mean      = if (n_obs >= 1L) mean(v) else NA_real_,
+      sd        = if (n_obs > 1L) stats::sd(v) else NA_real_,
+      median    = if (n_obs >= 1L) stats::median(v) else NA_real_,
       stringsAsFactors = FALSE
     )
   }))
@@ -1694,7 +1700,7 @@ summarize_volcano_replicate_stats <- function(vst_mat, metadata, gene, group_col
   )
 }
 
-#' Plot per-replicate distribution drilldown for a Volcano gene (F-02)
+#' Plot per-replicate distribution drilldown for a Volcano gene (F-02 / A-PM-01)
 #'
 #' @param vst_mat Numeric matrix of normalized/VST expression.
 #' @param metadata Sample metadata data.frame.
@@ -1705,13 +1711,19 @@ summarize_volcano_replicate_stats <- function(vst_mat, metadata, gene, group_col
 #' @param theme_choice Biomentat theme identifier passed to ts_theme().
 #' @param base_size Base font size passed to ts_theme().
 #' @param tr Optional translation function.
+#' @param style Display geometry: `"violin"` (default, violin + boxplot + jitter)
+#'   or `"bar"` (group mean bar + SD error bar when `n >= 2` + replicate jitter).
+#' @param y_label Optional y-axis label (defaults to translated VST label).
 #' @return A ggplot object.
 plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col = NULL,
                                              de_row = NULL, palette = NULL,
                                              theme_choice = TS_THEME_DEFAULT,
                                              base_size = TS_BASE_SIZE_DEFAULT,
-                                             tr = NULL) {
+                                             tr = NULL,
+                                             style = c("violin", "bar"),
+                                             y_label = NULL) {
   tr <- tr %||% function(x) x
+  style <- match.arg(style)
   stats <- summarize_volcano_replicate_stats(vst_mat, metadata, gene, group_col = group_col)
   if (is.null(stats)) {
     return(
@@ -1747,20 +1759,53 @@ plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col 
   }
   subtitle_txt <- if (length(sub_parts) > 0L) paste(sub_parts, collapse = " · ") else stats$group_col
 
+  n_miss_tot <- sum(stats$summary_df$n_missing, na.rm = TRUE)
+  has_small_n <- any(stats$summary_df$n < 2L)
+  cap_parts <- character(0)
+  if (n_miss_tot > 0L) cap_parts <- c(cap_parts, sprintf("%d NA", n_miss_tot))
+  if (identical(style, "bar") && has_small_n) cap_parts <- c(cap_parts, "SD omitted for groups with n < 2")
+  cap_txt <- if (length(cap_parts) > 0L) paste(cap_parts, collapse = " | ") else NULL
+
   p <- ggplot(df, aes(x = group, y = expr, fill = group, color = group))
-  if (all(stats$summary_df$n >= 3L)) {
-    p <- p + geom_violin(alpha = 0.22, trim = FALSE, width = 0.72, color = NA)
+  if (identical(style, "bar")) {
+    sum_obs <- stats$summary_df[stats$summary_df$n >= 1L, , drop = FALSE]
+    sum_obs$group <- factor(sum_obs$group, levels = levels(df$group))
+    sum_sd <- sum_obs[sum_obs$n >= 2L & is.finite(sum_obs$sd), , drop = FALSE]
+    sum_sd$ymin <- sum_sd$mean - sum_sd$sd
+    sum_sd$ymax <- sum_sd$mean + sum_sd$sd
+    p <- p +
+      ggplot2::geom_col(
+        data = sum_obs,
+        ggplot2::aes(x = .data$group, y = .data$mean, fill = .data$group),
+        alpha = 0.32, width = 0.58, color = NA, inherit.aes = FALSE
+      )
+    if (nrow(sum_sd) > 0L) {
+      p <- p + ggplot2::geom_errorbar(
+        data = sum_sd,
+        ggplot2::aes(x = .data$group, ymin = .data$ymin, ymax = .data$ymax, color = .data$group),
+        width = 0.20, linewidth = 0.65, inherit.aes = FALSE
+      )
+    }
+    p <- p + geom_jitter(width = 0.12, size = 2.5, alpha = 0.9)
+  } else {
+    if (all(stats$summary_df$n >= 3L)) {
+      p <- p + geom_violin(alpha = 0.22, trim = FALSE, width = 0.72, color = NA)
+    }
+    p <- p +
+      geom_boxplot(width = 0.22, alpha = 0.35, outlier.shape = NA, linewidth = 0.45) +
+      geom_jitter(width = 0.12, size = 2.5, alpha = 0.9)
   }
+
   p <- p +
-    geom_boxplot(width = 0.22, alpha = 0.35, outlier.shape = NA, linewidth = 0.45) +
-    geom_jitter(width = 0.12, size = 2.5, alpha = 0.9) +
-    scale_fill_manual(values = cols) +
-    scale_color_manual(values = cols) +
+    ggplot2::scale_x_discrete(drop = FALSE) +
+    scale_fill_manual(values = cols, drop = FALSE) +
+    scale_color_manual(values = cols, drop = FALSE) +
     labs(
       title    = sprintf("%s — %s", stats$gene, tr("Distribution par réplicat")),
       subtitle = subtitle_txt,
+      caption  = cap_txt,
       x        = stats$group_col,
-      y        = tr("Expression normalisée (VST)")
+      y        = y_label %||% tr("Expression normalisée (VST)")
     ) +
     ts_theme(theme_choice, base_size) +
     theme(

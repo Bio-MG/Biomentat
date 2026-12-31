@@ -130,9 +130,25 @@ test_that("F-23 ts_metabolomics_msea computes fgsea NES, igraph topology impact,
   expect_identical(byo_row$source, "User BYO")
   expect_true(byo_row$NES > 0)
 
-  # Bubble plot (non-empty and empty)
+  # Bubble plot (non-empty and empty) + A-PM-12 impact_cutoff & y_metric
+  expect_true("hit_ratio" %in% colnames(tbl))
+  expect_equal(tbl$hit_ratio, round(tbl$size / pmax(1L, tbl$total_size), 4))
+  expect_true(all(tbl$hit_ratio >= 0 & tbl$hit_ratio <= 1))
+
   p <- ts_plot_metabolomics_msea_bubble(res)
   expect_s3_class(p, "ggplot")
+  expect_match(p$labels$subtitle, "high-impact")
+  p_layers <- vapply(p$layers, function(l) class(l$geom)[1L], character(1))
+  expect_true("GeomVline" %in% p_layers)
+
+  p_fdr <- ts_plot_metabolomics_msea_bubble(res, impact_cutoff = 0.15, y_metric = "padj")
+  expect_s3_class(p_fdr, "ggplot")
+  expect_match(p_fdr$labels$subtitle, "high-impact \\(>= 0\\.15\\)")
+
+  p_novline <- ts_plot_metabolomics_msea_bubble(res, impact_cutoff = 0)
+  expect_s3_class(p_novline, "ggplot")
+  expect_false("GeomVline" %in% vapply(p_novline$layers, function(l) class(l$geom)[1L], character(1)))
+
   p_empty <- ts_plot_metabolomics_msea_bubble(tbl[0, , drop = FALSE])
   expect_s3_class(p_empty, "ggplot")
 })
