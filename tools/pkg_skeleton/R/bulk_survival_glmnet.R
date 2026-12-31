@@ -169,10 +169,12 @@ bulk_survival_glmnet_fit <- function(feature_matrix,
 
   coef_mat <- as.matrix(stats::coef(cv_fit, s = lam_used))
   nz_idx <- which(is.finite(coef_mat[, 1L]) & abs(coef_mat[, 1L]) > 0)
+  fallbacks_taken <- character(0)
   if (length(nz_idx) == 0L && identical(lambda_rule, "lambda.1se")) {
     # Fallback cleanly to lambda.min if 1se shrinks everything to zero
-    warnings_out <- c(warnings_out,
-      "lambda.1se a retenu 0 variable ; repli automatique sur lambda.min pour l'inspection.")
+    fb_msg <- "lambda.1se a retenu 0 variable ; repli automatique sur lambda.min pour l'inspection."
+    warnings_out <- c(warnings_out, fb_msg)
+    fallbacks_taken <- c(fallbacks_taken, "lambda.1se -> lambda.min")
     coef_mat <- as.matrix(stats::coef(cv_fit, s = lam_min))
     nz_idx <- which(is.finite(coef_mat[, 1L]) & abs(coef_mat[, 1L]) > 0)
     lam_used <- lam_min
@@ -225,6 +227,21 @@ bulk_survival_glmnet_fit <- function(feature_matrix,
     list(analysis_id = "bulk-survival-glmnet-cox", alpha = alpha, lambda_used = lam_used)
   }
 
+  disclosure <- if (exists("ts_stat_disclosure", mode = "function")) {
+    ts_stat_disclosure(
+      method = sprintf("glmnet::cv.glmnet (Cox, alpha=%.2f, %s)", alpha, lambda_rule),
+      test = "Harrell C-index (efron ties)",
+      adjustment = "none",
+      adjustment_na_reason = "penalized multivariate Cox model reports regularized coefficients, not univariate adjusted p-values",
+      n = c(obs = nrow(x_sub), events = n_events, features = ncol(x_sub)),
+      fallbacks = fallbacks_taken,
+      cv_type = "cross_validated",
+      notes = "Single-loop CV selects lambda and reports its C-index; run bulk_survival_glmnet_nested_cv() for an unbiased nested estimate."
+    )
+  } else {
+    NULL
+  }
+
   list(
     type = "bulk_survival_glmnet",
     status = "valid",
@@ -243,8 +260,141 @@ bulk_survival_glmnet_fit <- function(feature_matrix,
     n_features_used = ncol(x_sub),
     n_folds = nf,
     warnings = warnings_out,
+    disclosure = disclosure,
     provenance = prov,
     timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  )
+}
+
+#' Estimate unbiased penalized Cox C-index using nested stratified CV
+#'
+#' Outer loop evaluates held-out risk scores; inner loop tunes `lambda` via
+#' `glmnet::cv.glmnet()`. Produces an explicit `ts_stat_disclosure` record with
+#' `cv_type = "nested"`.
+#'
+#' @param feature_matrix Numeric matrix or data.frame (`features x samples`).
+#' @param surv Validated survival list from `bulk_survival_validate_metadata()`.
+#' @param alpha Elastic-net mixing parameter in `[0, 1]` (default `1`).
+#' @param outer_folds Integer number of outer CV folds (default `3L`, min `3L`).
+#' @param inner_folds Integer number of inner CV folds (default `4L`, min `3L`).
+#' @param lambda_rule `"lambda.1se"` (default) or `"lambda.min"`.
+#' @param max_features Integer cap on candidate features (default `500L`).
+#' @param standardize Logical; standardize features before fitting (default `TRUE`).
+#' @param seed Integer RNG seed (default `42L`).
+#' @return List with `outer_c_indices`, `mean_nested_c_index`,
+#'   `sd_nested_c_index`, `outer_folds`, `inner_folds`, `n_obs`, `n_events`,
+#'   `disclosure`.
+bulk_survival_glmnet_nested_cv <- function(feature_matrix,
+                                           surv,
+                                           alpha = 1,
+                                           outer_folds = 3L,
+                                           inner_folds = 4L,
+                                           lambda_rule = "lambda.1se",
+                                           max_features = 500L,
+                                           standardize = TRUE,
+                                           seed = 42L) {
+  if (!bulk_survival_glmnet_available()) {
+    .surv_glmnet_stop(
+      "bulk_survival_glmnet_nested_cv() : le package optionnel 'glmnet' n'est pas installe.",
+      state = "missing_dependency"
+    )
+  }
+  fmat_raw <- as.matrix(feature_matrix)
+  idx <- match(surv$samples, colnames(fmat_raw))
+  if (anyNA(idx)) {
+    .surv_glmnet_stop("bulk_survival_glmnet_nested_cv() : echantillons manquants dans feature_matrix.")
+  }
+  x_all <- t(fmat_raw[, idx, drop = FALSE])
+  storage.mode(x_all) <- "double"
+  ok_row <- is.finite(surv$time) & is.finite(surv$status) & surv$time > 0
+  x_sub <- x_all[ok_row, , drop = FALSE]
+  t_sub <- as.numeric(surv$time[ok_row])
+  s_sub <- as.numeric(surv$status[ok_row])
+
+  if (ncol(x_sub) > as.integer(max_features)) {
+    vars <- apply(x_sub, 2L, stats::var, na.rm = TRUE)
+    vars[!is.finite(vars)] <- -1
+    x_sub <- x_sub[, order(vars, decreasing = TRUE)[seq_len(as.integer(max_features))], drop = FALSE]
+  }
+  ok_col <- apply(x_sub, 2L, function(v) all(is.finite(v)) && stats::sd(v) > 0)
+  x_sub <- x_sub[, ok_col, drop = FALSE]
+  n_events <- sum(s_sub == 1)
+  if (nrow(x_sub) < 18L || n_events < 9L) {
+    .surv_glmnet_stop(sprintf(
+      "bulk_survival_glmnet_nested_cv() : effectif insuffisant (n=%d, events=%d ; requis >= 18 obs et >= 9 events).",
+      nrow(x_sub), n_events
+    ), state = "min_events")
+  }
+
+  k_out <- max(3L, min(as.integer(outer_folds), as.integer(floor(n_events / 3))))
+  k_in <- max(3L, as.integer(inner_folds))
+  outer_id <- integer(nrow(x_sub))
+  withr::with_seed(as.integer(seed), {
+    ev_idx <- which(s_sub == 1L)
+    ce_idx <- which(s_sub != 1L)
+    if (length(ev_idx) > 0L) outer_id[ev_idx] <- sample(rep_len(seq_len(k_out), length(ev_idx)))
+    if (length(ce_idx) > 0L) outer_id[ce_idx] <- sample(rep_len(seq_len(k_out), length(ce_idx)))
+  })
+
+  outer_c <- rep(NA_real_, k_out)
+  for (f in seq_len(k_out)) {
+    tr_idx <- which(outer_id != f)
+    te_idx <- which(outer_id == f)
+    ev_tr <- sum(s_sub[tr_idx] == 1L)
+    if (ev_tr < 3L || sum(s_sub[te_idx] == 1L) < 1L) next
+    k_in_f <- max(3L, min(k_in, as.integer(floor(ev_tr / 2))))
+    y_tr <- survival::Surv(time = t_sub[tr_idx], event = s_sub[tr_idx])
+    y_te <- survival::Surv(time = t_sub[te_idx], event = s_sub[te_idx])
+    fit_f <- tryCatch(
+      withr::with_seed(as.integer(seed) + f, {
+        glmnet::cv.glmnet(
+          x = x_sub[tr_idx, , drop = FALSE],
+          y = y_tr,
+          family = "cox",
+          alpha = as.numeric(alpha),
+          nfolds = k_in_f,
+          type.measure = "C",
+          cox.ties = "efron",
+          standardize = isTRUE(standardize)
+        )
+      }),
+      error = function(e) NULL
+    )
+    if (is.null(fit_f)) next
+    lam_f <- if (identical(lambda_rule, "lambda.min")) fit_f$lambda.min else fit_f$lambda.1se
+    pred_f <- as.numeric(stats::predict(fit_f, newx = x_sub[te_idx, , drop = FALSE], s = lam_f, type = "link"))
+    if (all(is.finite(pred_f)) && length(unique(pred_f)) > 1L) {
+      cc <- tryCatch(survival::concordance(y_te ~ I(-pred_f))$concordance, error = function(e) NA_real_)
+      outer_c[f] <- as.numeric(cc)
+    }
+  }
+
+  valid_c <- outer_c[is.finite(outer_c)]
+  mean_c <- if (length(valid_c)) mean(valid_c) else NA_real_
+  sd_c <- if (length(valid_c) >= 2L) stats::sd(valid_c) else NA_real_
+  disclosure <- if (exists("ts_stat_disclosure", mode = "function")) {
+    ts_stat_disclosure(
+      method = sprintf("glmnet nested CV Cox (alpha=%.2f, %s)", alpha, lambda_rule),
+      test = "Harrell C-index (outer held-out folds)",
+      adjustment = "none",
+      adjustment_na_reason = "nested resampling reports out-of-fold C-index, not univariate adjusted p-values",
+      n = c(obs = nrow(x_sub), events = n_events, outer_folds = k_out, inner_folds = k_in),
+      cv_type = "nested",
+      notes = "Unbiased nested CV estimate across held-out outer folds."
+    )
+  } else {
+    NULL
+  }
+
+  list(
+    outer_c_indices = outer_c,
+    mean_nested_c_index = mean_c,
+    sd_nested_c_index = sd_c,
+    outer_folds = k_out,
+    inner_folds = k_in,
+    n_obs = nrow(x_sub),
+    n_events = n_events,
+    disclosure = disclosure
   )
 }
 

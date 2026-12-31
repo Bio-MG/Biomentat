@@ -718,7 +718,15 @@ mod_bulk_survival_server <- function(id, global_data, shared_rv) {
                    .tr("Lancez « Signature glmnet » (panneau de gauche) pour sélectionner une signature multi-variables par validation croisée.")))
       }
       w_msgs <- shared_rv$survival_glmnet$warnings %||% character(0)
+      disc <- shared_rv$survival_glmnet$disclosure
       tagList(
+        if (!is.null(disc) && exists("ts_format_stat_disclosure", mode = "function") &&
+            exists("ts_stat_disclosure_badge_class", mode = "function")) {
+          div(class = paste("alert py-2 px-3 mb-2", ts_stat_disclosure_badge_class(disc)),
+              style = "font-size:0.8em;",
+              icon("shield-halved"), " ",
+              ts_format_stat_disclosure(disc, format = "text"))
+        },
         if (length(w_msgs) > 0L) {
           div(class = "alert alert-warning py-2 px-3 mb-2", style = "font-size:0.82em;",
               icon("triangle-exclamation"), " ", paste(w_msgs, collapse = " · "))
