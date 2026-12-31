@@ -20092,6 +20092,50 @@
     {
       "fr": "Supprimer le snapshot sélectionné (A)",
       "en": "Remove selected snapshot (A)"
+    },
+    {
+      "fr": "Rang quantitatif",
+      "en": "Quantitative Rank"
+    },
+    {
+      "fr": "Groupes de recherche (ex: Kinase: A, B; C)",
+      "en": "Search groups (e.g. Kinase: A, B; C)"
+    },
+    {
+      "fr": "Statistique",
+      "en": "Summary stat"
+    },
+    {
+      "fr": "Rang quantitatif indisponible.",
+      "en": "Quantitative rank plot unavailable."
+    },
+    {
+      "fr": "Profils réplicats",
+      "en": "Replicate Profiles"
+    },
+    {
+      "fr": "Entités (séparées par virgule)",
+      "en": "Features (comma-separated)"
+    },
+    {
+      "fr": "Profils réplicats indisponibles.",
+      "en": "Replicate profile plot unavailable."
+    },
+    {
+      "fr": "Couverture & PCA TMT",
+      "en": "Coverage & TMT PCA"
+    },
+    {
+      "fr": "Colonne Plex / Batch",
+      "en": "Plex / Batch column"
+    },
+    {
+      "fr": "Couverture indisponible.",
+      "en": "Feature coverage unavailable."
+    },
+    {
+      "fr": "PCA TMT indisponible (≥ 3 échantillons requis).",
+      "en": "TMT PCA unavailable (>= 3 samples required)."
     }
   ]
 }

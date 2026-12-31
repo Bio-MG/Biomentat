@@ -1213,7 +1213,85 @@
           ),
           bslib::nav_panel(.trl("Détection"), plotOutput(ns("proteo_detect_plot"), height = "340px")),
           bslib::nav_panel(.trl("Résidus Q-Q"), plotOutput(ns("proteo_residuals_qq_plot"), height = "340px")),
-          bslib::nav_panel(.trl("Puissance / n"), plotOutput(ns("proteo_sample_size_plot"), height = "340px"))
+          bslib::nav_panel(.trl("Puissance / n"), plotOutput(ns("proteo_sample_size_plot"), height = "340px")),
+          bslib::nav_panel(
+            .trl("Rang quantitatif"),
+            div(
+              class = "d-flex flex-wrap align-items-end gap-2 my-1",
+              textInput(
+                ns("proteo_rank_query"),
+                .trl("Groupes de recherche (ex: Kinase: A, B; C)"),
+                value = isolate(input$proteo_rank_query) %||% "",
+                width = "260px"
+              ),
+              selectInput(
+                ns("proteo_rank_stat"),
+                .trl("Statistique"),
+                choices = stats::setNames(c("mean", "median"), c(.trl("Moyenne"), .trl("Médiane"))),
+                selected = isolate(input$proteo_rank_stat) %||% "mean",
+                width = "125px"
+              ),
+              checkboxInput(
+                ns("proteo_rank_log"),
+                "log10",
+                value = isTRUE(isolate(input$proteo_rank_log))
+              ),
+              downloadButton(ns("dl_proteo_rank_png"), "Rank PNG", class = "btn-sm btn-outline-secondary mb-3"),
+              downloadButton(ns("dl_proteo_rank_csv"), "Rank CSV", class = "btn-sm btn-outline-secondary mb-3")
+            ),
+            plotOutput(ns("proteo_rank_plot"), height = "360px")
+          ),
+          bslib::nav_panel(
+            .trl("Profils réplicats"),
+            div(
+              class = "d-flex flex-wrap align-items-end gap-2 my-1",
+              textInput(
+                ns("proteo_profile_features"),
+                .trl("Entités (séparées par virgule)"),
+                value = isolate(input$proteo_profile_features) %||% "",
+                width = "280px"
+              ),
+              checkboxInput(
+                ns("proteo_profile_zscore"),
+                "Z-score",
+                value = isTRUE(isolate(input$proteo_profile_zscore))
+              ),
+              downloadButton(ns("dl_proteo_profile_png"), "Profile PNG", class = "btn-sm btn-outline-secondary mb-3"),
+              downloadButton(ns("dl_proteo_profile_csv"), "Profile CSV", class = "btn-sm btn-outline-secondary mb-3")
+            ),
+            plotOutput(ns("proteo_profile_plot"), height = "360px")
+          ),
+          bslib::nav_panel(
+            .trl("Couverture & PCA TMT"),
+            div(
+              class = "d-flex flex-wrap align-items-end justify-content-between gap-2 my-1",
+              {
+                meta_cols <- if (!is.null(global_data$bulk_obj) && is.data.frame(global_data$bulk_obj$metadata)) {
+                  colnames(global_data$bulk_obj$metadata)
+                } else character(0)
+                plex_ch <- c("Auto" = "", stats::setNames(meta_cols, meta_cols))
+                cur_px <- isolate(input$proteo_plex_col) %||% ""
+                if (!(cur_px %in% unname(plex_ch))) cur_px <- ""
+                selectInput(
+                  ns("proteo_plex_col"),
+                  .trl("Colonne Plex / Batch"),
+                  choices = plex_ch,
+                  selected = cur_px,
+                  width = "200px"
+                )
+              },
+              div(
+                class = "d-flex gap-1 mb-3",
+                downloadButton(ns("dl_proteo_cov_png"), "Cov PNG", class = "btn-sm btn-outline-secondary"),
+                downloadButton(ns("dl_proteo_pca_png"), "PCA PNG", class = "btn-sm btn-outline-secondary"),
+                downloadButton(ns("dl_proteo_cov_csv"), "Cov CSV", class = "btn-sm btn-outline-secondary")
+              )
+            ),
+            fluidRow(
+              column(6, plotOutput(ns("proteo_coverage_plot"), height = "340px")),
+              column(6, plotOutput(ns("proteo_plex_pca_plot"), height = "340px"))
+            )
+          )
         )
       ),
       if (!is.null(shared_rv$filtered_counts) && nrow(shared_rv$filtered_counts) >= 10L &&
@@ -1967,6 +2045,170 @@
     validate(need(!inherits(ss_res, "error"), if (inherits(ss_res, "error")) conditionMessage(ss_res) else ""))
     ts_plot_proteo_sample_size(ss_res)
   })
+
+  # ── A-PM-02 (Curtain/CurtainPTM): Quantitative Rank Plot w/ search groups ──
+  .proteo_rank_res <- reactive({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_rank_data", mode = "function"))
+    st <- input$proteo_rank_stat %||% "mean"
+    if (!(st %in% c("mean", "median"))) st <- "mean"
+    q_txt <- trimws(as.character(input$proteo_rank_query %||% ""))
+    sg <- if (nzchar(q_txt)) q_txt else NULL
+    tryCatch(
+      ts_proteo_rank_data(mat, stat = st, search_groups = sg,
+                          log_transform = isTRUE(input$proteo_rank_log)),
+      error = function(e) e
+    )
+  })
+
+  output$proteo_rank_plot <- renderPlot({
+    rk <- .proteo_rank_res()
+    req(exists("ts_plot_proteo_rank", mode = "function"))
+    validate(need(!inherits(rk, "error") && is.list(rk) && nrow(rk$table) > 0L,
+                  if (inherits(rk, "error")) conditionMessage(rk) else .trl("Rang quantitatif indisponible.")))
+    ts_plot_proteo_rank(rk)
+  })
+
+  output$dl_proteo_rank_png <- downloadHandler(
+    filename = function() paste0("proteo_rank_", Sys.Date(), ".png"),
+    content = function(file) {
+      rk <- .proteo_rank_res()
+      req(!inherits(rk, "error"), is.list(rk), nrow(rk$table) > 0L,
+          exists("ts_plot_proteo_rank", mode = "function"))
+      ts_export_plot(file, ts_plot_proteo_rank(rk), width = 8, height = 5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_proteo_rank_csv <- downloadHandler(
+    filename = function() paste0("proteo_rank_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      rk <- tryCatch(.proteo_rank_res(), error = function(e) NULL)
+      if (!is.null(rk) && !inherits(rk, "error") && is.data.frame(rk$table)) {
+        utils::write.csv(rk$table, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
+
+  # ── A-PM-03 (Curtain/CurtainPTM): Sample Profile trend across replicates ───
+  .proteo_profile_res <- reactive({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_sample_profile_data", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    f_txt <- trimws(as.character(input$proteo_profile_features %||% ""))
+    feats <- if (nzchar(f_txt)) f_txt else NULL
+    tryCatch(
+      ts_proteo_sample_profile_data(
+        mat, features = feats, groups = grp_info$groups,
+        z_score = isTRUE(input$proteo_profile_zscore)
+      ),
+      error = function(e) e
+    )
+  })
+
+  output$proteo_profile_plot <- renderPlot({
+    pr <- .proteo_profile_res()
+    req(exists("ts_plot_proteo_sample_profile", mode = "function"))
+    validate(need(!inherits(pr, "error") && is.list(pr) && nrow(pr$long_df) > 0L,
+                  if (inherits(pr, "error")) conditionMessage(pr) else .trl("Profils réplicats indisponibles.")))
+    ts_plot_proteo_sample_profile(pr)
+  })
+
+  output$dl_proteo_profile_png <- downloadHandler(
+    filename = function() paste0("proteo_sample_profile_", Sys.Date(), ".png"),
+    content = function(file) {
+      pr <- .proteo_profile_res()
+      req(!inherits(pr, "error"), is.list(pr), nrow(pr$long_df) > 0L,
+          exists("ts_plot_proteo_sample_profile", mode = "function"))
+      ts_export_plot(file, ts_plot_proteo_sample_profile(pr), width = 8.5, height = 5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_proteo_profile_csv <- downloadHandler(
+    filename = function() paste0("proteo_sample_profile_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      pr <- tryCatch(.proteo_profile_res(), error = function(e) NULL)
+      if (!is.null(pr) && !inherits(pr, "error") && is.data.frame(pr$long_df)) {
+        utils::write.csv(pr$long_df, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
+
+  # ── A-PM-10 (FragPipe-Analyst): Feature count coverage + TMT plex PCA ──────
+  .proteo_cov_res <- reactive({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_feature_coverage", mode = "function"))
+    grp_info <- .resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat)
+    tryCatch(ts_proteo_feature_coverage(mat, groups = grp_info$groups), error = function(e) e)
+  })
+
+  .proteo_plex_pca_res <- reactive({
+    mat <- shared_rv$filtered_counts
+    req(mat, exists("ts_proteo_plex_pca", mode = "function"))
+    meta <- if (!is.null(global_data$bulk_obj) && is.data.frame(global_data$bulk_obj$metadata)) {
+      global_data$bulk_obj$metadata
+    } else NULL
+    p_col <- trimws(as.character(input$proteo_plex_col %||% ""))
+    if (!nzchar(p_col)) p_col <- NULL
+    tryCatch(
+      ts_proteo_plex_pca(
+        mat, sample_meta = meta, plex_col = p_col,
+        condition_col = shared_rv$active_condition_col
+      ),
+      error = function(e) e
+    )
+  })
+
+  output$proteo_coverage_plot <- renderPlot({
+    cov <- .proteo_cov_res()
+    req(exists("ts_plot_proteo_feature_coverage", mode = "function"))
+    validate(need(!inherits(cov, "error") && is.list(cov) && nrow(cov$per_sample) > 0L,
+                  if (inherits(cov, "error")) conditionMessage(cov) else .trl("Couverture indisponible.")))
+    ts_plot_proteo_feature_coverage(cov)
+  })
+
+  output$proteo_plex_pca_plot <- renderPlot({
+    pca_r <- .proteo_plex_pca_res()
+    req(exists("ts_plot_proteo_plex_pca", mode = "function"))
+    validate(need(!inherits(pca_r, "error") && is.list(pca_r) && nrow(pca_r$scores) >= 3L,
+                  if (inherits(pca_r, "error")) conditionMessage(pca_r) else .trl("PCA TMT indisponible (≥ 3 échantillons requis).")))
+    ts_plot_proteo_plex_pca(pca_r)
+  })
+
+  output$dl_proteo_cov_png <- downloadHandler(
+    filename = function() paste0("proteo_coverage_", Sys.Date(), ".png"),
+    content = function(file) {
+      cov <- .proteo_cov_res()
+      req(!inherits(cov, "error"), is.list(cov), nrow(cov$per_sample) > 0L,
+          exists("ts_plot_proteo_feature_coverage", mode = "function"))
+      ts_export_plot(file, ts_plot_proteo_feature_coverage(cov), width = 8, height = 5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_proteo_pca_png <- downloadHandler(
+    filename = function() paste0("proteo_tmt_plex_pca_", Sys.Date(), ".png"),
+    content = function(file) {
+      pca_r <- .proteo_plex_pca_res()
+      req(!inherits(pca_r, "error"), is.list(pca_r), nrow(pca_r$scores) >= 3L,
+          exists("ts_plot_proteo_plex_pca", mode = "function"))
+      ts_export_plot(file, ts_plot_proteo_plex_pca(pca_r), width = 8, height = 5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_proteo_cov_csv <- downloadHandler(
+    filename = function() paste0("proteo_coverage_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      cov <- tryCatch(.proteo_cov_res(), error = function(e) NULL)
+      if (!is.null(cov) && !inherits(cov, "error") && is.data.frame(cov$per_sample)) {
+        utils::write.csv(cov$per_sample, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
 
   .bulk_wave1_pca <- reactive({
     mat <- shared_rv$filtered_counts

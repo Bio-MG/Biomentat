@@ -10,6 +10,9 @@
 #   - AM-PM-08 (scp/QFeatures): medianCVperCell QC vs blank + CV guardrail
 #   - A-PM-09  (FragPipe-Analyst): Feature-wise %CV distribution w/ median line
 #   - A-PM-11  (FragPipe-Analyst): Split unimputed vs imputed matrix export
+#   - A-PM-02  (Curtain/CurtainPTM): Quantitative Rank Plot w/ search groups
+#   - A-PM-03  (Curtain/CurtainPTM): Sample Profile trend plot across replicates
+#   - A-PM-10  (FragPipe-Analyst): Feature count coverage bars + TMT plex PCA
 #
 # Zero Shiny symbols. Zero new package dependencies (base R, stats, utils, ggplot2).
 # =============================================================================
@@ -1026,4 +1029,838 @@ ts_proteo_split_imputation_export <- function(raw_mat,
     manifest = manifest,
     files = files_out
   )
+}
+
+# =============================================================================
+# A-PM-02 (Curtain / CurtainPTM): Quantitative Rank Plot w/ Search Groups
+# =============================================================================
+
+.proteo_parse_search_groups <- function(search_groups) {
+  if (is.null(search_groups) || length(search_groups) == 0L) return(list())
+  if (is.list(search_groups)) {
+    nms <- names(search_groups)
+    if (is.null(nms)) nms <- paste0("Group_", seq_along(search_groups))
+    out <- list()
+    for (i in seq_along(search_groups)) {
+      g <- trimws(as.character(nms[i])[1L])
+      if (!nzchar(g)) g <- sprintf("Group_%d", i)
+      vals <- unique(trimws(as.character(unlist(search_groups[[i]]))))
+      vals <- vals[!is.na(vals) & nzchar(vals)]
+      if (length(vals) > 0L) out[[g]] <- vals
+    }
+    return(out)
+  }
+  if (is.character(search_groups)) {
+    if (length(search_groups) == 1L) {
+      raw <- trimws(search_groups[1L])
+      if (is.na(raw) || !nzchar(raw)) return(list())
+      parts <- trimws(unlist(strsplit(raw, ";", fixed = TRUE)))
+      parts <- parts[nzchar(parts)]
+      out <- list()
+      for (idx in seq_along(parts)) {
+        pt <- parts[idx]
+        if (grepl(":", pt, fixed = TRUE)) {
+          kv <- strsplit(pt, ":", fixed = TRUE)[[1L]]
+          g <- trimws(kv[1L])
+          rhs <- paste(kv[-1L], collapse = ":")
+          if (!nzchar(g)) g <- sprintf("Group_%d", idx)
+        } else {
+          g <- if (length(parts) == 1L) "Highlighted" else sprintf("Group_%d", idx)
+          rhs <- pt
+        }
+        vals <- unique(trimws(unlist(strsplit(rhs, "[,\\s]+"))))
+        vals <- vals[nzchar(vals)]
+        if (length(vals) > 0L) out[[g]] <- unique(c(out[[g]], vals))
+      }
+      return(out)
+    }
+    vals <- unique(trimws(search_groups))
+    vals <- vals[!is.na(vals) & nzchar(vals)]
+    if (length(vals) > 0L) return(list(Highlighted = vals))
+  }
+  list()
+}
+
+#' Compute feature abundance rank table with named search groups (A-PM-02)
+#'
+#' Ranks quantified proteomics/PTM features by summary intensity (`mean` or
+#' `median`) across all or selected samples, optionally applying `log10`, and
+#' tags features belonging to named Curtain-style search groups.
+#'
+#' @param expr_mat Numeric matrix (features x samples).
+#' @param stat Summary statistic across samples: `"mean"` (default) or `"median"`.
+#' @param samples Optional character sample names or integer column indices.
+#' @param search_groups Optional named list of feature vectors, character vector,
+#'   or delimited query string (`"Kinases: MAPK1, AKT1; Markers: TP53"`).
+#' @param log_transform Logical; if `TRUE`, applies `log10()` to positive values.
+#' @param descending Logical; if `TRUE` (default), rank 1 is highest abundance.
+#' @return Named list with `table`, `group_summary`, `stat`, `log_transform`,
+#'   `n_features`, `n_highlighted`, `n_all_na_dropped`.
+ts_proteo_rank_data <- function(expr_mat,
+                                stat = c("mean", "median"),
+                                samples = NULL,
+                                search_groups = NULL,
+                                log_transform = FALSE,
+                                descending = TRUE) {
+  stat <- match.arg(stat)
+  if (!is.matrix(expr_mat) || !is.numeric(expr_mat) || nrow(expr_mat) < 1L || ncol(expr_mat) < 1L) {
+    stop(.proteo_qc_stop("expr_mat must be a non-empty numeric matrix."))
+  }
+  fids <- rownames(expr_mat) %||% paste0("F", seq_len(nrow(expr_mat)))
+  sids <- colnames(expr_mat) %||% paste0("S", seq_len(ncol(expr_mat)))
+  m <- expr_mat
+  rownames(m) <- fids
+  colnames(m) <- sids
+
+  if (!is.null(samples)) {
+    if (is.character(samples)) {
+      keep_s <- intersect(samples, colnames(m))
+    } else if (is.numeric(samples)) {
+      idx_s <- as.integer(samples)
+      keep_s <- idx_s[is.finite(idx_s) & idx_s >= 1L & idx_s <= ncol(m)]
+    } else {
+      keep_s <- character(0)
+    }
+    if (length(keep_s) == 0L) {
+      stop(.proteo_qc_stop("No requested 'samples' matched columns of expr_mat."))
+    }
+    m <- m[, keep_s, drop = FALSE]
+  }
+
+  n_samp <- ncol(m)
+  n_obs <- integer(nrow(m))
+  agg_val <- rep(NA_real_, nrow(m))
+  for (i in seq_len(nrow(m))) {
+    v <- m[i, ]
+    v <- v[is.finite(v)]
+    n_obs[i] <- length(v)
+    if (length(v) > 0L) {
+      agg_val[i] <- if (identical(stat, "median")) stats::median(v) else mean(v)
+    }
+  }
+
+  fin <- is.finite(agg_val)
+  n_all_na_dropped <- as.integer(sum(!fin))
+  if (!any(fin)) {
+    stop(.proteo_qc_stop("expr_mat contains no finite feature intensities to rank."))
+  }
+
+  df <- data.frame(
+    feature      = fids[fin],
+    raw_value    = agg_val[fin],
+    n_observed   = n_obs[fin],
+    pct_observed = round(100 * n_obs[fin] / max(1L, n_samp), 2),
+    stringsAsFactors = FALSE
+  )
+
+  if (isTRUE(log_transform)) {
+    pos <- df$raw_value > 0
+    if (!any(pos)) {
+      stop(.proteo_qc_stop("log_transform = TRUE requires at least one positive feature intensity."))
+    }
+    df <- df[pos, , drop = FALSE]
+    df$value <- log10(df$raw_value)
+  } else {
+    df$value <- df$raw_value
+  }
+
+  ord <- if (isTRUE(descending)) order(-df$value, df$feature) else order(df$value, df$feature)
+  df <- df[ord, , drop = FALSE]
+  df$rank <- seq_len(nrow(df))
+  df$rank_pct <- round(100 * df$rank / max(1L, nrow(df)), 2)
+
+  sg <- .proteo_parse_search_groups(search_groups)
+  df$search_group <- rep("Background", nrow(df))
+  df$all_groups <- rep("", nrow(df))
+  feat_upper <- toupper(df$feature)
+  if (length(sg) > 0L) {
+    for (g_nm in names(sg)) {
+      q <- sg[[g_nm]]
+      hit <- (df$feature %in% q) | (feat_upper %in% toupper(q))
+      if (any(hit)) {
+        df$search_group[hit & df$search_group == "Background"] <- g_nm
+        df$all_groups[hit] <- ifelse(
+          nzchar(df$all_groups[hit]),
+          paste(df$all_groups[hit], g_nm, sep = ";"),
+          g_nm
+        )
+      }
+    }
+  }
+  rownames(df) <- NULL
+
+  grp_names <- unique(c(names(sg), setdiff(unique(df$search_group), "Background")))
+  grp_sum <- if (length(grp_names) > 0L) {
+    rows <- lapply(grp_names, function(g_nm) {
+      sub_g <- df[df$search_group == g_nm, , drop = FALSE]
+      data.frame(
+        search_group = g_nm,
+        n_matched    = as.integer(nrow(sub_g)),
+        median_rank  = if (nrow(sub_g) > 0L) stats::median(sub_g$rank) else NA_real_,
+        median_value = if (nrow(sub_g) > 0L) stats::median(sub_g$value) else NA_real_,
+        stringsAsFactors = FALSE
+      )
+    })
+    out_g <- do.call(rbind, rows)
+    rownames(out_g) <- NULL
+    out_g
+  } else {
+    data.frame(
+      search_group = character(0), n_matched = integer(0),
+      median_rank = numeric(0), median_value = numeric(0),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  list(
+    table            = df,
+    group_summary    = grp_sum,
+    stat             = stat,
+    log_transform    = isTRUE(log_transform),
+    n_features       = as.integer(nrow(df)),
+    n_highlighted    = as.integer(sum(df$search_group != "Background")),
+    n_all_na_dropped = n_all_na_dropped
+  )
+}
+
+#' Plot Quantitative Abundance Rank curve with search-group highlights (A-PM-02)
+#'
+#' @param rank_res Output of [ts_proteo_rank_data()].
+#' @param label_top_n Maximum highlighted (or top-ranked) features to label.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_proteo_rank <- function(rank_res, label_top_n = 10L, title = NULL) {
+  if (!is.list(rank_res) || !is.data.frame(rank_res$table) || nrow(rank_res$table) == 0L ||
+      !all(c("rank", "value", "search_group", "feature") %in% names(rank_res$table))) {
+    stop(.proteo_qc_stop("rank_res must be a valid output of ts_proteo_rank_data()."))
+  }
+  df <- rank_res$table
+  df_bg <- df[df$search_group == "Background", , drop = FALSE]
+  df_hi <- df[df$search_group != "Background", , drop = FALSE]
+
+  p <- ggplot2::ggplot()
+  if (nrow(df_bg) > 0L) {
+    p <- p + ggplot2::geom_point(
+      data = df_bg,
+      ggplot2::aes(x = .data$rank, y = .data$value),
+      color = "#94A3B8", size = 1.4, alpha = 0.48
+    )
+  }
+  if (nrow(df_hi) > 0L) {
+    p <- p + ggplot2::geom_point(
+      data = df_hi,
+      ggplot2::aes(x = .data$rank, y = .data$value, color = .data$search_group),
+      size = 2.7, alpha = 0.92
+    )
+  }
+
+  max_lbl <- max(0L, as.integer(label_top_n)[1L])
+  lbl_df <- if (nrow(df_hi) > 0L && max_lbl > 0L) {
+    utils::head(df_hi, max_lbl)
+  } else if (max_lbl > 0L) {
+    utils::head(df, min(5L, max_lbl))
+  } else {
+    df[0, , drop = FALSE]
+  }
+  if (nrow(lbl_df) > 0L) {
+    if (requireNamespace("ggrepel", quietly = TRUE)) {
+      p <- p + ggrepel::geom_text_repel(
+        data = lbl_df,
+        ggplot2::aes(x = .data$rank, y = .data$value, label = .data$feature),
+        size = 3.0, max.overlaps = 15, box.padding = 0.35, seed = 42,
+        inherit.aes = FALSE
+      )
+    } else {
+      p <- p + ggplot2::geom_text(
+        data = lbl_df,
+        ggplot2::aes(x = .data$rank, y = .data$value, label = .data$feature),
+        size = 2.9, vjust = -0.8, check_overlap = TRUE, inherit.aes = FALSE
+      )
+    }
+  }
+
+  y_lbl <- if (isTRUE(rank_res$log_transform)) {
+    sprintf("log10(%s intensity)", rank_res$stat)
+  } else {
+    sprintf("Intensity (%s)", rank_res$stat)
+  }
+  n_grp_hi <- length(unique(df_hi$search_group))
+  sub_txt <- sprintf(
+    "%d ranked features (%s) | %d highlighted (%d group%s)%s",
+    rank_res$n_features, rank_res$stat, rank_res$n_highlighted, n_grp_hi,
+    if (n_grp_hi == 1L) "" else "s",
+    if (isTRUE(rank_res$n_all_na_dropped > 0L)) sprintf(" | %d all-NA dropped", rank_res$n_all_na_dropped) else ""
+  )
+
+  p +
+    .proteo_qc_theme("minimal", 11) +
+    ggplot2::labs(
+      title = title %||% "Quantitative Abundance Rank Plot",
+      subtitle = sub_txt,
+      x = "Abundance Rank",
+      y = y_lbl,
+      color = "Search Group"
+    )
+}
+
+# =============================================================================
+# A-PM-03 (Curtain / CurtainPTM): Sample Profile Trend Plot across Replicates
+# =============================================================================
+
+#' Build replicate-ordered sample profile trend data for selected features (A-PM-03)
+#'
+#' Extracts raw or feature-wise z-scored intensity profiles across samples
+#' ordered by experimental group and replicate. Missing (`NA`) values are
+#' preserved honestly so trend lines break rather than fabricating zeros.
+#'
+#' @param expr_mat Numeric matrix (features x samples).
+#' @param features Optional character vector or comma/semicolon-separated string
+#'   of feature IDs. When `NULL` or empty, selects up to 4 highest-variance rows.
+#' @param groups Optional vector of group labels matching `ncol(expr_mat)`.
+#' @param z_score Logical; if `TRUE`, standardizes each feature across finite values.
+#' @param max_features Upper cap on plotted features (default `12L`).
+#' @return Named list with `long_df`, `group_summary`, `group_bands`,
+#'   `sample_order`, `features_used`, `missing_features`, `zero_var_features`,
+#'   and `z_score`.
+ts_proteo_sample_profile_data <- function(expr_mat,
+                                          features = NULL,
+                                          groups = NULL,
+                                          z_score = FALSE,
+                                          max_features = 12L) {
+  if (!is.matrix(expr_mat) || !is.numeric(expr_mat) || nrow(expr_mat) < 1L || ncol(expr_mat) < 1L) {
+    stop(.proteo_qc_stop("expr_mat must be a non-empty numeric matrix."))
+  }
+  fids <- rownames(expr_mat) %||% paste0("F", seq_len(nrow(expr_mat)))
+  sids <- colnames(expr_mat) %||% paste0("S", seq_len(ncol(expr_mat)))
+  m <- expr_mat
+  rownames(m) <- fids
+  colnames(m) <- sids
+  m[!is.finite(m)] <- NA_real_
+
+  if (is.null(groups)) {
+    grp_chr <- rep("All", ncol(m))
+  } else {
+    if (length(groups) != ncol(m)) {
+      stop(.proteo_qc_stop("'groups' must have length equal to ncol(expr_mat)."))
+    }
+    grp_chr <- trimws(as.character(groups))
+    grp_chr[is.na(grp_chr) | !nzchar(grp_chr)] <- "Unassigned"
+  }
+
+  cap_f <- max(1L, as.integer(max_features)[1L])
+  req_feats <- character(0)
+  if (!is.null(features) && length(features) > 0L) {
+    if (is.character(features) && length(features) == 1L) {
+      req_feats <- unique(trimws(unlist(strsplit(features, "[,;\\n]+"))))
+    } else {
+      req_feats <- unique(trimws(as.character(features)))
+    }
+    req_feats <- req_feats[!is.na(req_feats) & nzchar(req_feats)]
+  }
+
+  missing_feats <- character(0)
+  if (length(req_feats) > 0L) {
+    upper_map <- stats::setNames(fids, toupper(fids))
+    matched <- character(0)
+    for (rf in req_feats) {
+      if (rf %in% fids) {
+        matched <- c(matched, rf)
+      } else if (toupper(rf) %in% names(upper_map)) {
+        matched <- c(matched, unname(upper_map[[toupper(rf)]]))
+      } else {
+        missing_feats <- c(missing_feats, rf)
+      }
+    }
+    matched <- utils::head(unique(matched), cap_f)
+    if (length(matched) == 0L) {
+      stop(.proteo_qc_stop("None of the requested 'features' were found in rownames(expr_mat)."))
+    }
+    sel_feats <- matched
+  } else {
+    row_vars <- apply(m, 1L, function(r) {
+      v <- r[is.finite(r)]
+      if (length(v) >= 2L) stats::var(v) else if (length(v) == 1L) 0 else -1
+    })
+    valid_rows <- which(row_vars >= 0)
+    if (length(valid_rows) == 0L) {
+      stop(.proteo_qc_stop("expr_mat contains no finite values to plot sample profiles."))
+    }
+    ord_v <- valid_rows[order(-row_vars[valid_rows], valid_rows)]
+    sel_feats <- fids[utils::head(ord_v, min(4L, cap_f))]
+  }
+
+  # Order samples by group while preserving replicate order within each group
+  grp_lvls <- unique(grp_chr)
+  ord_s <- unlist(lapply(grp_lvls, function(g) which(grp_chr == g)), use.names = FALSE)
+  s_ord <- sids[ord_s]
+  g_ord <- grp_chr[ord_s]
+  sub_m <- m[sel_feats, ord_s, drop = FALSE]
+
+  zero_var_feats <- character(0)
+  plot_m <- sub_m
+  if (isTRUE(z_score)) {
+    for (i in seq_len(nrow(plot_m))) {
+      v <- plot_m[i, ]
+      fin <- is.finite(v)
+      if (sum(fin) >= 2L) {
+        sdv <- stats::sd(v[fin])
+        if (is.finite(sdv) && sdv > 0) {
+          plot_m[i, fin] <- (v[fin] - mean(v[fin])) / sdv
+        } else {
+          plot_m[i, fin] <- 0
+          zero_var_feats <- c(zero_var_feats, rownames(plot_m)[i])
+        }
+      } else if (sum(fin) == 1L) {
+        plot_m[i, fin] <- 0
+        zero_var_feats <- c(zero_var_feats, rownames(plot_m)[i])
+      }
+    }
+  }
+
+  long_rows <- lapply(seq_len(nrow(plot_m)), function(i) {
+    fn <- rownames(plot_m)[i]
+    vals <- as.numeric(plot_m[i, ])
+    data.frame(
+      feature    = rep(fn, length(s_ord)),
+      sample     = factor(s_ord, levels = s_ord),
+      x_pos      = seq_along(s_ord),
+      group      = factor(g_ord, levels = grp_lvls),
+      value      = vals,
+      is_missing = !is.finite(vals),
+      stringsAsFactors = FALSE
+    )
+  })
+  long_df <- do.call(rbind, long_rows)
+  rownames(long_df) <- NULL
+
+  sum_rows <- lapply(sel_feats, function(fn) {
+    sub_f <- long_df[long_df$feature == fn, , drop = FALSE]
+    do.call(rbind, lapply(grp_lvls, function(g) {
+      vg <- sub_f$value[as.character(sub_f$group) == g]
+      obs <- vg[is.finite(vg)]
+      data.frame(
+        feature   = fn,
+        group     = g,
+        n_obs     = as.integer(length(obs)),
+        n_missing = as.integer(sum(!is.finite(vg))),
+        mean      = if (length(obs) >= 1L) mean(obs) else NA_real_,
+        sd        = if (length(obs) >= 2L) stats::sd(obs) else NA_real_,
+        stringsAsFactors = FALSE
+      )
+    }))
+  })
+  group_summary <- do.call(rbind, sum_rows)
+  rownames(group_summary) <- NULL
+
+  band_rows <- lapply(seq_along(grp_lvls), function(gi) {
+    idx <- which(g_ord == grp_lvls[gi])
+    data.frame(
+      group     = grp_lvls[gi],
+      xmin      = min(idx) - 0.45,
+      xmax      = max(idx) + 0.45,
+      xmid      = mean(range(idx)),
+      band_fill = if (gi %% 2L == 1L) "#F1F5F9" else "#FFFFFF",
+      stringsAsFactors = FALSE
+    )
+  })
+  group_bands <- do.call(rbind, band_rows)
+  rownames(group_bands) <- NULL
+
+  list(
+    long_df           = long_df,
+    group_summary     = group_summary,
+    group_bands       = group_bands,
+    sample_order      = s_ord,
+    features_used     = sel_feats,
+    missing_features  = missing_feats,
+    zero_var_features = zero_var_feats,
+    z_score           = isTRUE(z_score)
+  )
+}
+
+#' Plot replicate-ordered sample profile trends across groups (A-PM-03)
+#'
+#' @param profile_res Output of [ts_proteo_sample_profile_data()].
+#' @param show_group_shading Logical; shade alternating group bands (default `TRUE`).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_proteo_sample_profile <- function(profile_res,
+                                          show_group_shading = TRUE,
+                                          title = NULL) {
+  if (!is.list(profile_res) || !is.data.frame(profile_res$long_df) ||
+      nrow(profile_res$long_df) == 0L) {
+    stop(.proteo_qc_stop("profile_res must be a valid output of ts_proteo_sample_profile_data()."))
+  }
+  df <- profile_res$long_df
+  bands <- profile_res$group_bands
+  n_miss <- sum(df$is_missing)
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x_pos, y = .data$value, color = .data$feature, group = .data$feature))
+  if (isTRUE(show_group_shading) && is.data.frame(bands) && nrow(bands) >= 2L) {
+    odd_b <- bands[bands$band_fill != "#FFFFFF", , drop = FALSE]
+    if (nrow(odd_b) > 0L) {
+      p <- p + ggplot2::geom_rect(
+        data = odd_b,
+        ggplot2::aes(xmin = .data$xmin, xmax = .data$xmax, ymin = -Inf, ymax = Inf),
+        fill = "#E2E8F0", alpha = 0.35, inherit.aes = FALSE
+      )
+    }
+    sep_x <- bands$xmax[-nrow(bands)] + 0.05
+    if (length(sep_x) > 0L) {
+      p <- p + ggplot2::geom_vline(xintercept = sep_x, linetype = "dotted", color = "#94A3B8", linewidth = 0.5)
+    }
+  }
+
+  p <- p +
+    ggplot2::geom_line(linewidth = 0.85, alpha = 0.88, na.rm = TRUE) +
+    ggplot2::geom_point(size = 2.4, alpha = 0.92, na.rm = TRUE) +
+    ggplot2::scale_x_continuous(
+      breaks = seq_along(profile_res$sample_order),
+      labels = profile_res$sample_order
+    ) +
+    .proteo_qc_theme("minimal", 11) +
+    ggplot2::theme(
+      axis.text.x = ggplot2::element_text(angle = if (length(profile_res$sample_order) > 6L) 35 else 0,
+                                          hjust = if (length(profile_res$sample_order) > 6L) 1 else 0.5)
+    )
+
+  sub_parts <- c(
+    sprintf("%d feature%s x %d sample%s",
+            length(profile_res$features_used), if (length(profile_res$features_used) == 1L) "" else "s",
+            length(profile_res$sample_order), if (length(profile_res$sample_order) == 1L) "" else "s"),
+    if (isTRUE(profile_res$z_score)) "Z-scored" else "Raw/normalized"
+  )
+  if (n_miss > 0L) sub_parts <- c(sub_parts, sprintf("%d NA omitted", n_miss))
+  if (length(profile_res$zero_var_features) > 0L) {
+    sub_parts <- c(sub_parts, sprintf("%d zero-var set to 0", length(profile_res$zero_var_features)))
+  }
+
+  p + ggplot2::labs(
+    title    = title %||% "Sample Profile Trend Across Replicates",
+    subtitle = paste(sub_parts, collapse = " | "),
+    x        = "Samples (grouped by condition)",
+    y        = if (isTRUE(profile_res$z_score)) "Intensity (Z-score)" else "Intensity",
+    color    = "Feature"
+  )
+}
+
+# =============================================================================
+# A-PM-10 (FragPipe-Analyst): Feature Count Coverage Bars + TMT Plex PCA
+# =============================================================================
+
+#' Compute per-sample quantified feature coverage statistics (A-PM-10)
+#'
+#' @param expr_mat Numeric matrix (features x samples).
+#' @param groups Optional character/factor vector of group labels matching `ncol(expr_mat)`.
+#' @param min_intensity Optional finite lower cutoff for counting a feature as quantified.
+#' @return Named list with `per_sample` data.frame and `summary` list.
+ts_proteo_feature_coverage <- function(expr_mat, groups = NULL, min_intensity = NULL) {
+  if (!is.matrix(expr_mat) || !is.numeric(expr_mat) || nrow(expr_mat) < 1L || ncol(expr_mat) < 1L) {
+    stop(.proteo_qc_stop("expr_mat must be a non-empty numeric matrix."))
+  }
+  sids <- colnames(expr_mat) %||% paste0("S", seq_len(ncol(expr_mat)))
+  if (is.null(groups)) {
+    grp_chr <- rep("Sample", ncol(expr_mat))
+  } else {
+    if (length(groups) != ncol(expr_mat)) {
+      stop(.proteo_qc_stop("'groups' must have length equal to ncol(expr_mat)."))
+    }
+    grp_chr <- trimws(as.character(groups))
+    grp_chr[is.na(grp_chr) | !nzchar(grp_chr)] <- "Unassigned"
+  }
+
+  quant_mask <- is.finite(expr_mat)
+  if (!is.null(min_intensity)) {
+    mi <- suppressWarnings(as.numeric(min_intensity)[1L])
+    if (!is.finite(mi)) stop(.proteo_qc_stop("'min_intensity' must be a finite number when supplied."))
+    quant_mask <- quant_mask & (expr_mat >= mi)
+  }
+
+  n_tot <- as.integer(nrow(expr_mat))
+  n_q <- as.integer(colSums(quant_mask))
+  n_m <- as.integer(n_tot - n_q)
+  pct <- round(100 * n_q / max(1L, n_tot), 2)
+
+  per_sample <- data.frame(
+    sample_id    = sids,
+    group        = grp_chr,
+    n_quantified = n_q,
+    n_missing    = n_m,
+    n_total      = rep(n_tot, ncol(expr_mat)),
+    pct_coverage = pct,
+    stringsAsFactors = FALSE
+  )
+  rownames(per_sample) <- NULL
+
+  list(
+    per_sample = per_sample,
+    summary = list(
+      n_samples           = as.integer(ncol(expr_mat)),
+      n_total_features    = n_tot,
+      median_quantified   = stats::median(n_q),
+      min_quantified      = min(n_q),
+      max_quantified      = max(n_q),
+      n_complete_features = as.integer(sum(rowSums(quant_mask) == ncol(expr_mat))),
+      n_all_na_samples    = as.integer(sum(n_q == 0L))
+    )
+  )
+}
+
+#' Plot per-sample quantified feature count coverage bars (A-PM-10)
+#'
+#' @param cov_res Output of [ts_proteo_feature_coverage()].
+#' @param show_missing_stack Logical; if `TRUE`, stacks Missing above Quantified.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_proteo_feature_coverage <- function(cov_res,
+                                            show_missing_stack = FALSE,
+                                            title = NULL) {
+  if (!is.list(cov_res) || !is.data.frame(cov_res$per_sample) || nrow(cov_res$per_sample) == 0L) {
+    stop(.proteo_qc_stop("cov_res must be a valid output of ts_proteo_feature_coverage()."))
+  }
+  df <- cov_res$per_sample
+  df$sample_id <- factor(df$sample_id, levels = df$sample_id)
+  sm <- cov_res$summary
+  med_q <- sm$median_quantified
+  rot_x <- nrow(df) > 6L
+
+  if (isTRUE(show_missing_stack)) {
+    stk <- rbind(
+      data.frame(sample_id = df$sample_id, status = "Quantified", count = df$n_quantified, stringsAsFactors = FALSE),
+      data.frame(sample_id = df$sample_id, status = "Missing", count = df$n_missing, stringsAsFactors = FALSE)
+    )
+    stk$status <- factor(stk$status, levels = c("Missing", "Quantified"))
+    p <- ggplot2::ggplot(stk, ggplot2::aes(x = .data$sample_id, y = .data$count, fill = .data$status)) +
+      ggplot2::geom_col(width = 0.72) +
+      ggplot2::scale_fill_manual(values = c("Quantified" = "#0D6EFD", "Missing" = "#CBD5E1")) +
+      ggplot2::geom_hline(yintercept = med_q, linetype = "dashed", color = "#1E293B", linewidth = 0.7)
+  } else {
+    p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$sample_id, y = .data$n_quantified, fill = .data$group)) +
+      ggplot2::geom_col(width = 0.72, alpha = 0.88) +
+      ggplot2::geom_hline(yintercept = med_q, linetype = "dashed", color = "#B2182B", linewidth = 0.75) +
+      ggplot2::geom_text(ggplot2::aes(label = .data$n_quantified), vjust = -0.35, size = 3.0)
+  }
+
+  p +
+    .proteo_qc_theme("minimal", 11) +
+    ggplot2::theme(
+      axis.text.x = ggplot2::element_text(angle = if (rot_x) 35 else 0, hjust = if (rot_x) 1 else 0.5)
+    ) +
+    ggplot2::labs(
+      title = title %||% "Quantified Feature Coverage per Sample",
+      subtitle = sprintf("Median: %.0f / %d (%.1f%%) | Complete across all samples: %d",
+                         med_q, sm$n_total_features,
+                         100 * med_q / max(1L, sm$n_total_features),
+                         sm$n_complete_features),
+      x = "Sample",
+      y = "Feature Count",
+      fill = if (isTRUE(show_missing_stack)) "Status" else "Group"
+    )
+}
+
+#' Compute TMT plex / batch-aware PCA on proteomics intensities (A-PM-10)
+#'
+#' Drops all-NA rows/columns, handles missing entries via `"feature_median"`
+#' (default, FragPipe-Analyst safe) or `"complete_only"`, removes zero-variance
+#' features, runs `stats::prcomp()`, and annotates scores with plex/batch and
+#' experimental condition metadata.
+#'
+#' @param expr_mat Numeric matrix (features x samples, `>= 2` features, `>= 3` samples).
+#' @param sample_meta Optional sample metadata `data.frame` aligned by rownames
+#'   or a `sample`/`sample_id` column.
+#' @param plex_col Optional column name in `sample_meta` for TMT plex / batch color.
+#' @param condition_col Optional column name in `sample_meta` for condition shape.
+#' @param impute Missing value strategy: `"feature_median"` or `"complete_only"`.
+#' @param scale_features Logical; scale features to unit variance (default `TRUE`).
+#' @param max_pcs Maximum principal components to return (default `5L`).
+#' @return Named list with `scores`, `var_explained`, `plex_col`, `condition_col`,
+#'   `n_features_used`, `n_zero_var_dropped`, `n_imputed`, `pct_imputed`, `impute_mode`.
+ts_proteo_plex_pca <- function(expr_mat,
+                               sample_meta = NULL,
+                               plex_col = NULL,
+                               condition_col = NULL,
+                               impute = c("feature_median", "complete_only"),
+                               scale_features = TRUE,
+                               max_pcs = 5L) {
+  impute <- match.arg(impute)
+  if (!is.matrix(expr_mat) || !is.numeric(expr_mat) || nrow(expr_mat) < 2L || ncol(expr_mat) < 3L) {
+    stop(.proteo_qc_stop("expr_mat must be a numeric matrix with >= 2 features and >= 3 samples for TMT plex PCA."))
+  }
+  sids <- colnames(expr_mat) %||% paste0("S", seq_len(ncol(expr_mat)))
+  m <- expr_mat
+  colnames(m) <- sids
+  m[!is.finite(m)] <- NA_real_
+
+  # Drop completely empty samples and rows
+  keep_s <- colSums(is.finite(m)) > 0L
+  if (sum(keep_s) < 3L) {
+    stop(.proteo_qc_stop("At least 3 samples with finite intensities are required for TMT plex PCA."))
+  }
+  m <- m[, keep_s, drop = FALSE]
+  m <- m[rowSums(is.finite(m)) > 0L, , drop = FALSE]
+  if (nrow(m) < 2L) {
+    stop(.proteo_qc_stop("At least 2 non-empty features are required for TMT plex PCA."))
+  }
+
+  n_imp <- 0L
+  if (identical(impute, "complete_only")) {
+    m <- m[rowSums(is.na(m)) == 0L, , drop = FALSE]
+    if (nrow(m) < 2L) {
+      stop(.proteo_qc_stop("Fewer than 2 complete (non-NA) features remain for complete_only PCA."))
+    }
+  } else {
+    was_na <- is.na(m)
+    n_imp <- as.integer(sum(was_na))
+    if (n_imp > 0L) {
+      glob_med <- stats::median(m[!was_na])
+      if (!is.finite(glob_med)) glob_med <- 0
+      for (i in seq_len(nrow(m))) {
+        if (!any(was_na[i, ])) next
+        obs <- m[i, !was_na[i, ]]
+        m[i, was_na[i, ]] <- if (length(obs) > 0L) stats::median(obs) else glob_med
+      }
+    }
+  }
+
+  row_v <- apply(m, 1L, stats::var)
+  keep_var <- is.finite(row_v) & row_v > 0
+  n_zv <- as.integer(sum(!keep_var))
+  m <- m[keep_var, , drop = FALSE]
+  if (nrow(m) < 2L) {
+    stop(.proteo_qc_stop("Fewer than 2 variable (non-constant) features remain for TMT plex PCA."))
+  }
+
+  pca <- stats::prcomp(t(m), center = TRUE, scale. = isTRUE(scale_features))
+  var_tot <- sum(pca$sdev^2)
+  var_pct <- if (is.finite(var_tot) && var_tot > 0) round(100 * (pca$sdev^2) / var_tot, 2) else rep(0, length(pca$sdev))
+  n_pc <- min(max(2L, as.integer(max_pcs)[1L]), ncol(pca$x))
+  var_pct <- var_pct[seq_len(n_pc)]
+  names(var_pct) <- paste0("PC", seq_len(n_pc))
+
+  # Align sample_meta if provided
+  meta_aligned <- NULL
+  if (is.data.frame(sample_meta) && nrow(sample_meta) > 0L) {
+    sm <- sample_meta
+    if (is.null(rownames(sm)) || !any(rownames(sm) %in% colnames(m))) {
+      id_c <- intersect(c("sample", "Sample", "sample_id", "SampleID", "ID"), colnames(sm))[1L]
+      if (!is.na(id_c)) rownames(sm) <- as.character(sm[[id_c]])
+    }
+    if (any(colnames(m) %in% rownames(sm))) {
+      meta_aligned <- sm[match(colnames(m), rownames(sm)), , drop = FALSE]
+    }
+  }
+
+  # Auto-detect plex / condition columns when not explicitly given
+  if (is.null(plex_col) && !is.null(meta_aligned)) {
+    cand_p <- grep("plex|tmt|batch|channel|set|run|plate|lane", colnames(meta_aligned),
+                   ignore.case = TRUE, value = TRUE)
+    if (length(cand_p) > 0L) plex_col <- cand_p[1L]
+  }
+  if (is.null(condition_col) && !is.null(meta_aligned)) {
+    cand_c <- intersect(c("condition", "Condition", "group", "Group", "treatment", "Treatment"),
+                        colnames(meta_aligned))
+    if (length(cand_c) > 0L) condition_col <- cand_c[1L]
+  }
+
+  plex_vals <- if (!is.null(meta_aligned) && !is.null(plex_col) && plex_col %in% colnames(meta_aligned)) {
+    v <- as.character(meta_aligned[[plex_col]])
+    v[is.na(v) | !nzchar(trimws(v))] <- "Unassigned"
+    v
+  } else if (!is.null(meta_aligned) && !is.null(condition_col) && condition_col %in% colnames(meta_aligned)) {
+    v <- as.character(meta_aligned[[condition_col]])
+    v[is.na(v) | !nzchar(trimws(v))] <- "Unassigned"
+    v
+  } else {
+    rep("Plex_1", ncol(m))
+  }
+
+  cond_vals <- if (!is.null(meta_aligned) && !is.null(condition_col) && condition_col %in% colnames(meta_aligned)) {
+    v <- as.character(meta_aligned[[condition_col]])
+    v[is.na(v) | !nzchar(trimws(v))] <- "Unassigned"
+    v
+  } else {
+    rep("All", ncol(m))
+  }
+
+  scores <- cbind(
+    data.frame(
+      sample_id = colnames(m),
+      plex      = plex_vals,
+      condition = cond_vals,
+      stringsAsFactors = FALSE
+    ),
+    as.data.frame(pca$x[, seq_len(n_pc), drop = FALSE], check.names = FALSE)
+  )
+  rownames(scores) <- NULL
+
+  pct_imp <- round(100 * n_imp / max(1, as.numeric(nrow(m) + n_zv) * as.numeric(ncol(m))), 2)
+  list(
+    scores             = scores,
+    var_explained      = var_pct,
+    plex_col           = plex_col,
+    condition_col      = condition_col,
+    n_features_used    = as.integer(nrow(m)),
+    n_zero_var_dropped = n_zv,
+    n_imputed          = n_imp,
+    pct_imputed        = pct_imp,
+    impute_mode        = impute
+  )
+}
+
+#' Plot TMT plex / batch-colored PCA scatter (A-PM-10)
+#'
+#' @param pca_res Output of [ts_proteo_plex_pca()].
+#' @param pc_x Horizontal PC index (default `1L`).
+#' @param pc_y Vertical PC index (default `2L`).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_proteo_plex_pca <- function(pca_res, pc_x = 1L, pc_y = 2L, title = NULL) {
+  if (!is.list(pca_res) || !is.data.frame(pca_res$scores) || nrow(pca_res$scores) < 3L) {
+    stop(.proteo_qc_stop("pca_res must be a valid output of ts_proteo_plex_pca()."))
+  }
+  px <- paste0("PC", as.integer(pc_x)[1L])
+  py <- paste0("PC", as.integer(pc_y)[1L])
+  sc <- pca_res$scores
+  if (!all(c(px, py) %in% colnames(sc))) {
+    stop(.proteo_qc_stop(sprintf("Requested PCs (%s, %s) not available in pca_res$scores.", px, py)))
+  }
+
+  vx <- pca_res$var_explained[[px]] %||% 0
+  vy <- pca_res$var_explained[[py]] %||% 0
+  n_cond <- length(unique(sc$condition))
+  use_shape <- n_cond >= 2L && n_cond <= 6L && !identical(sc$plex, sc$condition)
+
+  p <- if (isTRUE(use_shape)) {
+    ggplot2::ggplot(sc, ggplot2::aes(x = .data[[px]], y = .data[[py]], color = .data$plex, shape = .data$condition))
+  } else {
+    ggplot2::ggplot(sc, ggplot2::aes(x = .data[[px]], y = .data[[py]], color = .data$plex))
+  }
+  p <- p + ggplot2::geom_point(size = 3.2, alpha = 0.9)
+
+  if (nrow(sc) <= 30L) {
+    if (requireNamespace("ggrepel", quietly = TRUE)) {
+      p <- p + ggrepel::geom_text_repel(
+        ggplot2::aes(label = .data$sample_id),
+        size = 2.9, max.overlaps = 15, show.legend = FALSE, seed = 42
+      )
+    } else {
+      p <- p + ggplot2::geom_text(
+        ggplot2::aes(label = .data$sample_id),
+        size = 2.8, vjust = -0.8, check_overlap = TRUE, show.legend = FALSE
+      )
+    }
+  }
+
+  p +
+    .proteo_qc_theme("minimal", 11) +
+    ggplot2::labs(
+      title = title %||% "TMT Plex / Batch PCA",
+      subtitle = sprintf("%d features | %d zero-var dropped | %d imputed (%.1f%%, %s)",
+                         pca_res$n_features_used, pca_res$n_zero_var_dropped,
+                         pca_res$n_imputed, pca_res$pct_imputed, pca_res$impute_mode),
+      x = sprintf("%s (%.1f%%)", px, vx),
+      y = sprintf("%s (%.1f%%)", py, vy),
+      color = pca_res$plex_col %||% "Plex / Batch",
+      shape = if (isTRUE(use_shape)) (pca_res$condition_col %||% "Condition") else NULL
+    )
 }

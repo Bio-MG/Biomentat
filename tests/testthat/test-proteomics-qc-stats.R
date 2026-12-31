@@ -241,3 +241,131 @@ test_that("A-PM-09 and A-PM-11 UI wiring is present in mod_bulk_de_viz.R", {
   expect_match(vz_txt, "ts_proteo_cv_distribution")
   expect_match(vz_txt, "ts_proteo_split_imputation_export")
 })
+
+test_that("A-PM-02 ts_proteo_rank_data & ts_plot_proteo_rank rank abundances, parse search groups, and guard edge cases", {
+  set.seed(31)
+  mat <- matrix(c(
+    1000, 1100, 1050, 980,
+    500,  520,  NA,   490,
+    120,  115,  130,  125,
+    40,   42,   38,   41,
+    NA,   NA,   NA,   NA
+  ), nrow = 5L, ncol = 4L, byrow = TRUE,
+  dimnames = list(c("ALB", "MAPK1", "AKT1", "TP53", "ALL_NA"), paste0("S", 1:4)))
+
+  rk <- ts_proteo_rank_data(
+    mat, stat = "median",
+    search_groups = "Kinases: mapk1, AKT1; TumorSup: TP53",
+    log_transform = TRUE
+  )
+  expect_equal(rk$n_features, 4L)
+  expect_equal(rk$n_all_na_dropped, 1L)
+  expect_equal(rk$n_highlighted, 3L)
+  expect_identical(rk$table$feature, c("ALB", "MAPK1", "AKT1", "TP53"))
+  expect_identical(rk$table$rank, 1:4)
+  expect_identical(rk$table$search_group, c("Background", "Kinases", "Kinases", "TumorSup"))
+  expect_equal(rk$table$value[1L], log10(stats::median(c(1000, 1100, 1050, 980))), tolerance = 1e-12)
+  expect_equal(nrow(rk$group_summary), 2L)
+
+  # Named list search groups + sample subset
+  rk_sub <- ts_proteo_rank_data(mat, samples = c("S1", "S2"),
+                                search_groups = list(Top = "ALB"))
+  expect_equal(rk_sub$n_highlighted, 1L)
+  expect_s3_class(ts_plot_proteo_rank(rk), "ggplot")
+  expect_s3_class(ts_plot_proteo_rank(ts_proteo_rank_data(mat)), "ggplot")
+
+  # Honest errors
+  expect_error(ts_proteo_rank_data(matrix(NA_real_, 3, 2)), class = "proteomics_qc_stats_error")
+  expect_error(ts_proteo_rank_data(matrix(-5, 3, 2), log_transform = TRUE), class = "proteomics_qc_stats_error")
+  expect_error(ts_proteo_rank_data(mat, samples = "NO_SUCH_SAMPLE"), class = "proteomics_qc_stats_error")
+})
+
+test_that("A-PM-03 ts_proteo_sample_profile_data & ts_plot_proteo_sample_profile handle groups, NAs, z-score, and single-sample", {
+  set.seed(32)
+  mat <- matrix(c(
+    20.1, 20.4, 22.0, 22.5, 19.8, 20.0,
+    18.0, NA,   16.2, 16.0, 18.1, 18.3,
+    15.0, 15.0, 15.0, 15.0, 15.0, 15.0
+  ), nrow = 3L, ncol = 6L, byrow = TRUE,
+  dimnames = list(c("P1", "P2", "CONST"), c("Ctrl_1", "Ctrl_2", "Treat_1", "Treat_2", "Ctrl_3", "Ctrl_4")))
+  grps <- c("Ctrl", "Ctrl", "Treat", "Treat", "Ctrl", "Ctrl")
+
+  pr <- ts_proteo_sample_profile_data(mat, features = "P1, p2, CONST, MISSING_X",
+                                      groups = grps, z_score = TRUE)
+  expect_identical(pr$features_used, c("P1", "P2", "CONST"))
+  expect_identical(pr$missing_features, "MISSING_X")
+  expect_identical(pr$zero_var_features, "CONST")
+  # Samples re-ordered by group: all 4 Ctrl before 2 Treat
+  expect_identical(pr$sample_order, c("Ctrl_1", "Ctrl_2", "Ctrl_3", "Ctrl_4", "Treat_1", "Treat_2"))
+  expect_equal(sum(pr$long_df$is_missing), 1L)
+  expect_true(all(pr$long_df$value[pr$long_df$feature == "CONST"] == 0))
+  expect_s3_class(ts_plot_proteo_sample_profile(pr), "ggplot")
+
+  # Auto-select default features + single-sample graceful handling
+  pr_auto <- ts_proteo_sample_profile_data(mat[, 1L, drop = FALSE], z_score = TRUE)
+  expect_equal(length(pr_auto$sample_order), 1L)
+  expect_s3_class(ts_plot_proteo_sample_profile(pr_auto), "ggplot")
+
+  # Honest errors
+  expect_error(ts_proteo_sample_profile_data(mat, features = "NO_MATCH"), class = "proteomics_qc_stats_error")
+  expect_error(ts_proteo_sample_profile_data(mat, groups = c("A", "B")), class = "proteomics_qc_stats_error")
+})
+
+test_that("A-PM-10 ts_proteo_feature_coverage & ts_proteo_plex_pca compute coverage bars and TMT plex PCA", {
+  set.seed(33)
+  mat <- matrix(rnorm(30L * 8L, mean = 20, sd = 0.6), nrow = 30L, ncol = 8L,
+                dimnames = list(paste0("Prot", seq_len(30L)), paste0("TMT_", seq_len(8L))))
+  # Add plex shift, missing values, a zero-variance row, and an all-NA row
+  mat[, 5:8] <- mat[, 5:8] + 2.0
+  mat[1:6, 2L] <- NA_real_
+  mat[29L, ] <- 15.0         # zero-variance row -> dropped cleanly
+  mat[30L, ] <- NA_real_     # all-NA row -> dropped cleanly
+
+  meta <- data.frame(
+    sample = colnames(mat),
+    tmt_plex = rep(c("Plex1", "Plex2"), each = 4L),
+    condition = rep(c("Ctrl", "Treat"), times = 4L),
+    stringsAsFactors = FALSE
+  )
+
+  cov_res <- ts_proteo_feature_coverage(mat, groups = meta$tmt_plex)
+  expect_equal(nrow(cov_res$per_sample), 8L)
+  expect_equal(cov_res$per_sample$n_quantified[2L], 23L)  # 30 - 6 - 1 all-NA
+  expect_equal(cov_res$per_sample$n_quantified[1L], 29L)
+  expect_equal(cov_res$summary$n_complete_features, 23L)
+  expect_s3_class(ts_plot_proteo_feature_coverage(cov_res), "ggplot")
+  expect_s3_class(ts_plot_proteo_feature_coverage(cov_res, show_missing_stack = TRUE), "ggplot")
+
+  pca_res <- ts_proteo_plex_pca(mat, sample_meta = meta)
+  expect_identical(pca_res$plex_col, "tmt_plex")
+  expect_identical(pca_res$condition_col, "condition")
+  expect_equal(pca_res$n_zero_var_dropped, 1L)
+  expect_equal(pca_res$n_features_used, 28L)
+  expect_equal(pca_res$n_imputed, 6L)
+  expect_equal(nrow(pca_res$scores), 8L)
+  expect_true(all(c("PC1", "PC2") %in% colnames(pca_res$scores)))
+  expect_s3_class(ts_plot_proteo_plex_pca(pca_res), "ggplot")
+
+  # complete_only mode drops rows with NA
+  pca_comp <- ts_proteo_plex_pca(mat, sample_meta = meta, impute = "complete_only")
+  expect_equal(pca_comp$n_imputed, 0L)
+  expect_equal(pca_comp$n_features_used, 22L)  # 23 complete - 1 zero-var
+
+  # Honest errors: < 3 samples, all-constant matrix
+  expect_error(ts_proteo_plex_pca(mat[, 1:2]), class = "proteomics_qc_stats_error")
+  expect_error(ts_proteo_plex_pca(matrix(5, nrow = 10L, ncol = 4L)), class = "proteomics_qc_stats_error")
+})
+
+test_that("A-PM-02, A-PM-03, and A-PM-10 UI & server wiring are present in mod_bulk_de_viz.R", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  vz_txt <- paste(readLines(file.path(root, "modules", "bulk_de", "mod_bulk_de_viz.R"), warn = FALSE),
+                  collapse = "\n")
+  for (sym in c(
+    "proteo_rank_plot", "dl_proteo_rank_png", "dl_proteo_rank_csv", "ts_proteo_rank_data",
+    "proteo_profile_plot", "dl_proteo_profile_png", "dl_proteo_profile_csv", "ts_proteo_sample_profile_data",
+    "proteo_coverage_plot", "proteo_plex_pca_plot", "dl_proteo_cov_png", "dl_proteo_pca_png",
+    "dl_proteo_cov_csv", "ts_proteo_feature_coverage", "ts_proteo_plex_pca"
+  )) {
+    expect_match(vz_txt, sym, fixed = TRUE)
+  }
+})
