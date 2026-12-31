@@ -2936,7 +2936,33 @@ mod_sc_communication_server <- function(id, global_data, shared_rv = NULL) {
         .row(.tr("Labels sans correspondance"), as.character(ids$n_labels_unmatched %||% NA_integer_))
       )
       warn <- r$warnings %||% character(0)
+      disc <- r$disclosure
+      if (is.null(disc) && exists("ts_stat_disclosure", mode = "function")) {
+        src_m <- as.character(r$provenance$source_method %||% r$source_method %||% "")[1L]
+        tbl <- r$canonical_table
+        has_padj_na <- is.data.frame(tbl) && ("p_adjusted" %in% colnames(tbl)) && any(is.na(tbl$p_adjusted))
+        if (identical(tolower(src_m), "liana") || isTRUE(has_padj_na)) {
+          disc <- tryCatch(
+            ts_stat_disclosure(
+              method = if (nzchar(src_m)) toupper(src_m) else "CCC import",
+              test = if (identical(tolower(src_m), "liana")) "aggregate_rank / rank-based" else NA_character_,
+              adjustment = "none",
+              adjustment_na_reason = "imported table does not expose adjusted p-values for all rows",
+              p_adjusted_has_na = isTRUE(has_padj_na),
+              n = r$input_summary$n_rows_canonical %||% NULL
+            ),
+            error = function(e) NULL
+          )
+        }
+      }
       tagList(
+        if (!is.null(disc) && exists("ts_format_stat_disclosure", mode = "function") &&
+            exists("ts_stat_disclosure_badge_class", mode = "function")) {
+          div(class = paste("alert py-2 px-3 m-3", ts_stat_disclosure_badge_class(disc)),
+              style = "font-size:0.8em;",
+              icon("shield-halved"), " ",
+              ts_format_stat_disclosure(disc, format = "text"))
+        },
         div(class = "m-3",
             tags$table(class = "table table-sm table-bordered",
                        tags$tbody(lapply(rows, function(rw) rw)))),

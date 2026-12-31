@@ -89,3 +89,11 @@ test_that("E5: ts_validate_padj_disclosure flags unexplained NA p_adjusted value
   v_explained <- ts_validate_padj_disclosure(df_na, reason = "independent filtering excluded low-count gene")
   expect_true(v_explained$ok)
 })
+
+test_that("E5: mod_sc_communication.R renders ts_stat_disclosure banner for LIANA / NA p_adjusted", {
+  src <- paste(readLines(file.path(ts_project_root(), "modules/sc/mod_sc_communication.R"), warn = FALSE),
+               collapse = "\n")
+  expect_true(grepl("ts_format_stat_disclosure", src, fixed = TRUE))
+  expect_true(grepl("ts_stat_disclosure_badge_class", src, fixed = TRUE))
+  expect_true(grepl("adjustment_na_reason", src, fixed = TRUE))
+})
