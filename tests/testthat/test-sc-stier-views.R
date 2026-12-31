@@ -77,3 +77,70 @@ testthat::test_that("SC-08 ts_plot_sc_milo_beeswarm renders enriched, depleted a
   testthat::expect_s3_class(p, "ggplot")
   testthat::expect_error(ts_plot_sc_milo_beeswarm(data.frame()), class = "sc_stier_views_error")
 })
+
+testthat::test_that("A-SC-01 ts_sc_brush_threshold_filter selects exact range, computes group breakdown, and renders linked plots", {
+  fx <- make_sc_fixture()
+  coords <- fx$coords
+  rownames(coords) <- paste0("BC_", seq_len(nrow(coords)))
+  vals <- seq(1, nrow(coords)) * 10
+  grps <- rep(c("T_cell", "B_cell"), each = nrow(coords) / 2L)
+
+  # Full range (unbrushed)
+  r_all <- ts_sc_brush_threshold_filter(coords, vals, feature_name = "nFeature_RNA", groups = grps)
+  testthat::expect_false(isTRUE(r_all$has_brush))
+  testthat::expect_equal(r_all$n_selected, nrow(coords))
+  testthat::expect_equal(r_all$pct_selected, 100)
+
+  # Brushed upper half [210, 400] -> exact 20 B_cell barcodes
+  r_hi <- ts_sc_brush_threshold_filter(coords, vals, min_val = 210, max_val = 400,
+                                       feature_name = "nFeature_RNA", groups = grps)
+  testthat::expect_true(isTRUE(r_hi$has_brush))
+  testthat::expect_equal(r_hi$n_selected, 20L)
+  testthat::expect_identical(r_hi$selected_cells, paste0("BC_", 21:40))
+  testthat::expect_true(is.data.frame(r_hi$group_summary))
+  testthat::expect_identical(r_hi$group_summary$group[1L], "B_cell")
+  testthat::expect_equal(r_hi$group_summary$pct_in_group[1L], 100)
+
+  p_hist <- ts_plot_sc_brush_histogram(r_hi, bins = 20L)
+  p_emb  <- ts_plot_sc_brush_embedding(r_hi, reduction_label = "UMAP")
+  testthat::expect_s3_class(p_hist, "ggplot")
+  testthat::expect_s3_class(p_emb, "ggplot")
+  testthat::expect_match(p_hist$labels$subtitle, "20 / 40")
+  testthat::expect_match(p_emb$labels$subtitle, "20 / 40")
+
+  # Empty selection handled cleanly without ggplot error
+  r_empty <- ts_sc_brush_threshold_filter(coords, vals, min_val = 900, max_val = 1000,
+                                          feature_name = "nFeature_RNA")
+  testthat::expect_equal(r_empty$n_selected, 0L)
+  p_emb_empty <- ts_plot_sc_brush_embedding(r_empty)
+  testthat::expect_s3_class(p_emb_empty, "ggplot")
+  testthat::expect_match(p_emb_empty$labels$subtitle, "0 cells in brushed range")
+
+  # Deterministic subsampling cap on large coords
+  p_cap <- ts_plot_sc_brush_embedding(r_hi, max_points = 100L)
+  testthat::expect_s3_class(p_cap, "ggplot")
+
+  # Honest errors
+  testthat::expect_error(
+    ts_sc_brush_threshold_filter(coords, vals, min_val = 300, max_val = 100),
+    class = "sc_stier_views_error"
+  )
+  testthat::expect_error(
+    ts_sc_brush_threshold_filter(coords, c(1, 2)),
+    class = "sc_stier_views_error"
+  )
+})
+
+testthat::test_that("A-SC-01 UI & server wiring is present in mod_sc_viz.R without breaking drawer invariant", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  src <- paste(readLines(file.path(root, "modules", "sc", "mod_sc_viz.R"),
+                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  testthat::expect_match(src, "hist_brush", fixed = TRUE)
+  testthat::expect_match(src, "plot_hist_brush", fixed = TRUE)
+  testthat::expect_match(src, "plot_hist_embedding", fixed = TRUE)
+  testthat::expect_match(src, "hist_brush_sel", fixed = TRUE)
+  testthat::expect_match(src, "ts_sc_brush_threshold_filter", fixed = TRUE)
+  testthat::expect_match(src, "ts_plot_sc_brush_histogram", fixed = TRUE)
+  testthat::expect_match(src, "ts_plot_sc_brush_embedding", fixed = TRUE)
+  testthat::expect_match(src, "dl_hist_brush_csv", fixed = TRUE)
+})

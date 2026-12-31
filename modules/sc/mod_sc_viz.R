@@ -61,7 +61,10 @@ mod_sc_viz_ui <- function(id) {
         choices = setNames(
         list(
           setNames(c("dim"), .tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
-          setNames(c("feature", "dot"), c(.tr_plain("Feature Plot (Expression sur Réduction)"), .tr_plain("DotPlot"))),
+          setNames(c("feature", "dot", "hist_brush"),
+                   c(.tr_plain("Feature Plot (Expression sur Réduction)"),
+                     .tr_plain("DotPlot"),
+                     .tr_plain("Histogramme & Brossage Embedding"))),
           setNames(c("violin", "stacked_violin", "ridge", "raincloud", "scatter", "correlation_matrix", "multi_sample", "volcano"),
                    c(.tr_plain("Distribution (Violin)"), .tr_plain("Stacked Violin Plot"), .tr_plain("Densité (Ridge Plot)"),
                      .tr_plain("Raincloud + Wilcoxon (ggridges)"),
@@ -158,6 +161,44 @@ mod_sc_viz_ui <- function(id) {
     conditionalPanel(
       condition = "input.viz_type == 'feature'", ns = ns,
       checkboxInput(ns("clip_quantiles"), i18n$t("Borner les couleurs (q1-q99)"), value = FALSE)
+    ),
+
+    # A-SC-01 (CZ CELLxGENE): Histogram threshold brushing linked to embedding
+    conditionalPanel(
+      condition = "input.viz_type == 'hist_brush'", ns = ns,
+      div(
+        style = "background:#f8f9fa;padding:10px;border-radius:5px;margin-bottom:10px;",
+        h6(i18n$t("Histogramme & Brossage Embedding"), style = "font-weight:bold;color:#0d6efd;"),
+        radioButtons(
+          ns("hist_brush_source"),
+          i18n$t("Source de valeurs"),
+          choices = setNames(c("meta", "gene"),
+                             c(.tr_plain("Métadonnée numérique"), .tr_plain("Expression gène"))),
+          selected = "meta",
+          inline = TRUE
+        ),
+        conditionalPanel(
+          condition = "input.hist_brush_source == 'meta'", ns = ns,
+          selectInput(ns("hist_brush_meta"), i18n$t("Métadonnée numérique"), choices = NULL)
+        ),
+        selectInput(
+          ns("hist_brush_reduction"),
+          i18n$t("Réduction liée"),
+          choices = c("UMAP" = "umap", "PCA" = "pca", "t-SNE" = "tsne"),
+          selected = "umap"
+        ),
+        fluidRow(
+          column(6, numericInput(ns("hist_brush_min"), "Min", value = NA)),
+          column(6, numericInput(ns("hist_brush_max"), "Max", value = NA))
+        ),
+        div(
+          class = "d-flex gap-1",
+          actionButton(ns("hist_brush_reset"), i18n$t("Réinitialiser"),
+                       class = "btn-sm btn-outline-secondary flex-fill"),
+          downloadButton(ns("dl_hist_brush_csv"), "CSV",
+                         class = "btn-sm btn-outline-primary flex-fill")
+        )
+      )
     ),
 
     # Volcano settings
@@ -592,7 +633,10 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         choices = setNames(
           list(
             setNames(c("dim"), .tr("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
-            setNames(c("feature", "dot"), c(.tr("Feature Plot (Expression sur Réduction)"), .tr("DotPlot"))),
+            setNames(c("feature", "dot", "hist_brush"),
+                     c(.tr("Feature Plot (Expression sur Réduction)"),
+                       .tr("DotPlot"),
+                       .tr("Histogramme & Brossage Embedding"))),
             setNames(c("violin", "stacked_violin", "ridge", "raincloud", "scatter", "correlation_matrix", "multi_sample", "volcano"),
                      c(.tr("Distribution (Violin)"), .tr("Stacked Violin Plot"), .tr("Densité (Ridge Plot)"),
                        .tr("Raincloud + Wilcoxon (ggridges)"),
@@ -620,6 +664,14 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         selected = isolate(input$sc_palette) %||% "default"
       )
       updateSliderInput(session, "pt_size", label = .tr("Taille points"))
+      updateRadioButtons(session, "hist_brush_source",
+        label = .tr("Source de valeurs"),
+        choices = setNames(c("meta", "gene"), c(.tr("Métadonnée numérique"), .tr("Expression gène"))),
+        selected = isolate(input$hist_brush_source) %||% "meta"
+      )
+      updateSelectInput(session, "hist_brush_meta", label = .tr("Métadonnée numérique"))
+      updateSelectInput(session, "hist_brush_reduction", label = .tr("Réduction liée"))
+      updateActionButton(session, "hist_brush_reset", label = .tr("Réinitialiser"))
     }, ignoreInit = TRUE)
 
     # PK-4 : init des choix (l'observer i18n ci-dessus est ignoreInit=TRUE) —
@@ -696,7 +748,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     .viz_category_label <- function(type) {
       .viz_category_map <- c(
         dim = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
-        feature = .tr("Expression"), dot = .tr("Expression"),
+        feature = .tr("Expression"), dot = .tr("Expression"), hist_brush = .tr("Expression"),
         violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"), raincloud = .tr("Profils"),
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
         multi_sample = .tr("Profils"), volcano = .tr("Profils"),
@@ -983,6 +1035,16 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "viz_reduction",
                         choices  = red_choices,
                         selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
+      updateSelectInput(session, "hist_brush_reduction",
+                        choices  = red_choices,
+                        selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
+
+      num_meta <- names(meta)[vapply(meta, is.numeric, logical(1))]
+      pref_meta <- intersect(c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent_mito"), num_meta)
+      num_meta <- unique(c(pref_meta, num_meta))
+      cur_hm <- isolate(input$hist_brush_meta)
+      sel_hm <- if (!is.null(cur_hm) && cur_hm %in% num_meta) cur_hm else if (length(num_meta)) num_meta[1L] else character(0)
+      updateSelectInput(session, "hist_brush_meta", choices = num_meta, selected = sel_hm)
 
       updateSelectizeInput(session, "density_gene", choices = gene_choices, server = TRUE)
 
@@ -1096,10 +1158,170 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         )
       } else if (identical(input$viz_type, "reduction_3d")) {
         plotlyOutput(ns("plot_3d"), height="100%")
+      } else if (identical(input$viz_type, "hist_brush")) {
+        div(
+          style = "width:100%;display:flex;flex-direction:column;gap:8px;",
+          uiOutput(ns("hist_brush_summary_ui")),
+          plotOutput(
+            ns("plot_hist_brush"),
+            height = "210px",
+            brush = shiny::brushOpts(id = ns("hist_brush_sel"), direction = "x", resetOnNew = FALSE)
+          ),
+          plotOutput(ns("plot_hist_embedding"), height = "380px")
+        )
       } else {
         plotlyOutput(ns("plot_interactive"), height="100%")
       }
     })
+
+    # ── A-SC-01 (CZ CELLxGENE): Histogram threshold brushing linked to embedding
+    hist_brush_bounds_rv <- reactiveVal(NULL)
+
+    observeEvent(input$hist_brush_sel, {
+      b <- input$hist_brush_sel
+      if (is.null(b) || !is.finite(b$xmin) || !is.finite(b$xmax)) return()
+      lo <- signif(min(b$xmin, b$xmax), 5)
+      hi <- signif(max(b$xmin, b$xmax), 5)
+      hist_brush_bounds_rv(c(min = lo, max = hi))
+      updateNumericInput(session, "hist_brush_min", value = lo)
+      updateNumericInput(session, "hist_brush_max", value = hi)
+    })
+
+    observeEvent(list(input$hist_brush_min, input$hist_brush_max), {
+      lo <- suppressWarnings(as.numeric(input$hist_brush_min))
+      hi <- suppressWarnings(as.numeric(input$hist_brush_max))
+      has_lo <- length(lo) == 1L && is.finite(lo)
+      has_hi <- length(hi) == 1L && is.finite(hi)
+      if (!has_lo && !has_hi) {
+        hist_brush_bounds_rv(NULL)
+      } else if (has_lo && has_hi && lo <= hi) {
+        hist_brush_bounds_rv(c(min = lo, max = hi))
+      } else if (has_lo && !has_hi) {
+        hist_brush_bounds_rv(c(min = lo, max = NA_real_))
+      } else if (!has_lo && has_hi) {
+        hist_brush_bounds_rv(c(min = NA_real_, max = hi))
+      }
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$hist_brush_reset, {
+      hist_brush_bounds_rv(NULL)
+      updateNumericInput(session, "hist_brush_min", value = NA)
+      updateNumericInput(session, "hist_brush_max", value = NA)
+      try(session$resetBrush(session$ns("hist_brush_sel")), silent = TRUE)
+    })
+
+    hist_brush_res <- reactive({
+      req(identical(input$viz_type, "hist_brush"), global_data$sc_obj,
+          exists("ts_sc_brush_threshold_filter", mode = "function"))
+      obj <- global_data$sc_obj
+      reds <- SeuratObject::Reductions(obj)
+      validate(need(length(reds) > 0L, .tr("UMAP non calculé.")))
+      red <- input$hist_brush_reduction %||% "umap"
+      if (!red %in% reds) red <- reds[1L]
+      emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
+      coords <- data.frame(x = emb[, 1L], y = emb[, 2L], row.names = rownames(emb), stringsAsFactors = FALSE)
+
+      src <- input$hist_brush_source %||% "meta"
+      vals <- NULL
+      feat_lbl <- ""
+      if (identical(src, "gene") && length(input$feat_sel %||% character(0)) >= 1L) {
+        g <- input$feat_sel[1L]
+        if (g %in% rownames(obj)) {
+          feat_lbl <- g
+          vals <- tryCatch({
+            if (exists("bpcells_fetch_gene_vector", mode = "function")) {
+              as.numeric(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)])
+            } else {
+              as.numeric(Seurat::FetchData(obj, vars = g)[rownames(emb), 1L])
+            }
+          }, error = function(e) NULL)
+        }
+      }
+      if (is.null(vals)) {
+        mcol <- input$hist_brush_meta
+        if (is.null(mcol) || !(mcol %in% colnames(obj@meta.data))) {
+          num_c <- names(obj@meta.data)[vapply(obj@meta.data, is.numeric, logical(1))]
+          mcol <- if (length(num_c)) num_c[1L] else NULL
+        }
+        req(!is.null(mcol))
+        feat_lbl <- mcol
+        vals <- as.numeric(obj@meta.data[rownames(emb), mcol])
+      }
+
+      grp_col <- input$group_by
+      grps <- if (!is.null(grp_col) && grp_col %in% colnames(obj@meta.data)) {
+        obj@meta.data[rownames(emb), grp_col]
+      } else NULL
+      b <- hist_brush_bounds_rv()
+      min_v <- if (!is.null(b) && is.finite(b[["min"]])) b[["min"]] else NULL
+      max_v <- if (!is.null(b) && is.finite(b[["max"]])) b[["max"]] else NULL
+
+      list(
+        res = ts_sc_brush_threshold_filter(
+          coords = coords,
+          values = vals,
+          min_val = min_v,
+          max_val = max_v,
+          feature_name = feat_lbl,
+          groups = grps
+        ),
+        red_label = toupper(red)
+      )
+    })
+
+    output$hist_brush_summary_ui <- renderUI({
+      global_data$language
+      out <- tryCatch(hist_brush_res(), error = function(e) NULL)
+      if (is.null(out)) {
+        return(div(class = "small text-muted",
+                   .tr("Glissez sur l'histogramme pour filtrer les cellules sur l'embedding.")))
+      }
+      br <- out$res
+      top_grp <- if (is.data.frame(br$group_summary) && nrow(br$group_summary) > 0L) {
+        g1 <- br$group_summary[1L, ]
+        sprintf(" | Top: %s (%.1f%%)", g1$group, g1$pct_in_group)
+      } else ""
+      div(
+        class = "d-flex flex-wrap align-items-center justify-content-between gap-2 small bg-light border rounded px-2 py-1",
+        span(class = "text-muted", .tr("Glissez sur l'histogramme pour filtrer les cellules sur l'embedding.")),
+        span(
+          class = "badge text-bg-primary",
+          sprintf("%d / %d %s (%.1f%%)%s",
+                  br$n_selected, br$n_total, .tr("cellules sélectionnées"),
+                  br$pct_selected, top_grp)
+        )
+      )
+    })
+
+    output$plot_hist_brush <- renderPlot({
+      out <- hist_brush_res()
+      req(exists("ts_plot_sc_brush_histogram", mode = "function"))
+      ts_plot_sc_brush_histogram(out$res)
+    })
+
+    output$plot_hist_embedding <- renderPlot({
+      out <- hist_brush_res()
+      req(exists("ts_plot_sc_brush_embedding", mode = "function"))
+      ts_plot_sc_brush_embedding(out$res, reduction_label = out$red_label,
+                                 point_size = as.numeric(input$pt_size %||% 1.4))
+    })
+
+    output$dl_hist_brush_csv <- downloadHandler(
+      filename = function() {
+        out <- tryCatch(hist_brush_res(), error = function(e) NULL)
+        feat <- if (!is.null(out)) gsub("[^A-Za-z0-9_.-]+", "_", out$res$feature_name) else "brushed"
+        paste0("sc_brushed_cells_", feat, "_", Sys.Date(), ".csv")
+      },
+      content = function(file) {
+        out <- tryCatch(hist_brush_res(), error = function(e) NULL)
+        if (!is.null(out) && is.data.frame(out$res$data)) {
+          sel <- out$res$data[out$res$data$selected, , drop = FALSE]
+          utils::write.csv(sel, file, row.names = FALSE)
+        } else {
+          utils::write.csv(data.frame(), file, row.names = FALSE)
+        }
+      }
+    )
 
     # ── Shared scatter df builder (WebGL2 & D1 scattermore) ──────────────────
     .build_scatter_df <- function(obj, red, type, feat_sel, group_by) {
@@ -1634,7 +1856,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(input$add_to_report, {
       req(global_data$sc_obj)
       cfg <- .current_cfg()
-      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d")) {
+      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush")) {
         showNotification(
           "Ce type de visualisation n'est pas encore integrable au rapport HTML/PDF (live uniquement).",
           type = "warning", duration = 8)

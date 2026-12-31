@@ -7,6 +7,7 @@
 #   - SC-04 (Seurat v6): VariableFeaturePlot (mean-variance HVG diagnostic)
 #   - SC-06 (Seurat v6): ElbowPlot (PC variance scree w/ active PC cutoff)
 #   - SC-08 (Pertpy):    Milo.plot_da_beeswarm (nhood DA logFC by cell type)
+#   - A-SC-01 (CZ CELLxGENE): Histogram threshold brushing linked to embedding
 #
 # Zero Shiny symbols. Zero new package dependencies
 # (base R, stats, utils, grDevices, ggplot2).
@@ -468,4 +469,264 @@ ts_plot_sc_milo_beeswarm <- function(da_results,
       color = "Status"
     ) +
     .sc_st_theme()
+}
+
+# =============================================================================
+# A-SC-01 — Histogram threshold brushing linked to embedding (CZ CELLxGENE)
+# =============================================================================
+
+#' Filter single-cell embedding coordinates by a brushed value range (A-SC-01)
+#'
+#' Computes inclusive `[min_val, max_val]` cell selection over a continuous
+#' per-cell numeric vector (e.g. `nFeature_RNA`, `percent.mt`, or gene
+#' expression), aligned to 2D embedding coordinates, plus optional per-group
+#' breakdown of brushed cells.
+#'
+#' @param coords Data frame with 2D coordinates (1 row per cell).
+#' @param values Numeric vector of length `nrow(coords)`.
+#' @param min_val Optional lower threshold (inclusive). `NULL`/`NA` = data min.
+#' @param max_val Optional upper threshold (inclusive). `NULL`/`NA` = data max.
+#' @param x_col X coordinate column name in `coords` (default `"x"`).
+#' @param y_col Y coordinate column name in `coords` (default `"y"`).
+#' @param feature_name Display label for the brushed variable.
+#' @param groups Optional cluster/cell-type vector of length `nrow(coords)`.
+#' @return Named list with `data`, `feature_name`, `range`, `threshold`,
+#'   `has_brush`, `selected_cells`, `n_total`, `n_selected`, `pct_selected`,
+#'   and `group_summary`.
+ts_sc_brush_threshold_filter <- function(coords,
+                                         values,
+                                         min_val = NULL,
+                                         max_val = NULL,
+                                         x_col = "x",
+                                         y_col = "y",
+                                         feature_name = "value",
+                                         groups = NULL) {
+  if (!is.data.frame(coords) || nrow(coords) == 0L || !all(c(x_col, y_col) %in% names(coords))) {
+    stop(.sc_st_stop(sprintf("'coords' must be a non-empty data.frame containing '%s' and '%s'.", x_col, y_col)))
+  }
+  vals <- suppressWarnings(as.numeric(values))
+  if (length(vals) != nrow(coords)) {
+    stop(.sc_st_stop("'values' must have length equal to nrow(coords)."))
+  }
+  fin <- is.finite(vals)
+  if (!any(fin)) {
+    stop(.sc_st_stop("'values' must contain at least one finite numeric value."))
+  }
+
+  v_rng <- range(vals[fin])
+  has_lo <- !is.null(min_val) && length(min_val) >= 1L && is.finite(suppressWarnings(as.numeric(min_val)[1L]))
+  has_hi <- !is.null(max_val) && length(max_val) >= 1L && is.finite(suppressWarnings(as.numeric(max_val)[1L]))
+  lo <- if (has_lo) as.numeric(min_val)[1L] else v_rng[1L]
+  hi <- if (has_hi) as.numeric(max_val)[1L] else v_rng[2L]
+  if (lo > hi) {
+    stop(.sc_st_stop("'min_val' must be less than or equal to 'max_val'."))
+  }
+
+  brushed <- fin & vals >= lo & vals <= hi
+  cids <- rownames(coords)
+  if (is.null(cids) || length(cids) != nrow(coords) || any(!nzchar(cids))) {
+    cids <- paste0("Cell_", seq_len(nrow(coords)))
+  }
+
+  df <- data.frame(
+    cell_id  = cids,
+    x        = as.numeric(coords[[x_col]]),
+    y        = as.numeric(coords[[y_col]]),
+    value    = vals,
+    selected = brushed,
+    stringsAsFactors = FALSE
+  )
+
+  grp_sum <- NULL
+  if (!is.null(groups) && length(groups) == nrow(coords)) {
+    g_chr <- as.character(groups)
+    g_chr[is.na(g_chr) | !nzchar(g_chr)] <- "NA"
+    df$group <- g_chr
+    lvls <- sort(unique(g_chr))
+    n_sel_tot <- sum(brushed)
+    rows <- lapply(lvls, function(lv) {
+      in_g <- g_chr == lv
+      n_g <- sum(in_g)
+      n_s <- sum(in_g & brushed)
+      data.frame(
+        group           = lv,
+        n_total         = as.integer(n_g),
+        n_selected      = as.integer(n_s),
+        pct_in_group    = round(100 * n_s / max(1L, n_g), 2),
+        pct_of_selected = if (n_sel_tot > 0L) round(100 * n_s / n_sel_tot, 2) else 0,
+        stringsAsFactors = FALSE
+      )
+    })
+    grp_sum <- do.call(rbind, rows)
+    grp_sum <- grp_sum[order(-grp_sum$pct_in_group, -grp_sum$n_selected, grp_sum$group), , drop = FALSE]
+    rownames(grp_sum) <- NULL
+  }
+
+  n_sel <- as.integer(sum(brushed))
+  n_tot <- as.integer(nrow(df))
+  list(
+    data           = df,
+    feature_name   = as.character(feature_name)[1L],
+    range          = v_rng,
+    threshold      = c(min = lo, max = hi),
+    has_brush      = isTRUE(has_lo || has_hi),
+    selected_cells = df$cell_id[brushed],
+    n_total        = n_tot,
+    n_selected     = n_sel,
+    pct_selected   = round(100 * n_sel / max(1L, n_tot), 2),
+    group_summary  = grp_sum
+  )
+}
+
+#' Plot continuous feature histogram with brushed threshold window (A-SC-01)
+#'
+#' Designed for Shiny 1D x-axis `brushOpts(direction = "x")`: bars inside the
+#' brushed range `[min, max]` are highlighted while unselected cells stay muted.
+#'
+#' @param brush_res Output list of [ts_sc_brush_threshold_filter()].
+#' @param bins Number of histogram bins (clamped to `5..120`, default `40L`).
+#' @param highlight_col Fill color for brushed bars (default `"#0D6EFD"`).
+#' @param bg_col Fill color for unbrushed bars (default `"#CBD5E1"`).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_sc_brush_histogram <- function(brush_res,
+                                       bins = 40L,
+                                       highlight_col = "#0D6EFD",
+                                       bg_col = "#CBD5E1",
+                                       title = NULL) {
+  if (!is.list(brush_res) || !is.data.frame(brush_res$data) ||
+      !all(c("value", "selected") %in% names(brush_res$data))) {
+    stop(.sc_st_stop("'brush_res' must be a valid output of ts_sc_brush_threshold_filter()."))
+  }
+  df <- brush_res$data
+  df <- df[is.finite(df$value), , drop = FALSE]
+  if (nrow(df) == 0L) {
+    stop(.sc_st_stop("No finite values available to render histogram."))
+  }
+  n_bins <- max(5L, min(120L, as.integer(bins)[1L]))
+  df$status <- factor(ifelse(df$selected, "Selected", "Unselected"),
+                      levels = c("Unselected", "Selected"))
+  lo <- brush_res$threshold[["min"]]
+  hi <- brush_res$threshold[["max"]]
+  feat <- brush_res$feature_name
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$value, fill = .data$status))
+  if (isTRUE(brush_res$has_brush)) {
+    p <- p +
+      ggplot2::annotate("rect", xmin = lo, xmax = hi, ymin = -Inf, ymax = Inf,
+                        fill = highlight_col, alpha = 0.12) +
+      ggplot2::geom_vline(xintercept = c(lo, hi), linetype = "dashed",
+                          color = highlight_col, linewidth = 0.7)
+  }
+  p +
+    ggplot2::geom_histogram(bins = n_bins, color = "white", linewidth = 0.2, position = "stack") +
+    ggplot2::scale_fill_manual(
+      values = c("Unselected" = bg_col, "Selected" = highlight_col),
+      drop = FALSE
+    ) +
+    ggplot2::labs(
+      title = if (!is.null(title)) title else sprintf("Threshold Brush — %s", feat),
+      subtitle = sprintf("Selected: %d / %d cells (%.1f%%) | Window [%.3g, %.3g]",
+                         brush_res$n_selected, brush_res$n_total,
+                         brush_res$pct_selected, lo, hi),
+      x = feat,
+      y = "Cells",
+      fill = NULL
+    ) +
+    .sc_st_theme("minimal", 11) +
+    ggplot2::theme(legend.position = "none")
+}
+
+#' Plot 2D SC embedding linked to histogram threshold brush selection (A-SC-01)
+#'
+#' Unselected cells render first as a muted grey cloud; brushed cells render on
+#' top colored by the continuous brushed feature value (or solid highlight color
+#' if constant). Uses deterministic stride capping above `max_points`.
+#'
+#' @param brush_res Output list of [ts_sc_brush_threshold_filter()].
+#' @param reduction_label Display label for embedding axes (default `"UMAP"`).
+#' @param highlight_col Solid highlight color when values are constant.
+#' @param bg_col Muted color for unselected background cells (default `"#CBD5E1"`).
+#' @param point_size Point size (default `1.4`).
+#' @param max_points Deterministic display cap (default `50000L`).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_sc_brush_embedding <- function(brush_res,
+                                       reduction_label = "UMAP",
+                                       highlight_col = "#0D6EFD",
+                                       bg_col = "#CBD5E1",
+                                       point_size = 1.4,
+                                       max_points = 50000L,
+                                       title = NULL) {
+  if (!is.list(brush_res) || !is.data.frame(brush_res$data) ||
+      !all(c("x", "y", "value", "selected") %in% names(brush_res$data))) {
+    stop(.sc_st_stop("'brush_res' must be a valid output of ts_sc_brush_threshold_filter()."))
+  }
+  df <- brush_res$data
+  df <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
+  if (nrow(df) == 0L) {
+    stop(.sc_st_stop("No finite embedding coordinates available."))
+  }
+
+  cap_n <- max(100L, as.integer(max_points)[1L])
+  subsampled <- FALSE
+  if (nrow(df) > cap_n) {
+    idx <- unique(round(seq(1, nrow(df), length.out = cap_n)))
+    df <- df[idx, , drop = FALSE]
+    subsampled <- TRUE
+  }
+
+  df_bg <- df[!df$selected, , drop = FALSE]
+  df_fg <- df[df$selected, , drop = FALSE]
+  feat <- brush_res$feature_name
+  red_lbl <- as.character(reduction_label)[1L]
+
+  p <- ggplot2::ggplot()
+  if (nrow(df_bg) > 0L) {
+    p <- p + ggplot2::geom_point(
+      data = df_bg,
+      ggplot2::aes(x = .data$x, y = .data$y),
+      color = bg_col, size = point_size * 0.85, alpha = 0.30
+    )
+  }
+  if (nrow(df_fg) > 0L) {
+    val_spread <- diff(range(df_fg$value[is.finite(df_fg$value)]))
+    if (is.finite(val_spread) && val_spread > 0) {
+      p <- p +
+        ggplot2::geom_point(
+          data = df_fg,
+          ggplot2::aes(x = .data$x, y = .data$y, color = .data$value),
+          size = point_size, alpha = 0.88
+        ) +
+        ggplot2::scale_color_viridis_c(option = "plasma", name = feat)
+    } else {
+      p <- p + ggplot2::geom_point(
+        data = df_fg,
+        ggplot2::aes(x = .data$x, y = .data$y),
+        color = highlight_col, size = point_size, alpha = 0.88
+      )
+    }
+  }
+
+  cap_txt <- if (isTRUE(subsampled)) {
+    sprintf("Display capped deterministically to %d / %d cells.", nrow(df), brush_res$n_total)
+  } else {
+    NULL
+  }
+  sub_txt <- if (brush_res$n_selected == 0L) {
+    "0 cells in brushed range"
+  } else {
+    sprintf("%d / %d cells highlighted (%.1f%%)",
+            brush_res$n_selected, brush_res$n_total, brush_res$pct_selected)
+  }
+
+  p +
+    ggplot2::labs(
+      title = if (!is.null(title)) title else sprintf("%s — Brushed %s", red_lbl, feat),
+      subtitle = sub_txt,
+      caption = cap_txt,
+      x = paste0(red_lbl, "_1"),
+      y = paste0(red_lbl, "_2")
+    ) +
+    .sc_st_theme("minimal", 11)
 }

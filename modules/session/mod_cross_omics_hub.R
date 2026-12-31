@@ -202,6 +202,74 @@ mod_cross_omics_hub_ui <- function(i18n) {
             )
           )
         )
+      ),
+      # Card 6: KANA Snapshot Comparison Gallery Panel (A-SC-09)
+      div(
+        class = "col-12",
+        div(
+          class = "card border shadow-sm",
+          div(
+            class = "card-header d-flex flex-wrap justify-content-between align-items-center gap-2",
+            span(class = "fw-bold", icon("images"), " ",
+                 i18n$t("Galerie & Comparaison de Snapshots (KANA)")),
+            div(
+              class = "d-flex flex-wrap gap-1",
+              downloadButton("cross_hub_gallery_json_dl", i18n$t("Exporter Galerie (.json)"),
+                             class = "btn-sm btn-outline-secondary"),
+              actionButton("cross_hub_gallery_clear", i18n$t("Vider la galerie"),
+                           class = "btn-sm btn-outline-danger", icon = icon("trash"))
+            )
+          ),
+          div(
+            class = "card-body",
+            div(
+              class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
+              div(
+                class = "col-12 col-md-4",
+                textInput("cross_hub_snap_label", i18n$t("Nom du snapshot"),
+                          placeholder = "ex. Baseline QC / Post-Harmony")
+              ),
+              div(
+                class = "col-12 col-md-5",
+                textInput("cross_hub_snap_notes", i18n$t("Notes (optionnel)"),
+                          placeholder = "ex. res=0.5, min_genes=200")
+              ),
+              div(
+                class = "col-12 col-md-3",
+                actionButton("cross_hub_snap_capture", i18n$t("Capturer un snapshot"),
+                             class = "btn-primary btn-sm w-100", icon = icon("camera"))
+              )
+            ),
+            uiOutput("cross_hub_snap_gallery_ui"),
+            tags$hr(class = "my-3"),
+            div(
+              class = "row g-2 align-items-end mb-2",
+              div(
+                class = "col-12 col-md-4",
+                selectInput("cross_hub_snap_cmp_a", i18n$t("Snapshot A (Référence)"), choices = character(0))
+              ),
+              div(
+                class = "col-12 col-md-4",
+                selectInput("cross_hub_snap_cmp_b", i18n$t("Snapshot B (Comparé)"), choices = character(0))
+              ),
+              div(
+                class = "col-12 col-md-4 d-flex justify-content-end",
+                actionButton("cross_hub_snap_remove_a", i18n$t("Supprimer le snapshot sélectionné (A)"),
+                             class = "btn-outline-danger btn-sm")
+              )
+            ),
+            uiOutput("cross_hub_snap_cmp_cards_ui"),
+            div(
+              class = "row g-3 mt-1",
+              div(class = "col-12 col-lg-7", uiOutput("cross_hub_snap_cmp_metrics_ui")),
+              div(
+                class = "col-12 col-lg-5",
+                h6(class = "fw-bold small mb-1", i18n$t("Diff paramètres & métriques")),
+                verbatimTextOutput("cross_hub_snap_cmp_params_txt")
+              )
+            )
+          )
+        )
       )
     )
   )
@@ -1583,6 +1651,250 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     diff_res <- ts_workflow_plan_diff(baseline_plan, current_plan)
     ts_format_workflow_plan_diff(diff_res)
   })
+
+  # ── A-SC-09 (KANA): Snapshot Comparison Gallery Panel ────────────────────
+  .get_snapshot_gallery <- function() {
+    gal <- global_data$snapshot_gallery
+    if (is.null(gal) || !is.list(gal$items)) {
+      if (exists("ts_snapshot_gallery_new", mode = "function")) {
+        return(ts_snapshot_gallery_new())
+      }
+      return(list(schema = "biomentat-snapshot-gallery/v1", items = list()))
+    }
+    gal
+  }
+
+  .sync_snapshot_selectors <- function(gal) {
+    df <- if (exists("ts_snapshot_gallery_summary", mode = "function")) {
+      ts_snapshot_gallery_summary(gal)
+    } else data.frame()
+    if (nrow(df) == 0L) {
+      updateSelectInput(session, "cross_hub_snap_cmp_a", choices = character(0), selected = character(0))
+      updateSelectInput(session, "cross_hub_snap_cmp_b", choices = character(0), selected = character(0))
+      return(invisible(NULL))
+    }
+    ch <- stats::setNames(df$snapshot_id, sprintf("[%s] %s (%s)", df$snapshot_id, df$label, df$domain))
+    cur_a <- isolate(input$cross_hub_snap_cmp_a)
+    cur_b <- isolate(input$cross_hub_snap_cmp_b)
+    sel_a <- if (!is.null(cur_a) && cur_a %in% df$snapshot_id) cur_a else df$snapshot_id[max(1L, nrow(df) - 1L)]
+    sel_b <- if (!is.null(cur_b) && cur_b %in% df$snapshot_id && !identical(cur_b, sel_a)) {
+      cur_b
+    } else {
+      df$snapshot_id[nrow(df)]
+    }
+    updateSelectInput(session, "cross_hub_snap_cmp_a", choices = ch, selected = sel_a)
+    updateSelectInput(session, "cross_hub_snap_cmp_b", choices = ch, selected = sel_b)
+    invisible(NULL)
+  }
+
+  .build_snapshot_thumb_plot <- function(metrics, title_txt) {
+    vals <- c(
+      SC = as.numeric(metrics$sc_cells %||% 0),
+      Bulk = as.numeric(metrics$bulk_genes %||% 0),
+      Spatial = as.numeric(metrics$spatial_spots %||% 0),
+      Cart = as.numeric(metrics$cart_genes %||% 0)
+    )
+    df <- data.frame(
+      domain = factor(names(vals), levels = names(vals)),
+      count  = log10(vals + 1),
+      raw    = vals,
+      stringsAsFactors = FALSE
+    )
+    ggplot2::ggplot(df, ggplot2::aes(x = .data$domain, y = .data$count, fill = .data$domain)) +
+      ggplot2::geom_col(width = 0.62, alpha = 0.88) +
+      ggplot2::geom_text(ggplot2::aes(label = .data$raw), vjust = -0.35, size = 2.8) +
+      ggplot2::scale_fill_manual(values = c(SC = "#0D6EFD", Bulk = "#198754", Spatial = "#6F42C1", Cart = "#0DCAF0")) +
+      ggplot2::labs(title = title_txt, x = NULL, y = "log10(n+1)") +
+      ggplot2::theme_minimal(base_size = 9) +
+      ggplot2::theme(legend.position = "none", plot.title = ggplot2::element_text(face = "bold", size = 9))
+  }
+
+  observeEvent(input$cross_hub_snap_capture, {
+    req(exists("ts_snapshot_capture_session_state", mode = "function"),
+        exists("ts_snapshot_gallery_add", mode = "function"))
+    bulk_de <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
+    st <- list(
+      sc_obj          = isolate(global_data$sc_obj),
+      bulk_obj        = isolate(global_data$bulk_obj),
+      spatial_obj     = isolate(global_data$spatial_obj),
+      gene_scratchpad = isolate(global_data$gene_scratchpad),
+      language        = isolate(global_data$language %||% "en"),
+      global_palette  = isolate(global_data$global_palette %||% "default")
+    )
+    cap <- ts_snapshot_capture_session_state(
+      state_list = st,
+      label      = input$cross_hub_snap_label,
+      notes      = input$cross_hub_snap_notes,
+      bulk_de    = bulk_de
+    )
+    thumb <- if (exists("ts_snapshot_render_thumb_b64", mode = "function")) {
+      tryCatch(ts_snapshot_render_thumb_b64(.build_snapshot_thumb_plot(cap$metrics, cap$label)),
+               error = function(e) NULL)
+    } else NULL
+    gal <- ts_snapshot_gallery_add(
+      gallery   = .get_snapshot_gallery(),
+      label     = cap$label,
+      domain    = cap$domain,
+      metrics   = cap$metrics,
+      params    = cap$params,
+      notes     = cap$notes,
+      thumb_b64 = thumb
+    )
+    global_data$snapshot_gallery <- gal
+    .sync_snapshot_selectors(gal)
+    updateTextInput(session, "cross_hub_snap_label", value = "")
+    updateTextInput(session, "cross_hub_snap_notes", value = "")
+    showNotification(sprintf("\U0001f4f8 Snapshot: %s (%d)", cap$label, length(gal$items)),
+                     type = "message", duration = 3)
+  })
+
+  observeEvent(input$cross_hub_snap_remove_a, {
+    req(exists("ts_snapshot_gallery_remove", mode = "function"), input$cross_hub_snap_cmp_a)
+    gal <- ts_snapshot_gallery_remove(.get_snapshot_gallery(), input$cross_hub_snap_cmp_a)
+    global_data$snapshot_gallery <- gal
+    .sync_snapshot_selectors(gal)
+  })
+
+  observeEvent(input$cross_hub_gallery_clear, {
+    req(exists("ts_snapshot_gallery_new", mode = "function"))
+    gal <- ts_snapshot_gallery_new()
+    global_data$snapshot_gallery <- gal
+    .sync_snapshot_selectors(gal)
+  })
+
+  output$cross_hub_snap_gallery_ui <- renderUI({
+    global_data$language
+    gal <- .get_snapshot_gallery()
+    if (length(gal$items) == 0L) {
+      return(div(class = "alert alert-light border small text-muted mb-0",
+                 .tr("Aucun snapshot capturé — cliquez sur « Capturer un snapshot » pour figer l'état courant.")))
+    }
+    cards <- lapply(gal$items, function(it) {
+      lbl_raw <- as.character(it$label %||% "")
+      dom_raw <- as.character(it$domain %||% "Cross-Omics")
+      sid_raw <- as.character(it$snapshot_id %||% "")
+      nts_raw <- as.character(it$notes %||% "")
+      ts_raw  <- as.character(it$created_utc %||% "")
+      safe_thumb <- if (exists(".co_ai_valid_thumb_uri", mode = "function")) {
+        .co_ai_valid_thumb_uri(it$thumb_b64)
+      } else NULL
+      img_el <- if (!is.null(safe_thumb)) {
+        tags$img(src = safe_thumb, alt = lbl_raw,
+                 class = "img-fluid rounded border mb-2", style = "max-height:130px;width:100%;object-fit:contain;")
+      } else NULL
+      m <- it$metrics %||% list()
+      div(
+        class = "col-12 col-sm-6 col-lg-3",
+        div(
+          class = "card h-100 border shadow-sm",
+          div(
+            class = "card-body p-2 d-flex flex-column justify-content-between",
+            div(
+              div(class = "d-flex justify-content-between align-items-center mb-1 gap-1",
+                  tags$span(class = "badge text-bg-secondary", sid_raw),
+                  tags$span(class = "badge text-bg-info text-dark", dom_raw)),
+              img_el,
+              tags$div(class = "fw-bold small text-truncate", title = lbl_raw, lbl_raw),
+              if (nzchar(nts_raw)) tags$div(class = "text-muted", style = "font-size:0.72rem;", nts_raw),
+              tags$div(class = "text-muted mt-1", style = "font-size:0.68rem;", ts_raw)
+            ),
+            div(
+              class = "d-flex flex-wrap gap-1 mt-2 pt-1 border-top",
+              style = "font-size:0.7rem;",
+              tags$span(class = "badge bg-light text-dark border", sprintf("SC:%d", as.integer(m$sc_cells %||% 0L))),
+              tags$span(class = "badge bg-light text-dark border", sprintf("DE:%d", as.integer(m$bulk_de_sig %||% 0L))),
+              tags$span(class = "badge bg-light text-dark border", sprintf("Cart:%d", as.integer(m$cart_genes %||% 0L)))
+            )
+          )
+        )
+      )
+    })
+    div(class = "row g-2", cards)
+  })
+
+  cross_hub_snap_cmp_res <- reactive({
+    req(exists("ts_snapshot_gallery_compare", mode = "function"))
+    gal <- .get_snapshot_gallery()
+    id_a <- input$cross_hub_snap_cmp_a
+    id_b <- input$cross_hub_snap_cmp_b
+    if (length(gal$items) < 2L || is.null(id_a) || is.null(id_b) || !nzchar(id_a) || !nzchar(id_b) || identical(id_a, id_b)) {
+      return(NULL)
+    }
+    tryCatch(ts_snapshot_gallery_compare(gal, id_a, id_b), error = function(e) NULL)
+  })
+
+  output$cross_hub_snap_cmp_cards_ui <- renderUI({
+    global_data$language
+    cmp <- cross_hub_snap_cmp_res()
+    if (is.null(cmp)) {
+      return(div(class = "small text-muted",
+                 .tr("Sélectionnez deux snapshots distincts pour afficher le comparatif côte à côte.")))
+    }
+    mk_side <- function(snap, tag_lbl, cls) {
+      lbl <- as.character(snap$label %||% "")
+      safe_thumb <- if (exists(".co_ai_valid_thumb_uri", mode = "function")) {
+        .co_ai_valid_thumb_uri(snap$thumb_b64)
+      } else NULL
+      img_el <- if (!is.null(safe_thumb)) {
+        tags$img(src = safe_thumb, alt = lbl, class = "img-fluid rounded border mt-1",
+                 style = "max-height:150px;object-fit:contain;")
+      } else NULL
+      div(
+        class = "col-12 col-md-6",
+        div(
+          class = paste("card border p-2", cls),
+          div(class = "d-flex justify-content-between align-items-center",
+              tags$strong(class = "small", sprintf("%s: [%s] %s", tag_lbl, snap$snapshot_id, snap$label)),
+              tags$span(class = "badge bg-light text-dark border", snap$domain)),
+          img_el
+        )
+      )
+    }
+    div(class = "row g-2 mb-2",
+        mk_side(cmp$snapshot_a, "A", "border-primary"),
+        mk_side(cmp$snapshot_b, "B", "border-success"))
+  })
+
+  output$cross_hub_snap_cmp_metrics_ui <- renderUI({
+    cmp <- cross_hub_snap_cmp_res()
+    if (is.null(cmp) || !is.data.frame(cmp$metrics_diff) || nrow(cmp$metrics_diff) == 0L) return(NULL)
+    df <- cmp$metrics_diff
+    rows <- lapply(seq_len(nrow(df)), function(i) {
+      r <- df[i, ]
+      d_txt <- if (is.finite(r$delta)) sprintf("%+g", r$delta) else "\u2014"
+      p_txt <- if (is.finite(r$pct_change)) sprintf("%+.1f%%", r$pct_change) else "\u2014"
+      tags$tr(
+        tags$td(tags$code(r$metric)),
+        tags$td(r$value_a),
+        tags$td(r$value_b),
+        tags$td(d_txt),
+        tags$td(p_txt),
+        tags$td(tags$span(class = "badge bg-light text-dark border", r$status))
+      )
+    })
+    tags$table(
+      class = "table table-sm table-bordered small mb-0",
+      tags$thead(tags$tr(
+        tags$th("Metric"), tags$th("A"), tags$th("B"),
+        tags$th("Delta"), tags$th("%"), tags$th("Status")
+      )),
+      tags$tbody(rows)
+    )
+  })
+
+  output$cross_hub_snap_cmp_params_txt <- renderText({
+    cmp <- cross_hub_snap_cmp_res()
+    if (is.null(cmp)) return("")
+    cmp$summary_text
+  })
+
+  output$cross_hub_gallery_json_dl <- downloadHandler(
+    filename = function() sprintf("biomentat_snapshot_gallery_%s.json", format(Sys.Date(), "%Y-%m-%d")),
+    content = function(file) {
+      req(exists("ts_snapshot_gallery_save_json", mode = "function"))
+      ts_snapshot_gallery_save_json(.get_snapshot_gallery(), file = file, allowed_roots = tempdir())
+    }
+  )
 
   invisible(list(
     open_concordance_modal = .open_concordance_modal

@@ -64,3 +64,102 @@ test_that("AM-AI-13 workflow plan diff classifies added, removed, changed, uncha
   expect_match(txt, "~ hvg: 2000 -> 3000")
   expect_match(txt, "= norm: log1p")
 })
+
+test_that("A-SC-09 snapshot gallery supports CRUD, A-vs-B comparison, XSS URI filtering, thumbnails, and confined JSON I/O", {
+  gal <- ts_snapshot_gallery_new()
+  expect_equal(nrow(ts_snapshot_gallery_summary(gal)), 0L)
+
+  # Render real compact base64 PNG thumbnail
+  p_thumb <- ggplot2::ggplot(data.frame(x = 1:3, y = c(2, 4, 3)), ggplot2::aes(x, y)) +
+    ggplot2::geom_col()
+  uri <- ts_snapshot_render_thumb_b64(p_thumb, width_px = 200L, height_px = 120L)
+  if (requireNamespace("base64enc", quietly = TRUE)) {
+    expect_match(uri, "^data:image/png;base64,")
+  }
+
+  # Add two snapshots (second attempts unsafe javascript: URI -> must be stripped!)
+  gal <- ts_snapshot_gallery_add(
+    gal,
+    label = "Baseline <QC>",
+    domain = "Single-Cell",
+    metrics = list(sc_cells = 5000, sc_clusters = 8, bulk_de_sig = 120),
+    params = list(norm = "LogNormalize", res = 0.5, palette = "default"),
+    notes = "Initial run",
+    thumb_b64 = uri
+  )
+  gal <- ts_snapshot_gallery_add(
+    gal,
+    label = "Post-Harmony",
+    domain = "Single-Cell",
+    metrics = list(sc_cells = 4500, sc_clusters = 10, bulk_de_sig = 120),
+    params = list(norm = "SCT", res = 0.5, batch = "harmony"),
+    notes = "Filtered doublets",
+    thumb_b64 = "javascript:alert(1)"
+  )
+
+  sm <- ts_snapshot_gallery_summary(gal)
+  expect_equal(nrow(sm), 2L)
+  expect_identical(sm$snapshot_id, c("snap_001", "snap_002"))
+  expect_false(sm$has_thumb[2L])  # unsafe URI stripped
+
+  # Compare A vs B
+  cmp <- ts_snapshot_gallery_compare(gal, "snap_001", "snap_002")
+  md <- cmp$metrics_diff
+  expect_equal(md$delta[md$metric == "sc_cells"], -500)
+  expect_equal(md$pct_change[md$metric == "sc_cells"], -10)
+  expect_identical(md$status[md$metric == "sc_cells"], "decreased")
+  expect_identical(md$status[md$metric == "sc_clusters"], "increased")
+  expect_identical(md$status[md$metric == "bulk_de_sig"], "unchanged")
+  expect_equal(cmp$params_diff$n_added, 1L)
+  expect_equal(cmp$params_diff$n_removed, 1L)
+  expect_equal(cmp$params_diff$n_changed, 1L)
+  expect_match(cmp$summary_text, "snap_001")
+  expect_match(cmp$summary_text, "snap_002")
+
+  # Session state capture helper
+  cap <- ts_snapshot_capture_session_state(
+    state_list = list(
+      bulk_obj = list(counts = matrix(1, nrow = 10, ncol = 4)),
+      gene_scratchpad = list(genes = c("TP53", "MYC", "TP53")),
+      language = "fr",
+      global_palette = "okabe_ito"
+    ),
+    label = "Auto Capture",
+    bulk_de = data.frame(gene = c("TP53", "MYC"), padj = c(0.001, 0.5))
+  )
+  expect_identical(cap$domain, "Bulk")
+  expect_equal(cap$metrics$bulk_genes, 10L)
+  expect_equal(cap$metrics$bulk_samples, 4L)
+  expect_equal(cap$metrics$bulk_de_sig, 1L)
+  expect_equal(cap$metrics$cart_genes, 2L)
+
+  # Confined JSON save & reload round-trip + traversal/prefix refusal
+  root_dir <- tempfile("snap_gal_root_")
+  dir.create(root_dir, recursive = TRUE)
+  on.exit(unlink(root_dir, recursive = TRUE, force = TRUE), add = TRUE)
+  j_path <- file.path(root_dir, "gallery.json")
+  sv <- ts_snapshot_gallery_save_json(gal, j_path, allowed_roots = root_dir)
+  expect_true(file.exists(sv$path))
+  expect_equal(sv$n_items, 2L)
+
+  gal_back <- ts_snapshot_gallery_load_json(j_path, allowed_roots = root_dir)
+  expect_equal(nrow(ts_snapshot_gallery_summary(gal_back)), 2L)
+
+  # Remove entry
+  gal_rm <- ts_snapshot_gallery_remove(gal_back, "snap_001")
+  expect_identical(ts_snapshot_gallery_summary(gal_rm)$snapshot_id, "snap_002")
+
+  # Confinement & validation errors
+  expect_error(
+    ts_snapshot_gallery_save_json(gal, file.path(root_dir, "..", "escape.json"), allowed_roots = root_dir),
+    class = "cross_omics_ai_views_error"
+  )
+  expect_error(
+    ts_snapshot_gallery_save_json(gal, paste0(root_dir, "_evil/g.json"), allowed_roots = root_dir),
+    class = "cross_omics_ai_views_error"
+  )
+  expect_error(
+    ts_snapshot_gallery_compare(gal, "snap_001", "does_not_exist"),
+    class = "cross_omics_ai_views_error"
+  )
+})

@@ -20012,6 +20012,86 @@
     {
       "fr": "onglet masqué (données)",
       "en": "hidden tab (data-aware)"
+    },
+    {
+      "fr": "Histogramme & Brossage Embedding",
+      "en": "Histogram & Embedding Brushing"
+    },
+    {
+      "fr": "Source de valeurs",
+      "en": "Value source"
+    },
+    {
+      "fr": "Métadonnée numérique",
+      "en": "Numeric metadata"
+    },
+    {
+      "fr": "Expression gène",
+      "en": "Gene expression"
+    },
+    {
+      "fr": "Réduction liée",
+      "en": "Linked reduction"
+    },
+    {
+      "fr": "Réinitialiser",
+      "en": "Reset"
+    },
+    {
+      "fr": "Glissez sur l'histogramme pour filtrer les cellules sur l'embedding.",
+      "en": "Drag on the histogram to highlight cells on the embedding."
+    },
+    {
+      "fr": "cellules sélectionnées",
+      "en": "selected cells"
+    },
+    {
+      "fr": "Galerie & Comparaison de Snapshots (KANA)",
+      "en": "Snapshot Comparison Gallery (KANA)"
+    },
+    {
+      "fr": "Capturer un snapshot",
+      "en": "Capture snapshot"
+    },
+    {
+      "fr": "Nom du snapshot",
+      "en": "Snapshot label"
+    },
+    {
+      "fr": "Notes (optionnel)",
+      "en": "Notes (optional)"
+    },
+    {
+      "fr": "Exporter Galerie (.json)",
+      "en": "Export Gallery (.json)"
+    },
+    {
+      "fr": "Vider la galerie",
+      "en": "Clear gallery"
+    },
+    {
+      "fr": "Snapshot A (Référence)",
+      "en": "Snapshot A (Baseline)"
+    },
+    {
+      "fr": "Snapshot B (Comparé)",
+      "en": "Snapshot B (Compared)"
+    },
+    {
+      "fr": "Aucun snapshot capturé — cliquez sur « Capturer un snapshot » pour figer l'état courant.",
+      "en": "No snapshots captured yet — click 'Capture snapshot' to save the current session state."
+    },
+    {
+      "fr": "Sélectionnez deux snapshots distincts pour afficher le comparatif côte à côte.",
+      "en": "Select two distinct snapshots to display the side-by-side comparison."
+    },
+    {
+      "fr": "Diff paramètres & métriques",
+      "en": "Parameter & metric diff"
+    },
+    {
+      "fr": "Supprimer le snapshot sélectionné (A)",
+      "en": "Remove selected snapshot (A)"
     }
   ]
 }
