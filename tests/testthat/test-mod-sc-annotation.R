@@ -125,3 +125,14 @@ test_that("D2 : subset par keep AVANT renommage — aucun gène mappé perdu", {
   expect_identical(as.numeric(out[, "c1"]), c(1, 4))   # valeurs intactes
   expect_identical(ncol(out), 2L)
 })
+
+test_that("A-SC-04 UI and server wiring for non-destructive CSV auto-save are present in mod_sc_annotation.R", {
+  src <- paste(readLines(file.path(ts_project_root(), "modules", "sc", "mod_sc_annotation.R"),
+                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_match(src, "manual_cluster", fixed = TRUE)
+  expect_match(src, "apply_manual_label", fixed = TRUE)
+  expect_match(src, "annot_autosave_enabled", fixed = TRUE)
+  expect_match(src, "dl_annot_autosave", fixed = TRUE)
+  expect_match(src, "ts_sc_annotation_autosave_csv", fixed = TRUE)
+  expect_match(src, "ts_sc_apply_cluster_labels", fixed = TRUE)
+})

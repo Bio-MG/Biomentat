@@ -27,7 +27,7 @@ suppressPackageStartupMessages(library(shiny))
     "mod_bulk_network_ui", "mod_bulk_report_ui", "mod_bulk_datasets_ui",
     "mod_bulk_merge_ui", "mod_bulk_de_contrast_bar_ui",
     "mod_bulk_filter_pca_ui", "mod_bulk_filter_qc_ui", "mod_bulk_filter_batch_ui",
-    "mod_bulk_de_volcano_ui", "mod_bulk_de_ma_ui", "mod_bulk_de_heatmap_ui",
+    "mod_bulk_de_volcano_ui", "mod_bulk_de_ma_ui", "mod_bulk_de_diag_ui", "mod_bulk_de_heatmap_ui",
     "mod_bulk_de_table_ui", "mod_bulk_de_summary_ui", "mod_bulk_de_dtu_ui",
     "mod_bulk_de_multimethod_ui", "mod_bulk_de_venn_ui",
     "mod_bulk_pathways_output_ui", "mod_bulk_signatures_output_ui",
@@ -73,6 +73,8 @@ test_that("mod_bulk_ui mounts progress_ribbon_ui and signatures_guard_ui in head
   html <- as.character(e$mod_bulk_ui("bulk"))
   expect_true(grepl("bulk-bulk_progress_ribbon_ui", html, fixed = TRUE))
   expect_true(grepl("bulk-bulk_signatures_guard_ui", html, fixed = TRUE))
+  expect_true(grepl("bulk-bulk_data_aware_tabs", html, fixed = TRUE))
+  expect_true(grepl("bulk-bulk_tab_visibility_badge_ui", html, fixed = TRUE))
 })
 
 test_that(".bulk_tab_step_meta maps 4 · Signatures & profils and 5 · Réseau PCSF to sidebar steps 4a-4e/5", {

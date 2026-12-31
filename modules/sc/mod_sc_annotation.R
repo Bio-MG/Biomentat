@@ -225,6 +225,18 @@ mod_sc_annotation_ui <- function(id) {
                   i18n$t("Afficher les étiquettes de types cellulaires sur l'UMAP"),
                   value = TRUE),
     hr(),
+    # ── A-SC-04 (CELLxGENE Annotate): non-destructive manual labeling + CSV auto-save
+    div(class = "small text-muted mb-1", style = "border-left:3px solid #2ecc71;padding-left:6px;",
+        tags$b(i18n$t("Annotation manuelle & Auto-sauvegarde CSV"))),
+    selectInput(ns("manual_cluster"), i18n$t("Cluster à étiqueter"), choices = character(0)),
+    textInput(ns("manual_label"), i18n$t("Nouveau type cellulaire"), placeholder = "CD4+ T cell"),
+    actionButton(ns("apply_manual_label"), i18n$t("Appliquer (non destructif)"),
+                 class = "btn-outline-success w-100 mb-1", icon = icon("pen-to-square")),
+    checkboxInput(ns("annot_autosave_enabled"),
+                  i18n$t("Auto-sauvegarde CSV non destructive"),
+                  value = TRUE),
+    div(class = "small text-muted", textOutput(ns("annot_autosave_status"))),
+    hr(),
     div(class="small text-muted",textOutput(ns("annot_status")))
   )
 }
@@ -243,8 +255,10 @@ mod_sc_annotation_output_ui <- function(id) {
     nav_panel(
       title = i18n$t("Annotation Automatique (SingleR)"),
       value = "tab_singler",
-      div(style = "display:flex;justify-content:flex-end;margin-bottom:8px;",
-          downloadButton(ns("dl_annotation"), "Export CSV", class = "btn-sm btn-info")),
+      div(style = "display:flex;justify-content:flex-end;gap:6px;margin-bottom:8px;",
+          downloadButton(ns("dl_annotation"), "Export CSV", class = "btn-sm btn-info"),
+          downloadButton(ns("dl_annot_autosave"), i18n$t("Auto-sauvegarde CSV"),
+                         class = "btn-sm btn-outline-success")),
       layout_columns(
         col_widths = c(6, 6),
         # FIX UX 2026-11-29 (pane SC verrouillé au viewport) : cartes fill
@@ -305,8 +319,86 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       )
       updateActionButton(session, "run_annot", label = .tr("Annoter avec SingleR"))
       updateCheckboxInput(session, "annot_show_labels", label = .tr("Afficher les étiquettes de types cellulaires sur l'UMAP"))
+      updateSelectInput(session, "manual_cluster", label = .tr("Cluster à étiqueter"))
+      updateTextInput(session, "manual_label", label = .tr("Nouveau type cellulaire"))
+      updateActionButton(session, "apply_manual_label", label = .tr("Appliquer (non destructif)"))
+      updateCheckboxInput(session, "annot_autosave_enabled", label = .tr("Auto-sauvegarde CSV non destructive"))
     }, ignoreInit = TRUE)
 
+    # ── A-SC-04 : session-confined non-destructive CSV auto-save helper ─────
+    autosave_dir <- file.path(tempdir(), paste0("biomentat_sc_annot_", session$token %||% "session"))
+    autosave_state_rv <- reactiveVal(NULL)
+    autosave_status_rv <- reactiveVal("")
+
+    .maybe_autosave_annot <- function(obj, label_col) {
+      if (!isTRUE(isolate(input$annot_autosave_enabled))) return(invisible(NULL))
+      if (!exists("ts_sc_annotation_autosave_csv", mode = "function")) return(invisible(NULL))
+      res <- tryCatch(
+        ts_sc_annotation_autosave_csv(
+          obj = obj,
+          label_col = label_col,
+          save_dir = autosave_dir,
+          keep_history = TRUE,
+          allowed_roots = tempdir()
+        ),
+        error = function(e) {
+          autosave_status_rv(paste("Auto-save:", conditionMessage(e)))
+          NULL
+        }
+      )
+      if (!is.null(res) && isTRUE(res$ok)) {
+        autosave_state_rv(res)
+        sha_short <- if (!is.na(res$sha256) && nzchar(res$sha256)) substr(res$sha256, 1L, 8L) else "ok"
+        autosave_status_rv(sprintf("\u2713 CSV: %s (%d cells, %d labels, #%s)",
+                                   res$label_col, res$n_cells, res$n_labels, sha_short))
+      }
+      invisible(res)
+    }
+
+    observeEvent(global_data$sc_obj, {
+      obj <- global_data$sc_obj
+      if (is.null(obj) || !inherits(obj, "Seurat") || !("seurat_clusters" %in% colnames(obj@meta.data))) {
+        updateSelectInput(session, "manual_cluster", choices = character(0))
+        return()
+      }
+      cls <- sort(unique(as.character(obj@meta.data$seurat_clusters)))
+      updateSelectInput(session, "manual_cluster", choices = cls,
+                        selected = if (length(cls) > 0L) cls[1L] else character(0))
+    }, ignoreInit = FALSE)
+
+    observeEvent(input$apply_manual_label, ignoreInit = TRUE, {
+      req(global_data$sc_obj, input$manual_cluster)
+      lbl <- trimws(as.character(input$manual_label %||% ""))
+      if (!nzchar(lbl)) {
+        showNotification(.tr("Saisissez un nom de type cellulaire."), type = "warning", duration = 4)
+        return()
+      }
+      if (!exists("ts_sc_apply_cluster_labels", mode = "function")) return()
+      obj <- isolate(global_data$sc_obj)
+      cl <- as.character(input$manual_cluster)[1L]
+      res <- tryCatch(
+        ts_sc_apply_cluster_labels(
+          obj = obj,
+          cluster_map = stats::setNames(lbl, cl),
+          target_col = "cell_type_manual",
+          cluster_col = "seurat_clusters"
+        ),
+        error = function(e) {
+          showNotification(paste(.tr("Erreur:"), conditionMessage(e)), type = "error", duration = 8)
+          NULL
+        }
+      )
+      if (!is.null(res)) {
+        global_data$sc_obj <- res$obj
+        .maybe_autosave_annot(res$obj, res$target_col)
+        showNotification(
+          sprintf("\u2713 Cluster %s -> %s (%d cells, %s)", cl, lbl, res$n_updated, res$target_col),
+          type = "message", duration = 5
+        )
+      }
+    })
+
+    output$annot_autosave_status <- renderText({ autosave_status_rv() })
 
     annot_status_rv <- reactiveVal(.tr("En attente de l'annotation..."))
 
@@ -340,6 +432,7 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
 
         global_data$sc_obj   <- obj
         shared_rv$active_tab <- "tab_viz"
+        .maybe_autosave_annot(obj, col_name)
 
         # Roadmap SC FUNCTION TEST (D1/D2 follow-up) : organisme détecté +
         # référence affichés — un mismatch humain/souris doit être visible
@@ -420,6 +513,11 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
         p$set(0.9, .tr("Mise à jour de l'objet..."))
         global_data$sc_obj <- res$query
         shared_rv$active_tab <- "tab_viz"
+        mq_cols_new <- grep("^predicted\\.", colnames(res$query@meta.data), value = TRUE)
+        mq_cols_new <- setdiff(mq_cols_new, grep("\\.score$", mq_cols_new, value = TRUE))
+        if (length(mq_cols_new) > 0L) {
+          .maybe_autosave_annot(res$query, tail(mq_cols_new, 1L))
+        }
         mq_status_rv(sprintf("✓ %s ← %s [%s] — %d cellules, %d dims PCA",
                              res$n_query, input$mq_ref, res$label_col,
                              res$n_ref, res$dims_used))
@@ -522,6 +620,32 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
                              meta[, singler_cols, drop=FALSE],
                              check.names=FALSE),
                   file, row.names=FALSE)
+      }
+    )
+
+    output$dl_annot_autosave <- downloadHandler(
+      filename = function() paste0("sc_annotation_autosave_", Sys.Date(), ".csv"),
+      content = function(file) {
+        st <- autosave_state_rv()
+        if (!is.null(st) && !is.null(st$latest_path) && file.exists(st$latest_path)) {
+          file.copy(st$latest_path, file, overwrite = TRUE)
+          return(invisible(NULL))
+        }
+        obj <- global_data$sc_obj
+        req(inherits(obj, "Seurat"), exists("ts_sc_annotation_autosave_csv", mode = "function"))
+        meta <- obj@meta.data
+        cand <- intersect(
+          c("cell_type_manual",
+            grep(.singler_annotation_column_pattern(), colnames(meta), value = TRUE),
+            grep("^predicted\\.", colnames(meta), value = TRUE)),
+          colnames(meta)
+        )
+        lbl_col <- if (length(cand) > 0L) cand[1L] else if ("seurat_clusters" %in% colnames(meta)) "seurat_clusters" else colnames(meta)[1L]
+        res <- ts_sc_annotation_autosave_csv(
+          obj = obj, label_col = lbl_col, save_dir = autosave_dir,
+          keep_history = FALSE, allowed_roots = tempdir()
+        )
+        file.copy(res$latest_path, file, overwrite = TRUE)
       }
     )
 

@@ -2519,3 +2519,192 @@ plot_scree_bulk <- function(vst_matrix, ntop = 500, max_pc = 10,
     ts_theme(theme_choice, base_size) +
     theme(plot.title = element_text(face = "bold", size = 13))
 }
+
+#' Compute data-aware visibility for Bulk RNA-seq result tabs (A-BE-04 / exploreDE)
+#'
+#' Pure-R predicate engine inspecting the loaded `bulk_obj`, computed `shared_rv`
+#' results, and `bulk_datasets` registry to decide which optional Bulk tabs are
+#' applicable to the current study. When `bulk_obj` is `NULL` (empty session),
+#' all tabs remain visible (`reason = "no_dataset_loaded"`) so initial UI
+#' exploration and automated Drive navigation are unaffected.
+#'
+#' @param bulk_obj Optional list with `counts`, `metadata`, and optional
+#'   `tx_counts` / `transcript_counts` / `isoform_counts`.
+#' @param shared_rv Optional list (or named snapshot of reactiveValues) holding
+#'   computed results (`dtu_results`, `wgcna_res`, `survival_res`, `pattern_res`,
+#'   `dose_res`, `batch_qc_res`, `multi_res`).
+#' @param bulk_datasets Optional named list of saved datasets for multi-study tabs.
+#' @return Named list with `table` (`data.frame(tab, visible, category, reason)`),
+#'   `visible_tabs`, `hidden_tabs`, `n_visible`, `n_hidden`, and `dataset_loaded`.
+ts_bulk_tab_visibility <- function(bulk_obj = NULL,
+                                   shared_rv = NULL,
+                                   bulk_datasets = NULL) {
+  core_tabs <- c(
+    "tab_pca", "tab_qc", "tab_volcano", "tab_ma", "tab_de_diag",
+    "tab_heatmap", "tab_table", "tab_updown", "tab_multimethod",
+    "tab_venn", "tab_pathway", "tab_signatures", "tab_bulk_network",
+    "tab_resume"
+  )
+  cond_tabs <- c(
+    "tab_batch_qc", "tab_dtu", "tab_wgcna", "tab_survival",
+    "tab_pattern", "tab_dose", "tab_bulk_multi", "tab_bulk_merge"
+  )
+  all_tabs <- c(core_tabs, cond_tabs)
+
+  has_obj <- is.list(bulk_obj) &&
+    (!is.null(bulk_obj$counts) || !is.null(bulk_obj$metadata))
+
+  if (!has_obj) {
+    df <- data.frame(
+      tab      = all_tabs,
+      visible  = rep(TRUE, length(all_tabs)),
+      category = ifelse(all_tabs %in% core_tabs, "core", "conditional"),
+      reason   = rep("no_dataset_loaded", length(all_tabs)),
+      stringsAsFactors = FALSE
+    )
+    return(list(
+      table          = df,
+      visible_tabs   = all_tabs,
+      hidden_tabs    = character(0),
+      n_visible      = as.integer(length(all_tabs)),
+      n_hidden       = 0L,
+      dataset_loaded = FALSE
+    ))
+  }
+
+  sr <- if (is.list(shared_rv)) shared_rv else list()
+  has_res <- function(key) {
+    val <- sr[[key]]
+    !is.null(val) && (if (is.data.frame(val) || is.matrix(val)) nrow(val) > 0L else length(val) > 0L)
+  }
+
+  meta <- if (is.data.frame(bulk_obj$metadata)) bulk_obj$metadata else NULL
+  n_samples <- if (!is.null(bulk_obj$counts) && length(dim(bulk_obj$counts)) == 2L) {
+    as.integer(ncol(bulk_obj$counts))
+  } else if (!is.null(meta)) {
+    as.integer(nrow(meta))
+  } else {
+    0L
+  }
+
+  id_cols <- c("sample", "Sample", "sample_id", "SampleID", "ID", "id")
+  meta_cols <- if (!is.null(meta)) setdiff(colnames(meta), id_cols) else character(0)
+
+  # Categorical covariates & max group cardinality
+  cat_cols <- character(0)
+  max_cat_levels <- 0L
+  has_batch_col <- FALSE
+  has_surv_time <- FALSE
+  has_surv_event <- FALSE
+  has_dose_numeric <- FALSE
+
+  for (cn in meta_cols) {
+    v <- meta[[cn]]
+    v_non_na <- v[!is.na(v)]
+    if (length(v_non_na) == 0L) next
+    if (is.character(v_non_na)) v_non_na <- v_non_na[nzchar(trimws(v_non_na))]
+    n_uniq <- length(unique(v_non_na))
+
+    if (!is.numeric(v) || n_uniq <= 8L) {
+      if (n_uniq >= 2L && n_uniq < length(v)) {
+        cat_cols <- c(cat_cols, cn)
+        if (n_uniq > max_cat_levels) max_cat_levels <- as.integer(n_uniq)
+      }
+    }
+    if (grepl("batch|plate|lane|run|center|centre|donor|cohort|prep|seq", cn, ignore.case = TRUE) &&
+        n_uniq >= 2L) {
+      has_batch_col <- TRUE
+    }
+    if (is.numeric(v) && n_uniq >= 3L && all(is.finite(v_non_na))) {
+      if (grepl("time|os$|os_time|pfs|dfs|rfs|surv|follow|month|day|year", cn, ignore.case = TRUE)) {
+        has_surv_time <- TRUE
+      }
+      if (!grepl("^(lib|total|size|depth|nCount|nFeature)", cn, ignore.case = TRUE)) {
+        has_dose_numeric <- TRUE
+      }
+    }
+    if (grepl("status|event|vital|cens|dead|death|alive|os_stat|pfs_stat", cn, ignore.case = TRUE) &&
+        n_uniq >= 2L && n_uniq <= 4L) {
+      has_surv_event <- TRUE
+    }
+  }
+
+  has_tx <- any(vapply(c("tx_counts", "transcript_counts", "isoform_counts"), function(k) {
+    x <- bulk_obj[[k]]
+    !is.null(x) && length(dim(x)) == 2L && nrow(x) > 0L && ncol(x) > 0L
+  }, logical(1)))
+  n_datasets <- if (is.list(bulk_datasets)) length(bulk_datasets) else 0L
+
+  eval_cond <- list(
+    tab_batch_qc = list(
+      visible = has_res("batch_qc_res") || (n_samples >= 4L && (has_batch_col || length(cat_cols) >= 2L)),
+      reason  = if (has_res("batch_qc_res")) "result_present"
+                else if (n_samples >= 4L && (has_batch_col || length(cat_cols) >= 2L)) "batch_or_multi_covariate_detected"
+                else "no_batch_covariate_detected"
+    ),
+    tab_dtu = list(
+      visible = has_res("dtu_results") || isTRUE(has_tx),
+      reason  = if (has_res("dtu_results")) "result_present"
+                else if (isTRUE(has_tx)) "transcript_counts_present"
+                else "no_isoform_matrix"
+    ),
+    tab_wgcna = list(
+      visible = has_res("wgcna_res") || (n_samples >= 6L),
+      reason  = if (has_res("wgcna_res")) "result_present"
+                else if (n_samples >= 6L) "n_samples_ge_6"
+                else sprintf("n_samples_lt_6 (%d)", n_samples)
+    ),
+    tab_survival = list(
+      visible = has_res("survival_res") || (isTRUE(has_surv_time) && isTRUE(has_surv_event)),
+      reason  = if (has_res("survival_res")) "result_present"
+                else if (isTRUE(has_surv_time) && isTRUE(has_surv_event)) "survival_columns_detected"
+                else "no_survival_time_and_status_columns"
+    ),
+    tab_pattern = list(
+      visible = has_res("pattern_res") || (max_cat_levels >= 3L),
+      reason  = if (has_res("pattern_res")) "result_present"
+                else if (max_cat_levels >= 3L) "multi_group_ge_3_detected"
+                else "fewer_than_3_groups"
+    ),
+    tab_dose = list(
+      visible = has_res("dose_res") || isTRUE(has_dose_numeric),
+      reason  = if (has_res("dose_res")) "result_present"
+                else if (isTRUE(has_dose_numeric)) "numeric_covariate_ge_3_levels"
+                else "no_continuous_dose_or_time_covariate"
+    ),
+    tab_bulk_multi = list(
+      visible = has_res("multi_res") || (n_datasets >= 2L),
+      reason  = if (has_res("multi_res")) "result_present"
+                else if (n_datasets >= 2L) "multi_datasets_saved"
+                else "fewer_than_2_saved_datasets"
+    ),
+    tab_bulk_merge = list(
+      visible = (n_datasets >= 2L),
+      reason  = if (n_datasets >= 2L) "multi_datasets_saved" else "fewer_than_2_saved_datasets"
+    )
+  )
+
+  vis <- vapply(all_tabs, function(tb) {
+    if (tb %in% core_tabs) TRUE else isTRUE(eval_cond[[tb]]$visible)
+  }, logical(1))
+  rsn <- vapply(all_tabs, function(tb) {
+    if (tb %in% core_tabs) "core_tab" else eval_cond[[tb]]$reason
+  }, character(1))
+
+  df <- data.frame(
+    tab      = all_tabs,
+    visible  = unname(vis),
+    category = ifelse(all_tabs %in% core_tabs, "core", "conditional"),
+    reason   = unname(rsn),
+    stringsAsFactors = FALSE
+  )
+
+  list(
+    table          = df,
+    visible_tabs   = df$tab[df$visible],
+    hidden_tabs    = df$tab[!df$visible],
+    n_visible      = as.integer(sum(df$visible)),
+    n_hidden       = as.integer(sum(!df$visible)),
+    dataset_loaded = TRUE
+  )
+}

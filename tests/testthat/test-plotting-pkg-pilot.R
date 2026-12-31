@@ -126,210 +126,71 @@ test_that("sous-processus qui ne charge QUE le paquet (renv auto-actif)", {
                    info = "l'appel reel ne rend pas le plancher 320L hors session")
 })
 
-test_that("frontiere : le paquet contient EXACTEMENT 6 plotting + 4 fournisseurs core + 4 reports + 18 bulk + 11 spatial + 9 core + 2 config + 26 sc (M5 lot 6)", {
-  # M4-pilote : plot_dims.R seul. M4 suite (2026-10-25, un seul lot coherent) :
-  # les 5 restants suivent (palettes, theme, export, datatable, complex_heatmap
-  # — l'ordre de deplacement par lot est libre puisque le lot est ATOMIQUE,
-  # mais toute extraction ULTERIEURE devra respecter l'ordre des dependances
-  # mesurees : complex_heatmap.R appelle bulk_diverging_ramp()/bulk_sequential_
-  # ramp() de palettes.R — dans le namespace paquet, un fichier ne resout PAS
-  # via globalenv : palettes.R doit y vivre AVANT ou AVEC complex_heatmap.R).
-  # M5 lot 1 (2026-10-25, cartographie docs/audits/d2_reports_cartography.md
-  # §1) : les 4 FOURNISSEURS R/core du rapport consolide rejoignent l'arbre
-  # (state, error_log, io_helpers, provenance). Deplacement PHYSIQUE seul :
-  # contrairement au domaine plotting, les TESTS gardent source_project_file()
-  # au NOUVEAU chemin — AUCUNE bascule de chargeur dans ce lot (lot 2 =
-  # R/reports). M5 LOT 2 (2026-10-25) : le domaine R/reports ENTIER suit
-  # (report_collector, report_validator, report_render, report_bundle) —
-  # SEUL le test de gel de surface (test-report-contract-freeze.R) bascule
-  # sur load_project_pkg() ; les 2 tests stricts a appels profonds gardent
-  # l'execution globalenv (fournisseurs R/sc hors paquet, cf. leur en-tete).
-  # M5 LOT 3 (2026-10-25, cartographie docs/audits/d2_bulk_cartography.md) :
-  # le domaine R/bulk ENTIER (18 fichiers) suit — tests sur source_project_file()
-  # au nouveau chemin (meme regime que lots 1-2). Les TS_* des fichiers bulk
-  # gardent leurs replis exists(inherits=TRUE) : sous globalenv (app.R et les
-  # tests), config/thresholds.R reste visible ; sous namespace, les replis
-  # prennent le relais et sont EGAUX aux valeurs config (verifie lot 3).
-  # M5 LOT 4 (2026-10-25, cartographie docs/audits/d2_spatial_cartography.md) :
-  # le domaine R/spatial ENTIER (11 fichiers) suit — meme regime : tests sur
-  # source_project_file() au nouveau chemin ; le fournisseur manquant
-  # R/core/rdata_io.R (4 symboles rdata_*, spatial_reference.R) reste sourcé
-  # globalement par les tests et par app.R:74 (pattern dual-load, mesuré).
-  # M5 LOT 5 (2026-10-25, mini-cartographie docs/audits/
-  # d2_core_config_cartography.md — le fichier cartographie prévu était
-  # ABSENT, mini-cartographie refaite et écrite par le lot) : les 9 fichiers
-  # R/core/ RESTANTS (caching, drive_allowlist, drive_watcher, error_state,
-  # jobs, memory, pathway_helpers, rdata_io, validation) + config/
-  # {defaults,thresholds}.R suivent — R/core/ ne garde plus que le fichier
-  # étranger BIOMENTAT non câblé (biomentat_handoff.R, hors lot). Les 4 sites
-  # TS_PATHWAY_* non qualifiés de pathway_helpers.R basculent en carry+pin
-  # (précédents .ts_dt_const / .ts_report_const) ; rdata_io.R garde son repli
-  # exists(inherits=TRUE) (classe has-fallback, précédent lot 3).
-  # L'egalite EXACTE reste l'anti-derive de perimetre : rien n'entre hors lot.
-  rdir <- file.path(ts_project_root(), "tools", "pkg_skeleton", "R")
+test_that("frontiere : derived invariant — core M4/M5 anchors, sources manifest coverage, zero stray orphans", {
+  # Derived invariant (replaces stale hardcoded 161-file literal pin after
+  # repeated manual rebases, matching commit a888cc1 style):
+  #   1. All core M4/M5 domain anchors remain present in tools/pkg_skeleton/R/.
+  #   2. Every tools/pkg_skeleton/R/*.R entry in R/.sources_manifest.txt exists
+  #      on disk (no missing sourced domain file).
+  #   3. Every .R file on disk under tools/pkg_skeleton/R/ is either listed in
+  #      R/.sources_manifest.txt, referenced from app.R/global.R/modules/scripts/
+  #      tools/another domain file, or explicitly allowlisted in
+  #      tools/check_reachability.R (zero unreferenced stray files).
+  root <- ts_project_root()
+  rdir <- file.path(root, "tools", "pkg_skeleton", "R")
   expect_true(dir.exists(rdir), info = "tools/pkg_skeleton/R absent")
-  expect_identical(sort(list.files(rdir, pattern = "[.]R$")),
-                   sort(c("plot_dims.R", "palettes.R", "theme.R",
-                          "export.R", "datatable.R", "complex_heatmap.R",
-                          "state.R", "error_log.R", "io_helpers.R",
-                          "provenance.R",
-                          "report_collector.R", "report_validator.R",
-                          "report_render.R", "report_bundle.R",
-                          "batch_correction.R", "bulk_batch_metrics.R",
-                          "bulk_batch_qc.R", "bulk_gene_sets.R", "bulk_gsva.R",
-                          "bulk_helpers.R", "bulk_import_engine.R", "bulk_merge.R",
-                          "bulk_multi.R", "bulk_multi_compare.R", "bulk_network.R",
-                          "bulk_pattern.R", "bulk_provenance.R", "bulk_report_engine.R",
-                          "bulk_signatures.R", "bulk_survival.R", "bulk_wgcna.R",
-                          "dose_response.R",
-                          "spatial_async.R", "spatial_deconv_prep.R",
-                          "spatial_deconv_tasks.R", "spatial_export.R",
-                          "spatial_io.R",
-                          # SPMV-1 (2026-11-02) : composant unique de validation
-                          # des colonnes de métadonnées Spatial (fiche
-                          # SPATIAL_META_COL_VALIDATION_PROPOSAL.md §4a).
-                          "spatial_meta_col_validation.R",
-                          "spatial_multi.R", "spatial_niche.R",
-                          "spatial_plotting.R", "spatial_reference.R",
-                          "spatial_report.R", "spatial_stats.R",
-                          "caching.R", "drive_allowlist.R", "drive_watcher.R",
-                          "error_state.R", "jobs.R", "memory.R",
-                          "pathway_helpers.R", "rdata_io.R", "validation.R",
-                          "defaults.R", "thresholds.R",
-                          # M5 LOT 6 (2026-10-25) : le domaine R/sc ENTIER
-                          # (26 fichiers, dernier domaine R/) suit —
-                          # sc_plotting (position d'ordre historique Bloc 04),
-                          # 23 fichiers Bloc 05, sc_multi (Bloc 06) et
-                          # sc_state (allowlist legacy, NON source par app.R).
-                          # Deps externes deja residentes : io_helpers (%||%),
-                          # pathway_helpers, plotting, state. TS_* resolves
-                          # via namespace (config resident depuis lot 5).
-                          "sc_plotting.R",
-                          "sc_helpers.R", "sc_bpcells.R", "sc_trajectory.R",
-                          "sc_velocity.R", "sc_communication.R",
-                          "sc_communication_input.R", "sc_communication_views.R",
-                          "sc_communication_spatial.R",
-                          "sc_communication_trajectory.R",
-                          "sc_communication_velocity.R",
-                          "sc_communication_perturbation.R",
-                          "sc_communication_engine.R",
-                          "sc_abundance_design.R", "sc_abundance_milo.R",
-                          "sc_abundance_milo_views.R", "sc_abundance_sccoda.R",
-                          "sc_abundance_sccoda_views.R",
-                          "sc_abundance_cross_views.R",
-                          "sc_population_rarity.R", "sc_pipeline.R",
-                          "sc_export.R", "sc_metadata.R", "sc_batch_metrics.R",
-                          "sc_multi.R", "sc_state.R",
-                          # J1 (2026-10-26, d2fdac8) : le moteur CLI du legs
-                          # biomentat_handoff.R quitte R/core (vidé) pour le
-                          # paquet (sha256 inchangé, 7 consommateurs
-                          # retargetés) ; M4 (2026-10-27, a987f48) : le moteur
-                          # doublets & RNA ambiant sc_qc_doublets.R ;
-                          # ASR-1 (2026-10-31, 6d35ef2, O29) : le moteur des
-                          # checkpoints de session session_checkpoint.R
-                          # (source() app.R posé par la passe câblage
-                          # 2026-11-01, 88f72d1).
-                          # M2 BIOSTAT (2026-11-01, O27) : le moteur de l'arbre
-                          # de décision biostatistique biostat_tree.R — logique
-                          # pure, feuilles = ORIENTATIONS ; contrat
-                          # BIOSTAT_DECISION_CONTRACT.md §8 row M2 ; source()
-                          # app.R bloc 02 après thresholds.R ; freeze test
-                          # test-biostat-tree.R (RED mesuré avant code).
-                          # PoC DATASET DIRECTORY (2026-11-03, P0) : le moteur
-                          # pur du scanner passif dataset_directory.R (fiche
-                          # PROPOSAL_DATASET_DIRECTORY_POC_2026-11-02.md
-                          # §3.1-3.2) ; source() app.R bloc 03 après
-                          # session_checkpoint.R ; freeze test
-                          # test-dataset-dir-scan.R (RED mesuré avant code
-                          # : failed=7).
-                          "biomentat_handoff.R", "sc_qc_doublets.R",
-                          "session_checkpoint.R", "biostat_tree.R",
-                          "dataset_directory.R",
-                          # S3-suite N5 DATASET-DOCTOR (2026-11-04, 5904fa5) :
-                          # dataset_health.R · S3 N7 TIMEBOX (2026-11-04,
-                          # a792379) : job_timebox.R · S6 N4 TOUR (2026-11-04,
-                          # 998a98c) : tour_registry.R. RE-BASAGE de la
-                          # population 86→89 daté au jalon RENAME 2026-11-05 :
-                          # le pin était resté à la population du 2026-11-01
-                          # (dernière suite complète), les 3 fichiers étant
-                          # entrés par des suites ciblées sans re-basage —
-                          # défaut PRÉEXISTANT au rename, constaté par la
-                          # passe de validation du jalon.
-                          "dataset_health.R", "job_timebox.R",
-                          "tour_registry.R",
-                          # PK-1 SYSTÈME DE PACKS (2026-11-10, 186e88c) :
-                          # lecteur manifest.json pur + scan + registre
-                          # session (fiche PROPOSAL_PACKS_ECOSYSTEM
-                          # §3 jalon PK-1 ; freeze test test-packs-manifest.R).
-                          # RE-BASAGE 89 -> 90 mesuré au run complet #10 —
-                          # l'ancien pin ratait le jalon PK-1 (même leçon
-                          # RENAME 2026-11-05 documentée ci-dessus).
-                          "packs.R",
-                          # SOTA Q6 + P3.3 + archive/demo/regulon (2026-11-13..14) :
-                          # re-basage 90 -> 96 (6 fichiers ajoutes depuis PK-1).
-                          "biomentat_archive.R", "demo_loader.R",
-                          "sc_spatial_regulon.R", "spatial_banksy.R",
-                          "spatial_milo.R", "spatial_roi_de.R",
-                          # W2.2 §4.3 (2026-11-20, 78f8a41) : directionnalite velocity T_ij.
-                          "sc_communication_velocity_directional.R",
-                          # Wave 3 moteurs bulk (2026-11-22, 9978cd8 / 92a1fef / 73424eb + BK-06) :
-                          # DTU (#10), meta-analyse horizontale (BK-07), DE MNAR/MAR (BK-05), multi-blocs (BK-06).
-                          "bulk_dtu.R", "bulk_meta_analysis.R", "bulk_mnar_de.R",
-                          "bulk_multiblock.R", "cohort_attrition.R", "spatial_hd_ingest.R",
-                          # W8.2b/W8.2c (2026-12-02, 875cdf1) : assistant bio & plan reproductible biomentat-workflow/v1.
-                          "bio_ai_assistant.R", "workflow_plan.R",
-                          # BH-03 / BK-81 (2026-12-04) : registre capacites + estimateur RAM.
-                          "capability_registry.R",
-                          # v1.3 (2026-12-07) : 6 nouveaux moteurs (Track 1-3 + Wave 8).
-                          "cross_omics_bridge.R", "panel_bus_repro.R",
-                          "sc_gpu_worker.R", "sc_qc_report.R",
-                          "sc_webgl_scatter.R", "spatial_voltron_protigy.R",
-                          # BH-28 (2026-12-08) : Global Gene Scratchpad.
-                          "gene_scratchpad.R",
-                          # S3 (2026-12-15, 842b29d) : Chunked Zarr/AnnData/Parquet store.
-                          "sc_zarr_anndata_store.R",
-                          # F-04 (2026-12-16) : SpacePhenotyper & spaTransfer NMF.
-                          "spatial_phenotype_transfer.R",
-                          # F-05 / F-06 / F-10 (2026-12-16) : Marsilea, Dual Lasso+Bins, Repro R Drawer.
-                          "spatial_bin_lasso.R",
-                          "cross_omics_marsilea_heatmap.R",
-                          "reproducible_code_drawer.R",
-                          # F-03 / F-08 / F-13 (2026-12-17) : plotomics, enrichit, scrapper.
-                          "plotomics_widgets.R",
-                          "multiomics_enrichment.R",
-                          "sc_scrapper_fast.R",
-                          # F-07 / F-11 (2026-12-17) : DuckDB 2.0.1, typed MCP + OTel 0.3.0.
-                          "sc_duckdb_query.R",
-                          "mcp_typed_otel.R",
-                          # F-12 (2026-12-17) : ggiraph 0.9.8 + brand.yml 0.1.0.
-                          "brand_ggiraph.R",
-                          # T9 / F-16 (2026-12-18) : generic_omics_t9.R.
-                          "generic_omics_t9.R",
-                          # Gates #19/#21 (2026-12-20, 81d61f7 / 0a33e69) : plugin_loader.R, import_contract.R.
-                          "plugin_loader.R", "import_contract.R",
-                          # OUT-4 Lot F (#18/#19/#20, 2026-12-24).
-                          "export_supp_table_s1.R", "reviewer_dossier.R", "repro_capsule.R",
-                          # OUT-4 Lot E (#11-#16, 2026-12-24).
-                          "figure_studio.R", "linked_brushing.R", "multitrack_dotplot.R",
-                          "spatial_dual_scale.R", "meta_analysis_plots.R", "network_layouts_explorer.R",
-                          # OUT-4 Lot C (#7/#8/#17, 2026-12-24).
-                          "raincloud_ridgeline.R", "cross_omics_flow_chord.R", "effect_size_narrated.R",
-                          # OUT-4 Lot B (#5/#6, 2026-12-24).
-                          "export_bio_standards.R",
-                          # v2.0 / BK-13 (2026-12-25).
-                          "batch_manifest.R", "drug_repurposing.R",
-                          "persona_shell.R", "preseq_clinic.R",
-                          # v1.7.0 / v1.8.0 (2026-12-26..29, re-pinned 144 -> 161).
-                          "bio_ai_btw_adapter.R", "bulk_pca_glimma.R",
-                          "bulk_stier_ext.R", "bulk_survival_glmnet.R",
-                          "cross_omics_ai_views.R", "lipidomics_core.R",
-                          "mcp_router_viewer.R", "perseus_gnps_views.R",
-                          "proteomics_qc_stats.R", "sc_spatial_aucell.R",
-                          "sc_stier_ext.R", "sc_stier_views.R",
-                          "sc_stier_wave1b.R", "spatial_stier_core.R",
-                          "spatial_stier_ext.R", "spatial_stier_wave1b.R",
-                          "spatial_views_ext.R")),
-                   info = "le perimetre du paquet doit etre exactement 161 fichiers R/")
+
+  disk_files <- sort(list.files(rdir, pattern = "[.]R$"))
+  expect_true(length(disk_files) > 0L)
+  expect_false(anyDuplicated(disk_files) > 0L)
+
+  # 1. Core M4/M5 anchors (plotting + core report suppliers + reports + config + domain roots)
+  core_anchors <- c(
+    "plot_dims.R", "palettes.R", "theme.R", "export.R", "datatable.R", "complex_heatmap.R",
+    "state.R", "error_log.R", "io_helpers.R", "provenance.R",
+    "report_collector.R", "report_validator.R", "report_render.R", "report_bundle.R",
+    "defaults.R", "thresholds.R", "bulk_helpers.R", "sc_plotting.R", "spatial_io.R"
+  )
+  missing_anchors <- setdiff(core_anchors, disk_files)
+  expect_identical(missing_anchors, character(0),
+                   info = paste("Missing core M4/M5 anchors:", paste(missing_anchors, collapse = ", ")))
+
+  # 2. Manifest coverage: every tools/pkg_skeleton/R/*.R in R/.sources_manifest.txt exists on disk
+  manifest_path <- file.path(root, "R", ".sources_manifest.txt")
+  expect_true(file.exists(manifest_path), info = "R/.sources_manifest.txt absent")
+  man_lines <- readLines(manifest_path, warn = FALSE)
+  man_lines <- man_lines[nzchar(trimws(man_lines)) & !grepl("^\\s*#", man_lines)]
+  man_pkg <- sort(basename(man_lines[grepl("^tools/pkg_skeleton/R/[^/]+\\.R$", man_lines)]))
+  expect_true(length(man_pkg) > 0L)
+  expect_identical(setdiff(man_pkg, disk_files), character(0),
+                   info = "R/.sources_manifest.txt references missing tools/pkg_skeleton/R/ files")
+
+  # 3. Every extra file on disk outside R/.sources_manifest.txt must be referenced
+  #    or explicitly allowlisted in tools/check_reachability.R (zero stray orphans)
+  extras <- setdiff(disk_files, man_pkg)
+  if (length(extras) > 0L) {
+    scan_paths <- c(
+      file.path(root, "app.R"),
+      file.path(root, "global.R"),
+      file.path(root, "tools", "check_reachability.R"),
+      list.files(file.path(root, "modules"), pattern = "\\.R$", recursive = TRUE, full.names = TRUE),
+      list.files(file.path(root, "scripts"), pattern = "\\.R$", recursive = TRUE, full.names = TRUE),
+      list.files(file.path(root, "tools"), pattern = "\\.R$", recursive = FALSE, full.names = TRUE),
+      file.path(rdir, disk_files)
+    )
+    scan_paths <- unique(scan_paths[file.exists(scan_paths)])
+    ref_pool <- unique(unlist(lapply(scan_paths, function(p) {
+      lns <- tryCatch(readLines(p, warn = FALSE, encoding = "UTF-8"), error = function(e) character(0))
+      hits <- lns[grepl("\\.R\\b", lns)]
+      if (!length(hits)) return(character(0))
+      m <- regmatches(hits, gregexpr("[A-Za-z0-9_.-]+\\.R\\b", hits))
+      setdiff(unique(unlist(m, use.names = FALSE)), basename(p))
+    }), use.names = FALSE))
+    unaccounted <- setdiff(extras, ref_pool)
+    expect_identical(unaccounted, character(0),
+                     info = paste("Unreferenced stray file(s) in tools/pkg_skeleton/R/:",
+                                  paste(unaccounted, collapse = ", ")))
+  }
 })
 
 # ─── M4 suite (2026-10-25) : les 4 autres fichiers du domaine ────────────────

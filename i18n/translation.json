@@ -19940,6 +19940,78 @@
     {
       "fr": "Axe Y :",
       "en": "Y-axis:"
+    },
+    {
+      "fr": "Chargez des données et lancez un contraste DE.",
+      "en": "Load data and run a DE contrast."
+    },
+    {
+      "fr": "Aucun contraste DE actif.",
+      "en": "No active DE contrast."
+    },
+    {
+      "fr": "Ratios biophysiques",
+      "en": "Biophysical ratios"
+    },
+    {
+      "fr": "MSEA",
+      "en": "MSEA"
+    },
+    {
+      "fr": "OPLS-DA (4 panneaux)",
+      "en": "OPLS-DA (4 panels)"
+    },
+    {
+      "fr": "Biplot CLR (Aitchison)",
+      "en": "CLR Biplot (Aitchison)"
+    },
+    {
+      "fr": "Au moins 2 groupes requis pour les ratios.",
+      "en": "At least 2 groups required for ratios."
+    },
+    {
+      "fr": "Au moins 2 groupes requis pour OPLS-DA.",
+      "en": "At least 2 groups required for OPLS-DA."
+    },
+    {
+      "fr": "Annotation manuelle & Auto-sauvegarde CSV",
+      "en": "Manual Annotation & CSV Auto-Save"
+    },
+    {
+      "fr": "Cluster à étiqueter",
+      "en": "Cluster to label"
+    },
+    {
+      "fr": "Nouveau type cellulaire",
+      "en": "New cell type label"
+    },
+    {
+      "fr": "Appliquer (non destructif)",
+      "en": "Apply (non-destructive)"
+    },
+    {
+      "fr": "Auto-sauvegarde CSV non destructive",
+      "en": "Non-destructive CSV auto-save"
+    },
+    {
+      "fr": "Auto-sauvegarde CSV",
+      "en": "Auto-save CSV"
+    },
+    {
+      "fr": "Saisissez un nom de type cellulaire.",
+      "en": "Enter a cell type label."
+    },
+    {
+      "fr": "Masquer les onglets non applicables aux données",
+      "en": "Hide tabs not applicable to data"
+    },
+    {
+      "fr": "onglets masqués (données)",
+      "en": "hidden tabs (data-aware)"
+    },
+    {
+      "fr": "onglet masqué (données)",
+      "en": "hidden tab (data-aware)"
     }
   ]
 }

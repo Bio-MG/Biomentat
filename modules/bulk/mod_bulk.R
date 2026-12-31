@@ -114,7 +114,13 @@ mod_bulk_ui <- function(id) {
             div(class = "alert alert-warning", style = "font-size:0.8rem;padding:5px;margin-bottom:5px;",
                 icon("list-check"), " ", i18n$t("Mode guidé — suivez les étapes numérotées dans l'ordre")),
             uiOutput(ns("bulk_import_hint_ui")),
-            uiOutput(ns("bulk_progress_ribbon_ui"))),
+            uiOutput(ns("bulk_progress_ribbon_ui")),
+            div(class = "d-flex align-items-center justify-content-between flex-wrap gap-1 mt-1",
+                style = "font-size:0.74rem;",
+                checkboxInput(ns("bulk_data_aware_tabs"),
+                              i18n$t("Masquer les onglets non applicables aux données"),
+                              value = TRUE),
+                uiOutput(ns("bulk_tab_visibility_badge_ui")))),
         # Mutualized auto-pipeline paradigm (V1.x UX): in EVERY domain the
         # 1-click auto pipeline is the FIRST accordion panel (0.).
         accordion(
@@ -324,6 +330,74 @@ mod_bulk_server <- function(id, global_data) {
       bulk_purge_shared_results(shared_rv)
       .activate_bulk_step("panel_filter")
     }, ignoreInit = TRUE)
+
+    observeEvent(global_data$language, {
+      updateCheckboxInput(session, "bulk_data_aware_tabs",
+                          label = .tr("Masquer les onglets non applicables aux données"))
+    }, ignoreInit = TRUE)
+
+    # ── A-BE-04 (exploreDE): data-aware dynamic Bulk tab visibility ─────────
+    bulk_tab_vis_rv <- reactive({
+      if (!exists("ts_bulk_tab_visibility", mode = "function")) return(NULL)
+      ts_bulk_tab_visibility(
+        bulk_obj = global_data$bulk_obj,
+        shared_rv = list(
+          batch_qc_res = shared_rv$batch_qc_res,
+          dtu_results  = shared_rv$dtu_results,
+          wgcna_res    = shared_rv$wgcna_res,
+          survival_res = shared_rv$survival_res,
+          pattern_res  = shared_rv$pattern_res,
+          dose_res     = shared_rv$dose_res,
+          multi_res    = shared_rv$multi_res
+        ),
+        bulk_datasets = global_data$bulk_datasets
+      )
+    })
+
+    observe({
+      vis <- bulk_tab_vis_rv()
+      req(is.list(vis), is.data.frame(vis$table))
+      if (!requireNamespace("bslib", quietly = TRUE)) return()
+      enabled <- isTRUE(input$bulk_data_aware_tabs %||% TRUE)
+      tbl <- vis$table
+      if (!enabled || !isTRUE(vis$dataset_loaded)) {
+        for (tb in tbl$tab) {
+          try(bslib::nav_show(id = "main_tabs", target = tb, select = FALSE, session = session), silent = TRUE)
+        }
+        return()
+      }
+      cur_tab <- isolate(input$main_tabs)
+      if (!is.null(cur_tab) && cur_tab %in% vis$hidden_tabs) {
+        try(bslib::nav_select(id = "main_tabs", selected = "tab_pca", session = session), silent = TRUE)
+      }
+      for (i in seq_len(nrow(tbl))) {
+        tb <- tbl$tab[i]
+        if (isTRUE(tbl$visible[i])) {
+          try(bslib::nav_show(id = "main_tabs", target = tb, select = FALSE, session = session), silent = TRUE)
+        } else {
+          try(bslib::nav_hide(id = "main_tabs", target = tb, session = session), silent = TRUE)
+        }
+      }
+    })
+
+    output$bulk_tab_visibility_badge_ui <- renderUI({
+      global_data$language
+      vis <- bulk_tab_vis_rv()
+      if (is.null(vis) || !isTRUE(vis$dataset_loaded) || !isTRUE(input$bulk_data_aware_tabs %||% TRUE)) {
+        return(NULL)
+      }
+      n_hid <- vis$n_hidden
+      if (is.null(n_hid) || n_hid <= 0L) return(NULL)
+      hid_df <- vis$table[!vis$table$visible, , drop = FALSE]
+      tip_txt <- paste(sprintf("%s (%s)", hid_df$tab, hid_df$reason), collapse = " | ")
+      lbl <- if (n_hid == 1L) .tr("onglet masqué (données)") else .tr("onglets masqués (données)")
+      tags$span(
+        class = "badge bg-light text-muted border",
+        style = "font-size:0.68rem;cursor:help;",
+        title = tip_txt,
+        sprintf("%d %s", n_hid, lbl)
+      )
+    })
 
     auto_log_rv <- reactiveVal("")
     bulk_ap_status_rv <- reactiveVal("idle")

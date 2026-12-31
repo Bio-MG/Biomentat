@@ -594,3 +594,43 @@ test_that("bulk_de_shrinkage_state : agrees with a REAL DESeq2 fit on this host"
   # has to travel beside the count.
   expect_identical(attr(asked, "shrunk"), attr(untick, "shrunk"))
 })
+
+test_that("A-BE-04 ts_bulk_tab_visibility adapts Bulk tabs cleanly from loaded dataset metadata", {
+  # 1. Empty session -> all tabs visible (zero boot/Drive surprise)
+  v0 <- ts_bulk_tab_visibility(NULL)
+  expect_false(isTRUE(v0$dataset_loaded))
+  expect_equal(v0$n_hidden, 0L)
+  expect_identical(v0$hidden_tabs, character(0))
+
+  # 2. Minimal 4-sample 2-group Bulk dataset -> hides inapplicable optional tabs, keeps core visible
+  cnt4 <- matrix(10L, nrow = 5L, ncol = 4L, dimnames = list(paste0("G", 1:5), paste0("S", 1:4)))
+  meta4 <- data.frame(condition = c("A", "A", "B", "B"), row.names = colnames(cnt4), stringsAsFactors = FALSE)
+  v_min <- ts_bulk_tab_visibility(list(counts = cnt4, metadata = meta4))
+  expect_true(isTRUE(v_min$dataset_loaded))
+  expect_true(all(c("tab_pca", "tab_volcano", "tab_table", "tab_pathway", "tab_resume") %in% v_min$visible_tabs))
+  expect_true(all(c("tab_batch_qc", "tab_dtu", "tab_wgcna", "tab_survival",
+                    "tab_pattern", "tab_dose", "tab_bulk_multi", "tab_bulk_merge") %in% v_min$hidden_tabs))
+
+  # 3. Computed result override keeps tab visible even on small dataset
+  v_ovr <- ts_bulk_tab_visibility(list(counts = cnt4, metadata = meta4),
+                                  shared_rv = list(wgcna_res = list(ok = TRUE)))
+  expect_true("tab_wgcna" %in% v_ovr$visible_tabs)
+  expect_identical(v_ovr$table$reason[v_ovr$table$tab == "tab_wgcna"], "result_present")
+
+  # 4. Rich clinical/multi-group/isoform/multi-dataset study -> all tabs visible
+  cnt8 <- matrix(10L, nrow = 5L, ncol = 8L, dimnames = list(paste0("G", 1:5), paste0("S", 1:8)))
+  meta8 <- data.frame(
+    condition = c("Ctrl", "Ctrl", "Low", "Low", "Mid", "Mid", "High", "High"),
+    batch = rep(c("B1", "B2"), times = 4L),
+    dose_uM = c(0, 0, 1, 1, 5, 5, 20, 20),
+    os_time = c(10, 14, 18, 22, 9, 12, 25, 30),
+    os_status = c(1, 0, 1, 0, 1, 1, 0, 0),
+    row.names = colnames(cnt8),
+    stringsAsFactors = FALSE
+  )
+  v_rich <- ts_bulk_tab_visibility(
+    bulk_obj = list(counts = cnt8, metadata = meta8, tx_counts = cnt8),
+    bulk_datasets = list(ds1 = list(), ds2 = list())
+  )
+  expect_equal(v_rich$n_hidden, 0L)
+})

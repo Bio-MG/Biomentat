@@ -201,4 +201,53 @@ test_that("OUT-4 #20: Study Lakehouse (DuckDB + Parquet) and ReproCapsule.zip ro
     expect_identical(unname(.ts_capsule_sha256_file(f_abs)), parts[1L],
                      info = paste("Hash mismatch:", parts[2L]))
   }
+
+  # A-AI-04 (ClawBio Reproducibility Pack upgrade): report.md + commands.sh + verifier
+  expect_true("report.md" %in% entries)
+  expect_true("commands.sh" %in% entries)
+  expect_true(any(grepl("  report\\.md$", sums)))
+  expect_true(any(grepl("  commands\\.sh$", sums)))
+
+  md_txt <- paste(readLines(file.path(unzip_dir, "report.md"), warn = FALSE), collapse = "\n")
+  expect_match(md_txt, "Biomentat Reproducibility Pack", fixed = TRUE)
+  expect_match(md_txt, "bulk_de", fixed = TRUE)
+  expect_match(md_txt, "SEPT2", fixed = TRUE)
+
+  sh_raw <- readBin(file.path(unzip_dir, "commands.sh"), what = "raw",
+                    n = file.info(file.path(unzip_dir, "commands.sh"))$size)
+  expect_false(as.raw(0x0D) %in% sh_raw)  # POSIX LF line endings even on Windows
+  sh_txt <- rawToChar(sh_raw)
+  expect_match(sh_txt, "^#!/usr/bin/env bash")
+  expect_match(sh_txt, "sha256sum -c SHA256SUMS.txt", fixed = TRUE)
+  expect_match(sh_txt, "reproducible_session.R", fixed = TRUE)
+
+  v_ok <- ts_verify_repro_capsule(cap$zip_path, allowed_roots = tempdir())
+  expect_true(isTRUE(v_ok$ok))
+  expect_gte(v_ok$n_verified, 9L)
+  expect_identical(v_ok$mismatches, character(0))
+  expect_identical(v_ok$missing_required, character(0))
+
+  # Tamper detection: modify report.md inside a repacked zip -> verifier flags mismatch
+  tamper_dir <- tempfile("lotf_tamper_")
+  tamper_zip <- tempfile(fileext = ".zip")
+  on.exit(unlink(c(tamper_dir, tamper_zip), recursive = TRUE, force = TRUE), add = TRUE)
+  zip::unzip(cap$zip_path, exdir = tamper_dir)
+  writeLines("TAMPERED", file.path(tamper_dir, "report.md"))
+  zip::zipr(zipfile = tamper_zip,
+            files = list.files(tamper_dir, full.names = TRUE, all.files = FALSE),
+            mode = "cherry-pick")
+  v_bad <- ts_verify_repro_capsule(tamper_zip, allowed_roots = tempdir())
+  expect_false(isTRUE(v_bad$ok))
+  expect_true("report.md" %in% v_bad$mismatches)
+
+  # Strict path confinement (traversal + allowed_roots escape)
+  expect_error(
+    ts_export_repro_capsule(file.path(tempdir(), "..", "escape.zip"), tables = tbls,
+                            allowed_roots = tempdir()),
+    class = "repro_capsule_error"
+  )
+  expect_error(
+    ts_verify_repro_capsule(cap$zip_path, allowed_roots = file.path(tempdir(), "other_root_xyz")),
+    class = "repro_capsule_error"
+  )
 })

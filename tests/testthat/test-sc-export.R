@@ -371,3 +371,102 @@ test_that("ce fichier source bien R/sc/sc_export.R (et pas un homonyme)", {
   expect_true(any(grepl("^sc_r_script_text <- function", src)))
   expect_true(exists("sc_r_script_text", mode = "function"))
 })
+
+# =============================================================================
+# 10. A-SC-04 (CELLxGENE Annotate): non-destructive cluster labeling & CSV auto-save
+# =============================================================================
+test_that("A-SC-04 ts_sc_apply_cluster_labels is non-destructive and refuses protected columns", {
+  meta <- data.frame(
+    seurat_clusters = factor(c("0", "0", "1", "1", "2")),
+    SingleR_hpca_main = c("T_cells", "T_cells", "B_cells", "B_cells", "Monocyte"),
+    stringsAsFactors = FALSE
+  )
+  rownames(meta) <- paste0("CELL_", seq_len(5L))
+
+  res1 <- ts_sc_apply_cluster_labels(meta, c("0" = "CD4 T"), target_col = "cell_type_manual")
+  expect_identical(res1$target_col, "cell_type_manual")
+  expect_equal(res1$n_updated, 2L)
+  expect_identical(as.character(res1$obj$seurat_clusters), c("0", "0", "1", "1", "2"))
+  expect_identical(res1$obj$SingleR_hpca_main, meta$SingleR_hpca_main)
+  expect_identical(res1$obj$cell_type_manual, c("CD4 T", "CD4 T", "1", "1", "2"))
+
+  # Incremental second update preserves prior cluster 0 label
+  res2 <- ts_sc_apply_cluster_labels(res1$obj, data.frame(cluster = "1", label = "Memory B"),
+                                     target_col = "cell_type_manual")
+  expect_identical(res2$obj$cell_type_manual, c("CD4 T", "CD4 T", "Memory B", "Memory B", "2"))
+
+  # Refuses destructive overwrite of protected / automated columns
+  expect_error(
+    ts_sc_apply_cluster_labels(meta, c("0" = "CD4 T"), target_col = "seurat_clusters"),
+    class = "sc_annotation_autosave_error"
+  )
+  expect_error(
+    ts_sc_apply_cluster_labels(meta, c("0" = "CD4 T"), target_col = "SingleR_hpca_main"),
+    class = "sc_annotation_autosave_error"
+  )
+})
+
+test_that("A-SC-04 ts_sc_annotation_autosave_csv writes atomically with history, SHA-256, restore, and path confinement", {
+  root_dir <- tempfile("sc_annot_root_")
+  save_dir <- file.path(root_dir, "autosave")
+  on.exit(unlink(root_dir, recursive = TRUE, force = TRUE), add = TRUE)
+  dir.create(root_dir, recursive = TRUE)
+
+  meta <- data.frame(
+    seurat_clusters = factor(c("0", "0", "1", "1")),
+    cell_type_manual = c("CD4 T", "CD4 T", "B cell", "B cell"),
+    SingleR_hpca_main = c("T_cells", "T_cells", "B_cells", "B_cells"),
+    stringsAsFactors = FALSE
+  )
+  rownames(meta) <- c("BC_1", "BC_2", "BC_3", "BC_4")
+
+  s1 <- ts_sc_annotation_autosave_csv(meta, label_col = "cell_type_manual",
+                                      save_dir = save_dir, keep_history = TRUE,
+                                      allowed_roots = root_dir)
+  expect_true(isTRUE(s1$ok))
+  expect_true(file.exists(s1$latest_path))
+  expect_true(file.exists(s1$snapshot_path))
+  expect_equal(s1$n_cells, 4L)
+  expect_equal(s1$n_labels, 2L)
+  if (requireNamespace("digest", quietly = TRUE)) {
+    expect_identical(s1$sha256, unname(digest::digest(file = s1$latest_path, algo = "sha256", serialize = FALSE)))
+  }
+
+  # Second save creates a distinct immutable history file without clobbering first snapshot
+  meta$cell_type_manual[3:4] <- "Plasma B"
+  s2 <- ts_sc_annotation_autosave_csv(meta, label_col = "cell_type_manual",
+                                      save_dir = save_dir, keep_history = TRUE,
+                                      allowed_roots = root_dir)
+  expect_false(identical(s1$snapshot_path, s2$snapshot_path))
+  expect_true(file.exists(s1$snapshot_path))
+  expect_true(file.exists(s2$snapshot_path))
+
+  # Restore onto permuted target metadata aligns by exact barcode
+  meta_perm <- data.frame(seurat_clusters = c("1", "0", "1", "0"), stringsAsFactors = FALSE)
+  rownames(meta_perm) <- c("BC_4", "BC_2", "BC_3", "BC_1")
+  rst <- ts_sc_annotation_restore_csv(s2$latest_path, meta_perm, target_col = "cell_type_manual",
+                                      allowed_roots = root_dir)
+  expect_equal(rst$n_matched, 4L)
+  expect_equal(rst$n_unmatched, 0L)
+  expect_identical(rst$obj$cell_type_manual, c("Plasma B", "CD4 T", "Plasma B", "CD4 T"))
+
+  # Path traversal & prefix-trap confinement refusal
+  expect_error(
+    ts_sc_annotation_autosave_csv(meta, "cell_type_manual",
+                                  save_dir = file.path(root_dir, "..", "escape"),
+                                  allowed_roots = root_dir),
+    class = "sc_annotation_autosave_error"
+  )
+  expect_error(
+    ts_sc_annotation_autosave_csv(meta, "cell_type_manual",
+                                  save_dir = paste0(root_dir, "_evil"),
+                                  allowed_roots = root_dir),
+    class = "sc_annotation_autosave_error"
+  )
+  expect_error(
+    ts_sc_annotation_restore_csv(s2$latest_path,
+                                 data.frame(seurat_clusters = "0", row.names = "UNKNOWN_BC"),
+                                 allowed_roots = root_dir),
+    class = "sc_annotation_autosave_error"
+  )
+})
