@@ -1,7 +1,8 @@
 /* Biomentat app-level layout & UX styles (extracted from app.R) */
 
 .html-fill-container > .html-fill-item.datatables { min-height: 120px !important; }
-main.bslib-page-main.bslib-gap-spacing { gap: 0; padding: 0 !important; }
+main.bslib-page-main.bslib-gap-spacing { gap: 0; padding: 0 !important; overflow-x: clip; }
+.bslib-sidebar-layout > .main { min-width: 0; }
 
 .ts-ds-table { table-layout: fixed; width: 100%; margin-bottom: 0; font-size: 0.875rem; }
 .ts-ds-table th, .ts-ds-table td { word-break: break-word; overflow-wrap: anywhere; vertical-align: middle; padding: 0.45rem 0.5rem; }
@@ -22,7 +23,8 @@ details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color
 .navbar { min-height: 40px !important; padding-top: 0.18rem !important; padding-bottom: 0.18rem !important; }
 .navbar .navbar-brand { font-size: 0.95rem !important; padding-top: 0.1rem !important; padding-bottom: 0.1rem !important; margin-right: 0.65rem !important; white-space: nowrap !important; }
 .navbar .nav-link, .navbar .dropdown-toggle { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; padding-left: 0.5rem !important; padding-right: 0.5rem !important; font-size: 0.86rem !important; white-space: nowrap !important; }
-.bslib-value-box .value-box-value, .bslib-value-box .value-box-title { min-width: 110px; word-break: normal !important; overflow-wrap: normal !important; }
+.bslib-value-box .value-box-area { min-width: 0; }
+.bslib-value-box .value-box-value, .bslib-value-box .value-box-title { min-width: 0; word-break: normal !important; overflow-wrap: break-word !important; }
 @media (max-width: 1280px) {
   .navbar .navbar-nav { flex-wrap: nowrap !important; }
   .navbar .nav-link, .navbar .dropdown-toggle { padding-left: 0.4rem !important; padding-right: 0.4rem !important; font-size: 0.82rem !important; white-space: nowrap !important; }

@@ -1154,12 +1154,44 @@ mod_import_bulk_server <- function(id, global_data) {
       if (is.null(health)) return(invisible(NULL))
       ds_health_rv(health)
       warns <- health$findings[health$findings$severity == "warn", , drop = FALSE]
-      if (nrow(warns) == 0L) return(invisible(NULL))
-      for (i in seq_len(nrow(warns))) add_log(paste(" ⚠️", warns$message[i]))
-      showNotification(
-        sprintf(.tr("Santé du dataset : %d avertissement(s) — détail dans le panneau « Datasets découverts »."),
-                nrow(warns)),
-        type = "warning", duration = NULL)
+      if (nrow(warns) > 0L) {
+        for (i in seq_len(nrow(warns))) add_log(paste(" ⚠️", warns$message[i]))
+        showNotification(
+          sprintf(.tr("Santé du dataset : %d avertissement(s) — détail dans le panneau « Datasets découverts »."),
+                  nrow(warns)),
+          type = "warning", duration = NULL)
+      }
+      # Gate #21: non-blocking canonical input contract check (import_contract.R)
+      if (!is.null(obj) && !is.null(obj$counts) &&
+          identical(mod, "rnaseq") &&
+          exists("ts_validate_counts_contract", mode = "function")) {
+        meta_c <- if (!is.null(obj$metadata) && is.data.frame(obj$metadata)) {
+          m <- obj$metadata
+          if (!("sample_id" %in% names(m)) && !is.null(rownames(m))) {
+            m$sample_id <- rownames(m)
+          }
+          m
+        } else {
+          NULL
+        }
+        grp_c <- if (!is.null(meta_c) && "condition" %in% names(meta_c)) "condition" else NULL
+        c_res <- tryCatch(
+          ts_validate_counts_contract(
+            counts_mat = obj$counts,
+            metadata   = meta_c,
+            id_col     = "sample_id",
+            group_col  = grp_c
+          ),
+          error = function(e) NULL
+        )
+        if (!is.null(c_res)) {
+          is_en <- identical(global_data$language, "en")
+          add_log(if (is_en) c_res$summary_en else c_res$summary_fr)
+          for (msg in c(c_res$errors, c_res$warnings)) {
+            add_log(paste(" ⚠️", msg))
+          }
+        }
+      }
       invisible(NULL)
     }
 
@@ -1803,13 +1835,25 @@ mod_import_bulk_server <- function(id, global_data) {
           .read_per_sample_file(files$datapath[i], files$name[i]),
           error = function(e) NULL
         )
+        s_id <- .infer_sample_id(files$name[i])
+        salmon_check <- if (!is.null(df) &&
+                            all(c("Name", "Length", "EffectiveLength", "TPM", "NumReads") %in% names(df)) &&
+                            exists("ts_validate_salmon_quant", mode = "function")) {
+          tryCatch(
+            ts_validate_salmon_quant(df, sample_id = s_id),
+            error = function(e) NULL
+          )
+        } else {
+          NULL
+        }
         list(
-          file_index = i,
-          filename   = files$name[i],
-          datapath   = files$datapath[i],
-          df         = df,
-          sample_id  = .infer_sample_id(files$name[i]),
-          detection  = if (!is.null(df)) .detect_columns_per_sample(df) else list(
+          file_index   = i,
+          filename     = files$name[i],
+          datapath     = files$datapath[i],
+          df           = df,
+          sample_id    = s_id,
+          salmon_check = salmon_check,
+          detection    = if (!is.null(df)) .detect_columns_per_sample(df) else list(
             gene_candidates = character(0), count_candidates = character(0),
             auto_gene = NA_character_, auto_count = NA_character_)
         )
@@ -1869,8 +1913,12 @@ mod_import_bulk_server <- function(id, global_data) {
         count_col <- input[[paste0("ps_count_col_", x$file_index)]] %||% x$detection$auto_count
         
         status <- if (is.null(x$df))               .tr("Erreur de lecture")
+        else if (!is.null(x$salmon_check) && !isTRUE(x$salmon_check$ok))
+                                          paste0("Salmon: ", x$salmon_check$errors[1L])
         else if (is.na(gene_col))         .tr("Gene column non résolue")
         else if (is.na(count_col))        .tr("Count column non résolue")
+        else if (!is.null(x$salmon_check) && length(x$salmon_check$warnings) > 0L)
+                                          sprintf("OK (%d warn)", length(x$salmon_check$warnings))
         else                               "OK"
         
         id_type <- if (!is.null(x$df) && !is.na(gene_col) && gene_col %in% names(x$df))
@@ -2247,6 +2295,11 @@ mod_import_bulk_server <- function(id, global_data) {
             
             if (!isTRUE(res$ok)) stop(errorCondition(sprintf("%s : %s", parsed[[i]]$filename, res$status), class = "bulk_import_error"))
             
+            if (!is.null(parsed[[i]]$salmon_check)) {
+              sc <- parsed[[i]]$salmon_check
+              add_log(if (identical(global_data$language, "en")) sc$summary_en else sc$summary_fr)
+              for (msg in c(sc$errors, sc$warnings)) add_log(paste(" ⚠️", msg))
+            }
             add_log(paste0(" ✓ ", parsed[[i]]$filename, " (", res$status, ")"))
             sample_tables[[i]] <- res$data
             int_like_vec[i]    <- isTRUE(res$integer_like)
