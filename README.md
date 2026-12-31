@@ -87,7 +87,7 @@ Biomentat provides dedicated, modular environments for three primary transcripto
 | Analyse Spatial | Sidebar container: numbered accordion steps on the left (one step open at a time), results on the right; dataset and daemon status always visible in the sidebar. Spatial pipeline, QC, clustering, deconvolution, visualization, multi-sample integration, niches, report/export. |
 | Pre-Seq (Pre-Sequencing Clinic) | Pure-R statistical power simulator (Bulk NB, SC pseudobulk, Spatial FOV), pre-experiment design CSV audit (confounding, imbalance), and FR/EN grant justification export (ANR/ERC/NIH). |
 | Drug & Perturb | In-silico perturbation & drug repurposing: BYO-Parquet connectivity/inversion scoring (`duckdb` + `nanoparquet`, no bundled proprietary database) and exploratory TF propagation via `decoupleR`. |
-| System sidebar | Language switch, **3-Persona switcher** (`Guided` / `Expert` / `Reviewer` read-only lock), memory usage, RAM cleanup, memory/upload limits, loaded objects status, session save/load, built-in help, and **100% Local Bio-AI Co-Pilot** (`Ollama`/`LM Studio` loopback-only + MCP read-only + human `dry_run` approval gate). |
+| System sidebar | Language switch, **3-Persona switcher** (`Guided` / `Expert` / `Reviewer` read-only lock), memory usage, RAM cleanup, memory/upload limits, loaded objects status, session save/load, built-in help, and **100% Local Bio-AI Co-Pilot** — off by default (`enable_bio_ai_toggle` switch; opt-in `BIOMENTAT_ENABLE_BIO_AI=true`): `Ollama`/`LM Studio` loopback-only, MCP read-only, human `dry_run` approval gate, explicit consent before any external provider and blocked under offline-strict mode (`1b81127`). |
 
 **Mutualized pipeline paradigm:** in all three domains, the **1-click automatic pipeline** is the first accordion panel (0.), announced by a paradigm badge at the top of each sidebar ("auto available" / "guided mode" / "async auto"). The step-by-step guided mode remains fully available; both paradigms share the same computations and the same state.
 
@@ -189,7 +189,7 @@ Biomentat/
 ├── tests/           # testthat + 4-tier opaque-box e2e (tests/e2e/)
 ├── reports/         # Rmd templates (sc, bulk, spatial + child)
 ├── desktop/         # Tauri v2 wrapper + portable R 4.6.2 + offline splash
-├── docker/          # Dockerfile.bh01 (R 4.6.2) + 1-click launchers
+├── docker/          # Dockerfile.bh01 (R 4.6.2, non-root user biomentat) + 1-click launchers; root .dockerignore keeps .git, docs, data and drive IPC files out of the image
 ├── scripts/         # renv bootstrap, MCP server, release gates, offline seed builders, sources manifest
 └── renv/            # lock + activate
 ```
@@ -201,8 +201,9 @@ Cross-module state flows through the shared `reactiveValues` (`global_data`); he
 For development and audit purposes, Biomentat ships a **local MCP server** (Model Context Protocol) over stdio — `scripts/mcp_server.R` — that lets an AI agent (ZCode, Claude Desktop, VS Code…) observe and, under strict control, drive a **live** session of the app:
 
 - **Transport**: native JSON-RPC 2.0 over stdio (`jsonlite` only), launched from the repository root with `Rscript --no-init-file scripts/mcp_server.R` — the flag is mandatory (the project `.Rprofile` would otherwise write to stdout and corrupt the transport). Diagnostic: `Rscript --no-init-file scripts/mcp_server.R --check`.
-- **12 tools, 5 of them strictly read-only** (server identity `biomentat-drive`): read-only with no side effects (`transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_state` — passive `state.json` digest, `transcripto_drive_snapshot` — instant snapshot, `transcripto_drive_datasets` — dataset-directory listing), controlled arming (`transcripto_drive_set_armed`), controlled writes (`transcripto_drive_read` — bounded read of the current exported artefact **and scenario-JSON write under an armed session**, hence not strictly read-only; `transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait` with observation, `transcripto_drive_export`, `transcripto_drive_import` — data import into an importer module).
+- **23 registered tools** (server identity `biomentat-drive`; recount with the `--check` diagnostic): 15 `transcripto_drive_*` tools and 8 hub tools (`transcripto_capabilities`, `transcripto_sc_summary`, `transcripto_cross_omics_summary`, `transcripto_query_s3_store`, `transcripto_analyze_cmap`, router ×2, spatial viewer state). Strictly read-only, no side effects (`readOnlyHint = TRUE`): `transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_state` — passive `state.json` digest, `transcripto_drive_snapshot` — instant snapshot, `transcripto_drive_datasets` — dataset-directory listing, `transcripto_drive_read_audit` — digest of the session `agent_audit.jsonl` log, and the hub tools `transcripto_capabilities`, `transcripto_sc_summary`, `transcripto_cross_omics_summary`, `transcripto_query_s3_store`, `transcripto_analyze_cmap`, `transcripto_router_search_tools`, `transcripto_spatial_viewer_state`. Controlled arming (`transcripto_drive_set_armed`), Controlled writes (`transcripto_drive_read` — bounded read of the current exported artefact **and scenario-JSON write under an armed session**, hence not strictly read-only; `transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait` with observation, `transcripto_drive_export`, `transcripto_drive_import` — data import into an importer module; `transcripto_drive_abort_inflight` — deadlock recovery, clears `scenario.json`; `transcripto_drive_export_audit` — writes the audit notebook; `transcripto_router_call_tool` — dynamic dispatch to an allowlisted registered tool, hence not strictly read-only either).
 - **Every write goes through `tools/_drive/*.json` file drops** under a frozen allowlist of modules, buttons, and inputs — the server never starts the app and never runs analysis code itself. Agent-readable exports are limited to the **13 declared routes** (`TS_DRIVE_EXPORT_ROUTES`).
+- **Hardened router/viewer (`d1b9a18`)**: audit readers confined to allowlisted file extensions, fail-closed path confinement (M2), and L1–L3 typed validation before any dynamic router dispatch (`ts_mcp_router_validate_call`); covered by `tests/testthat/test-mcp-router-viewer.R`.
 - **Two visibility modes, one protocol**: `headless` or `visible` (a real browser tab) — only the client changes, the IPC contract stays identical.
 - Client templates in `mcp.examples/` (formats verified for the active launchers; local directory, not tracked by git); plan and detailed documentation in `docs/` (local, not tracked).
 
@@ -281,7 +282,7 @@ Alternatively, open `app.R` in RStudio and click **Run App**.
 ### Recommended environment
 | Component | Recommendation |
 | :--- | :--- |
-| **R Version** | 4.6.2 (Bioconductor 3.24, `666` locked packages in `renv.lock`) |
+| **R Version** | 4.6.2 (Bioconductor 3.24, `684` locked packages in `renv.lock`) |
 | **IDE** | RStudio (recommended for development and debugging) — open `biomentat.Rproj` to activate renv |
 | **RAM (Routine)** | 16 GB minimum |
 | **RAM (Large Data)** | 32 GB recommended for large single-cell or spatial datasets |
@@ -289,7 +290,7 @@ Alternatively, open `app.R` in RStudio and click **Run App**.
 | **Storage** | Sufficient fast local disk space is critical for temporary files, reports, and BPCells-backed spatial data |
 
 ### Alternative distributions (Docker & Desktop Tauri v2)
-- **Docker / GHCR (`docker/Dockerfile.bh01`)**: `R 4.6.2` image verified offline (`--network=none`), with 1-click launchers (`docker/run_biomentat_docker.sh` / `.ps1`) and opt-in `workflow_dispatch` GHCR build.
+- **Docker / GHCR (`docker/Dockerfile.bh01`)**: `R 4.6.2` image verified offline (`--network=none`), running as the non-root user `biomentat` (uid 10001); a root `.dockerignore` keeps `.git`, docs, host caches, local data and drive IPC files out of the image; 1-click launchers (`docker/run_biomentat_docker.sh` / `.ps1`) and opt-in `workflow_dispatch` GHCR build. Mount host folders read-only (the launchers' `:ro` default) or make them writable by uid 10001.
 - **Desktop Tauri v2 (`desktop/`)**: lightweight Windows/macOS wrapper bundling portable `R 4.6.2` with loopback-only CSP and clean child-process teardown; see `desktop/README.md` and `scripts/build_offline_seed.{sh,ps1}` for building `biomentat-offline-seed-r4.6.2-<os>-<arch>.tar.zst`.
 - **Daemon cleanup**: run `Rscript tools/kill_zombies.R` (supports `--json` and Unix fallback) to inspect or clean orphaned `mirai`/`Rscript` worker processes.
 
@@ -368,6 +369,8 @@ The **consolidated report (4F)** goes further: reports are **compilers of state 
 
 **Advanced exports**: a standalone **Biomentat-Lite** export (self-contained mini-app embedding the results); a cohort **attrition diagram + CSV**; a **Quarto (`.qmd`)** audit notebook; and a headless **batch CLI** (`tools/biomentat_cli.R`: `bulk_de`, `meta_de` — multi-study meta-analysis, `attrition`) to run analyses without the interface.
 
+**Statistical disclosure layer** (`tools/pkg_skeleton/R/stat_disclosure.R`): inferential outputs carry an explicit disclosure record rendered as a UI banner — Cox/glmnet survival models state whether validation used nested cross-validation or same-data cross-validation (`c3f963b`), and cell–cell communication (LIANA) results flag NA adjusted p-values (`38f975c`).
+
 **Frozen environment:** `renv` is the supported way to freeze the environment (see `docs/RENV_SETUP.md` + `scripts/renv_bootstrap.R`). GitHub-only packages (BPCells, spacexr, schard, …) must be installed via `renv::install()`.
 
 However, true reproducibility and scientific validity also depend on:
@@ -395,11 +398,11 @@ However, true reproducibility and scientific validity also depend on:
 
 ## Software quality
 
-- **Tests**: `testthat` suite + e2e (**428 `test-*.R` files**, 439 `.R` files in `tests/testthat/` at `b4844d0`). Latest 100 % green run (sharded N=6): **2026-11-20** (`8780f0a`) — **350 files, 21,875 PASS / 0 FAIL / 0 ERROR / 14 SKIP**. Latest dated bilan: **2026-11-22 02:39** (`5ae5557`) — **394 files, 23,086 PASS / 3 FAIL / 1 ERROR / 14 SKIP** (4 failing files reproduced in isolation, 0 app crash). **N=6 sharded runner**: `tools/launch_shards.R` (per-spawn RAM guard, `--plan` mode) + `tools/run_full_suite.R` (deterministic LPT partition, per-shard isolated drive roots), merge validated by `tools/compare_shard_equiv.R` (per-file equivalence against the monolithic run); C6–C10 compliance register via `tools/status_ledger.py` (`--check`). During development: targeted tests for the changed scope + gates; full suite at version end.
+- **Tests**: `testthat` suite + e2e (**542 `test-*.R` files**, 553 `.R` files in `tests/testthat/` at `55d5bb7`). Latest 100 % green consolidated run (sharded N=6): **2026-12-25** (`ac57b4e` + closure `91cb980`) — **500 files, 26,606 PASS / 0 FAIL / 0 ERROR / 13 SKIP**. Latest on-disk report (`QC/full_suite_results_sharded.txt`, 2026-12-26): **515 files, 27,147 PASS / 7 FAIL / 0 ERROR / 13 SKIP** (failures triaged as test-pin drift). Not re-run since (MODE BOOST): targeted tests + gates only. **Isolated test sandbox**: `TRANSCRIPTO_DRIVE_ROOT` / `TRANSCRIPTO_CHECKPOINT_DIR` default to per-run temporary roots (`d627caa`; opt-out `BIOMENTAT_TEST_NO_SANDBOX=1`). **N=6 sharded runner**: `tools/launch_shards.R` (per-spawn RAM guard, `--plan` mode) + `tools/run_full_suite.R` (deterministic LPT partition, per-shard isolated drive roots), merge validated by `tools/compare_shard_equiv.R` (per-file equivalence against the monolithic run); C6–C10 compliance register via `tools/status_ledger.py` (`--check`). During development: targeted tests for the changed scope + gates; full suite at version end.
 - **4-tier opaque-box e2e**: `tests/e2e/` — 18 files run via `tests/e2e/runner.R` (headless, capability detection); 614 assertions, 0 FAIL / 0 SKIP (double green run 2026-10-27). E2E boots are gated behind `TS_E2E=1`, with automatic cleanup of child processes from a failed boot.
 - **Duplication gate**: `tools/check_duplication.R` (2026-11-13 record: 1 cat.4 error `mod_spatial_deconv.R:168-182` ↔ `refviz:91-105`; 2026-11-22: monolithic PASS but sharded fail=1 on this test; re-measured 2026-11-28 at `b4844d0`: **0 errors**, cat.4 block resolved since, 7 pre-existing soft warnings — `docs/STATUS.md` §0).
-- **Conventions gate**: `tools/check_conventions.R` (rules C1–C17 + C9b, 0 errors mandatory).
-- **Frozen contracts**: **39 result contracts** (`docs/contracts/`), covered by **27** `*contract*freeze*` tests — any change = code + test + doc simultaneously.
+- **Conventions gate**: `tools/check_conventions.R` (rules C1–C17 + C9b, 0 errors mandatory) + **reachability gate**: `tools/check_reachability.R --strict` (every domain file reachable from `app.R`, `global.R`, `modules/`, `scripts/` or an explicit allow-list entry; `6d42350`).
+- **Frozen contracts**: **40 result contracts** (`docs/contracts/`), covered by **28** `*contract*freeze*` tests — any change = code + test + doc simultaneously.
 - **Release gates**: `scripts/verify_release_gates.R` (valid lockfile, duplicate-free i18n, no local paths in tracked files).
 - **Release docs**: `docs/release/` (14-category hardening matrix, known limitations, compatibility, performance baseline) — **local only**, not tracked by git (absent from a fresh clone).
 
@@ -415,7 +418,7 @@ However, true reproducibility and scientific validity also depend on:
 - [x] Cell–cell communication: native CellChat & LIANA engines (in-app computation) + context views (spatial, trajectory, velocity, in-silico perturbation).
 - [x] Signaling roles (sender / receiver / mediator) via native CellChat centrality, with a dedicated view and CSV export.
 - [x] Population rarity (descriptive single-condition analysis).
-- [x] Local MCP server (12 tools) + drive protocol for controlled agent-driven live-session control; `biomentat-exchange/v1` ingestion contract (headless validation CLI).
+- [x] Local MCP server (23 tools) + drive protocol for controlled agent-driven live-session control; `biomentat-exchange/v1` ingestion contract (headless validation CLI).
 - [x] Doublet detection (`scDblFinder`) & opt-in ambient-RNA decontamination (`SoupX` / `celda` `decontX`) in the single-cell pipeline.
 - [x] Asynchronous execution (ExtendedTask/mirai) for bulk DE and the single-cell auto pipeline.
 - [x] Modern limma engine for paired/blocked bulk designs (`duplicateCorrelation` + `voomWithQualityWeights`, optional `treat.lfc` threshold).
@@ -433,13 +436,14 @@ However, true reproducibility and scientific validity also depend on:
 - [x] Advanced exports: standalone Biomentat-Lite, cohort attrition (diagram + CSV), Quarto `.qmd` audit notebook, headless batch CLI `tools/biomentat_cli.R`.
 - [x] Single-Cell performance & UX: `presto` markers, adaptive stratified UMAP budget, WebGL plots, Previous/Next bar, q1–q99 clipping, multi-sample diagnostics (merge gene loss, replicate aberrations).
 - [x] Lossless code optimizations (`OPT-4a/b/c`): `L0`/`L1`/`L2` proof-gated surgical batches (`0` numerical drift, `0` broken contracts).
-- [x] Docker `R 4.6.2` / GHCR (`P0.3`): `docker/Dockerfile.bh01` aligned on `R 4.6.2`, offline `--network=none` verifier, 1-click launchers, and opt-in CI workflow.
+- [x] Docker `R 4.6.2` / GHCR (`P0.3`): `docker/Dockerfile.bh01` aligned on `R 4.6.2`, offline `--network=none` verifier, 1-click launchers, and opt-in CI workflow, non-root user + root `.dockerignore` (H1 hygiene).
 - [x] 3-Persona Shell (`P1.1`): `Guided` / `Expert` / `Reviewer` (server-side `is_reviewer_readonly()` lock) switcher in the System sidebar.
 - [x] Pre-Sequencing Clinic (`P1.2`): pure-R power simulator (Bulk NB, SC pseudobulk, Spatial FOV), design CSV audit, and FR/EN grant justification export.
 - [x] Orphan daemon lifecycle CLI (`P1.3`): `tools/kill_zombies.R --json` with Unix fallback and `app.R` teardown hooks.
 - [x] In-Silico Perturbation & Drug Repurposing (`P2.1`): BYO-Parquet connectivity/inversion scoring (`duckdb` + `nanoparquet`) and exploratory TF propagation (`decoupleR`).
-- [x] 100% Local Bio-AI Co-Pilot (`P2.2`): native `Ollama` / `LM Studio` loopback-only integration, read-only MCP access, human `dry_run` approval gate, and `agent_audit.jsonl`.
+- [x] 100% Local Bio-AI Co-Pilot (`P2.2`): native `Ollama` / `LM Studio` loopback-only integration, read-only MCP access, human `dry_run` approval gate, and `agent_audit.jsonl`; E3 hardening (`1b81127`): egress gate, explicit provider consent, XSS escape, taint redaction.
 - [x] Desktop Tauri v2 + Offline Seed (`P3.1`) & `UX-21`: Tauri v2 launcher scaffold, offline seed builders (`.sh`/`.ps1`), `workflow_dispatch` CI matrix, and independent sticky Bulk sidebar scrollbar.
+- [x] Hardening wave (2026-12-30/31): Bio-AI E3 (`1b81127`), MCP router/viewer M1/M2 + L1–L3 (`d1b9a18`), reachability gate E4 (`6d42350`), shared statistical disclosure layer E5 (`7774709`, `c3f963b`, `38f975c`), isolated test sandbox E6 (`d627caa`).
 - [ ] Expanded single-cell integration choices (beyond Harmony / rPCA / CCA — `mnn` not exposed).
 - [ ] Continued expansion of spatial workflows and reference-based analyses (spatial regulons and OME-NGFF pyramid backend-only, not yet wired in the UI).
 
@@ -526,7 +530,7 @@ Biomentat fournit des environnements modulaires dédiés à trois domaines trans
 | Analyse Spatiale | Conteneur à sidebar : étapes numérotées en accordéon à gauche (une étape ouverte à la fois), résultats à droite ; dataset et statut des démons toujours visibles dans la sidebar. Pipeline spatial, QC, clustering, déconvolution, visualisation, intégration multi-échantillons, niches, rapport/export. |
 | Pre-Seq (Pre-Sequencing Clinic) | Simulateur de puissance statistique en R pur (Bulk NB, SC pseudobulk, Spatial FOV), audit CSV pré-manip (confounding, déséquilibre) et export FR/EN de justification (ANR/ERC/NIH). |
 | Drug & Perturb | Perturbation in silico & repositionnement de médicaments : scoring d'inversion/connectivité **BYO-Parquet** (`duckdb` + `nanoparquet`, aucune base propriétaire bundlée) et propagation TF exploratoire via `decoupleR`. |
-| Barre latérale système | Changement de langue, **sélecteur 3-Personas** (`Guided` / `Expert` / `Reviewer` lecture seule), usage mémoire, nettoyage RAM, limites mémoire/upload, état des objets chargés, sauvegarde/chargement de session, aide intégrée et **Co-Pilote Bio-AI 100 % local** (`Ollama`/`LM Studio` loopback strict + MCP lecture seule + approbation humaine `dry_run`). |
+| Barre latérale système | Changement de langue, **sélecteur 3-Personas** (`Guided` / `Expert` / `Reviewer` lecture seule), usage mémoire, nettoyage RAM, limites mémoire/upload, état des objets chargés, sauvegarde/chargement de session, aide intégrée et **Co-Pilote Bio-AI 100 % local** — désactivé par défaut (interrupteur `enable_bio_ai_toggle` ; opt-in `BIOMENTAT_ENABLE_BIO_AI=true`) : `Ollama`/`LM Studio` en loopback strict, MCP en lecture seule, approbation humaine `dry_run`, consentement explicite avant tout fournisseur externe et blocage en mode hors-ligne strict (`1b81127`). |
 
 **Paradigme pipeline mutualisé :** dans les trois domaines, le **pipeline automatique 1 clic** est le premier panneau de l'accordéon (0.), annoncé par un badge de paradigme en tête de sidebar (« auto dispo » / « mode guidé » / « auto async »). Le mode guidé pas-à-pas reste intégralement disponible ; les deux paradigmes partagent les mêmes calculs et le même état.
 
@@ -631,7 +635,7 @@ Biomentat/
 ├── tests/           # testthat + 4-tier opaque-box e2e (tests/e2e/)
 ├── reports/         # Rmd templates (sc, bulk, spatial + child)
 ├── desktop/         # Wrapper Tauri v2 + R 4.6.2 portable + splash hors-ligne
-├── docker/          # Dockerfile.bh01 (R 4.6.2) + lanceurs 1 clic
+├── docker/          # Dockerfile.bh01 (R 4.6.2, utilisateur non root biomentat) + lanceurs 1 clic ; .dockerignore racine (ni .git, ni docs, ni données, ni fichiers IPC drive dans l'image)
 ├── scripts/         # renv bootstrap, MCP server, release gates, scripts offline seed, sources manifest
 └── renv/            # lock + activate
 ```
@@ -643,8 +647,9 @@ L'état inter-modules passe par le `reactiveValues` partagé (`global_data`) ; l
 Pour le développement et l'audit, Biomentat embarque un **serveur MCP local** (Model Context Protocol) sur stdio — `scripts/mcp_server.R` — qui permet à un agent IA (ZCode, Claude Desktop, VS Code…) d'observer et, de façon strictement contrôlée, de piloter une session **vivante** de l'application :
 
 - **Transport** : JSON-RPC 2.0 natif sur stdio (`jsonlite` uniquement), lancé depuis la racine du projet avec `Rscript --no-init-file scripts/mcp_server.R` — le drapeau est obligatoire (le `.Rprofile` du projet écrirait sinon sur stdout et corromprait le transport). Diagnostic : `Rscript --no-init-file scripts/mcp_server.R --check`.
-- **12 outils, dont 5 strictement en lecture seule** (identité serveur `biomentat-drive`) : lecture seule sans effet de bord (`transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_state` — digest passif de `state.json`, `transcripto_drive_snapshot` — photo instantanée, `transcripto_drive_datasets` — listing du répertoire de datasets), armement contrôlé (`transcripto_drive_set_armed`), écritures contrôlées (`transcripto_drive_read` — lecture bornée de l'artefact exporté courant **et écriture du scénario JSON sous session armée**, donc pas strictement en lecture seule ; `transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait` avec observation, `transcripto_drive_export`, `transcripto_drive_import` — import de données vers un module d'import).
+- **23 outils inscrits** (identité serveur `biomentat-drive` ; recomptage avec le diagnostic `--check`) : 15 outils `transcripto_drive_*` et 8 outils hub (`transcripto_capabilities`, `transcripto_sc_summary`, `transcripto_cross_omics_summary`, `transcripto_query_s3_store`, `transcripto_analyze_cmap`, routeur ×2, état du viewer spatial). Strictement en lecture seule, sans effet de bord (`readOnlyHint = TRUE`) : `transcripto_drive_status`, `transcripto_drive_read_result`, `transcripto_drive_state` — digest passif de `state.json`, `transcripto_drive_snapshot` — photo instantanée, `transcripto_drive_datasets` — listing du répertoire de datasets, `transcripto_drive_read_audit` — digest du journal `agent_audit.jsonl` de session, et les outils hub `transcripto_capabilities`, `transcripto_sc_summary`, `transcripto_cross_omics_summary`, `transcripto_query_s3_store`, `transcripto_analyze_cmap`, `transcripto_router_search_tools`, `transcripto_spatial_viewer_state`. Armement contrôlé (`transcripto_drive_set_armed`), Écritures contrôlées (`transcripto_drive_read` — lecture bornée de l'artefact exporté courant **et écriture du scénario JSON sous session armée**, donc pas strictement en lecture seule ; `transcripto_drive_set_inputs`, `transcripto_drive_run`, `transcripto_drive_wait` avec observation, `transcripto_drive_export`, `transcripto_drive_import` — import de données vers un module d'import ; `transcripto_drive_abort_inflight` — déblocage d'urgence, purge de `scenario.json` ; `transcripto_drive_export_audit` — écriture du notebook d'audit ; `transcripto_router_call_tool` — dispatch dynamique vers un outil inscrit en allowlist, donc pas strictement en lecture seule non plus).
 - **Toute écriture passe par un dépôt de fichiers `tools/_drive/*.json`** (file-drop) sous une allowlist gelée de modules, boutons et entrées — le serveur ne démarre jamais l'application et n'exécute jamais d'analyse lui-même. Les exports lisibles par l'agent sont limités aux **13 routes déclarées** (`TS_DRIVE_EXPORT_ROUTES`).
+- **Routeur/viewer durcis (`d1b9a18`)** : lecteurs d'audit confinés à une allowlist d'extensions, confinement de chemin en refus fermé (M2), validation typée L1–L3 avant tout dispatch dynamique du routeur (`ts_mcp_router_validate_call`) ; couvert par `tests/testthat/test-mcp-router-viewer.R`.
 - **Deux modes de visibilité, un seul protocole** : `headless` ou `visible` (vrai onglet navigateur) — seul le client change, le contrat IPC reste identique.
 - Gabarits clients dans `mcp.examples/` (formats vérifiés pour les lanceurs actifs ; répertoire local, non suivi par git) ; plan et documentation détaillée dans `docs/` (local, non suivi).
 
@@ -729,7 +734,7 @@ Vous pouvez aussi ouvrir `app.R` dans RStudio puis cliquer sur **Run App**.
 
 | Composant | Recommandation |
 | :--- | :--- |
-| **Version de R** | 4.6.2 (Bioconductor 3.24, `666` paquets gelés dans `renv.lock`) |
+| **Version de R** | 4.6.2 (Bioconductor 3.24, `684` paquets gelés dans `renv.lock`) |
 | **IDE** | RStudio (recommandé pour le développement et le débogage) — ouvrir `biomentat.Rproj` pour activer renv |
 | **RAM (usage courant)** | 16 Go minimum |
 | **RAM (grands jeux de données)** | 32 Go recommandés pour les grands jeux single-cell ou spatiaux |
@@ -738,7 +743,7 @@ Vous pouvez aussi ouvrir `app.R` dans RStudio puis cliquer sur **Run App**.
 
 ### Distributions alternatives (Docker & Desktop Tauri v2)
 
-- **Docker / GHCR (`docker/Dockerfile.bh01`)** : image `R 4.6.2` vérifiée hors-ligne (`--network=none`), avec lanceurs 1 clic (`docker/run_biomentat_docker.sh` / `.ps1`) et workflow GHCR opt-in (`workflow_dispatch`).
+- **Docker / GHCR (`docker/Dockerfile.bh01`)** : image `R 4.6.2` vérifiée hors-ligne (`--network=none`), exécutée sous l'utilisateur non root `biomentat` (uid 10001) ; un `.dockerignore` racine garde `.git`, docs, caches hôtes, données locales et fichiers IPC drive hors de l'image ; lanceurs 1 clic (`docker/run_biomentat_docker.sh` / `.ps1`) et workflow GHCR opt-in (`workflow_dispatch`). Montez les dossiers hôtes en lecture seule (`:ro`, défaut des lanceurs) ou rendez-les accessibles en écriture à l'uid 10001.
 - **Desktop Tauri v2 (`desktop/`)** : wrapper léger Windows/macOS embarquant `R 4.6.2` portable (CSP loopback strict, arrêt propre des processus enfants) ; voir `desktop/README.md` et `scripts/build_offline_seed.{sh,ps1}` pour générer `biomentat-offline-seed-r4.6.2-<os>-<arch>.tar.zst`.
 - **Nettoyage des démons** : `Rscript tools/kill_zombies.R` (support `--json` et repli Unix) inspecte et nettoie les processus `mirai`/`Rscript` orphelins.
 
@@ -843,6 +848,8 @@ Le **rapport consolidé (4F)** va plus loin : les rapports sont des **compilateu
 
 **Exports avancés** : export d'un **Biomentat-Lite** autonome (mini-application de consultation embarquant les résultats) ; diagramme + CSV d'**attrition de cohorte** ; notebook d'audit **Quarto (`.qmd`)** ; et une **CLI batch headless** (`tools/biomentat_cli.R` : `bulk_de`, `meta_de` — méta-analyse multi-études, `attrition`) pour enchaîner les traitements sans interface.
 
+**Couche de divulgation statistique** (`tools/pkg_skeleton/R/stat_disclosure.R`) : les résultats inférentiels portent un enregistrement de divulgation explicite, affiché en bannière — les modèles de survie Cox/glmnet indiquent si la validation repose sur une validation croisée imbriquée ou sur les mêmes données (`c3f963b`), et les résultats de communication cellule-cellule (LIANA) signalent les p ajustés NA (`38f975c`).
+
 **Environnement gelé :** `renv` est la voie supportée pour figer l'environnement (voir `docs/RENV_SETUP.md` + `scripts/renv_bootstrap.R`). Les paquets GitHub-only (BPCells, spacexr, schard, …) s'installent via `renv::install()`.
 
 La reproductibilité et la validité scientifique dépendent également :
@@ -872,11 +879,11 @@ La reproductibilité et la validité scientifique dépendent également :
 
 ## Qualité logicielle
 
-- **Tests** : suite `testthat` + e2e (**428 fichiers `test-*.R`**, 439 fichiers `.R` dans `tests/testthat/` à `b4844d0`). Dernier relevé 100 % vert (shardé N=6) : **2026-11-20** (`8780f0a`) — **350 fichiers, 21 875 PASS / 0 FAIL / 0 ERROR / 14 SKIP**. Dernier bilan daté : **2026-11-22 02:39** (`5ae5557`) — **394 fichiers, 23 086 PASS / 3 FAIL / 1 ERROR / 14 SKIP** (4 fichiers en échec reproduits en isolation, 0 crash app). **Runner shardé N=6** : `tools/launch_shards.R` (garde RAM par spawn, mode `--plan`) + `tools/run_full_suite.R` (partition LPT déterministe, racines drive isolées par shard), fusion validée par `tools/compare_shard_equiv.R` (équivalence par fichier avec le run monolithique) ; registre de conformité C6–C10 via `tools/status_ledger.py` (`--check`). Pendant le développement : tests ciblés du périmètre modifié + gardes ; suite complète en fin de version.
+- **Tests** : suite `testthat` + e2e (**542 fichiers `test-*.R`**, 553 fichiers `.R` dans `tests/testthat/` à `55d5bb7`). Dernier run consolidé 100 % vert (shardé N=6) : **2026-12-25** (`ac57b4e` + clôture `91cb980`) — **500 fichiers, 26 606 PASS / 0 FAIL / 0 ERROR / 13 SKIP**. Dernier relevé sur disque (`QC/full_suite_results_sharded.txt`, 2026-12-26) : **515 fichiers, 27 147 PASS / 7 FAIL / 0 ERROR / 13 SKIP** (échecs triés comme dérive d'épingles de test). Non relancée depuis (MODE BOOST) : tests ciblés + gardes. **Bac à sable de test isolé** : `TRANSCRIPTO_DRIVE_ROOT` / `TRANSCRIPTO_CHECKPOINT_DIR` pointent par défaut sur des racines temporaires propres à chaque run (`d627caa` ; retrait `BIOMENTAT_TEST_NO_SANDBOX=1`). **Runner shardé N=6** : `tools/launch_shards.R` (garde RAM par spawn, mode `--plan`) + `tools/run_full_suite.R` (partition LPT déterministe, racines drive isolées par shard), fusion validée par `tools/compare_shard_equiv.R` (équivalence par fichier avec le run monolithique) ; registre de conformité C6–C10 via `tools/status_ledger.py` (`--check`). Pendant le développement : tests ciblés du périmètre modifié + gardes ; suite complète en fin de version.
 - **E2E opaque-box (4 tiers)** : `tests/e2e/` — 18 fichiers exécutés via `tests/e2e/runner.R` (headless, détection de capacités) ; 614 assertions, 0 FAIL / 0 SKIP (double run vert 2026-10-27). Les boots e2e sont conditionnés par `TS_E2E=1`, avec nettoyage automatique des processus enfants d'un boot échoué.
 - **Garde anti-duplication** : `tools/check_duplication.R` (relevé 2026-11-13 : 1 erreur cat.4 `mod_spatial_deconv.R:168-182` ↔ `refviz:91-105` ; 2026-11-22 : PASS monolithique mais fail=1 shardé sur ce test ; re-mesuré 2026-11-28 à `b4844d0` : **0 erreur**, bloc cat.4 résolu entre-temps, 7 avertissements mous préexistants — `docs/STATUS.md` §0).
-- **Garde de conventions** : `tools/check_conventions.R` (règles C1–C17 + C9b, 0 erreur obligatoire).
-- **Contrats figés** : **39 contrats de résultats** (`docs/contracts/`), couverts par **27 tests** `*contract*freeze*` — toute modification = code + test + doc simultanément.
+- **Garde de conventions** : `tools/check_conventions.R` (règles C1–C17 + C9b, 0 erreur obligatoire) + **garde d'atteignabilité** : `tools/check_reachability.R --strict` (tout fichier de domaine atteignable depuis `app.R`, `global.R`, `modules/`, `scripts/` ou une entrée d'allowlist explicite ; `6d42350`).
+- **Contrats figés** : **40 contrats de résultats** (`docs/contracts/`), couverts par **28 tests** `*contract*freeze*` — toute modification = code + test + doc simultanément.
 - **Gates release** : `scripts/verify_release_gates.R` (lock valide, i18n sans doublon, aucun chemin local dans les fichiers suivis).
 - **Docs release** : `docs/release/` (matrice de durcissement 14 catégories, limitations connues, compatibilité, baseline de performance) — **local uniquement**, non suivi par git (absent d'un clone frais).
 
@@ -892,7 +899,7 @@ La reproductibilité et la validité scientifique dépendent également :
 - [x] Communication cellule-cellule : moteurs natifs CellChat & LIANA (calcul dans l'app) + vues de contexte (spatial, trajectoire, vélocité, perturbation in silico).
 - [x] Rôles de signalisation (émetteur / récepteur / médiateur) par centralité CellChat native, avec vue dédiée et export CSV.
 - [x] Rareté par population (analyse descriptive mono-condition).
-- [x] Serveur MCP local (12 outils) + protocole drive de pilotage contrôlé d'une session vivante par un agent ; contrat d'ingestion `biomentat-exchange/v1` (CLI de validation headless).
+- [x] Serveur MCP local (23 outils) + protocole drive de pilotage contrôlé d'une session vivante par un agent ; contrat d'ingestion `biomentat-exchange/v1` (CLI de validation headless).
 - [x] Détection des doublets (`scDblFinder`) & décontamination ARN ambiante opt-in (`SoupX` / `celda` `decontX`) dans le pipeline single-cell.
 - [x] Exécution asynchrone (ExtendedTask/mirai) pour la DE bulk et le pipeline auto single-cell.
 - [x] Moteur limma moderne pour les plans bulk appariés/bloqués (`duplicateCorrelation` + `voomWithQualityWeights`, seuil `treat.lfc` optionnel).
@@ -910,13 +917,14 @@ La reproductibilité et la validité scientifique dépendent également :
 - [x] Exports avancés : Biomentat-Lite autonome, attrition de cohorte (diagramme + CSV), notebook d'audit Quarto `.qmd`, CLI batch headless `tools/biomentat_cli.R`.
 - [x] Single-Cell performances & UX : marqueurs `presto`, budget UMAP adaptatif stratifié, tracés WebGL, barre Précédent/Suivant, écrêtage q1–q99, diagnostics multi-échantillons (perte de gènes à la fusion, aberrations réplicats).
 - [x] Optimisations *lossless* (`OPT-4a/b/c`) : lots chirurgicaux `L0`/`L1`/`L2` prouvés (`0` dérive numérique, `0` contrat cassé).
-- [x] Docker `R 4.6.2` / GHCR (`P0.3`) : `docker/Dockerfile.bh01` aligné sur `R 4.6.2`, vérificateur hors-ligne `--network=none`, lanceurs 1 clic et workflow CI opt-in.
+- [x] Docker `R 4.6.2` / GHCR (`P0.3`) : `docker/Dockerfile.bh01` aligné sur `R 4.6.2`, vérificateur hors-ligne `--network=none`, lanceurs 1 clic et workflow CI opt-in, utilisateur non root + `.dockerignore` racine (hygiène H1).
 - [x] Shell 3-Personas (`P1.1`) : sélecteur `Guided` / `Expert` / `Reviewer` (verrou serveur `is_reviewer_readonly()`) dans la barre latérale système.
 - [x] Pre-Sequencing Clinic (`P1.2`) : simulateur de puissance R pur (Bulk NB, SC pseudobulk, Spatial FOV), audit CSV de design et export FR/EN de justification.
 - [x] CLI cycle de vie des démons (`P1.3`) : `tools/kill_zombies.R --json` avec repli Unix et hooks de fermeture `app.R`.
 - [x] Perturbation in silico & repositionnement (`P2.1`) : scoring d'inversion/connectivité BYO-Parquet (`duckdb` + `nanoparquet`) et propagation TF exploratoire (`decoupleR`).
-- [x] Co-Pilote Bio-AI 100 % local (`P2.2`) : intégration native `Ollama` / `LM Studio` loopback strict, accès MCP en lecture seule, approbation humaine `dry_run` et `agent_audit.jsonl`.
+- [x] Co-Pilote Bio-AI 100 % local (`P2.2`) : intégration native `Ollama` / `LM Studio` loopback strict, accès MCP en lecture seule, approbation humaine `dry_run` et `agent_audit.jsonl` ; durcissement E3 (`1b81127`) : garde egress, consentement explicite au fournisseur, échappement XSS, rédaction des données teintées.
 - [x] Desktop Tauri v2 + Offline Seed (`P3.1`) & `UX-21` : scaffold Tauri v2, scripts offline seed (`.sh`/`.ps1`), matrice CI `workflow_dispatch` et scrollbar sticky indépendante sur la sidebar Bulk.
+- [x] Vague de durcissement (2026-12-30/31) : Bio-AI E3 (`1b81127`), MCP routeur/viewer M1/M2 + L1–L3 (`d1b9a18`), garde d'atteignabilité E4 (`6d42350`), couche de divulgation statistique partagée E5 (`7774709`, `c3f963b`, `38f975c`), bac à sable de test isolé E6 (`d627caa`).
 - [ ] Choix élargis d'intégration single-cell (au-delà de Harmony / rPCA / CCA — `mnn` non exposé).
 - [ ] Extension continue des workflows spatiaux et des analyses fondées sur des références (régulons spatiaux et pyramide OME-NGFF côté backend uniquement, sans câblage UI).
 

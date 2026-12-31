@@ -1,0 +1,84 @@
+# =============================================================================
+# .dockerignore — build-context hygiene for docker/Dockerfile.bh01
+# =============================================================================
+# Keeps VCS data, governance docs, host caches, local data and drive IPC files
+# out of the image layers (MODE_C audit H1, 2026-12-26: "image build contains
+# no .git, docs or drive content"). Checked against the Dockerfile COPY sources:
+#   COPY renv.lock ./   ·   COPY renv/ renv/   ·   COPY . /app
+# Add a pattern only if no file sourced by app.R (R/.sources_manifest.txt) matches it.
+# --------------------------------------------------------------------------- VCS + agent state
+.git
+.gitignore
+.gitattributes
+.github
+.dockerignore
+.zcode
+.agents
+.posit
+.workbuddy-ai
+.Rproj.user
+.Rhistory
+.RData
+.RDataTmp
+# ---------------------------------------------------------------- local-only R startup files
+# CI builds never have them (gitignored). Keeping them out also removes the renv
+# autoloader's write attempt under /app/renv/library/ at every container start.
+.Rprofile
+.Renviron
+# ---------------------------------------------------------------------------- host R state
+renv/library
+renv/renv
+renv/staging
+renv/local
+renv/cellar
+renv/lock
+renv/python
+renv/sandbox
+# ------------------------------------------------------------ docs, audits, artefacts
+docs
+docs_site
+paper
+QC
+benchmarks
+mcp.examples
+AGENTS.md
+PROJECT.md
+TEST_INFRA.md
+TEST_READY.md
+# --------------------------------------------- drive IPC content (keeps tools/_drive/README.md)
+tools/_drive/*.json
+tools/_drive/*.jsonl
+tools/_drive/*.jsonl.*
+tools/_drive/*.tmp
+tools/_drive/*.qmd
+tools/_drive/*.pid
+tools/_drive/satellites
+# --------------------------------------------------------- data and runtime output
+datasets
+omnipathr-log
+output
+# ---------------------------------------------------------- test artefacts (suite stays)
+tests/testthat/Rplots.pdf
+tests/testthat/omnipathr-log
+tests/testthat/tools
+full_suite_results.txt
+_e2e_out.txt
+_suite_stdout.log
+# ------------------------------------------------------------- caches, backups, temp
+python_env_sccoda
+__pycache__
+*.pyc
+node_modules
+tools/upgrade/backups
+tools/upgrade/state
+tools/upgrade/sandbox
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

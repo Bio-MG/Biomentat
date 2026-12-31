@@ -4,6 +4,7 @@
 # Validates clean renv::restore() from renv.lock on Linux without host cache,
 # including BPCells checksum verification (BK-85) and headless Shiny HTTP 200
 # under strict offline mode (--network=none, Gates #2 & #5).
+# Runs as the non-root user `biomentat` (uid/gid 10001); see the USER block below.
 # =============================================================================
 ARG R_IMAGE=rocker/r-ver:4.6.2
 FROM ${R_IMAGE}
@@ -41,6 +42,18 @@ RUN Rscript -e "options(repos = c(CRAN = Sys.getenv('RENV_CONFIG_REPOS_OVERRIDE'
     && Rscript -e "renv::restore(prompt = FALSE, clean = TRUE)"
 
 COPY . /app
+
+# Non-root runtime: code stays root-owned (read-only); only the directories the
+# app writes to under its default paths are owned by the runtime user.
+ARG APP_UID=10001
+ARG APP_GID=10001
+RUN groupadd --gid "${APP_GID}" biomentat \
+ && useradd --uid "${APP_UID}" --gid "${APP_GID}" --create-home --shell /bin/bash biomentat \
+ && mkdir -p /app/tools/_drive /app/datasets/session_checkpoints /app/datasets/packs \
+             /app/QC /app/output /app/omnipathr-log \
+ && chown -R biomentat:biomentat /app/tools/_drive /app/datasets /app/QC /app/output /app/omnipathr-log
+ENV HOME=/home/biomentat
+USER biomentat
 
 EXPOSE 3838
 CMD ["Rscript", "-e", "shiny::runApp('/app', host='0.0.0.0', port=3838)"]
