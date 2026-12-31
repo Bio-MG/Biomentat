@@ -60,7 +60,9 @@ mod_sc_viz_ui <- function(id) {
         tagList(bsicons::bs_icon("sliders"), " ", i18n$t("Style de Visualisation")),
         choices = setNames(
         list(
-          setNames(c("dim"), .tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
+          setNames(c("dim", "multi_umap"),
+                   c(.tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)"),
+                     .tr_plain("Grille Multi-UMAP côte à côte"))),
           setNames(c("feature", "dot", "hist_brush"),
                    c(.tr_plain("Feature Plot (Expression sur Réduction)"),
                      .tr_plain("DotPlot"),
@@ -91,6 +93,31 @@ mod_sc_viz_ui <- function(id) {
                   selected = "umap")
     ),
 
+    # A-SC-07 (cellxgene VIP): Multi-UMAP side-by-side grid controls
+    conditionalPanel(
+      condition = "input.viz_type == 'multi_umap'", ns = ns,
+      div(
+        style = "background:#f8f9fa;padding:10px;border-radius:5px;margin-bottom:10px;",
+        h6(i18n$t("Grille Multi-UMAP côte à côte"), style = "font-weight:bold;color:#0d6efd;"),
+        selectInput(
+          ns("multi_umap_reduction"),
+          i18n$t("Réduction (Grille)"),
+          choices = c("UMAP" = "umap", "PCA" = "pca", "t-SNE" = "tsne"),
+          selected = "umap"
+        ),
+        selectizeInput(
+          ns("multi_umap_meta"),
+          i18n$t("Métadonnées à juxtaposer"),
+          choices = NULL,
+          multiple = TRUE,
+          options = list(maxItems = 6)
+        ),
+        numericInput(ns("multi_umap_ncol"), i18n$t("Colonnes (grille)"), value = 2, min = 1, max = 4, step = 1),
+        checkboxInput(ns("multi_umap_clip"), i18n$t("Borner les couleurs (q1-q99)"), value = TRUE),
+        downloadButton(ns("dl_multi_umap_png"), "Grid PNG", class = "btn-sm btn-outline-primary w-100")
+      )
+    ),
+
     # Conditional: Scatter gene X / Y
     conditionalPanel(
       condition = "input.viz_type == 'scatter'", ns = ns,
@@ -118,11 +145,26 @@ mod_sc_viz_ui <- function(id) {
                    inline = TRUE)
     ),
 
-    # Group-by
+    # Group-by + A-SC-02 one-click color-by droplet icons
     div(style="display:flex;align-items:center;justify-content:space-between;",
         tags$label(i18n$t("Grouper/Colorer par:"), class="control-label"),
         tooltip(bsicons::bs_icon("info-circle"), i18n$t("Variable de métadonnées pour groupement"))),
     selectInput(ns("group_by"), NULL, choices = NULL),
+    tags$details(
+      class = "mb-2",
+      tags$summary(class = "small text-muted fw-semibold", style = "cursor:pointer;",
+                   bsicons::bs_icon("droplet-half"), " ", i18n$t("Colorer par (clic rapide)")),
+      div(
+        id = ns("meta_droplet_list_wrap"),
+        style = "max-height:145px;overflow-y:auto;margin-top:4px;",
+        uiOutput(ns("meta_droplet_list_ui"))
+      ),
+      tags$script(HTML(sprintf(
+        "(function(){var w=document.getElementById('%s');if(!w||w.__tsDropletBound)return;w.__tsDropletBound=true;w.addEventListener('click',function(e){var b=e.target.closest('[data-droplet-col]');if(!b||!window.Shiny)return;Shiny.setInputValue('%s',{col:b.getAttribute('data-droplet-col'),kind:b.getAttribute('data-droplet-kind'),nonce:Date.now()},{priority:'event'});});})();",
+        ns("meta_droplet_list_wrap"),
+        ns("droplet_color_pick")
+      )))
+    ),
 
     # Gene basket (hidden for scatter / multi_sample / volcano)
     conditionalPanel(
@@ -141,6 +183,26 @@ mod_sc_viz_ui <- function(id) {
                        title = "Charger les gènes du Panier transversal (BH-28)"),
           actionButton(ns("send_to_scratchpad"), i18n$t("➕ Panier"), class="btn-outline-primary btn-sm flex-fill",
                        title = "Ajouter la sélection au Panier transversal (BH-28)")
+        ),
+        # A-SC-03 (CZ CELLxGENE): Tidy CSV custom gene-set preloader
+        tags$details(
+          class = "mt-2 pt-1 border-top",
+          tags$summary(class = "small text-muted fw-semibold", style = "cursor:pointer;",
+                       bsicons::bs_icon("file-earmark-spreadsheet"), " ", i18n$t("Charger sets de gènes (.csv)")),
+          div(
+            class = "mt-1",
+            fileInput(ns("geneset_csv_file"), i18n$t("CSV sets de gènes (gene_set, gene)"),
+                      accept = c(".csv", ".tsv", ".txt")),
+            selectInput(ns("geneset_csv_pick"), i18n$t("Set chargé"), choices = character(0)),
+            div(class = "small text-muted mb-1", textOutput(ns("geneset_csv_status"))),
+            div(
+              class = "d-flex gap-1",
+              actionButton(ns("geneset_csv_apply"), i18n$t("Charger dans Viz"),
+                           class = "btn-sm btn-outline-success flex-fill"),
+              actionButton(ns("geneset_csv_to_cart"), i18n$t("➕ Panier"),
+                           class = "btn-sm btn-outline-info flex-fill")
+            )
+          )
         )
       )
     ),
@@ -632,7 +694,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         label = .tr("Style de Visualisation"),
         choices = setNames(
           list(
-            setNames(c("dim"), .tr("Réduction Dimensionnelle (UMAP/PCA/t-SNE)")),
+            setNames(c("dim", "multi_umap"),
+                     c(.tr("Réduction Dimensionnelle (UMAP/PCA/t-SNE)"),
+                       .tr("Grille Multi-UMAP côte à côte"))),
             setNames(c("feature", "dot", "hist_brush"),
                      c(.tr("Feature Plot (Expression sur Réduction)"),
                        .tr("DotPlot"),
@@ -672,6 +736,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "hist_brush_meta", label = .tr("Métadonnée numérique"))
       updateSelectInput(session, "hist_brush_reduction", label = .tr("Réduction liée"))
       updateActionButton(session, "hist_brush_reset", label = .tr("Réinitialiser"))
+      updateSelectInput(session, "multi_umap_reduction", label = .tr("Réduction (Grille)"))
+      updateSelectizeInput(session, "multi_umap_meta", label = .tr("Métadonnées à juxtaposer"))
+      updateNumericInput(session, "multi_umap_ncol", label = .tr("Colonnes (grille)"))
+      updateSelectInput(session, "geneset_csv_pick", label = .tr("Set chargé"))
+      updateActionButton(session, "geneset_csv_apply", label = .tr("Charger dans Viz"))
     }, ignoreInit = TRUE)
 
     # PK-4 : init des choix (l'observer i18n ci-dessus est ignoreInit=TRUE) —
@@ -747,7 +816,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # possible sur le libellé ; gel test-mod-sc-viz-drawer-ui.R : 1 définition).
     .viz_category_label <- function(type) {
       .viz_category_map <- c(
-        dim = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
+        dim = .tr("Réductions"), multi_umap = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
         feature = .tr("Expression"), dot = .tr("Expression"), hist_brush = .tr("Expression"),
         violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"), raincloud = .tr("Profils"),
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
@@ -1038,6 +1107,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "hist_brush_reduction",
                         choices  = red_choices,
                         selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
+      updateSelectInput(session, "multi_umap_reduction",
+                        choices  = red_choices,
+                        selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
 
       num_meta <- names(meta)[vapply(meta, is.numeric, logical(1))]
       pref_meta <- intersect(c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent_mito"), num_meta)
@@ -1045,6 +1117,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       cur_hm <- isolate(input$hist_brush_meta)
       sel_hm <- if (!is.null(cur_hm) && cur_hm %in% num_meta) cur_hm else if (length(num_meta)) num_meta[1L] else character(0)
       updateSelectInput(session, "hist_brush_meta", choices = num_meta, selected = sel_hm)
+
+      mu_choices <- unique(c(valid_cols, num_meta))
+      mu_def <- utils::head(intersect(c("seurat_clusters", "nFeature_RNA", "orig.ident"), mu_choices), 2L)
+      if (!length(mu_def) && length(mu_choices)) mu_def <- mu_choices[1L]
+      updateSelectizeInput(session, "multi_umap_meta", choices = mu_choices, selected = mu_def)
 
       updateSelectizeInput(session, "density_gene", choices = gene_choices, server = TRUE)
 
@@ -1158,6 +1235,8 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         )
       } else if (identical(input$viz_type, "reduction_3d")) {
         plotlyOutput(ns("plot_3d"), height="100%")
+      } else if (identical(input$viz_type, "multi_umap")) {
+        plotOutput(ns("plot_multi_umap"), height = "100%")
       } else if (identical(input$viz_type, "hist_brush")) {
         div(
           style = "width:100%;display:flex;flex-direction:column;gap:8px;",
@@ -1320,6 +1399,179 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         } else {
           utils::write.csv(data.frame(), file, row.names = FALSE)
         }
+      }
+    )
+
+    # ── A-SC-02 (CZ CELLxGENE): One-click color-by droplet icons ─────────────
+    output$meta_droplet_list_ui <- renderUI({
+      obj <- global_data$sc_obj
+      req(inherits(obj, "Seurat"), exists("ts_sc_metadata_droplet_catalog", mode = "function"))
+      act_col <- if (identical(input$viz_type, "hist_brush") && identical(input$hist_brush_source %||% "meta", "meta")) {
+        input$hist_brush_meta
+      } else {
+        input$group_by
+      }
+      cat_df <- ts_sc_metadata_droplet_catalog(obj@meta.data, active_col = act_col)
+      if (nrow(cat_df) == 0L) return(NULL)
+      div(
+        class = "d-flex flex-column gap-1",
+        lapply(seq_len(nrow(cat_df)), function(i) {
+          r <- cat_df[i, ]
+          btn_cls <- if (isTRUE(r$is_active)) {
+            "btn btn-xs btn-primary d-flex align-items-center justify-content-between text-start px-2 py-1"
+          } else {
+            "btn btn-xs btn-outline-secondary d-flex align-items-center justify-content-between text-start px-2 py-1"
+          }
+          ic_name <- if (isTRUE(r$is_active)) "droplet-fill" else "droplet"
+          tags$button(
+            type = "button",
+            class = btn_cls,
+            style = "font-size:0.74rem;",
+            `data-droplet-col` = r$column,
+            `data-droplet-kind` = r$kind,
+            span(
+              class = "text-truncate",
+              tags$span(style = sprintf("color:%s;", if (isTRUE(r$is_active)) "#FFFFFF" else r$droplet_color),
+                        bsicons::bs_icon(ic_name)),
+              " ", r$column
+            ),
+            tags$span(
+              class = if (isTRUE(r$is_active)) "badge bg-light text-dark ms-1" else "badge bg-light text-muted border ms-1",
+              style = "font-size:0.65rem;",
+              r$summary_label
+            )
+          )
+        })
+      )
+    })
+
+    observeEvent(input$droplet_color_pick, {
+      ev <- input$droplet_color_pick
+      req(is.list(ev), !is.null(ev$col), nzchar(as.character(ev$col)[1L]), global_data$sc_obj)
+      col_nm <- as.character(ev$col)[1L]
+      kind   <- as.character(ev$kind %||% "categorical")[1L]
+      if (!(col_nm %in% colnames(global_data$sc_obj@meta.data))) return()
+      if (identical(kind, "continuous")) {
+        updateSelectInput(session, "viz_type", selected = "hist_brush")
+        updateRadioButtons(session, "hist_brush_source", selected = "meta")
+        updateSelectInput(session, "hist_brush_meta", selected = col_nm)
+      } else {
+        updateSelectInput(session, "group_by", selected = col_nm)
+        if (!(isolate(input$viz_type) %in% c("dim", "multi_umap"))) {
+          updateSelectInput(session, "viz_type", selected = "dim")
+        }
+      }
+    })
+
+    # ── A-SC-03 (CZ CELLxGENE): Tidy CSV custom gene-set preloader ───────────
+    geneset_csv_rv <- reactiveVal(NULL)
+    geneset_csv_status_rv <- reactiveVal("")
+
+    observeEvent(input$geneset_csv_file, {
+      f <- input$geneset_csv_file
+      req(!is.null(f), nzchar(f$datapath %||% ""), exists("ts_sc_load_genesets_csv", mode = "function"))
+      avail <- if (!is.null(global_data$sc_obj)) rownames(global_data$sc_obj) else NULL
+      res <- tryCatch(
+        ts_sc_load_genesets_csv(f$datapath, available_genes = avail, allowed_roots = dirname(f$datapath)),
+        error = function(e) e
+      )
+      if (inherits(res, "error")) {
+        geneset_csv_rv(NULL)
+        geneset_csv_status_rv(conditionMessage(res))
+        showNotification(conditionMessage(res), type = "error", duration = 8)
+        return()
+      }
+      geneset_csv_rv(res)
+      sm <- res$summary
+      ch <- stats::setNames(sm$gene_set, sprintf("%s (%d/%d)", sm$gene_set, sm$n_matched, sm$n_total))
+      updateSelectInput(session, "geneset_csv_pick", choices = ch, selected = sm$gene_set[1L])
+      geneset_csv_status_rv(sprintf("\u2713 %d set(s) | %d/%d genes matched",
+                                    res$n_sets, res$n_matched_unique, res$n_unique_genes))
+    })
+
+    output$geneset_csv_status <- renderText({ geneset_csv_status_rv() })
+
+    observeEvent(input$geneset_csv_apply, {
+      res <- geneset_csv_rv()
+      req(is.list(res), input$geneset_csv_pick)
+      gs <- res$matched_sets[[input$geneset_csv_pick]]
+      if (length(gs) == 0L) {
+        showNotification(.tr("Aucun gène correspondant dans cet objet."), type = "warning", duration = 4)
+        return()
+      }
+      pick <- utils::head(gs, 10L)
+      updateSelectizeInput(session, "feat_sel", selected = pick)
+      showNotification(sprintf("\u2713 %s: %d gene(s) -> Viz", input$geneset_csv_pick, length(pick)),
+                       type = "message", duration = 4)
+    })
+
+    observeEvent(input$geneset_csv_to_cart, {
+      res <- geneset_csv_rv()
+      req(is.list(res), input$geneset_csv_pick)
+      gs <- res$matched_sets[[input$geneset_csv_pick]]
+      if (length(gs) == 0L) {
+        showNotification(.tr("Aucun gène correspondant dans cet objet."), type = "warning", duration = 4)
+        return()
+      }
+      if (exists("ts_scratchpad_add", mode = "function")) {
+        global_data$gene_scratchpad <- ts_scratchpad_add(
+          global_data$gene_scratchpad, gs, source = "sc_geneset_csv", label = input$geneset_csv_pick
+        )
+        showNotification(sprintf("\U0001f9ec %s: %d gene(s) -> Cart", input$geneset_csv_pick, length(gs)),
+                         type = "message", duration = 4)
+      }
+    })
+
+    # ── A-SC-07 (cellxgene VIP): Multi-UMAP side-by-side grid ────────────────
+    multi_umap_res <- reactive({
+      req(identical(input$viz_type, "multi_umap"), global_data$sc_obj,
+          exists("ts_plot_sc_multi_umap_grid", mode = "function"))
+      obj <- global_data$sc_obj
+      reds <- SeuratObject::Reductions(obj)
+      validate(need(length(reds) > 0L, .tr("UMAP non calculé.")))
+      red <- input$multi_umap_reduction %||% "umap"
+      if (!red %in% reds) red <- reds[1L]
+      emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
+      coords <- data.frame(x = emb[, 1L], y = emb[, 2L], row.names = rownames(emb), stringsAsFactors = FALSE)
+
+      panels <- list()
+      meta_sel <- intersect(input$multi_umap_meta %||% character(0), colnames(obj@meta.data))
+      for (mc in utils::head(meta_sel, 6L)) {
+        panels[[mc]] <- obj@meta.data[rownames(emb), mc]
+      }
+      gene_sel <- intersect(input$feat_sel %||% character(0), rownames(obj))
+      for (g in utils::head(gene_sel, max(0L, 9L - length(panels)))) {
+        vec <- tryCatch({
+          if (exists("bpcells_fetch_gene_vector", mode = "function")) {
+            as.numeric(bpcells_fetch_gene_vector(obj, g, layer = "data")[rownames(emb)])
+          } else {
+            as.numeric(Seurat::FetchData(obj, vars = g)[rownames(emb), 1L])
+          }
+        }, error = function(e) NULL)
+        if (!is.null(vec) && length(vec) == nrow(coords)) panels[[g]] <- vec
+      }
+      validate(need(length(panels) >= 1L,
+                    .tr("Sélectionnez au moins une métadonnée ou un gène pour la grille Multi-UMAP.")))
+      ts_plot_sc_multi_umap_grid(
+        coords          = coords,
+        panel_values    = panels,
+        reduction_label = toupper(red),
+        ncol            = as.integer(input$multi_umap_ncol %||% 2L),
+        point_size      = as.numeric(input$pt_size %||% 1.1),
+        clip_quantiles  = isTRUE(input$multi_umap_clip)
+      )
+    })
+
+    output$plot_multi_umap <- renderPlot({
+      res <- multi_umap_res()
+      res$combined
+    })
+
+    output$dl_multi_umap_png <- downloadHandler(
+      filename = function() paste0("sc_multi_umap_grid_", Sys.Date(), ".png"),
+      content = function(file) {
+        res <- multi_umap_res()
+        ts_export_plot(file, res$combined, width = 10, height = 7.5, dpi = 300, format = "png")
       }
     )
 
@@ -1856,7 +2108,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(input$add_to_report, {
       req(global_data$sc_obj)
       cfg <- .current_cfg()
-      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush")) {
+      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush", "multi_umap")) {
         showNotification(
           "Ce type de visualisation n'est pas encore integrable au rapport HTML/PDF (live uniquement).",
           type = "warning", duration = 8)

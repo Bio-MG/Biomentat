@@ -144,3 +144,118 @@ testthat::test_that("A-SC-01 UI & server wiring is present in mod_sc_viz.R witho
   testthat::expect_match(src, "ts_plot_sc_brush_embedding", fixed = TRUE)
   testthat::expect_match(src, "dl_hist_brush_csv", fixed = TRUE)
 })
+
+testthat::test_that("A-SC-02 ts_sc_metadata_droplet_catalog ranks categorical & continuous metadata and filters ID/NA cols", {
+  meta <- data.frame(
+    orig.ident = rep(c("S1", "S2"), each = 10L),
+    seurat_clusters = factor(rep(0:3, each = 5L)),
+    nFeature_RNA = seq(200, 2100, by = 100),
+    percent.mt = seq(0.5, 10, length.out = 20L),
+    all_na_col = rep(NA_real_, 20L),
+    unique_id = paste0("ID_", seq_len(20L)),
+    SingleR_hpca_main = rep(c("T_cells", "B_cells"), times = 10L),
+    stringsAsFactors = FALSE
+  )
+  cat_df <- ts_sc_metadata_droplet_catalog(meta, active_col = "seurat_clusters")
+  testthat::expect_true(is.data.frame(cat_df))
+  testthat::expect_identical(cat_df$column[1L], "seurat_clusters")
+  testthat::expect_identical(cat_df$column[2L], "SingleR_hpca_main")
+  testthat::expect_true(cat_df$is_active[1L])
+  testthat::expect_identical(cat_df$droplet_color[1L], "#0D6EFD")
+  testthat::expect_false("all_na_col" %in% cat_df$column)
+  testthat::expect_false("unique_id" %in% cat_df$column)
+  testthat::expect_identical(cat_df$kind[cat_df$column == "nFeature_RNA"], "continuous")
+  testthat::expect_identical(cat_df$kind[cat_df$column == "orig.ident"], "categorical")
+
+  # Empty data.frame handled cleanly
+  testthat::expect_equal(nrow(ts_sc_metadata_droplet_catalog(data.frame())), 0L)
+})
+
+testthat::test_that("A-SC-03 ts_sc_load_genesets_csv parses tidy CSV/TSV, matches genes case-insensitively, and enforces confinement", {
+  root_dir <- tempfile("sc_gs_root_")
+  dir.create(root_dir, recursive = TRUE)
+  on.exit(unlink(root_dir, recursive = TRUE, force = TRUE), add = TRUE)
+
+  csv_path <- file.path(root_dir, "custom_sets.csv")
+  writeLines(c(
+    "gene_set,gene,description",
+    "T_cells,CD3D,Pan T marker",
+    "T_cells,cd4,Helper T",
+    "T_cells,MISSING_GENE,Not in object",
+    "B_cells,MS4A1,B cell marker",
+    "B_cells,CD79A,B cell receptor"
+  ), csv_path)
+
+  avail <- c("CD3D", "CD4", "CD8A", "MS4A1", "CD79A", "GAPDH")
+  res <- ts_sc_load_genesets_csv(csv_path, available_genes = avail, allowed_roots = root_dir)
+  testthat::expect_equal(res$n_sets, 2L)
+  testthat::expect_identical(res$matched_sets[["T_cells"]], c("CD3D", "CD4"))
+  testthat::expect_identical(res$matched_sets[["B_cells"]], c("MS4A1", "CD79A"))
+  testthat::expect_equal(res$summary$n_matched[res$summary$gene_set == "T_cells"], 2L)
+  testthat::expect_equal(res$summary$n_total[res$summary$gene_set == "T_cells"], 3L)
+  testthat::expect_identical(res$descriptions[["T_cells"]], "Pan T marker")
+
+  # 1-column data.frame fallback
+  res_1c <- ts_sc_load_genesets_csv(data.frame(g = c("CD3D", "MS4A1")), available_genes = avail)
+  testthat::expect_equal(res_1c$n_sets, 1L)
+  testthat::expect_identical(res_1c$matched_sets[["Custom_Set"]], c("CD3D", "MS4A1"))
+
+  # Path traversal & confinement refusal
+  testthat::expect_error(
+    ts_sc_load_genesets_csv(file.path(root_dir, "..", "escape.csv"), allowed_roots = root_dir),
+    class = "sc_stier_views_error"
+  )
+  testthat::expect_error(
+    ts_sc_load_genesets_csv(paste0(root_dir, "_evil/a.csv"), allowed_roots = root_dir),
+    class = "sc_stier_views_error"
+  )
+  testthat::expect_error(
+    ts_sc_load_genesets_csv(data.frame()),
+    class = "sc_stier_views_error"
+  )
+})
+
+testthat::test_that("A-SC-07 ts_plot_sc_multi_umap_grid renders mixed categorical & continuous synchronized panels", {
+  fx <- make_sc_fixture()
+  n <- nrow(fx$coords)
+  panels_in <- list(
+    seurat_clusters = factor(rep(c("0", "1", "2", "3"), length.out = n)),
+    nFeature_RNA = seq(300, 3000, length.out = n),
+    Gene1 = as.numeric(fx$counts["Gene1", ]),
+    Gene3 = as.numeric(fx$counts["Gene3", ])
+  )
+  res <- ts_plot_sc_multi_umap_grid(
+    coords = fx$coords,
+    panel_values = panels_in,
+    reduction_label = "UMAP",
+    ncol = 2L,
+    clip_quantiles = TRUE,
+    shared_axes = TRUE
+  )
+  testthat::expect_equal(res$n_panels, 4L)
+  testthat::expect_equal(res$n_cells_plotted, n)
+  testthat::expect_false(isTRUE(res$subsampled))
+  testthat::expect_true(inherits(res$combined, "ggplot") || inherits(res$combined, "patchwork"))
+  testthat::expect_true(all(vapply(res$panels, inherits, logical(1), "ggplot")))
+  testthat::expect_identical(res$panel_summary$kind, c("categorical", "continuous", "continuous", "continuous"))
+
+  # Length mismatch rejected honestly
+  testthat::expect_error(
+    ts_plot_sc_multi_umap_grid(fx$coords, list(Bad = 1:3)),
+    class = "sc_stier_views_error"
+  )
+})
+
+testthat::test_that("A-SC-02, A-SC-03, and A-SC-07 UI & server wiring exist in mod_sc_viz.R", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  src <- paste(readLines(file.path(root, "modules", "sc", "mod_sc_viz.R"),
+                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  for (sym in c(
+    "meta_droplet_list_ui", "droplet_color_pick", "ts_sc_metadata_droplet_catalog",
+    "geneset_csv_file", "geneset_csv_pick", "geneset_csv_apply", "geneset_csv_to_cart",
+    "ts_sc_load_genesets_csv", "multi_umap", "multi_umap_meta", "plot_multi_umap",
+    "dl_multi_umap_png", "ts_plot_sc_multi_umap_grid"
+  )) {
+    testthat::expect_match(src, sym, fixed = TRUE)
+  }
+})

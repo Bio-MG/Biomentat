@@ -8,6 +8,9 @@
 #   - SC-06 (Seurat v6): ElbowPlot (PC variance scree w/ active PC cutoff)
 #   - SC-08 (Pertpy):    Milo.plot_da_beeswarm (nhood DA logFC by cell type)
 #   - A-SC-01 (CZ CELLxGENE): Histogram threshold brushing linked to embedding
+#   - A-SC-02 (CZ CELLxGENE): One-click color-by droplet metadata catalog
+#   - A-SC-03 (CZ CELLxGENE): Tidy CSV custom gene-set preloader
+#   - A-SC-07 (cellxgene VIP): Multi-UMAP side-by-side grid
 #
 # Zero Shiny symbols. Zero new package dependencies
 # (base R, stats, utils, grDevices, ggplot2).
@@ -729,4 +732,457 @@ ts_plot_sc_brush_embedding <- function(brush_res,
       y = paste0(red_lbl, "_2")
     ) +
     .sc_st_theme("minimal", 11)
+}
+
+# =============================================================================
+# A-SC-02 — One-click color-by droplet metadata catalog (CZ CELLxGENE)
+# =============================================================================
+
+#' Build a ranked metadata catalog for one-click color-by droplet buttons (A-SC-02)
+#'
+#' Classifies eligible cell metadata columns into `"categorical"` and
+#' `"continuous"`, filters out all-NA or overly high-cardinality ID columns,
+#' formats compact cardinality/range badges, and marks the active column.
+#'
+#' @param meta_df Cell metadata `data.frame` (e.g. `obj@meta.data`).
+#' @param active_col Currently active color-by column name (optional).
+#' @param max_cat_levels Maximum unique levels for a categorical column (default `50L`).
+#' @param exclude_cols Optional character vector of column names to omit.
+#' @return A `data.frame(column, kind, n_unique, n_missing, summary_label, is_active, droplet_color)`.
+ts_sc_metadata_droplet_catalog <- function(meta_df,
+                                           active_col = NULL,
+                                           max_cat_levels = 50L,
+                                           exclude_cols = character(0)) {
+  empty <- data.frame(
+    column        = character(0),
+    kind          = character(0),
+    n_unique      = integer(0),
+    n_missing     = integer(0),
+    summary_label = character(0),
+    is_active     = logical(0),
+    droplet_color = character(0),
+    stringsAsFactors = FALSE
+  )
+  if (!is.data.frame(meta_df) || nrow(meta_df) == 0L || ncol(meta_df) == 0L) {
+    return(empty)
+  }
+  max_cat <- max(2L, as.integer(max_cat_levels)[1L])
+  act <- if (!is.null(active_col) && length(active_col) == 1L && !is.na(active_col)) {
+    as.character(active_col)
+  } else ""
+  excl <- as.character(exclude_cols)
+  n_rows <- nrow(meta_df)
+
+  rows <- list()
+  for (cn in colnames(meta_df)) {
+    if (cn %in% excl) next
+    v <- meta_df[[cn]]
+    if (is.numeric(v)) {
+      fin <- is.finite(v)
+      n_miss <- sum(!fin)
+      if (!any(fin)) next
+      v_fin <- v[fin]
+      n_uniq <- length(unique(v_fin))
+      rng <- range(v_fin)
+      lbl <- sprintf("[%.3g, %.3g]", rng[1L], rng[2L])
+      is_act <- identical(cn, act)
+      rows[[length(rows) + 1L]] <- data.frame(
+        column        = cn,
+        kind          = "continuous",
+        n_unique      = as.integer(n_uniq),
+        n_missing     = as.integer(n_miss),
+        summary_label = lbl,
+        is_active     = is_act,
+        droplet_color = if (is_act) "#0D6EFD" else "#6F42C1",
+        stringsAsFactors = FALSE
+      )
+    } else if (is.character(v) || is.factor(v) || is.logical(v)) {
+      vc <- as.character(v)
+      ok <- !is.na(vc) & nzchar(trimws(vc))
+      n_miss <- sum(!ok)
+      if (!any(ok)) next
+      n_uniq <- length(unique(vc[ok]))
+      if (n_uniq > max_cat || (n_rows > 10L && n_uniq == n_rows)) next
+      is_act <- identical(cn, act)
+      rows[[length(rows) + 1L]] <- data.frame(
+        column        = cn,
+        kind          = "categorical",
+        n_unique      = as.integer(n_uniq),
+        n_missing     = as.integer(n_miss),
+        summary_label = sprintf("%d lvl", n_uniq),
+        is_active     = is_act,
+        droplet_color = if (is_act) "#0D6EFD" else "#18BC9C",
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (length(rows) == 0L) return(empty)
+  out <- do.call(rbind, rows)
+
+  # Prioritize standard SC metadata columns first, then categorical, then continuous
+  priority <- vapply(out$column, function(cn) {
+    if (identical(cn, "seurat_clusters")) return(1L)
+    if (identical(cn, "cell_type_manual") || grepl("^(SingleR_|cell_type|celltype|predicted\\.)", cn)) return(2L)
+    if (cn %in% c("condition", "orig.ident", "sample", "sample_id")) return(3L)
+    if (cn %in% c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent_mito")) return(4L)
+    if (identical(out$kind[match(cn, out$column)], "categorical")) 5L else 6L
+  }, integer(1))
+  out <- out[order(priority, out$column), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+# =============================================================================
+# A-SC-03 — Tidy CSV Custom Gene-Set Preloader (CZ CELLxGENE)
+# =============================================================================
+
+.sc_st_confine_csv <- function(path, allowed_roots = NULL) {
+  if (!is.character(path) || length(path) != 1L || !nzchar(trimws(path)))
+    stop(.sc_st_stop("csv_input path must be a single non-empty character string."))
+  if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", path))
+    stop(.sc_st_stop("csv_input path must not contain '..' traversal segments."))
+  p_norm <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  if (!is.null(allowed_roots)) {
+    if (!is.character(allowed_roots) || !length(allowed_roots))
+      stop(.sc_st_stop("allowed_roots must be a non-empty character vector."))
+    rn <- vapply(allowed_roots, function(r) sub("/+$", "", normalizePath(r, winslash = "/", mustWork = FALSE)), character(1))
+    cmp <- if (identical(.Platform$OS.type, "windows")) tolower else identity
+    if (!any(nzchar(cmp(rn)) & (cmp(p_norm) == cmp(rn) | startsWith(cmp(p_norm), paste0(cmp(rn), "/")))))
+      stop(.sc_st_stop("csv_input path escapes allowed_roots confinement."))
+  }
+  p_norm
+}
+
+#' Parse a tidy CSV/TSV custom gene-set table and match against SC genes (A-SC-03)
+#'
+#' Accepts a confined `.csv`/`.tsv` file path or a `data.frame` in CELLxGENE
+#' tidy long format (`gene_set, gene[, description]`), 2-column fallback, or
+#' 1-column gene list. Matches gene symbols against `available_genes` (exact
+#' match first, case-insensitive fallback returning canonical symbols).
+#'
+#' @param csv_input File path to a `.csv`/`.tsv` file or a `data.frame`.
+#' @param available_genes Optional character vector of genes present in the SC object.
+#' @param max_sets Maximum gene sets retained (default `100L`).
+#' @param allowed_roots Optional character vector of permitted parent directories
+#'   when `csv_input` is a file path.
+#' @return Named list with `gene_sets`, `matched_sets`, `descriptions`, `summary`,
+#'   `n_sets`, `n_unique_genes`, and `n_matched_unique`.
+ts_sc_load_genesets_csv <- function(csv_input,
+                                    available_genes = NULL,
+                                    max_sets = 100L,
+                                    allowed_roots = NULL) {
+  if (is.data.frame(csv_input)) {
+    df <- csv_input
+  } else if (is.character(csv_input)) {
+    p_abs <- .sc_st_confine_csv(csv_input, allowed_roots = allowed_roots)
+    if (!file.exists(p_abs)) {
+      stop(.sc_st_stop(sprintf("Gene-set CSV file not found: %s", p_abs)))
+    }
+    first_line <- tryCatch(readLines(p_abs, n = 1L, warn = FALSE, encoding = "UTF-8"), error = function(e) "")
+    sep_use <- if (length(first_line) && grepl("\t", first_line[1L], fixed = TRUE)) {
+      "\t"
+    } else if (length(first_line) && grepl(";", first_line[1L], fixed = TRUE) && !grepl(",", first_line[1L], fixed = TRUE)) {
+      ";"
+    } else {
+      ","
+    }
+    df <- tryCatch(
+      utils::read.table(p_abs, sep = sep_use, header = TRUE, stringsAsFactors = FALSE,
+                        check.names = FALSE, quote = "\"'", comment.char = "",
+                        fill = TRUE, blank.lines.skip = TRUE),
+      error = function(e) NULL
+    )
+    if (!is.data.frame(df)) {
+      stop(.sc_st_stop("Failed to parse gene-set CSV/TSV file."))
+    }
+  } else {
+    stop(.sc_st_stop("'csv_input' must be a file path or a data.frame."))
+  }
+
+  if (nrow(df) == 0L || ncol(df) == 0L) {
+    stop(.sc_st_stop("Gene-set CSV table is empty."))
+  }
+
+  nms_low <- tolower(trimws(colnames(df)))
+  set_idx <- which(nms_low %in% c("gene_set", "geneset", "set", "set_name", "pathway", "signature", "group", "name"))[1L]
+  gene_idx <- which(nms_low %in% c("gene", "gene_symbol", "genes", "symbol", "feature", "feature_id", "marker"))[1L]
+  desc_idx <- which(nms_low %in% c("description", "desc", "notes", "comment"))[1L]
+
+  if (ncol(df) == 1L) {
+    set_vec <- rep("Custom_Set", nrow(df))
+    gene_vec <- as.character(df[[1L]])
+    desc_vec <- rep("", nrow(df))
+  } else {
+    if (is.na(set_idx) && is.na(gene_idx)) {
+      set_idx <- 1L
+      gene_idx <- 2L
+    } else if (is.na(set_idx)) {
+      other <- setdiff(seq_len(ncol(df)), gene_idx)
+      set_idx <- if (length(other)) other[1L] else NA_integer_
+    } else if (is.na(gene_idx)) {
+      other <- setdiff(seq_len(ncol(df)), set_idx)
+      gene_idx <- if (length(other)) other[1L] else NA_integer_
+    }
+    if (is.na(gene_idx)) {
+      stop(.sc_st_stop("Could not locate a gene column in gene-set CSV."))
+    }
+    set_vec <- if (!is.na(set_idx)) as.character(df[[set_idx]]) else rep("Custom_Set", nrow(df))
+    gene_vec <- as.character(df[[gene_idx]])
+    desc_vec <- if (!is.na(desc_idx)) as.character(df[[desc_idx]]) else rep("", nrow(df))
+  }
+
+  set_vec <- trimws(set_vec)
+  gene_vec <- trimws(gene_vec)
+  desc_vec <- trimws(ifelse(is.na(desc_vec), "", desc_vec))
+  keep <- !is.na(set_vec) & nzchar(set_vec) & !is.na(gene_vec) & nzchar(gene_vec)
+  if (!any(keep)) {
+    stop(.sc_st_stop("No valid non-empty (gene_set, gene) entries found in CSV."))
+  }
+  set_vec <- set_vec[keep]
+  gene_vec <- gene_vec[keep]
+  desc_vec <- desc_vec[keep]
+
+  cap_s <- max(1L, as.integer(max_sets)[1L])
+  uniq_sets <- utils::head(unique(set_vec), cap_s)
+
+  has_avail <- is.character(available_genes) && length(available_genes) > 0L
+  avail_upper <- if (has_avail) stats::setNames(available_genes, toupper(available_genes)) else NULL
+
+  gene_sets <- list()
+  matched_sets <- list()
+  descriptions <- character(length(uniq_sets))
+  names(descriptions) <- uniq_sets
+  sum_rows <- vector("list", length(uniq_sets))
+
+  for (si in seq_along(uniq_sets)) {
+    sn <- uniq_sets[si]
+    idx <- which(set_vec == sn)
+    gs <- unique(gene_vec[idx])
+    gene_sets[[sn]] <- gs
+    d_nonempty <- desc_vec[idx][nzchar(desc_vec[idx])]
+    descriptions[[sn]] <- if (length(d_nonempty)) d_nonempty[1L] else ""
+
+    if (has_avail) {
+      m_gs <- character(0)
+      for (g in gs) {
+        if (g %in% available_genes) {
+          m_gs <- c(m_gs, g)
+        } else if (toupper(g) %in% names(avail_upper)) {
+          m_gs <- c(m_gs, unname(avail_upper[[toupper(g)]]))
+        }
+      }
+      m_gs <- unique(m_gs)
+    } else {
+      m_gs <- gs
+    }
+    matched_sets[[sn]] <- m_gs
+    sum_rows[[si]] <- data.frame(
+      gene_set    = sn,
+      n_total     = as.integer(length(gs)),
+      n_matched   = as.integer(length(m_gs)),
+      pct_matched = round(100 * length(m_gs) / max(1L, length(gs)), 2),
+      description = descriptions[[sn]],
+      stringsAsFactors = FALSE
+    )
+  }
+
+  summary_df <- do.call(rbind, sum_rows)
+  rownames(summary_df) <- NULL
+
+  list(
+    gene_sets        = gene_sets,
+    matched_sets     = matched_sets,
+    descriptions     = descriptions,
+    summary          = summary_df,
+    n_sets           = as.integer(length(gene_sets)),
+    n_unique_genes   = as.integer(length(unique(unlist(gene_sets)))),
+    n_matched_unique = as.integer(length(unique(unlist(matched_sets))))
+  )
+}
+
+# =============================================================================
+# A-SC-07 — Multi-UMAP Side-by-Side Grid (cellxgene VIP)
+# =============================================================================
+
+#' Compose a synchronized Multi-UMAP side-by-side grid across metadata & genes (A-SC-07)
+#'
+#' Renders 1..12 heterogeneous variables (categorical metadata, continuous
+#' metadata, and/or gene expression vectors) over shared 2D embedding
+#' coordinates with synchronized axis limits and shared deterministic
+#' subsampling when cell counts exceed `max_points`.
+#'
+#' @param coords Data frame containing 2D coordinates (`x_col`, `y_col`).
+#' @param panel_values Named list of 1..12 vectors, each of length `nrow(coords)`.
+#' @param x_col X coordinate column name (default `"x"`).
+#' @param y_col Y coordinate column name (default `"y"`).
+#' @param reduction_label Display label for axes (default `"UMAP"`).
+#' @param ncol Optional grid column count (`1..4`, auto-derived if `NULL`).
+#' @param point_size Point size (default `1.1`).
+#' @param alpha Point opacity (default `0.85`).
+#' @param max_points Deterministic cell display cap shared across all panels (default `25000L`).
+#' @param clip_quantiles Logical; clamp continuous scales to 1st–99th percentiles (default `FALSE`).
+#' @param shared_axes Logical; enforce identical x/y limits across every panel (default `TRUE`).
+#' @param title Optional overall grid title.
+#' @return Named list with `combined` (patchwork/ggplot), `panels` (named list of ggplots),
+#'   `n_panels`, `n_cells_plotted`, `n_cells_total`, `subsampled`, `panel_summary`.
+ts_plot_sc_multi_umap_grid <- function(coords,
+                                       panel_values,
+                                       x_col = "x",
+                                       y_col = "y",
+                                       reduction_label = "UMAP",
+                                       ncol = NULL,
+                                       point_size = 1.1,
+                                       alpha = 0.85,
+                                       max_points = 25000L,
+                                       clip_quantiles = FALSE,
+                                       shared_axes = TRUE,
+                                       title = NULL) {
+  if (!is.data.frame(coords) || nrow(coords) == 0L || !all(c(x_col, y_col) %in% names(coords))) {
+    stop(.sc_st_stop(sprintf("'coords' must be a non-empty data.frame containing '%s' and '%s'.", x_col, y_col)))
+  }
+  if (!is.list(panel_values) || length(panel_values) == 0L) {
+    stop(.sc_st_stop("'panel_values' must be a non-empty named list of vectors matching nrow(coords)."))
+  }
+  if (length(panel_values) > 12L) {
+    panel_values <- panel_values[seq_len(12L)]
+  }
+  pnms <- names(panel_values)
+  if (is.null(pnms) || any(!nzchar(trimws(pnms)))) {
+    pnms <- paste0("Panel_", seq_along(panel_values))
+    names(panel_values) <- pnms
+  }
+
+  n_tot <- nrow(coords)
+  for (nm in pnms) {
+    if (length(panel_values[[nm]]) != n_tot) {
+      stop(.sc_st_stop(sprintf("Panel '%s' length (%d) must equal nrow(coords) (%d).",
+                               nm, length(panel_values[[nm]]), n_tot)))
+    }
+  }
+
+  xv <- as.numeric(coords[[x_col]])
+  yv <- as.numeric(coords[[y_col]])
+  fin_xy <- which(is.finite(xv) & is.finite(yv))
+  if (length(fin_xy) == 0L) {
+    stop(.sc_st_stop("No finite 2D coordinates available for Multi-UMAP grid."))
+  }
+
+  cap_n <- max(100L, as.integer(max_points)[1L])
+  subsampled <- FALSE
+  if (length(fin_xy) > cap_n) {
+    sel_pos <- unique(round(seq(1, length(fin_xy), length.out = cap_n)))
+    keep_idx <- fin_xy[sel_pos]
+    subsampled <- TRUE
+  } else {
+    keep_idx <- fin_xy
+  }
+
+  x_sub <- xv[keep_idx]
+  y_sub <- yv[keep_idx]
+  xlim_use <- range(x_sub)
+  ylim_use <- range(y_sub)
+  red_lbl <- as.character(reduction_label)[1L]
+  base_pal <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
+                "#7F3C8D", "#11A579", "#3969AC", "#F2B701", "#E73F74", "#80BA5A")
+
+  panels <- vector("list", length(pnms))
+  names(panels) <- pnms
+  sum_rows <- vector("list", length(pnms))
+
+  for (pi in seq_along(pnms)) {
+    nm <- pnms[pi]
+    v_raw <- panel_values[[nm]][keep_idx]
+    is_cont <- is.numeric(v_raw) && !is.factor(v_raw)
+
+    if (is_cont) {
+      v_num <- suppressWarnings(as.numeric(v_raw))
+      v_fin <- v_num[is.finite(v_num)]
+      if (isTRUE(clip_quantiles) && length(v_fin) >= 5L) {
+        qs <- as.numeric(stats::quantile(v_fin, probs = c(0.01, 0.99), na.rm = TRUE, names = FALSE))
+        if (all(is.finite(qs)) && qs[2L] > qs[1L]) {
+          v_num <- pmin(qs[2L], pmax(qs[1L], v_num))
+        }
+      }
+      ord <- order(v_num, na.last = FALSE)
+      df_p <- data.frame(x = x_sub[ord], y = y_sub[ord], val = v_num[ord])
+      p <- ggplot2::ggplot(df_p, ggplot2::aes(x = .data$x, y = .data$y, color = .data$val)) +
+        ggplot2::geom_point(size = point_size, alpha = alpha) +
+        ggplot2::scale_color_viridis_c(option = "plasma", na.value = "#E2E8F0", name = NULL) +
+        ggplot2::labs(title = nm, x = paste0(red_lbl, "_1"), y = paste0(red_lbl, "_2")) +
+        .sc_st_theme("minimal", 10) +
+        ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 10.5))
+      sum_rows[[pi]] <- data.frame(
+        panel = nm, kind = "continuous",
+        n_unique = as.integer(length(unique(v_fin))),
+        n_missing = as.integer(sum(!is.finite(v_num))),
+        stringsAsFactors = FALSE
+      )
+    } else {
+      v_chr <- as.character(v_raw)
+      v_chr[is.na(v_chr) | !nzchar(trimws(v_chr))] <- "NA"
+      lvls <- sort(unique(v_chr))
+      cols <- rep_len(base_pal, length(lvls))
+      names(cols) <- lvls
+      df_p <- data.frame(x = x_sub, y = y_sub, val = factor(v_chr, levels = lvls))
+      p <- ggplot2::ggplot(df_p, ggplot2::aes(x = .data$x, y = .data$y, color = .data$val)) +
+        ggplot2::geom_point(size = point_size, alpha = alpha) +
+        ggplot2::scale_color_manual(values = cols, name = NULL) +
+        ggplot2::labs(title = nm, x = paste0(red_lbl, "_1"), y = paste0(red_lbl, "_2")) +
+        .sc_st_theme("minimal", 10) +
+        ggplot2::theme(
+          plot.title = ggplot2::element_text(face = "bold", size = 10.5),
+          legend.position = if (length(lvls) <= 12L) "bottom" else "none",
+          legend.text = ggplot2::element_text(size = 8)
+        ) +
+        ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(size = 2.4, alpha = 1)))
+      sum_rows[[pi]] <- data.frame(
+        panel = nm, kind = "categorical",
+        n_unique = as.integer(length(lvls)),
+        n_missing = as.integer(sum(v_chr == "NA")),
+        stringsAsFactors = FALSE
+      )
+    }
+
+    if (isTRUE(shared_axes)) {
+      p <- p + ggplot2::coord_cartesian(xlim = xlim_use, ylim = ylim_use)
+    }
+    panels[[pi]] <- p
+  }
+
+  ncol_use <- if (!is.null(ncol) && is.finite(suppressWarnings(as.integer(ncol)[1L]))) {
+    max(1L, min(4L, as.integer(ncol)[1L]))
+  } else {
+    min(3L, max(1L, ceiling(sqrt(length(panels)))))
+  }
+  sub_txt <- sprintf(
+    "%d panel%s | %d / %d cells%s",
+    length(panels), if (length(panels) == 1L) "" else "s",
+    length(keep_idx), n_tot,
+    if (isTRUE(subsampled)) " (deterministic subsample)" else ""
+  )
+
+  combined <- if (length(panels) == 1L) {
+    panels[[1L]]
+  } else if (requireNamespace("patchwork", quietly = TRUE)) {
+    patchwork::wrap_plots(panels, ncol = ncol_use) +
+      patchwork::plot_annotation(
+        title = if (!is.null(title)) title else sprintf("Multi-%s Grid", red_lbl),
+        subtitle = sub_txt
+      )
+  } else {
+    panels[[1L]]
+  }
+
+  panel_summary <- do.call(rbind, sum_rows)
+  rownames(panel_summary) <- NULL
+
+  list(
+    combined        = combined,
+    panels          = panels,
+    n_panels        = as.integer(length(panels)),
+    n_cells_plotted = as.integer(length(keep_idx)),
+    n_cells_total   = as.integer(n_tot),
+    subsampled      = isTRUE(subsampled),
+    panel_summary   = panel_summary
+  )
 }

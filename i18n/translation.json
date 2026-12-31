@@ -20136,6 +20136,50 @@
     {
       "fr": "PCA TMT indisponible (≥ 3 échantillons requis).",
       "en": "TMT PCA unavailable (>= 3 samples required)."
+    },
+    {
+      "fr": "Grille Multi-UMAP côte à côte",
+      "en": "Multi-UMAP Side-by-Side Grid"
+    },
+    {
+      "fr": "Colorer par (clic rapide)",
+      "en": "Quick color-by (droplet)"
+    },
+    {
+      "fr": "Charger sets de gènes (.csv)",
+      "en": "Preload gene sets (.csv)"
+    },
+    {
+      "fr": "CSV sets de gènes (gene_set, gene)",
+      "en": "Gene sets CSV (gene_set, gene)"
+    },
+    {
+      "fr": "Set chargé",
+      "en": "Loaded set"
+    },
+    {
+      "fr": "Charger dans Viz",
+      "en": "Load into Viz"
+    },
+    {
+      "fr": "Réduction (Grille)",
+      "en": "Reduction (Grid)"
+    },
+    {
+      "fr": "Métadonnées à juxtaposer",
+      "en": "Metadata panels to compare"
+    },
+    {
+      "fr": "Colonnes (grille)",
+      "en": "Grid columns"
+    },
+    {
+      "fr": "Sélectionnez au moins une métadonnée ou un gène pour la grille Multi-UMAP.",
+      "en": "Select at least one metadata column or gene for the Multi-UMAP grid."
+    },
+    {
+      "fr": "Aucun gène correspondant dans cet objet.",
+      "en": "No matching genes found in this object."
     }
   ]
 }
