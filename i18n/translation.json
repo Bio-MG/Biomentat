@@ -20312,6 +20312,102 @@
     {
       "fr": "Z-score (ligne)",
       "en": "Row Z-score"
+    },
+    {
+      "fr": "UpSet multi-modèles (filtres dynamiques)",
+      "en": "Multi-Model UpSet (Dynamic Filters)"
+    },
+    {
+      "fr": "Ajustez les seuils par modèle (|Log2FC|, p-adj, direction) pour filtrer dynamiquement les intersections UpSet (OmicNavigator).",
+      "en": "Adjust per-model thresholds (|Log2FC|, p-adj, direction) to dynamically filter UpSet intersections (OmicNavigator)."
+    },
+    {
+      "fr": "Taille min. intersection",
+      "en": "Min intersection size"
+    },
+    {
+      "fr": "Intersection à surligner",
+      "en": "Highlight intersection"
+    },
+    {
+      "fr": "📌 Épingler cette intersection au Panier",
+      "en": "📌 Pin this intersection to Cart"
+    },
+    {
+      "fr": "Export UpSet (PNG)",
+      "en": "Export UpSet (PNG)"
+    },
+    {
+      "fr": "Export intersections (CSV)",
+      "en": "Export intersections (CSV)"
+    },
+    {
+      "fr": "Lancez la comparaison multi-méthodes ou ≥ 2 contrastes pour activer le filtre UpSet dynamique.",
+      "en": "Run multi-method comparison or ≥ 2 contrasts to enable dynamic UpSet filtering."
+    },
+    {
+      "fr": "Tous (Up + Down)",
+      "en": "All (Up + Down)"
+    },
+    {
+      "fr": "Up uniquement",
+      "en": "Up only"
+    },
+    {
+      "fr": "Down uniquement",
+      "en": "Down only"
+    },
+    {
+      "fr": "Hotspots de mutations protéiques (Lollipop maftools)",
+      "en": "Protein Mutation Hotspots (maftools Lollipop)"
+    },
+    {
+      "fr": "Table mutations (MAF / TSV / CSV)",
+      "en": "Mutations table (MAF / TSV / CSV)"
+    },
+    {
+      "fr": "Charger exemple TP53",
+      "en": "Load TP53 example"
+    },
+    {
+      "fr": "Gène (Lollipop)",
+      "en": "Gene (Lollipop)"
+    },
+    {
+      "fr": "Top hotspots étiquetés",
+      "en": "Top labeled hotspots"
+    },
+    {
+      "fr": "Export Lollipop (PNG)",
+      "en": "Export Lollipop (PNG)"
+    },
+    {
+      "fr": "Export hotspots (CSV)",
+      "en": "Export hotspots (CSV)"
+    },
+    {
+      "fr": "Importez un fichier MAF/TSV/CSV ou cliquez sur « Charger exemple TP53 » pour afficher le lollipop de domaines protéiques.",
+      "en": "Upload a MAF/TSV/CSV file or click 'Load TP53 example' to display the protein-domain lollipop plot."
+    },
+    {
+      "fr": "Position acide aminé (aa)",
+      "en": "Amino-acid position (aa)"
+    },
+    {
+      "fr": "Nombre de mutations",
+      "en": "Mutation count"
+    },
+    {
+      "fr": "📜 Historique R (.R)",
+      "en": "📜 R Command History (.R)"
+    },
+    {
+      "fr": "📜 Historique des commandes R (MetaboAnalyst-style)",
+      "en": "📜 R Command History (MetaboAnalyst-style)"
+    },
+    {
+      "fr": "Épinglé dans le Panier",
+      "en": "Pinned to Cart"
     }
   ]
 }

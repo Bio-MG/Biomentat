@@ -131,3 +131,56 @@ testthat::test_that("BE-04 ts_heatmap_reorder_matrix supports hclust, variance, 
     class = "bulk_stier_ext_error"
   )
 })
+
+testthat::test_that("A-BE-12 maftools protein-domain mutation hotspot lollipop parses, aggregates, and plots", {
+  # AA position parsing across MAF/HGVSp/cBioPortal formats
+  pos <- ts_parse_aa_position(c("p.R175H", "p.Arg248Gln", "p.E746_A750del", "p.Q61*", "12", "invalid", NA))
+  testthat::expect_identical(pos, c(175L, 248L, 746L, 61L, 12L, NA_integer_, NA_integer_))
+  testthat::expect_identical(ts_parse_aa_position(c(10, 0, -5, 250)), c(10L, NA_integer_, NA_integer_, 250L))
+
+  # Builtin domain presets & demo fixture
+  tp53_preset <- .bulk_st_builtin_domains("TP53")
+  testthat::expect_equal(tp53_preset$length, 393L)
+  testthat::expect_gte(nrow(tp53_preset$domains), 4L)
+
+  demo <- ts_mutation_lollipop_demo_data()
+  obj <- ts_mutation_lollipop_data(demo, gene = "TP53")
+  testthat::expect_s3_class(obj, "ts_mutation_lollipop")
+  testthat::expect_identical(obj$gene, "TP53")
+  testthat::expect_equal(obj$protein_length, 393L)
+  testthat::expect_equal(obj$n_mutations, nrow(demo))
+  # R248 has 9 (R248Q) + 6 (R248W) = 15 mutations -> top hotspot!
+  testthat::expect_equal(obj$hotspots$aa_pos[1L], 248L)
+  testthat::expect_equal(obj$hotspots$count[1L], 15L)
+
+  # Custom domain override on arbitrary gene
+  cust_df <- data.frame(
+    gene = c("MYGENE", "MYGENE", "MYGENE"),
+    aa_change = c("p.A50T", "p.A50V", "p.G120D"),
+    consequence = c("Missense_Mutation", "Missense_Mutation", "Nonsense_Mutation"),
+    stringsAsFactors = FALSE
+  )
+  cust_dom <- data.frame(domain = "Kinase", start = 30L, end = 140L, color = "#38BDF8", stringsAsFactors = FALSE)
+  obj_c <- ts_mutation_lollipop_data(cust_df, domains_df = cust_dom, protein_length = 200L)
+  testthat::expect_identical(obj_c$gene, "MYGENE")
+  testthat::expect_equal(obj_c$protein_length, 200L)
+  testthat::expect_equal(nrow(obj_c$domains), 1L)
+
+  p1 <- ts_plot_mutation_lollipop(obj, label_top = 5L)
+  p2 <- ts_plot_mutation_lollipop(obj_c, show_domains = TRUE)
+  testthat::expect_s3_class(p1, "ggplot")
+  testthat::expect_s3_class(p2, "ggplot")
+
+  # Error guards
+  testthat::expect_error(ts_mutation_lollipop_data(data.frame()), class = "bulk_stier_ext_error")
+  testthat::expect_error(ts_mutation_lollipop_data(demo, gene = "ABSENT_GENE"), class = "bulk_stier_ext_error")
+  testthat::expect_error(ts_plot_mutation_lollipop(list()), class = "bulk_stier_ext_error")
+
+  # UI & server wiring check
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  ui_txt <- paste(readLines(file.path(root, "modules", "bulk_de", "mod_bulk_de_ui.R"), warn = FALSE), collapse = "\n")
+  vz_txt <- paste(readLines(file.path(root, "modules", "bulk_de", "mod_bulk_de_viz.R"), warn = FALSE), collapse = "\n")
+  testthat::expect_match(ui_txt, "maf_lollipop_plot", fixed = TRUE)
+  testthat::expect_match(vz_txt, "ts_mutation_lollipop_data", fixed = TRUE)
+  testthat::expect_match(vz_txt, "ts_plot_mutation_lollipop", fixed = TRUE)
+})

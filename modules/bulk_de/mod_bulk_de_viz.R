@@ -2743,4 +2743,101 @@
       ggplot2::theme_minimal(base_size = 10) +
       ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   })
+
+  # ── A-BE-12 (maftools): Protein-domain mutation hotspot lollipop ──────────
+  maf_lollipop_raw_rv <- reactiveVal(NULL)
+
+  observeEvent(input$maf_lollipop_demo, {
+    req(exists("ts_mutation_lollipop_demo_data", mode = "function"))
+    df_demo <- ts_mutation_lollipop_demo_data()
+    maf_lollipop_raw_rv(df_demo)
+    updateSelectInput(session, "maf_lollipop_gene", choices = "TP53", selected = "TP53")
+  })
+
+  observeEvent(input$maf_lollipop_file, {
+    fi <- input$maf_lollipop_file
+    req(fi, fi$datapath, file.exists(fi$datapath))
+    finfo <- file.info(fi$datapath)
+    if (!is.na(finfo$size) && finfo$size > 10 * 1024 * 1024) {
+      showNotification(.trl("Erreur:"), type = "error", duration = 6)
+      return()
+    }
+    df_in <- tryCatch({
+      first_l <- readLines(fi$datapath, n = 5L, warn = FALSE)
+      first_data <- first_l[!grepl("^#", first_l)][1L] %||% ""
+      sep_use <- if (grepl("\t", first_data, fixed = TRUE)) "\t" else ","
+      utils::read.delim(fi$datapath, sep = sep_use, header = TRUE, comment.char = "#",
+                        stringsAsFactors = FALSE, check.names = FALSE)
+    }, error = function(e) NULL)
+    if (!is.data.frame(df_in) || nrow(df_in) < 1L) return()
+    maf_lollipop_raw_rv(df_in)
+    g_col <- intersect(c("Hugo_Symbol", "gene", "Gene", "symbol", "SYMBOL"), colnames(df_in))[1L]
+    if (!is.na(g_col)) {
+      g_tab <- sort(table(trimws(as.character(df_in[[g_col]]))), decreasing = TRUE)
+      g_ch <- names(g_tab)[nzchar(names(g_tab))]
+      if (length(g_ch) > 0L) {
+        updateSelectInput(session, "maf_lollipop_gene", choices = utils::head(g_ch, 100L), selected = g_ch[1L])
+      }
+    }
+  })
+
+  maf_lollipop_obj <- reactive({
+    df_raw <- maf_lollipop_raw_rv()
+    req(is.data.frame(df_raw), nrow(df_raw) > 0L)
+    req(exists("ts_mutation_lollipop_data", mode = "function"))
+    g_sel <- input$maf_lollipop_gene
+    if (is.null(g_sel) || !nzchar(as.character(g_sel)[1L])) g_sel <- NULL
+    tryCatch(ts_mutation_lollipop_data(df_raw, gene = g_sel), error = function(e) NULL)
+  })
+
+  output$maf_lollipop_plot <- renderPlot({
+    global_data$language
+    obj <- maf_lollipop_obj()
+    validate(need(
+      !is.null(obj),
+      .trl("Importez un fichier MAF/TSV/CSV ou cliquez sur « Charger exemple TP53 » pour afficher le lollipop de domaines protéiques.")
+    ))
+    req(exists("ts_plot_mutation_lollipop", mode = "function"))
+    top_k <- suppressWarnings(as.integer(input$maf_lollipop_top_lbl %||% 8L)[1L])
+    if (is.na(top_k) || top_k < 0L) top_k <- 8L
+    ts_plot_mutation_lollipop(obj, label_top = top_k, tr = .trl)
+  }, res = 105)
+
+  output$dl_maf_lollipop_png <- downloadHandler(
+    filename = function() {
+      obj <- maf_lollipop_obj()
+      g <- if (!is.null(obj)) gsub("[^A-Za-z0-9_-]+", "_", obj$gene) else "protein"
+      sprintf("lollipop_%s_%s.png", g, format(Sys.Date(), "%Y%m%d"))
+    },
+    content = function(file) {
+      obj <- maf_lollipop_obj()
+      p <- if (!is.null(obj) && exists("ts_plot_mutation_lollipop", mode = "function")) {
+        ts_plot_mutation_lollipop(obj, label_top = as.integer(input$maf_lollipop_top_lbl %||% 8L), tr = .trl)
+      } else {
+        ggplot2::ggplot() + ggplot2::theme_void()
+      }
+      if (exists("ts_export_plot", mode = "function")) {
+        ts_export_plot(file, p, width = 10, height = 5, dpi = 300, bg = "white")
+      } else {
+        ggplot2::ggsave(file, plot = p, width = 10, height = 5, dpi = 300, bg = "white")
+      }
+    }
+  )
+
+  output$dl_maf_lollipop_csv <- downloadHandler(
+    filename = function() {
+      obj <- maf_lollipop_obj()
+      g <- if (!is.null(obj)) gsub("[^A-Za-z0-9_-]+", "_", obj$gene) else "protein"
+      sprintf("lollipop_hotspots_%s_%s.csv", g, format(Sys.Date(), "%Y%m%d"))
+    },
+    content = function(file) {
+      obj <- maf_lollipop_obj()
+      df_out <- if (!is.null(obj) && is.data.frame(obj$hotspots)) {
+        obj$hotspots
+      } else {
+        data.frame(aa_pos = integer(0), count = integer(0), variant_class = character(0), label = character(0))
+      }
+      utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
 }

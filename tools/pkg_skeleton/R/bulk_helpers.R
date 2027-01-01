@@ -3133,3 +3133,309 @@ ts_bulk_state_apply <- function(state,
     cart_genes = as.character(state$cart_genes %||% character(0))
   )
 }
+
+# =============================================================================
+# A-BE-02 (OmicNavigator) — Dynamic Multi-Model Threshold UpSet Filter
+# =============================================================================
+
+#' Filter multiple DE models/contrasts with per-model dynamic rules & compute UpSet intersections (A-BE-02)
+#'
+#' Unlike `build_contrast_gene_sets()` which applies one global threshold across
+#' all contrasts, this engine lets each model/contrast carry independent
+#' `lfc_min`, `padj_max`, `direction` (`"any"`, `"up"`, `"down"`), optional
+#' custom numeric metric operator (`>=`, `<=`, `>`, `<`, `abs>=`, `abs<=`),
+#' and `active` flag, returning exact exclusive UpSet intersections ready for
+#' plotting, tabular inspection, and Study Cart pinning.
+#'
+#' @param models Named list of >= 2 DE data.frames (each with gene + LFC + padj cols).
+#' @param rules Optional named list of per-model override lists (`lfc_min`,
+#'   `padj_max`, `direction`, `metric_col`, `metric_op`, `metric_val`, `active`).
+#' @param default_lfc Default minimum `|log2FoldChange|` threshold (default `1`).
+#' @param default_padj Default maximum adjusted p-value threshold (default `0.05`).
+#' @param default_direction Default direction filter: `"any"`, `"up"`, or `"down"`.
+#' @param min_intersection_size Minimum genes per UpSet intersection (default `1L`).
+#' @param max_intersections Maximum number of intersections returned (default `20L`).
+#' @return A `ts_multimodel_upset` list with `gene_sets`, `set_sizes`,
+#'   `intersections`, `genes_by_combo`, `membership_matrix`, `active_models`,
+#'   and `total_unique`.
+ts_multimodel_upset_filter <- function(models,
+                                       rules = NULL,
+                                       default_lfc = 1,
+                                       default_padj = 0.05,
+                                       default_direction = c("any", "up", "down"),
+                                       min_intersection_size = 1L,
+                                       max_intersections = 20L) {
+  default_direction <- match.arg(default_direction)
+  if (!is.list(models) || length(models) < 2L) {
+    stop(errorCondition("'models' must be a named list of at least 2 DE data.frames.", class = "bulk_de_error"))
+  }
+  nms <- names(models)
+  if (is.null(nms) || anyNA(nms) || any(!nzchar(trimws(nms)))) {
+    stop(errorCondition("All elements of 'models' must have non-empty unique names.", class = "bulk_de_error"))
+  }
+  if (anyDuplicated(nms) > 0L) {
+    stop(errorCondition("Model names in 'models' must be unique.", class = "bulk_de_error"))
+  }
+
+  def_lfc <- suppressWarnings(as.numeric(default_lfc)[1L])
+  if (!is.finite(def_lfc) || def_lfc < 0) def_lfc <- 1
+  def_padj <- suppressWarnings(as.numeric(default_padj)[1L])
+  if (!is.finite(def_padj) || def_padj <= 0 || def_padj > 1) def_padj <- 0.05
+  min_sz <- max(1L, suppressWarnings(as.integer(min_intersection_size)[1L]) %||% 1L)
+  max_int <- max(1L, min(60L, suppressWarnings(as.integer(max_intersections)[1L]) %||% 20L))
+
+  gene_sets <- list()
+  rule_summaries <- character(0)
+  active_models <- character(0)
+
+  for (nm in nms) {
+    df <- models[[nm]]
+    if (!is.data.frame(df)) {
+      stop(errorCondition(sprintf("Model '%s' must be a data.frame.", nm), class = "bulk_de_error"))
+    }
+    rl <- if (is.list(rules) && nm %in% names(rules) && is.list(rules[[nm]])) rules[[nm]] else list()
+    if (identical(rl$active, FALSE)) next
+
+    lfc_min <- suppressWarnings(as.numeric(rl$lfc_min %||% def_lfc)[1L])
+    if (!is.finite(lfc_min) || lfc_min < 0) lfc_min <- def_lfc
+    padj_max <- suppressWarnings(as.numeric(rl$padj_max %||% def_padj)[1L])
+    if (!is.finite(padj_max) || padj_max <= 0 || padj_max > 1) padj_max <- def_padj
+    dir_use <- tolower(as.character(rl$direction %||% default_direction)[1L])
+    if (!(dir_use %in% c("any", "up", "down"))) dir_use <- default_direction
+
+    g_col <- intersect(c("gene", "symbol", "Gene", "gene_id", "feature"), colnames(df))[1L]
+    l_col <- intersect(c("log2FoldChange", "logFC", "avg_log2FC", "log2FC"), colnames(df))[1L]
+    p_col <- intersect(c("padj", "adj.P.Val", "FDR", "p_val_adj", "pvalue"), colnames(df))[1L]
+
+    genes <- if (!is.na(g_col)) as.character(df[[g_col]]) else rownames(df)
+    if (is.null(genes) || nrow(df) == 0L || is.na(l_col) || is.na(p_col)) {
+      passed <- character(0)
+    } else {
+      lfc_v <- suppressWarnings(as.numeric(df[[l_col]]))
+      padj_v <- suppressWarnings(as.numeric(df[[p_col]]))
+      ok <- !is.na(genes) & nzchar(trimws(genes)) & is.finite(lfc_v) & is.finite(padj_v) & (padj_v <= padj_max)
+      ok <- ok & switch(
+        dir_use,
+        up = lfc_v >= lfc_min,
+        down = lfc_v <= -lfc_min,
+        abs(lfc_v) >= lfc_min
+      )
+      m_col <- as.character(rl$metric_col %||% "")[1L]
+      m_op <- as.character(rl$metric_op %||% "")[1L]
+      m_val <- suppressWarnings(as.numeric(rl$metric_val %||% NA_real_)[1L])
+      if (nzchar(m_col) && (m_col %in% colnames(df)) && is.finite(m_val) &&
+          m_op %in% c(">=", "<=", ">", "<", "abs>=", "abs<=")) {
+        mv <- suppressWarnings(as.numeric(df[[m_col]]))
+        ok <- ok & is.finite(mv) & switch(
+          m_op,
+          ">=" = mv >= m_val,
+          "<=" = mv <= m_val,
+          ">" = mv > m_val,
+          "<" = mv < m_val,
+          "abs>=" = abs(mv) >= m_val,
+          "abs<=" = abs(mv) <= m_val
+        )
+      }
+      passed <- unique(trimws(genes[ok]))
+    }
+
+    active_models <- c(active_models, nm)
+    gene_sets[[nm]] <- passed
+    extra_s <- if (!is.null(rl$metric_col) && nzchar(as.character(rl$metric_col)[1L]) &&
+                   !is.null(rl$metric_op) && is.finite(suppressWarnings(as.numeric(rl$metric_val)[1L]))) {
+      sprintf(" & %s %s %.2g", rl$metric_col, rl$metric_op, as.numeric(rl$metric_val)[1L])
+    } else ""
+    rule_summaries <- c(rule_summaries, sprintf("|LFC|>=%.2g, padj<=%.2g (%s)%s", lfc_min, padj_max, dir_use, extra_s))
+  }
+
+  if (length(active_models) < 2L) {
+    stop(errorCondition("At least 2 active models are required for UpSet filtering.", class = "bulk_de_error"))
+  }
+
+  set_sizes <- data.frame(
+    model = active_models,
+    n_genes = vapply(gene_sets, length, integer(1L)),
+    rule_summary = rule_summaries,
+    row.names = NULL,
+    stringsAsFactors = FALSE
+  )
+
+  universe <- sort(unique(unlist(gene_sets, use.names = FALSE)))
+  n_u <- length(universe)
+  mem_mat <- matrix(0L, nrow = n_u, ncol = length(active_models),
+                    dimnames = list(universe, active_models))
+  if (n_u > 0L) {
+    for (j in seq_along(active_models)) {
+      hits <- match(gene_sets[[active_models[j]]], universe)
+      hits <- hits[!is.na(hits)]
+      if (length(hits) > 0L) mem_mat[hits, j] <- 1L
+    }
+  }
+
+  intersections <- data.frame(
+    combo_id = character(0),
+    models = character(0),
+    degree = integer(0),
+    n_genes = integer(0),
+    genes_preview = character(0),
+    stringsAsFactors = FALSE
+  )
+  genes_by_combo <- list()
+
+  if (n_u > 0L) {
+    keys <- apply(mem_mat, 1L, paste0, collapse = "")
+    uniq_keys <- unique(keys)
+    rows_l <- list()
+    for (k in uniq_keys) {
+      bits <- as.integer(strsplit(k, "", fixed = TRUE)[[1L]])
+      deg <- sum(bits)
+      if (deg < 1L) next
+      g_k <- universe[keys == k]
+      if (length(g_k) < min_sz) next
+      inc_models <- active_models[bits == 1L]
+      cid <- paste(inc_models, collapse = " & ")
+      genes_by_combo[[cid]] <- g_k
+      rows_l[[length(rows_l) + 1L]] <- data.frame(
+        combo_id = cid,
+        models = cid,
+        degree = as.integer(deg),
+        n_genes = as.integer(length(g_k)),
+        genes_preview = paste(utils::head(g_k, 8L), collapse = ", "),
+        stringsAsFactors = FALSE
+      )
+    }
+    if (length(rows_l) > 0L) {
+      intersections <- do.call(rbind, rows_l)
+      intersections <- intersections[order(-intersections$n_genes, -intersections$degree, intersections$combo_id), , drop = FALSE]
+      intersections <- utils::head(intersections, max_int)
+      rownames(intersections) <- NULL
+      genes_by_combo <- genes_by_combo[intersections$combo_id]
+    }
+  }
+
+  structure(
+    list(
+      gene_sets = gene_sets,
+      set_sizes = set_sizes,
+      intersections = intersections,
+      genes_by_combo = genes_by_combo,
+      membership_matrix = mem_mat,
+      active_models = active_models,
+      total_unique = as.integer(n_u)
+    ),
+    class = c("ts_multimodel_upset", "list")
+  )
+}
+
+#' Plot a dynamic multi-model UpSet filter result (A-BE-02)
+#'
+#' @param upset_res Object returned by `ts_multimodel_upset_filter()`.
+#' @param highlight_combo Optional `combo_id` to highlight in amber `#F59E0B`.
+#' @param title Optional plot title.
+#' @param theme_choice Biomentat theme identifier.
+#' @param base_size Base font size.
+#' @param tr Optional translation function.
+#' @return A `ggplot` or `patchwork` object.
+ts_plot_multimodel_upset <- function(upset_res,
+                                     highlight_combo = NULL,
+                                     title = NULL,
+                                     theme_choice = TS_THEME_DEFAULT,
+                                     base_size = TS_BASE_SIZE_DEFAULT,
+                                     tr = NULL) {
+  if (!inherits(upset_res, "ts_multimodel_upset") || !is.data.frame(upset_res$intersections)) {
+    stop(errorCondition("'upset_res' must be created by ts_multimodel_upset_filter().", class = "bulk_de_error"))
+  }
+  tr_fn <- tr %||% function(x) x
+  th <- if (exists("ts_theme", mode = "function")) ts_theme(theme_choice, base_size) else ggplot2::theme_minimal(base_size = base_size)
+  cdf <- upset_res$intersections
+  if (nrow(cdf) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0.5, y = 0.5,
+                          label = tr_fn("Aucun gène dans les intersections avec les seuils actuels."),
+                          size = 4, color = "grey45") +
+        th +
+        ggplot2::theme(axis.title = ggplot2::element_blank(), axis.text = ggplot2::element_blank(),
+                       axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank())
+    )
+  }
+
+  hi_id <- as.character(highlight_combo %||% "")[1L]
+  cdf$combo_idx <- factor(seq_len(nrow(cdf)), levels = seq_len(nrow(cdf)))
+  cdf$is_hi <- nzchar(hi_id) & (cdf$combo_id == hi_id)
+  cdf$bar_fill <- ifelse(cdf$is_hi, "#F59E0B", "#1E3A8A")
+
+  ttl <- title %||% sprintf("%s (%d gènes uniques)", tr_fn("UpSet multi-modèles (filtres dynamiques)"), upset_res$total_unique)
+  sub_txt <- paste(sprintf("%s: %d", upset_res$set_sizes$model, upset_res$set_sizes$n_genes), collapse = " · ")
+
+  p_top <- ggplot2::ggplot(cdf, ggplot2::aes(x = .data$combo_idx, y = .data$n_genes, fill = .data$bar_fill)) +
+    ggplot2::geom_col(width = 0.65, show.legend = FALSE) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$n_genes), vjust = -0.35, size = 3.1, fontface = "bold") +
+    ggplot2::scale_fill_identity() +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.16))) +
+    ggplot2::labs(title = ttl, subtitle = sub_txt, x = NULL, y = tr_fn("Effectif")) +
+    th +
+    ggplot2::theme(
+      axis.text.x = ggplot2::element_blank(),
+      axis.ticks.x = ggplot2::element_blank(),
+      panel.grid.major.x = ggplot2::element_blank(),
+      plot.title = ggplot2::element_text(face = "bold", size = base_size + 1),
+      plot.subtitle = ggplot2::element_text(size = max(9, base_size - 2), color = "grey35")
+    )
+
+  mods <- upset_res$active_models
+  mat_rows <- list()
+  seg_rows <- list()
+  for (i in seq_len(nrow(cdf))) {
+    inc <- trimws(strsplit(cdf$combo_id[i], " & ", fixed = TRUE)[[1L]])
+    pres <- mods %in% inc
+    mat_rows[[i]] <- data.frame(
+      combo_idx = factor(i, levels = seq_len(nrow(cdf))),
+      model = factor(mods, levels = rev(mods)),
+      present = pres,
+      is_hi = cdf$is_hi[i],
+      stringsAsFactors = FALSE
+    )
+    y_pos <- match(mods[pres], rev(mods))
+    if (length(y_pos) >= 2L) {
+      seg_rows[[length(seg_rows) + 1L]] <- data.frame(
+        combo_idx = factor(i, levels = seq_len(nrow(cdf))),
+        ymin = min(y_pos),
+        ymax = max(y_pos),
+        col = if (cdf$is_hi[i]) "#D97706" else "#1E293B",
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  mdf <- do.call(rbind, mat_rows)
+  mdf$pt_col <- ifelse(!mdf$present, "#CBD5E1", ifelse(mdf$is_hi, "#F59E0B", "#0F172A"))
+  mdf$pt_size <- ifelse(mdf$present, 3.6, 2.2)
+
+  p_bot <- ggplot2::ggplot(mdf, ggplot2::aes(x = .data$combo_idx, y = .data$model))
+  if (length(seg_rows) > 0L) {
+    sdf <- do.call(rbind, seg_rows)
+    p_bot <- p_bot + ggplot2::geom_segment(
+      data = sdf,
+      ggplot2::aes(x = .data$combo_idx, xend = .data$combo_idx, y = .data$ymin, yend = .data$ymax, color = .data$col),
+      linewidth = 1.1, inherit.aes = FALSE, show.legend = FALSE
+    ) + ggplot2::scale_color_identity()
+  }
+  p_bot <- p_bot +
+    ggplot2::geom_point(ggplot2::aes(fill = .data$pt_col, size = .data$pt_size),
+                        shape = 21, color = "#334155", stroke = 0.4, show.legend = FALSE) +
+    ggplot2::scale_fill_identity() +
+    ggplot2::scale_size_identity() +
+    ggplot2::labs(x = NULL, y = NULL) +
+    th +
+    ggplot2::theme(
+      axis.text.x = ggplot2::element_blank(),
+      axis.ticks.x = ggplot2::element_blank(),
+      panel.grid.major.x = ggplot2::element_blank()
+    )
+
+  if (requireNamespace("patchwork", quietly = TRUE)) {
+    patchwork::wrap_plots(p_top, p_bot, ncol = 1L, heights = c(2.4, 1.3))
+  } else {
+    p_top
+  }
+}

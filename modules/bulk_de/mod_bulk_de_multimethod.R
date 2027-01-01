@@ -359,4 +359,161 @@ plot_multimethod_alluvial <- function(de_list, lfc_thresh = 1, padj_thresh = 0.0
     filename = function() paste0("consensus_rang_", Sys.Date(), ".csv"),
     content  = function(file) { req(shared_rv$multimethod_consensus); write.csv(shared_rv$multimethod_consensus, file, row.names = FALSE) }
   )
+
+  # ── A-BE-02 (OmicNavigator): Dynamic multi-model threshold UpSet filter ───
+  mm_upset_models <- reactive({
+    mm <- shared_rv$multimethod_de
+    if (is.list(mm) && length(mm) >= 2L) return(mm)
+    cts <- shared_rv$contrasts
+    if (is.list(cts) && length(cts) >= 2L) return(utils::head(cts, 6L))
+    NULL
+  })
+
+  output$mm_upset_rules_ui <- renderUI({
+    global_data$language
+    mods <- mm_upset_models()
+    if (is.null(mods) || length(mods) < 2L) {
+      return(div(
+        class = "alert alert-info small mb-2",
+        .tr("Lancez la comparaison multi-méthodes ou ≥ 2 contrastes pour activer le filtre UpSet dynamique.")
+      ))
+    }
+    def_lfc <- suppressWarnings(as.numeric(input$lfc_thresh %||% 1)[1L])
+    if (!is.finite(def_lfc)) def_lfc <- 1
+    def_padj <- suppressWarnings(as.numeric(input$padj_thresh %||% 0.05)[1L])
+    if (!is.finite(def_padj)) def_padj <- 0.05
+
+    rows <- lapply(seq_along(mods), function(i) {
+      nm <- names(mods)[i]
+      div(
+        class = "d-flex flex-wrap gap-2 align-items-end border rounded p-2 mb-1 bg-white",
+        tags$strong(style = "min-width:120px;font-size:0.85em;", nm),
+        checkboxInput(ns(paste0("mm_upset_act_", i)), .tr("Actif"), value = TRUE, width = "75px"),
+        numericInput(ns(paste0("mm_upset_lfc_", i)), "|Log2FC|", value = def_lfc, min = 0, max = 10, step = 0.25, width = "105px"),
+        numericInput(ns(paste0("mm_upset_padj_", i)), "p-adj", value = def_padj, min = 1e-6, max = 1, step = 0.01, width = "105px"),
+        selectInput(
+          ns(paste0("mm_upset_dir_", i)),
+          .tr("Direction"),
+          choices = stats::setNames(
+            c("any", "up", "down"),
+            c(.tr("Tous (Up + Down)"), .tr("Up uniquement"), .tr("Down uniquement"))
+          ),
+          selected = "any",
+          width = "165px"
+        )
+      )
+    })
+    do.call(tagList, rows)
+  })
+
+  mm_upset_filtered <- reactive({
+    mods <- mm_upset_models()
+    req(is.list(mods), length(mods) >= 2L)
+    req(exists("ts_multimodel_upset_filter", mode = "function"))
+    rules <- stats::setNames(vector("list", length(mods)), names(mods))
+    for (i in seq_along(mods)) {
+      nm <- names(mods)[i]
+      act_v <- input[[paste0("mm_upset_act_", i)]]
+      lfc_v <- input[[paste0("mm_upset_lfc_", i)]]
+      padj_v <- input[[paste0("mm_upset_padj_", i)]]
+      dir_v <- input[[paste0("mm_upset_dir_", i)]]
+      rules[[nm]] <- list(
+        active    = if (is.null(act_v)) TRUE else isTRUE(act_v),
+        lfc_min   = if (is.null(lfc_v)) (input$lfc_thresh %||% 1) else lfc_v,
+        padj_max  = if (is.null(padj_v)) (input$padj_thresh %||% 0.05) else padj_v,
+        direction = if (is.null(dir_v)) "any" else as.character(dir_v)[1L]
+      )
+    }
+    min_sz <- suppressWarnings(as.integer(input$mm_upset_min_size %||% 1L)[1L])
+    if (is.na(min_sz) || min_sz < 1L) min_sz <- 1L
+    tryCatch(
+      ts_multimodel_upset_filter(
+        models = mods,
+        rules = rules,
+        default_lfc = input$lfc_thresh %||% 1,
+        default_padj = input$padj_thresh %||% 0.05,
+        min_intersection_size = min_sz
+      ),
+      error = function(e) NULL
+    )
+  })
+
+  observe({
+    res <- mm_upset_filtered()
+    ch <- stats::setNames("", .tr("Aucune"))
+    if (!is.null(res) && is.data.frame(res$intersections) && nrow(res$intersections) > 0L) {
+      cids <- res$intersections$combo_id
+      ch <- c(ch, stats::setNames(cids, sprintf("%s (%d)", cids, res$intersections$n_genes)))
+    }
+    cur <- shiny::isolate(input$mm_upset_combo_sel) %||% ""
+    sel <- if (cur %in% unname(ch)) cur else ""
+    updateSelectInput(session, "mm_upset_combo_sel", choices = ch, selected = sel)
+  })
+
+  output$mm_upset_filter_plot <- renderPlot({
+    global_data$language
+    res <- mm_upset_filtered()
+    validate(need(!is.null(res),
+                  .tr("Lancez la comparaison multi-méthodes ou ≥ 2 contrastes pour activer le filtre UpSet dynamique.")))
+    req(exists("ts_plot_multimodel_upset", mode = "function"))
+    ts_plot_multimodel_upset(
+      res,
+      highlight_combo = input$mm_upset_combo_sel %||% "",
+      tr = .tr
+    )
+  }, res = 105)
+
+  output$mm_upset_filter_table <- renderDT({
+    global_data$language
+    res <- mm_upset_filtered()
+    validate(need(!is.null(res) && nrow(res$intersections) > 0L,
+                  .tr("Aucun gène dans les intersections avec les seuils actuels.")))
+    ts_datatable(res$intersections, page_length = 12L,
+                 filename_base = "bulk_multimodel_upset_intersections")
+  })
+
+  observeEvent(input$mm_upset_pin_btn, {
+    res <- mm_upset_filtered()
+    cid <- as.character(input$mm_upset_combo_sel %||% "")[1L]
+    if (is.null(res) || !nzchar(cid) || !(cid %in% names(res$genes_by_combo))) return()
+    g_add <- res$genes_by_combo[[cid]]
+    if (length(g_add) == 0L) return()
+    pad <- global_data$gene_scratchpad %||% list(genes = character(0))
+    pad$genes <- unique(c(as.character(pad$genes %||% character(0)), g_add))
+    global_data$gene_scratchpad <- pad
+    showNotification(
+      sprintf("%s: %d (%s)", .tr("Épinglé dans le Panier"), length(g_add), cid),
+      type = "message", duration = 4
+    )
+  })
+
+  output$dl_mm_upset_png <- downloadHandler(
+    filename = function() sprintf("bulk_multimodel_upset_%s.png", format(Sys.Date(), "%Y%m%d")),
+    content = function(file) {
+      res <- mm_upset_filtered()
+      p <- if (!is.null(res) && exists("ts_plot_multimodel_upset", mode = "function")) {
+        ts_plot_multimodel_upset(res, highlight_combo = input$mm_upset_combo_sel %||% "", tr = .tr)
+      } else {
+        ggplot2::ggplot() + ggplot2::theme_void()
+      }
+      if (exists("ts_export_plot", mode = "function")) {
+        ts_export_plot(file, p, width = 10, height = 7, dpi = 300, bg = "white")
+      } else {
+        ggplot2::ggsave(file, plot = p, width = 10, height = 7, dpi = 300, bg = "white")
+      }
+    }
+  )
+
+  output$dl_mm_upset_csv <- downloadHandler(
+    filename = function() sprintf("bulk_multimodel_upset_%s.csv", format(Sys.Date(), "%Y%m%d")),
+    content = function(file) {
+      res <- mm_upset_filtered()
+      df_out <- if (!is.null(res) && is.data.frame(res$intersections)) {
+        res$intersections
+      } else {
+        data.frame(combo_id = character(0), degree = integer(0), n_genes = integer(0), genes_preview = character(0))
+      }
+      utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
 }

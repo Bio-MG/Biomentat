@@ -322,6 +322,7 @@ ts_build_study_lakehouse <- function(out_dir,
 #' @param global_data Optional ReactiveValues or plain list for provenance/script.
 #' @param provenance Optional provenance list.
 #' @param r_script Optional reproducible R script string.
+#' @param r_history Optional `ts_r_command_history` object (A-PM-18; exported as `Rhistory.R`).
 #' @param audit_log_path Optional path to an existing `agent_audit.jsonl`.
 #' @param renv_lock_path Optional path to `renv.lock`.
 #' @param allowed_roots Optional character vector of permitted destination parent
@@ -332,6 +333,7 @@ ts_export_repro_capsule <- function(zip_path,
                                     global_data = NULL,
                                     provenance = NULL,
                                     r_script = NULL,
+                                    r_history = NULL,
                                     audit_log_path = NULL,
                                     renv_lock_path = NULL,
                                     allowed_roots = NULL) {
@@ -438,6 +440,23 @@ ts_export_repro_capsule <- function(zip_path,
   sh_lines <- .ts_capsule_build_commands_sh(table_names = lh$table_names)
   writeBin(charToRaw(paste0(paste(sh_lines, collapse = "\n"), "\n")),
            file.path(stage_dir, "commands.sh"))
+
+  # 3c. Rhistory.R (A-PM-18 MetaboAnalyst-style ordered R command history script)
+  if (exists("ts_r_history_render_script", mode = "function")) {
+    hist_obj <- if (inherits(r_history, "ts_r_command_history")) {
+      r_history
+    } else if (exists("ts_r_history_from_session", mode = "function")) {
+      tryCatch(ts_r_history_from_session(global_data), error = function(e) NULL)
+    } else {
+      NULL
+    }
+    if (!is.null(hist_obj)) {
+      rh_txt <- tryCatch(ts_r_history_render_script(hist_obj), error = function(e) NULL)
+      if (!is.null(rh_txt)) {
+        writeBin(charToRaw(paste0(rh_txt, "\n")), file.path(stage_dir, "Rhistory.R"))
+      }
+    }
+  }
 
   # 4. provenance.json
   writeLines(jsonlite::toJSON(prov, auto_unbox = TRUE, pretty = TRUE),

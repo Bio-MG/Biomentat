@@ -224,6 +224,47 @@ mod_bulk_de_volcano_ui <- function(id) {
           plotOutput(ns("plot_bulk_lotc"), height = "420px")
         )
       ),
+      tags$details(
+        class = "mt-2 mb-2 border rounded p-2 bg-light",
+        tags$summary(
+          style = "cursor:pointer;font-weight:600;font-size:0.85em;",
+          i18n$t("Hotspots de mutations protéiques (Lollipop maftools)")
+        ),
+        div(
+          class = "mt-2",
+          div(
+            class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+            fileInput(
+              ns("maf_lollipop_file"),
+              i18n$t("Table mutations (MAF / TSV / CSV)"),
+              accept = c(".maf", ".tsv", ".csv", ".txt"),
+              width = "260px"
+            ),
+            actionButton(
+              ns("maf_lollipop_demo"),
+              i18n$t("Charger exemple TP53"),
+              class = "btn-sm btn-outline-primary mb-3"
+            ),
+            selectInput(
+              ns("maf_lollipop_gene"),
+              i18n$t("Gène (Lollipop)"),
+              choices = NULL,
+              width = "160px"
+            ),
+            numericInput(
+              ns("maf_lollipop_top_lbl"),
+              i18n$t("Top hotspots étiquetés"),
+              value = 8L, min = 0L, max = 30L, step = 1L,
+              width = "155px"
+            ),
+            downloadButton(ns("dl_maf_lollipop_png"), i18n$t("Export Lollipop (PNG)"),
+                           class = "btn-sm btn-outline-secondary mb-3"),
+            downloadButton(ns("dl_maf_lollipop_csv"), i18n$t("Export hotspots (CSV)"),
+                           class = "btn-sm btn-outline-info mb-3")
+          ),
+          plotOutput(ns("maf_lollipop_plot"), height = "420px")
+        )
+      ),
       fluidRow(
         column(6, selectInput(ns("volcano_export_fmt"), i18n$t("Format export"),
                               choices = ts_export_format_choices_ui())),
@@ -443,6 +484,47 @@ mod_bulk_de_multimethod_ui <- function(id) {
           helpText(i18n$t("Tri\u00e9e par rang moyen (mean_rank) \u2014 les g\u00e8nes les plus consistants entre m\u00e9thodes apparaissent en premier.")),
           DTOutput(ns("mm_consensus_table")),
           downloadButton(ns("dl_mm_consensus_csv"), i18n$t("Export CSV"), class = "btn-sm btn-info mt-2")
+        ),
+        nav_panel(
+          i18n$t("UpSet multi-modèles (filtres dynamiques)"),
+          div(
+            class = "alert alert-light small mb-2",
+            i18n$t("Ajustez les seuils par modèle (|Log2FC|, p-adj, direction) pour filtrer dynamiquement les intersections UpSet (OmicNavigator).")
+          ),
+          uiOutput(ns("mm_upset_rules_ui")),
+          div(
+            class = "d-flex flex-wrap gap-2 align-items-end my-2",
+            numericInput(
+              ns("mm_upset_min_size"),
+              i18n$t("Taille min. intersection"),
+              value = 1L, min = 1L, max = 500L, step = 1L,
+              width = "170px"
+            ),
+            selectInput(
+              ns("mm_upset_combo_sel"),
+              i18n$t("Intersection à surligner"),
+              choices = stats::setNames("", .tr_plain("Aucune")),
+              selected = "",
+              width = "260px"
+            ),
+            actionButton(
+              ns("mm_upset_pin_btn"),
+              i18n$t("📌 Épingler cette intersection au Panier"),
+              class = "btn-sm btn-outline-primary mb-3"
+            ),
+            downloadButton(
+              ns("dl_mm_upset_png"),
+              i18n$t("Export UpSet (PNG)"),
+              class = "btn-sm btn-outline-secondary mb-3"
+            ),
+            downloadButton(
+              ns("dl_mm_upset_csv"),
+              i18n$t("Export intersections (CSV)"),
+              class = "btn-sm btn-outline-info mb-3"
+            )
+          ),
+          plotOutput(ns("mm_upset_filter_plot"), height = "500px"),
+          DTOutput(ns("mm_upset_filter_table"))
         )
       )
     )

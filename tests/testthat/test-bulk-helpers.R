@@ -737,3 +737,69 @@ test_that("A-BE-05 portable Bulk JSON state serializes, saves, loads, validates,
   expect_match(rp_txt, "ts_bulk_state_serialize", fixed = TRUE)
   expect_match(rp_txt, "ts_bulk_state_load_json", fixed = TRUE)
 })
+
+test_that("A-BE-02 ts_multimodel_upset_filter applies per-model dynamic rules and plots UpSet", {
+  m_deseq <- data.frame(
+    gene = c("TP53", "MYC", "EGFR", "BRCA1", "GAPDH"),
+    log2FoldChange = c(2.4, -2.1, 1.3, 0.4, 0.1),
+    padj = c(1e-6, 2e-5, 0.01, 0.02, 0.8),
+    baseMean = c(500, 400, 80, 300, 1200),
+    stringsAsFactors = FALSE
+  )
+  m_edger <- data.frame(
+    gene = c("TP53", "MYC", "EGFR", "KRAS"),
+    log2FoldChange = c(2.1, -1.8, 1.1, 2.5),
+    padj = c(5e-6, 1e-4, 0.04, 0.002),
+    baseMean = c(500, 400, 80, 600),
+    stringsAsFactors = FALSE
+  )
+  m_limma <- data.frame(
+    gene = c("TP53", "MYC", "KRAS"),
+    log2FoldChange = c(2.0, -1.9, 1.8),
+    padj = c(1e-4, 3e-4, 0.03),
+    baseMean = c(500, 400, 600),
+    stringsAsFactors = FALSE
+  )
+  models <- list(DESeq2 = m_deseq, edgeR = m_edger, limma = m_limma)
+
+  # Global default thresholds: TP53 & MYC in all 3; EGFR in DESeq2 & edgeR; KRAS in edgeR & limma
+  u_def <- ts_multimodel_upset_filter(models, default_lfc = 1, default_padj = 0.05)
+  expect_s3_class(u_def, "ts_multimodel_upset")
+  expect_equal(u_def$total_unique, 4L)
+  expect_true("DESeq2 & edgeR & limma" %in% names(u_def$genes_by_combo))
+  expect_setequal(u_def$genes_by_combo[["DESeq2 & edgeR & limma"]], c("TP53", "MYC"))
+
+  # Per-model dynamic rules: DESeq2 up-only + baseMean >= 100 drops MYC & EGFR from DESeq2; disable limma
+  rules <- list(
+    DESeq2 = list(lfc_min = 1.0, padj_max = 0.05, direction = "up",
+                  metric_col = "baseMean", metric_op = ">=", metric_val = 100),
+    edgeR  = list(lfc_min = 1.5, padj_max = 0.05, direction = "any"),
+    limma  = list(active = FALSE)
+  )
+  u_dyn <- ts_multimodel_upset_filter(models, rules = rules)
+  expect_identical(u_dyn$active_models, c("DESeq2", "edgeR"))
+  expect_identical(u_dyn$gene_sets$DESeq2, "TP53")
+  expect_setequal(u_dyn$gene_sets$edgeR, c("TP53", "MYC", "KRAS"))
+  expect_identical(u_dyn$genes_by_combo[["DESeq2 & edgeR"]], "TP53")
+
+  # Plot rendering (populated + empty intersections fallback)
+  skip_if_not_installed("ggplot2")
+  p1 <- ts_plot_multimodel_upset(u_def, highlight_combo = "DESeq2 & edgeR & limma")
+  expect_true(inherits(p1, "ggplot") || inherits(p1, "patchwork"))
+  u_empty <- ts_multimodel_upset_filter(models, default_lfc = 99)
+  p_empty <- ts_plot_multimodel_upset(u_empty)
+  expect_s3_class(p_empty, "ggplot")
+
+  # Error guards
+  expect_error(ts_multimodel_upset_filter(list(only_one = m_deseq)), class = "bulk_de_error")
+  expect_error(ts_multimodel_upset_filter(models, rules = list(edgeR = list(active = FALSE), limma = list(active = FALSE))),
+               class = "bulk_de_error")
+  expect_error(ts_plot_multimodel_upset(list()), class = "bulk_de_error")
+
+  # UI & server wiring check
+  ui_txt <- paste(readLines(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_ui.R"), warn = FALSE), collapse = "\n")
+  mm_txt <- paste(readLines(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_multimethod.R"), warn = FALSE), collapse = "\n")
+  expect_match(ui_txt, "mm_upset_filter_plot", fixed = TRUE)
+  expect_match(mm_txt, "ts_multimodel_upset_filter", fixed = TRUE)
+  expect_match(mm_txt, "ts_plot_multimodel_upset", fixed = TRUE)
+})

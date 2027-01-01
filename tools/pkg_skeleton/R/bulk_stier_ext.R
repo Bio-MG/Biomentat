@@ -635,3 +635,369 @@ ts_heatmap_reorder_matrix <- function(mat,
     col_idx = col_idx
   )
 }
+
+# =============================================================================
+# A-BE-12 (maftools) — Protein-Domain Mutation Hotspot Lollipop Plot
+# =============================================================================
+
+#' Parse amino-acid residue positions from HGVSp / MAF protein-change strings (A-BE-12)
+#'
+#' Handles standard notations such as `"p.R175H"`, `"p.Arg175His"`, `"p.V600E"`,
+#' `"p.K117fs"`, `"p.Q61*"`, `"p.E746_A750del"`, `"R248W"`, and plain integer
+#' strings (`"175"`). Returns `NA_integer_` for unparseable or empty entries.
+#'
+#' @param hgvsp Character or numeric vector of protein change / position values.
+#' @return Integer vector of parsed amino-acid positions.
+ts_parse_aa_position <- function(hgvsp) {
+  if (is.null(hgvsp) || length(hgvsp) == 0L) return(integer(0))
+  if (is.numeric(hgvsp) || is.integer(hgvsp)) {
+    v <- suppressWarnings(as.integer(round(hgvsp)))
+    v[!is.finite(v) | v < 1L] <- NA_integer_
+    return(v)
+  }
+  s <- trimws(as.character(hgvsp))
+  out <- rep(NA_integer_, length(s))
+  valid <- !is.na(s) & nzchar(s)
+  if (!any(valid)) return(out)
+  sv <- s[valid]
+  m <- regexpr("[0-9]+", sv)
+  hit <- m > 0L
+  if (any(hit)) {
+    nums <- suppressWarnings(as.integer(regmatches(sv, m)))
+    nums[is.na(nums) | nums < 1L] <- NA_integer_
+    out[which(valid)[hit]] <- nums
+  }
+  out
+}
+
+#' Return a deterministic illustrative TP53 MAF mutation fixture for previewing A-BE-12
+#'
+#' @return Data frame in standard MAF columns (`Hugo_Symbol`, `HGVSp_Short`,
+#'   `Variant_Classification`, `Tumor_Sample_Barcode`).
+ts_mutation_lollipop_demo_data <- function() {
+  changes <- c(
+    rep("p.R175H", 11L), rep("p.R248Q", 9L), rep("p.R273H", 8L),
+    rep("p.R248W", 6L), rep("p.G245S", 5L), rep("p.R282W", 5L),
+    rep("p.Y220C", 4L), rep("p.R213*", 4L), rep("p.R196*", 3L),
+    rep("p.C176F", 3L), rep("p.E285K", 2L), rep("p.P72fs", 2L),
+    rep("p.T125splice", 2L), "p.Q104*", "p.L194R", "p.H179R", "p.S241F"
+  )
+  classes <- ifelse(
+    grepl("\\*$", changes), "Nonsense_Mutation",
+    ifelse(grepl("fs$", changes), "Frame_Shift_Del",
+           ifelse(grepl("splice$", changes), "Splice_Site", "Missense_Mutation"))
+  )
+  data.frame(
+    Hugo_Symbol = rep("TP53", length(changes)),
+    HGVSp_Short = changes,
+    Variant_Classification = classes,
+    Tumor_Sample_Barcode = sprintf("TCGA-DEMO-%03d", seq_along(changes)),
+    stringsAsFactors = FALSE
+  )
+}
+
+.bulk_st_builtin_domains <- function(gene) {
+  g <- toupper(trimws(as.character(gene %||% "")[1L]))
+  presets <- list(
+    TP53 = list(
+      length = 393L,
+      domains = data.frame(
+        domain = c("TAD", "Pro-rich", "DNA-binding (P53)", "Tetramerization"),
+        start  = c(1L, 61L, 102L, 325L),
+        end    = c(60L, 94L, 292L, 356L),
+        color  = c("#38BDF8", "#A78BFA", "#10B981", "#F59E0B"),
+        stringsAsFactors = FALSE
+      )
+    ),
+    KRAS = list(
+      length = 189L,
+      domains = data.frame(
+        domain = c("P-loop", "Switch I", "Switch II", "Ras GTPase"),
+        start  = c(10L, 30L, 60L, 100L),
+        end    = c(17L, 38L, 76L, 166L),
+        color  = c("#EF4444", "#F59E0B", "#10B981", "#3B82F6"),
+        stringsAsFactors = FALSE
+      )
+    ),
+    BRAF = list(
+      length = 766L,
+      domains = data.frame(
+        domain = c("RBD", "C1_1", "Protein Kinase"),
+        start  = c(155L, 234L, 457L),
+        end    = c(227L, 280L, 717L),
+        color  = c("#38BDF8", "#A78BFA", "#10B981"),
+        stringsAsFactors = FALSE
+      )
+    ),
+    EGFR = list(
+      length = 1210L,
+      domains = data.frame(
+        domain = c("Recep_L1", "Furin-like", "Recep_L2", "Tyrosine Kinase"),
+        start  = c(57L, 177L, 361L, 712L),
+        end    = c(168L, 338L, 481L, 979L),
+        color  = c("#38BDF8", "#F59E0B", "#60A5FA", "#10B981"),
+        stringsAsFactors = FALSE
+      )
+    ),
+    PIK3CA = list(
+      length = 1068L,
+      domains = data.frame(
+        domain = c("p85-BD", "RBD", "C2", "Helical", "PI3K Kinase"),
+        start  = c(16L, 187L, 330L, 517L, 765L),
+        end    = c(105L, 289L, 487L, 694L, 1051L),
+        color  = c("#38BDF8", "#A78BFA", "#F59E0B", "#EC4899", "#10B981"),
+        stringsAsFactors = FALSE
+      )
+    )
+  )
+  presets[[g]]
+}
+
+#' Aggregate MAF / variant table into protein-domain mutation hotspot data (A-BE-12)
+#'
+#' @param mut_df Data frame with mutation records (MAF / TSV / CSV).
+#' @param gene Optional target gene symbol (defaults to top mutated gene).
+#' @param domains_df Optional domain table (`domain`, `start`, `end`, optional `color`).
+#' @param protein_length Optional integer protein length in amino acids.
+#' @param gene_col,pos_col,change_col,class_col Optional explicit column names.
+#' @return A `ts_mutation_lollipop` list with `gene`, `protein_length`,
+#'   `hotspots`, `domains`, `n_mutations`, `n_sites`, and `available_genes`.
+ts_mutation_lollipop_data <- function(mut_df,
+                                      gene = NULL,
+                                      domains_df = NULL,
+                                      protein_length = NULL,
+                                      gene_col = NULL,
+                                      pos_col = NULL,
+                                      change_col = NULL,
+                                      class_col = NULL) {
+  if (!is.data.frame(mut_df) || nrow(mut_df) < 1L) {
+    stop(.bulk_st_stop("'mut_df' must be a non-empty data.frame of mutations."))
+  }
+  cn <- colnames(mut_df)
+  g_col <- if (!is.null(gene_col) && gene_col %in% cn) gene_col else {
+    intersect(c("Hugo_Symbol", "gene", "Gene", "symbol", "SYMBOL"), cn)[1L]
+  }
+  p_col <- if (!is.null(pos_col) && pos_col %in% cn) pos_col else {
+    intersect(c("aa_pos", "Protein_position", "pos", "AA_Position", "position"), cn)[1L]
+  }
+  ch_col <- if (!is.null(change_col) && change_col %in% cn) change_col else {
+    intersect(c("HGVSp_Short", "Protein_Change", "AAChange", "aa_change", "HGVSp"), cn)[1L]
+  }
+  cl_col <- if (!is.null(class_col) && class_col %in% cn) class_col else {
+    intersect(c("Variant_Classification", "consequence", "mutation_type", "class", "Type"), cn)[1L]
+  }
+
+  avail_genes <- character(0)
+  sub_df <- mut_df
+  target_gene <- as.character(gene %||% "")[1L]
+  if (!is.na(g_col)) {
+    g_vals <- trimws(as.character(mut_df[[g_col]]))
+    tab_g <- sort(table(g_vals[!is.na(g_vals) & nzchar(g_vals)]), decreasing = TRUE)
+    avail_genes <- names(tab_g)
+    if (!nzchar(target_gene)) {
+      if (length(avail_genes) < 1L) stop(.bulk_st_stop("No non-empty gene symbols found in 'mut_df'."))
+      target_gene <- avail_genes[1L]
+    }
+    sub_df <- mut_df[toupper(g_vals) == toupper(target_gene), , drop = FALSE]
+    if (nrow(sub_df) < 1L) {
+      stop(.bulk_st_stop(sprintf("No mutations found for gene '%s'.", target_gene)))
+    }
+  } else if (!nzchar(target_gene)) {
+    target_gene <- "Protein"
+  }
+
+  aa_pos <- if (!is.na(p_col)) {
+    ts_parse_aa_position(sub_df[[p_col]])
+  } else if (!is.na(ch_col)) {
+    ts_parse_aa_position(sub_df[[ch_col]])
+  } else {
+    stop(.bulk_st_stop("Could not find an amino-acid position or HGVSp protein-change column."))
+  }
+
+  keep <- !is.na(aa_pos) & aa_pos >= 1L
+  if (!any(keep)) {
+    stop(.bulk_st_stop(sprintf("No parseable amino-acid mutation positions found for '%s'.", target_gene)))
+  }
+  aa_pos <- aa_pos[keep]
+  aa_chg <- if (!is.na(ch_col)) as.character(sub_df[[ch_col]][keep]) else paste0("aa", aa_pos)
+  aa_chg[is.na(aa_chg) | !nzchar(trimws(aa_chg))] <- paste0("aa", aa_pos[is.na(aa_chg) | !nzchar(trimws(aa_chg))])
+  v_cls <- if (!is.na(cl_col)) as.character(sub_df[[cl_col]][keep]) else rep("Missense_Mutation", length(aa_pos))
+  v_cls[is.na(v_cls) | !nzchar(trimws(v_cls))] <- "Other"
+
+  # Aggregate per amino-acid position (total count, dominant variant class & change label)
+  uniq_pos <- sort(unique(aa_pos))
+  hs_rows <- lapply(uniq_pos, function(p) {
+    idx <- which(aa_pos == p)
+    cls_tab <- sort(table(v_cls[idx]), decreasing = TRUE)
+    chg_tab <- sort(table(aa_chg[idx]), decreasing = TRUE)
+    data.frame(
+      aa_pos = as.integer(p),
+      count = as.integer(length(idx)),
+      variant_class = names(cls_tab)[1L],
+      label = names(chg_tab)[1L],
+      stringsAsFactors = FALSE
+    )
+  })
+  hotspots <- do.call(rbind, hs_rows)
+  hotspots <- hotspots[order(-hotspots$count, hotspots$aa_pos), , drop = FALSE]
+  rownames(hotspots) <- NULL
+
+  preset <- .bulk_st_builtin_domains(target_gene)
+  dom_use <- NULL
+  if (is.data.frame(domains_df) && nrow(domains_df) > 0L &&
+      all(c("domain", "start", "end") %in% colnames(domains_df))) {
+    dom_use <- data.frame(
+      domain = as.character(domains_df$domain),
+      start = suppressWarnings(as.integer(domains_df$start)),
+      end = suppressWarnings(as.integer(domains_df$end)),
+      color = if ("color" %in% colnames(domains_df)) as.character(domains_df$color) else "#10B981",
+      stringsAsFactors = FALSE
+    )
+    dom_use <- dom_use[!is.na(dom_use$start) & !is.na(dom_use$end) & dom_use$end > dom_use$start, , drop = FALSE]
+  } else if (!is.null(preset)) {
+    dom_use <- preset$domains
+  } else {
+    dom_use <- data.frame(domain = character(0), start = integer(0), end = integer(0),
+                          color = character(0), stringsAsFactors = FALSE)
+  }
+
+  pl_in <- suppressWarnings(as.integer(protein_length %||% NA_integer_)[1L])
+  max_aa <- max(c(hotspots$aa_pos, dom_use$end, if (!is.null(preset)) preset$length else 0L), na.rm = TRUE)
+  prot_len <- if (is.finite(pl_in) && pl_in >= max_aa) pl_in else as.integer(max(max_aa, ceiling(max(hotspots$aa_pos) * 1.08)))
+
+  structure(
+    list(
+      gene = target_gene,
+      protein_length = prot_len,
+      hotspots = hotspots,
+      domains = dom_use,
+      n_mutations = as.integer(length(aa_pos)),
+      n_sites = as.integer(nrow(hotspots)),
+      available_genes = avail_genes
+    ),
+    class = c("ts_mutation_lollipop", "list")
+  )
+}
+
+#' Plot a `maftools`-style protein-domain mutation hotspot lollipop (A-BE-12)
+#'
+#' @param lolli_obj Object returned by `ts_mutation_lollipop_data()`.
+#' @param label_top Integer number of top hotspot sites to label (default `8L`).
+#' @param show_domains Logical; draw colored protein domain blocks (default `TRUE`).
+#' @param title Optional custom plot title.
+#' @param theme_choice Biomentat theme identifier (default `"minimal"`).
+#' @param base_size Base font size (default `11`).
+#' @param tr Optional translation function.
+#' @return A `ggplot` object.
+ts_plot_mutation_lollipop <- function(lolli_obj,
+                                      label_top = 8L,
+                                      show_domains = TRUE,
+                                      title = NULL,
+                                      theme_choice = "minimal",
+                                      base_size = 11,
+                                      tr = NULL) {
+  if (!inherits(lolli_obj, "ts_mutation_lollipop") || !is.data.frame(lolli_obj$hotspots)) {
+    stop(.bulk_st_stop("'lolli_obj' must be created by ts_mutation_lollipop_data()."))
+  }
+  tr_fn <- if (is.function(tr)) tr else function(x) x
+  hs <- lolli_obj$hotspots
+  doms <- lolli_obj$domains
+  plen <- lolli_obj$protein_length
+  max_y <- max(hs$count, 1L)
+  bar_h <- max(0.35, max_y * 0.085)
+
+  cls_pal <- c(
+    Missense_Mutation = "#009E73",
+    Nonsense_Mutation = "#DC2626",
+    Frame_Shift_Del   = "#2563EB",
+    Frame_Shift_Ins   = "#1D4ED8",
+    Splice_Site       = "#F59E0B",
+    In_Frame_Del      = "#7C3AED",
+    In_Frame_Ins      = "#9333EA",
+    Other             = "#64748B"
+  )
+  extra_cls <- setdiff(unique(hs$variant_class), names(cls_pal))
+  if (length(extra_cls) > 0L) {
+    cls_pal <- c(cls_pal, stats::setNames(grDevices::hcl.colors(length(extra_cls), "Set 2"), extra_cls))
+  }
+
+  p <- ggplot2::ggplot() +
+    ggplot2::annotate(
+      "rect",
+      xmin = 1, xmax = plen, ymin = -bar_h, ymax = 0,
+      fill = "#E2E8F0", color = "#94A3B8", linewidth = 0.35
+    )
+
+  if (isTRUE(show_domains) && is.data.frame(doms) && nrow(doms) > 0L) {
+    doms_plot <- doms
+    doms_plot$ymin <- -bar_h * 1.15
+    doms_plot$ymax <- bar_h * 0.15
+    doms_plot$mid <- (doms_plot$start + doms_plot$end) / 2
+    p <- p +
+      ggplot2::geom_rect(
+        data = doms_plot,
+        ggplot2::aes(xmin = .data$start, xmax = .data$end, ymin = .data$ymin, ymax = .data$ymax, fill = .data$color),
+        color = "#1E293B", linewidth = 0.3, alpha = 0.88, inherit.aes = FALSE, show.legend = FALSE
+      ) +
+      ggplot2::scale_fill_identity() +
+      ggplot2::geom_text(
+        data = doms_plot,
+        ggplot2::aes(x = .data$mid, y = -bar_h * 0.5, label = .data$domain),
+        size = 2.7, fontface = "bold", color = "#0F172A", inherit.aes = FALSE
+      )
+  }
+
+  p <- p +
+    ggplot2::geom_segment(
+      data = hs,
+      ggplot2::aes(x = .data$aa_pos, xend = .data$aa_pos, y = 0, yend = .data$count),
+      color = "#64748B", linewidth = 0.65
+    ) +
+    ggplot2::geom_point(
+      data = hs,
+      ggplot2::aes(x = .data$aa_pos, y = .data$count, color = .data$variant_class, size = .data$count),
+      alpha = 0.94
+    ) +
+    ggplot2::scale_color_manual(values = cls_pal, name = "Class") +
+    ggplot2::scale_size_continuous(range = c(2.6, 5.8), guide = "none")
+
+  k_lbl <- max(0L, suppressWarnings(as.integer(label_top)[1L]) %||% 8L)
+  if (k_lbl > 0L && nrow(hs) > 0L) {
+    top_df <- utils::head(hs, min(k_lbl, nrow(hs)))
+    if (requireNamespace("ggrepel", quietly = TRUE)) {
+      p <- p + ggrepel::geom_text_repel(
+        data = top_df,
+        ggplot2::aes(x = .data$aa_pos, y = .data$count, label = .data$label),
+        size = 2.9, color = "#0F172A", fontface = "bold",
+        nudge_y = max(0.25, max_y * 0.06), max.overlaps = 20, box.padding = 0.3
+      )
+    } else {
+      p <- p + ggplot2::geom_text(
+        data = top_df,
+        ggplot2::aes(x = .data$aa_pos, y = .data$count, label = .data$label),
+        size = 2.9, color = "#0F172A", fontface = "bold", vjust = -0.7, check_overlap = TRUE
+      )
+    }
+  }
+
+  ttl <- title %||% sprintf("%s — Mutation Hotspot Lollipop", lolli_obj$gene)
+  sub_txt <- sprintf("%d mutations · %d sites · %d aa", lolli_obj$n_mutations, lolli_obj$n_sites, plen)
+
+  p +
+    ggplot2::scale_x_continuous(limits = c(0, plen * 1.02), expand = c(0.01, 0.01)) +
+    ggplot2::scale_y_continuous(limits = c(-bar_h * 1.35, max_y * 1.24),
+                                breaks = pretty(c(0, max_y))) +
+    ggplot2::labs(
+      title = ttl,
+      subtitle = sub_txt,
+      x = tr_fn("Position acide aminé (aa)"),
+      y = tr_fn("Nombre de mutations")
+    ) +
+    .bulk_st_theme(theme_choice, base_size) +
+    ggplot2::theme(
+      legend.position = "bottom",
+      panel.grid.minor = ggplot2::element_blank(),
+      plot.title = ggplot2::element_text(face = "bold", size = base_size + 1),
+      plot.subtitle = ggplot2::element_text(size = max(9, base_size - 2), color = "grey35")
+    )
+}

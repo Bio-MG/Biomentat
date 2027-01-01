@@ -759,6 +759,8 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 ),
                 downloadButton("conc_repro_script_dl", .tr("📥 Télécharger script (.R)"),
                                class = "btn-sm btn-primary"),
+                downloadButton("conc_r_history_dl", .tr("📜 Historique R (.R)"),
+                               class = "btn-sm btn-outline-success"),
                 downloadButton("conc_provenance_json_dl", .tr("📄 Provenance (.json)"),
                                class = "btn-sm btn-outline-secondary"),
                 downloadButton("conc_supp_s1_xlsx_dl", .tr("📊 Table S1 (.xlsx)"),
@@ -768,7 +770,15 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
                 downloadButton("conc_repro_capsule_dl", .tr("🧊 ReproCapsule (.zip)"),
                                class = "btn-sm btn-warning")
               ),
-              uiOutput("conc_repro_code_ui")
+              uiOutput("conc_repro_code_ui"),
+              tags$details(
+                class = "mt-2 border rounded p-2 bg-light",
+                tags$summary(
+                  style = "cursor:pointer;font-weight:600;font-size:0.85em;",
+                  .tr("📜 Historique des commandes R (MetaboAnalyst-style)")
+                ),
+                div(class = "mt-2", uiOutput("conc_r_history_ui"))
+              )
             )
           ),
           bslib::nav_panel(
@@ -1360,6 +1370,30 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     }
   )
 
+  # A-PM-18 (MetaboAnalyst 6.0): Reproducible R command history script preview & export
+  output$conc_r_history_ui <- renderUI({
+    req(exists("ts_r_history_from_session", mode = "function"),
+        exists("ts_r_history_render_script", mode = "function"))
+    hist_obj <- ts_r_history_from_session(global_data)
+    hist_txt <- ts_r_history_render_script(hist_obj)
+    tags$pre(
+      id = "conc_r_history_pre",
+      class = "p-3 rounded border small mb-0",
+      style = "max-height: 360px; overflow: auto; font-family: monospace; white-space: pre; background-color: #0f172a; color: #e2e8f0; border-color: #334155 !important;",
+      tags$code(hist_txt)
+    )
+  })
+
+  output$conc_r_history_dl <- downloadHandler(
+    filename = function() {
+      sprintf("biomentat_Rhistory_%s.R", format(Sys.Date(), "%Y-%m-%d"))
+    },
+    content = function(file) {
+      hist_obj <- isolate(ts_r_history_from_session(global_data))
+      ts_r_history_export(hist_obj, path = file)
+    }
+  )
+
   output$conc_provenance_json_dl <- downloadHandler(
     filename = function() {
       sprintf("biomentat_provenance_%s.json", format(Sys.Date(), "%Y-%m-%d"))
@@ -1410,11 +1444,15 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
     content = function(file) {
       prov <- isolate(ts_collect_session_provenance(global_data))
       tbls <- isolate(.lotf_collect_tables())
+      r_hist <- if (exists("ts_r_history_from_session", mode = "function")) {
+        isolate(ts_r_history_from_session(global_data))
+      } else NULL
       ts_export_repro_capsule(
         zip_path = file,
         tables = tbls,
         global_data = global_data,
-        provenance = prov
+        provenance = prov,
+        r_history = r_hist
       )
     }
   )
