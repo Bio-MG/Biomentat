@@ -106,7 +106,7 @@ mod_bulk_ui <- function(id) {
         width = 420,
         title = i18n$t("RNA Bulk \u2014 Analyse"),
         tags$style(HTML(sprintf(
-          "#%s .accordion-body { padding: 0.5rem 0.65rem; }\n#%1$s .accordion-button { padding: 0.45rem 0.75rem; }\n.ts-bulk-side-head { position: sticky; top: 0; z-index: 10; background: var(--bs-body-bg, #fff); padding-top: 0.35rem; margin-top: -0.35rem; padding-bottom: 0.35rem; margin-bottom: 0.35rem; box-shadow: 0 2px 6px rgba(0,0,0,0.04); }\n.ts-bulk-side-head .shiny-input-container { margin-bottom: 0; }\n.ts-bulk-side-head::after { content: \"\"; display: block; position: absolute; left: -0.5rem; right: -0.5rem; bottom: 0; height: 1px; background: var(--bs-border-color, #dee2e6); }\n.ts-bulk-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.12rem 0.5rem; min-height: 26px; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.76rem; }\n.ts-bulk-sidebar-layout > .sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto !important; align-self: start; }",
+          "#%s .accordion-body { padding: 0.5rem 0.65rem; }\n#%1$s .accordion-button { padding: 0.45rem 0.75rem; }\n.ts-bulk-side-head { position: sticky; top: 0; z-index: 10; background: var(--bs-body-bg, #fff); margin: 0 -0.5rem 0.35rem -0.5rem; padding: 0.4rem 0.5rem 0.35rem 0.5rem; box-shadow: 0 2px 6px rgba(0,0,0,0.04); box-sizing: border-box; }\n.ts-bulk-side-head .shiny-input-container { margin-bottom: 0; width: auto !important; max-width: 100%%; }\n.ts-bulk-side-head .checkbox { margin: 0.12rem 0 0 0.12rem; }\n.ts-bulk-side-head .checkbox label { display: inline-flex; align-items: center; gap: 0.35rem; margin-bottom: 0; line-height: 1.25; }\n.ts-bulk-side-head .checkbox input[type=\"checkbox\"] { position: static; margin: 0; flex-shrink: 0; }\n.ts-bulk-side-head::after { content: \"\"; display: block; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--bs-border-color, #dee2e6); }\n.ts-bulk-step-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; padding: 0.12rem 0.5rem; min-height: 26px; background: #f8f9fa; border-bottom: 1px solid #e9ecef; font-size: 0.76rem; }",
           ns("acc_bulk")
         ))),
         div(class = "ts-bulk-side-head",
@@ -116,7 +116,7 @@ mod_bulk_ui <- function(id) {
             uiOutput(ns("bulk_import_hint_ui")),
             uiOutput(ns("bulk_progress_ribbon_ui")),
             div(class = "d-flex align-items-center justify-content-between flex-wrap gap-1 mt-1",
-                style = "font-size:0.74rem;",
+                style = "font-size:0.74rem;padding-top:2px;",
                 checkboxInput(ns("bulk_data_aware_tabs"),
                               i18n$t("Masquer les onglets non applicables aux données"),
                               value = TRUE),

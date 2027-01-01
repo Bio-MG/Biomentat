@@ -626,7 +626,7 @@ ui_static <- page_navbar(
     # App-level CSS/JS extracted to www/ (keeps app.R below the 1850-line guard).
     tags$head(
       tags$link(rel = "icon", type = "image/x-icon", href = "favicon.ico"),
-      tags$link(rel = "stylesheet", href = "css/biomentat_app.css"),
+      tags$link(rel = "stylesheet", href = "css/biomentat_app.css?v=20270101"),
       tags$script(src = "js/biomentat_app.js")
     ),
     tags$head(tags$script(src = "js/biomentat_shortcuts.js")),

@@ -39,7 +39,7 @@ details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color
 .bslib-sidebar-layout > .sidebar > .sidebar-content > .sidebar-title { padding-right: 1.9rem !important; min-height: 1.6rem; display: flex; align-items: center; }
 
 /* UX-21: Bulk sidebar independent sticky scrollbar without locking main Bulk cards (fillable stays SC+Spatial) */
-.tab-pane[data-value='tab_bulk'] > .bslib-sidebar-layout > aside.sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto; align-self: start; }
+.tab-pane[data-value='tab_bulk'] > .bslib-sidebar-layout > aside.sidebar { position: sticky; top: 0; max-height: calc(100vh - 64px); overflow-y: auto; overflow-x: hidden; align-self: start; }
 
 /* UX-15: compact dense tab bars so primary tabs stay concise */
 #conc_modal_tabs .nav-link { padding: 0.3rem 0.6rem; font-size: 0.82rem; }
@@ -62,7 +62,8 @@ details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color
 .ts-sc-step-sync-bar, .ts-bulk-step-bar, .ts-spatial-step-bar { margin-bottom: 0 !important; }
 
 /* UX-23: move bslib Expand-card button to bottom-left so it never overlaps bottom-right Study Cart pill */
-.bslib-card > .bslib-full-screen-enter, .card > .bslib-full-screen-enter { bottom: 8px !important; left: 10px !important; right: auto !important; top: auto !important; }
+/* bslib >= 0.9 wraps .bslib-full-screen-enter inside <bslib-tooltip>; match both direct and tooltip-wrapped forms */
+.bslib-card > .bslib-full-screen-enter, .card > .bslib-full-screen-enter, .bslib-card > bslib-tooltip > .bslib-full-screen-enter, .card > bslib-tooltip > .bslib-full-screen-enter { bottom: 8px !important; left: 10px !important; right: auto !important; top: auto !important; }
 
 /* UX-24: clean bordered pill toggles — System toggle lives in top navbar when collapsed; module toggle hugs tab row with zero full-height gutter */
 .bslib-sidebar-layout > button.collapse-toggle { width: 24px !important; height: 24px !important; padding: 0 !important; border-radius: 6px !important; background: var(--bs-body-bg, #fff) !important; border: 1px solid var(--bs-border-color, #ced4da) !important; box-shadow: 0 1px 2px rgba(0,0,0,0.08) !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; opacity: 0.92; transition: background-color 0.15s ease, opacity 0.15s ease; }
@@ -73,12 +74,16 @@ details.ts-import-details > summary { cursor: pointer; font-size: 0.82rem; color
 .tab-pane > .bslib-sidebar-layout.sidebar-collapsed > .main > .bslib-card > .card-header, .tab-pane > .bslib-sidebar-layout:has(> button.collapse-toggle[aria-expanded='false']) > .main > .bslib-card > .card-header, .tab-pane > .bslib-sidebar-layout.sidebar-collapsed > .main > div > ul.nav, .tab-pane > .bslib-sidebar-layout:has(> button.collapse-toggle[aria-expanded='false']) > .main > div > ul.nav { padding-left: 2.15rem !important; }
 
 /* UX-25: freely slidable bottom utility dock (Chrome-tab style along bottom edge) */
-#ts-utility-dock { touch-action: none; user-select: none; transition: box-shadow 0.15s ease; }
+#ts-utility-dock { bottom: 6px !important; touch-action: none; user-select: none; transition: box-shadow 0.15s ease; }
+#ts-utility-dock .btn { padding-top: 0.12rem !important; padding-bottom: 0.12rem !important; font-size: 0.78rem !important; }
+#ts_dock_pill_scratchpad { padding-left: 0.6rem !important; padding-right: 0.5rem !important; }
 #ts-utility-dock.ts-dock-dragging { cursor: grabbing !important; opacity: 0.96; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.22)); }
 #ts-utility-dock.ts-dock-dragging button { cursor: grabbing !important; }
 #ts-utility-dock.ts-dock-left { flex-direction: row !important; }
 body.ts-dock-left #global_scratchpad_pip, body.ts-dock-left #global_palette_pip { left: 18px !important; right: auto !important; }
 #ts_dock_swap_btn { width: 24px; height: 24px; padding: 0; font-size: 0.72rem; line-height: 1; opacity: 0.7; cursor: grab; }
 #ts_dock_swap_btn:hover { opacity: 1; }
+/* UX-26: reserve bottom clearance in Bulk main pane so scrolled heatmaps/tables/export buttons clear the fixed dock */
+.tab-pane[data-value='tab_bulk'] > .bslib-sidebar-layout > .main { padding-bottom: 3rem !important; }
 .bulk-contrast-select-wrap .form-group { margin-bottom: 0 !important; }
 .bulk-contrast-select-wrap .selectize-control { margin-bottom: 0 !important; }
