@@ -317,7 +317,10 @@ ts_capability_badge_info <- function(operation_id,
                                      sparsity = 0.90,
                                      max_mb = 512,
                                      offline_strict = NULL,
-                                     reg = ts_capability_registry()) {
+                                     reg = ts_capability_registry(),
+                                     lang = "fr") {
+  is_en <- identical(tolower(as.character(lang)[1L]), "en")
+  unit_mb <- if (is_en) "MB" else "Mo"
   n_items <- if (!is.null(n_rows) && is.numeric(n_rows)) n_rows else n_cols
   chk <- ts_capability_check(
     operation_id = operation_id,
@@ -342,14 +345,19 @@ ts_capability_badge_info <- function(operation_id,
   reason <- if (!isTRUE(chk$allowed)) {
     chk$reason
   } else if (over_budget) {
-    sprintf("RAM estimee %.1f Mo > plafond %.0f Mo (%s).",
-            ram$estimated_mb, ram$max_mb, operation_id)
+    if (is_en) {
+      sprintf("Estimated RAM %.1f MB > limit %.0f MB (%s).",
+              ram$estimated_mb, ram$max_mb, operation_id)
+    } else {
+      sprintf("RAM estimee %.1f Mo > plafond %.0f Mo (%s).",
+              ram$estimated_mb, ram$max_mb, operation_id)
+    }
   } else {
     "OK"
   }
   cap <- chk$capability
   parts <- c(
-    if (!is.null(ram)) sprintf("~%s Mo", format(ram$estimated_mb, trim = TRUE)) else NULL,
+    if (!is.null(ram)) sprintf("~%s %s", format(ram$estimated_mb, trim = TRUE), unit_mb) else NULL,
     cap$network_policy,
     if (!identical(cap$subset_strategy, "none")) cap$subset_strategy else NULL
   )

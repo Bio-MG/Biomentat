@@ -20496,6 +20496,26 @@
     {
       "fr": "gènes uniques",
       "en": "unique genes"
+    },
+    {
+      "fr": "Supprimer ce checkpoint ?",
+      "en": "Delete this checkpoint?"
+    },
+    {
+      "fr": "Le checkpoint du {ts} ({scope}) sera supprimé définitivement du disque.",
+      "en": "The checkpoint from {ts} ({scope}) will be permanently deleted from disk."
+    },
+    {
+      "fr": "Supprimer définitivement",
+      "en": "Delete permanently"
+    },
+    {
+      "fr": "Échec de la suppression du checkpoint : {err}",
+      "en": "Checkpoint deletion failed: {err}"
+    },
+    {
+      "fr": "Checkpoint supprimé.",
+      "en": "Checkpoint deleted."
     }
   ]
 }

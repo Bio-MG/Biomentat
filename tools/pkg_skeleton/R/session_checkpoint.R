@@ -1168,6 +1168,50 @@ ts_session_checkpoint_retention <- function(dir = NULL, n = TS_SESSION_CHECKPOIN
   .sc_apply_retention(ts_session_checkpoint_dir(dir), n, cap)
 }
 
+#' Explicitly delete one validated checkpoint directory from a store.
+#'
+#' Validates that `id` is a single safe identifier present in
+#' [ts_session_checkpoint_list()] for the resolved store (no path traversal,
+#' no arbitrary directory removal). Never throws; returns a structured result.
+#'
+#' @param id Checkpoint identifier returned by [ts_session_checkpoint_list()].
+#' @param dir Store directory (default: [ts_session_checkpoint_dir()]).
+#' @return List `list(ok, refused, id, reasons, remaining)`.
+ts_session_checkpoint_delete <- function(id, dir = NULL) {
+  ck_id <- .sc_scalar_text(id)
+  if (is.null(ck_id) || grepl("[/\\\\]|\\.\\.", ck_id)) {
+    return(list(ok = FALSE, refused = TRUE, id = ck_id,
+                reasons = "Identifiant de checkpoint invalide.",
+                remaining = NA_integer_))
+  }
+  store <- ts_session_checkpoint_dir(dir)
+  lst <- tryCatch(ts_session_checkpoint_list(dir = store),
+                  error = function(e) NULL)
+  if (is.null(lst) || !is.data.frame(lst) || !(ck_id %in% lst$id)) {
+    return(list(ok = FALSE, refused = TRUE, id = ck_id,
+                reasons = paste0("Checkpoint introuvable dans le magasin : ", ck_id),
+                remaining = if (is.data.frame(lst)) nrow(lst) else 0L))
+  }
+  target <- file.path(store, ck_id)
+  target_norm <- normalizePath(target, winslash = "/", mustWork = FALSE)
+  store_norm <- normalizePath(store, winslash = "/", mustWork = FALSE)
+  if (!identical(dirname(target_norm), store_norm)) {
+    return(list(ok = FALSE, refused = TRUE, id = ck_id,
+                reasons = "Chemin de suppression hors du magasin refuse.",
+                remaining = nrow(lst)))
+  }
+  suppressWarnings(try(unlink(target, recursive = TRUE, force = TRUE), silent = TRUE))
+  if (dir.exists(target)) {
+    return(list(ok = FALSE, refused = TRUE, id = ck_id,
+                reasons = paste0("Suppression incomplete du repertoire : ", ck_id),
+                remaining = nrow(lst)))
+  }
+  lst_after <- tryCatch(ts_session_checkpoint_list(dir = store),
+                        error = function(e) NULL)
+  list(ok = TRUE, refused = FALSE, id = ck_id, reasons = character(0),
+       remaining = if (is.data.frame(lst_after)) nrow(lst_after) else 0L)
+}
+
 # =============================================================================
 # Restoration primitives (ASR-2 — contract §5 restauration :87-103, §6
 # honnêteté, §7 comportements REFUSÉS; jalon §8 row ASR-2). PURE R: no shiny,

@@ -447,3 +447,66 @@ test_that("ASR-3 i18n: every fr/en key pair exists in i18n/translation.json (sco
                      info = paste("paire EN absente ou divergente pour :", k[1]))
   }
 })
+
+# ── 11. Actions manuelles Save / Delete (ts_session_checkpoint_delete + UI) ──
+
+test_that("ASR-3 manual delete: ts_session_checkpoint_delete refuses invalid/missing/traversal IDs and removes a valid checkpoint", {
+  store <- .asr3_store(); on.exit(unlink(store, recursive = TRUE, force = TRUE), add = TRUE)
+  ck <- .asr3_ckpt(store)
+  expect_false(ts_session_checkpoint_delete("../outside", dir = store)$ok)
+  expect_false(ts_session_checkpoint_delete("foo/bar", dir = store)$ok)
+  expect_false(ts_session_checkpoint_delete("", dir = store)$ok)
+  expect_false(ts_session_checkpoint_delete("checkpoint_does_not_exist", dir = store)$ok)
+  del_res <- ts_session_checkpoint_delete(ck$id, dir = store)
+  expect_true(isTRUE(del_res$ok))
+  expect_identical(del_res$remaining, 0L)
+  expect_false(dir.exists(file.path(store, ck$id)))
+})
+
+test_that("ASR-3 manual UI: Save and Delete buttons render when ON, confirm_delete deletes the selected checkpoint and clears offer", {
+  store <- .asr3_store(); on.exit(unlink(store, recursive = TRUE, force = TRUE), add = TRUE)
+  ck <- .asr3_ckpt(store)
+  gd <- .asr3_gd()
+  testServer(mod_session_checkpoint_server,
+             args = list(id = "session_ckpt", global_data = gd, store_dir = store), expr = {
+    session$setInputs(enabled = TRUE); session$flushReact()
+    html <- paste(collapse = "", as.character(session$output$settings_area))
+    expect_true(grepl('id="session_ckpt-save_now"', html, fixed = TRUE))
+    expect_true(grepl('id="session_ckpt-delete_selected"', html, fixed = TRUE))
+    expect_false(is.null(session$output$restore_banner))
+
+    session$setInputs(ckpt_picker = ck$id); session$flushReact()
+    session$setInputs(delete_selected = 1); session$flushReact()
+    session$setInputs(confirm_delete = 1); session$flushReact()
+    expect_false(dir.exists(file.path(store, ck$id)))
+    expect_null(session$output$restore_banner)
+    html_after <- paste(collapse = "", as.character(session$output$settings_area))
+    expect_true(grepl('id="session_ckpt-save_now"', html_after, fixed = TRUE))
+    expect_false(grepl('id="session_ckpt-delete_selected"', html_after, fixed = TRUE))
+  })
+})
+
+test_that("ASR-3 manual save: bypasses demo-only guard when trigger is manual and infers dataset_ids", {
+  store <- .asr3_store(); on.exit(unlink(store, recursive = TRUE, force = TRUE), add = TRUE)
+  gd <- .asr3_gd()
+  gd$bulk_obj <- list(counts = matrix(1:4, 2), project = "Bulk_Demo")
+  seen <- new.env(parent = emptyenv())
+  real_w <- get("ts_session_checkpoint_write_async", envir = globalenv())
+  assign("ts_session_checkpoint_write_async", function(...) {
+    seen$args <- list(...)
+    list(ok = FALSE, refused = TRUE, reasons = "no daemon in unit test")
+  }, envir = globalenv())
+  withr::defer(assign("ts_session_checkpoint_write_async", real_w, envir = globalenv()))
+  testServer(mod_session_checkpoint_server,
+             args = list(id = "session_ckpt", global_data = gd, store_dir = store), expr = {
+    session$setInputs(enabled = TRUE); session$flushReact()
+    # Auto trigger on demo data stays skipped
+    gd$session_checkpoint_publish("import_complete")
+    expect_null(seen$args)
+    # Manual Save bypasses demo guard and infers dataset_ids = "Bulk_Demo"
+    session$setInputs(save_now = 1); session$flushReact()
+    expect_false(is.null(seen$args))
+    expect_identical(seen$args$trigger, "manual")
+    expect_identical(seen$args$dataset_ids, "Bulk_Demo")
+  })
+})

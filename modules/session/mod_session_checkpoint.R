@@ -148,6 +148,8 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
     available_ckpts <- shiny::reactiveVal(NULL)
     # Ligne d'état : le dernier checkpoint complet du magasin (timestamp/scope).
     last_ckpt <- shiny::reactiveVal(NULL)
+    # Identifiant en attente de confirmation de suppression (modal).
+    pending_delete_id <- shiny::reactiveVal(NULL)
     # WRITE-SIDE : dernier résultat du publisher (ok : id/trigger/horodatage ;
     # refus §7.1 : raisons du moteur ; saut honnête : raison) — rendu par la
     # ligne d'état. Les raisons SONT des clés i18n pour le saut, du texte
@@ -235,10 +237,10 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
         .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 Aucun objet lourd \u00e0 enregistrer \u2014 checkpoint non pos\u00e9."))
         return(invisible(FALSE))
       }
-      # Guard anti-purge : ne jamais écrire (ni laisser la rétention purger un
-      # checkpoint d'analyse utilisateur) lorsque seuls des jeux de démo
-      # intégrés (Spatial_Demo / SC_Demo / Bulk_Demo — sous-ensembles réels
-      # GSE164073 / GSE96583 / stxBrain) sont présents dans layer1.
+      # Guard anti-purge : ne jamais écrire automatiquement (ni laisser la
+      # rétention purger un checkpoint d'analyse utilisateur) lorsque seuls des
+      # jeux de démo intégrés sont présents dans layer1. Un clic manuel
+      # ("manual") de l'opérateur reste toujours autorisé.
       .is_demo_name <- function(x) {
         is.character(x) && length(x) > 0L &&
           all(nzchar(x) & grepl("^(Spatial_Demo|SC_Demo|Bulk_Demo|.*_Demo)$", x, ignore.case = TRUE))
@@ -268,11 +270,25 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
       all_demo <- length(l1) > 0L && all(vapply(names(l1), function(nm) {
         .layer_is_demo_only(nm, l1[[nm]])
       }, logical(1L)))
-      if (isTRUE(all_demo)) {
+      if (!identical(trigger, "manual") && isTRUE(all_demo)) {
         skip_msg <- "Jeu de d\u00e9mo uniquement \u2014 checkpoint non pos\u00e9 (les checkpoints r\u00e9els sont prot\u00e9g\u00e9s)."
         last_write(list(ok = FALSE, skipped = TRUE, reason = skip_msg))
         .sc_ckpt_feed_health(paste0("saut\u00e9 \u00b7 ", skip_msg))
         return(invisible(FALSE))
+      }
+      if (length(dataset_ids) == 0L) {
+        inferred_ids <- character(0)
+        for (nm in names(l1)) {
+          val <- l1[[nm]]
+          if (identical(nm, "spatial_datasets") && is.list(val)) {
+            inferred_ids <- c(inferred_ids, names(val))
+          } else {
+            p <- .get_obj_project(val)
+            if (length(p) && nzchar(p[1L])) inferred_ids <- c(inferred_ids, p[1L])
+          }
+        }
+        inferred_ids <- unique(inferred_ids[nzchar(inferred_ids)])
+        if (length(inferred_ids)) dataset_ids <- inferred_ids
       }
       # Couche 2 (A4) : relais VERBATIM de ce que le producteur DSTV-1 publie
       # (global_data$business_state / $manual_pipeline — JAMAIS de
@@ -358,6 +374,12 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
           .sc_ckpt_feed_health(paste0(
             "ok \u00b7 ", trigger, " \u00b7 ", ck_id %sc_ckpt_or% "?",
             " \u00b7 ", ck_ts %sc_ckpt_or% "?"))
+          if (identical(trigger, "manual")) {
+            .refresh_store_list(make_offer = FALSE)
+            shiny::showNotification(
+              .fmt(.tr_ui("Checkpoint pos\u00e9 \u00e0 {ts}."), ts = .disp_ts(ck_ts)),
+              type = "message", duration = 5)
+          }
           invisible(NULL)
         },
         onRejected = function(err) {
@@ -367,9 +389,43 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
           # refus synchrone (chaque résultat alimente la santé).
           .sc_ckpt_feed_health(paste0(
             "refus \u00b7 ", trigger, " \u00b7 ", conditionMessage(err)))
+          if (identical(trigger, "manual")) {
+            shiny::showNotification(
+              .fmt(.tr_ui("\u00c9chec de l'\u00e9criture du checkpoint : {err}"),
+                   err = conditionMessage(err)),
+              type = "error", duration = 8)
+          }
           invisible(NULL)
         })
       invisible(TRUE)
+    }
+
+    # Recharge la liste du magasin (sans déclencher d'offre si make_offer=FALSE).
+    .refresh_store_list <- function(make_offer = FALSE) {
+      lst <- tryCatch(ts_session_checkpoint_list(dir = store_dir),
+                      error = function(e) NULL)
+      if (is.null(lst) || !is.data.frame(lst) || nrow(lst) == 0L) {
+        available_ckpts(NULL)
+        last_ckpt(NULL)
+        offer(NULL)
+        return(invisible(NULL))
+      }
+      available_ckpts(lst)
+      newest <- lst[1L, ]
+      last_ckpt(list(
+        timestamp   = newest$timestamp,
+        dataset_ids = as.character(unlist(newest$dataset_ids %sc_ckpt_or% character(0)))
+      ))
+      if (isTRUE(make_offer)) {
+        plan <- tryCatch(ts_session_checkpoint_restore_plan(newest$id, dir = store_dir),
+                         error = function(e) NULL)
+        if (is.null(plan) || !isTRUE(plan$ok) || isTRUE(plan$refused)) {
+          offer(NULL)
+        } else {
+          offer(plan)
+        }
+      }
+      invisible(lst)
     }
 
     # ── ASR-4 : publication des réglages — AUCUN appel moteur, AUCUNE I/O ────
@@ -425,28 +481,84 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
       # sa purge à l'extinction (branche OFF ci-dessus) rend la garde
       # uniforme des 7 sites no-op (contrat §4 byte pour byte).
       global_data$session_checkpoint_publish <- .sc_ckpt_publish
-      lst <- tryCatch(ts_session_checkpoint_list(dir = store_dir),
-                      error = function(e) NULL)
-      if (is.null(lst) || !is.data.frame(lst) || nrow(lst) == 0L) {
-        available_ckpts(NULL)
-        offer(NULL)
-        last_ckpt(NULL)
-        return(invisible(NULL))
-      }
-      available_ckpts(lst)
-      newest <- lst[1L, ]  # le moteur liste le plus récent d'abord
-      last_ckpt(list(
-        timestamp   = newest$timestamp,
-        dataset_ids = as.character(unlist(newest$dataset_ids %sc_ckpt_or% character(0)))
-      ))
-      plan <- tryCatch(ts_session_checkpoint_restore_plan(newest$id, dir = store_dir),
-                       error = function(e) NULL)
-      if (is.null(plan) || !isTRUE(plan$ok) || isTRUE(plan$refused)) {
-        offer(NULL)  # checkpoint non validé : pas d'offre (contrat §5.1/§6)
-        return(invisible(NULL))
-      }
-      offer(plan)
+      .refresh_store_list(make_offer = TRUE)
     })
+
+    # Action manuelle : enregistrer immédiatement un checkpoint (trigger "manual").
+    shiny::observeEvent(input$save_now, {
+      if (!isTRUE(input$enabled)) return(invisible(NULL))
+      ok <- .sc_ckpt_publish(trigger = "manual")
+      if (!isTRUE(ok)) {
+        lw <- last_write()
+        if (isTRUE(lw$skipped)) {
+          shiny::showNotification(.tr_ui(lw$reason), type = "warning", duration = 6)
+        } else {
+          shiny::showNotification(
+            .fmt(.tr_ui("\u00c9chec de l'\u00e9criture du checkpoint : {err}"),
+                 err = paste(lw$reasons %sc_ckpt_or% "raison inconnue", collapse = " | ")),
+            type = "error", duration = 8)
+        }
+      }
+      invisible(NULL)
+    }, ignoreInit = TRUE)
+
+    # Action manuelle : demander confirmation avant de supprimer le checkpoint sélectionné.
+    shiny::observeEvent(input$delete_selected, {
+      if (!isTRUE(input$enabled)) return(invisible(NULL))
+      sel_id <- tryCatch(as.character(input$ckpt_picker)[1L], error = function(e) "")
+      lst <- available_ckpts()
+      if (is.null(lst) || !is.data.frame(lst) || !length(sel_id) || !nzchar(sel_id) ||
+          !(sel_id %in% lst$id)) {
+        return(invisible(NULL))
+      }
+      row <- lst[match(sel_id, lst$id), , drop = FALSE]
+      ds <- as.character(unlist(row$dataset_ids %sc_ckpt_or% character(0)))
+      sc <- if (length(ds)) paste(ds, collapse = ", ") else .tr_ui("(aucun dataset)")
+      pending_delete_id(sel_id)
+      shiny::showModal(shiny::modalDialog(
+        title = .tr_ui("Supprimer ce checkpoint ?"),
+        shiny::p(
+          .fmt(.tr_ui("Le checkpoint du {ts} ({scope}) sera supprim\u00e9 d\u00e9finitivement du disque."),
+               ts = .disp_ts(row$timestamp), scope = sc)),
+        footer = shiny::tagList(
+          shiny::modalButton(.tr_ui("Annuler")),
+          shiny::actionButton(session$ns("confirm_delete"),
+                              .tr_ui("Supprimer d\u00e9finitivement"),
+                              class = "btn-danger")
+        ),
+        easyClose = TRUE
+      ))
+      invisible(NULL)
+    }, ignoreInit = TRUE)
+
+    # Confirmation de suppression : appelle ts_session_checkpoint_delete().
+    shiny::observeEvent(input$confirm_delete, {
+      shiny::removeModal()
+      del_id <- pending_delete_id()
+      pending_delete_id(NULL)
+      if (!isTRUE(input$enabled) || is.null(del_id) || !nzchar(del_id)) {
+        return(invisible(NULL))
+      }
+      res <- tryCatch(ts_session_checkpoint_delete(del_id, dir = store_dir),
+                      error = function(e) list(ok = FALSE, reasons = conditionMessage(e)))
+      if (!isTRUE(res$ok)) {
+        shiny::showNotification(
+          .fmt(.tr_ui("\u00c9chec de la suppression du checkpoint : {err}"),
+               err = paste(res$reasons %sc_ckpt_or% "raison inconnue", collapse = " | ")),
+          type = "error", duration = 8)
+        return(invisible(NULL))
+      }
+      cur_pl <- offer()
+      if (!is.null(cur_pl) &&
+          identical(as.character(cur_pl$id %sc_ckpt_or% cur_pl$checkpoint_id)[1L], del_id)) {
+        offer(NULL)
+      }
+      .refresh_store_list(make_offer = FALSE)
+      shiny::showNotification(
+        .tr_ui("Checkpoint supprim\u00e9."),
+        type = "message", duration = 4)
+      invisible(NULL)
+    }, ignoreInit = TRUE)
 
     # Sélecteur de checkpoint : permet à l'opérateur de choisir un checkpoint
     # précis parmi ceux présents dans le magasin (toggle ON uniquement).
@@ -489,7 +601,8 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
       global_data$language          # re-render au changement de langue
       if (!isTRUE(input$enabled)) return(NULL)
       lst <- available_ckpts()
-      picker_ui <- if (!is.null(lst) && is.data.frame(lst) && nrow(lst) >= 1L) {
+      has_ckpts <- !is.null(lst) && is.data.frame(lst) && nrow(lst) >= 1L
+      picker_ui <- if (has_ckpts) {
         labels <- vapply(seq_len(nrow(lst)), function(i) {
           ds <- as.character(unlist(lst$dataset_ids[i] %sc_ckpt_or% character(0)))
           sc <- if (length(ds)) paste(ds, collapse = ", ") else .tr_ui("(aucun dataset)")
@@ -502,8 +615,22 @@ mod_session_checkpoint_server <- function(id, global_data, store_dir = NULL) {
                            .tr_ui("Checkpoint \u00e0 restaurer"),
                            choices = choices, selected = sel, width = "100%")
       } else NULL
+      actions_ui <- shiny::div(
+        class = "d-flex gap-1 mb-2",
+        shiny::actionButton(session$ns("save_now"),
+                            .tr_ui("Enregistrer"),
+                            icon = shiny::icon("bookmark"),
+                            class = "btn-sm btn-outline-primary flex-fill"),
+        if (has_ckpts) {
+          shiny::actionButton(session$ns("delete_selected"),
+                              .tr_ui("Supprimer"),
+                              icon = shiny::icon("trash"),
+                              class = "btn-sm btn-outline-danger flex-fill")
+        } else NULL
+      )
       shiny::tagList(
         picker_ui,
+        actions_ui,
         shiny::numericInput(session$ns("retention_n"),
                             .tr_ui("Checkpoints conserv\u00e9s par dataset"),
                             value = TS_SESSION_CHECKPOINT_RETENTION_N,

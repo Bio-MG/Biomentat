@@ -101,4 +101,13 @@ test_that("ts_capability_badge_info() combine garde capacite et budget RAM", {
   expect_false(over_ram$allowed)
   expect_equal(over_ram$badge_tone, "danger")
   expect_match(over_ram$reason, "RAM estimee")
+
+  ok_en <- ts_capability_badge_info("bulk_heatmap_de", n_rows = 50L, n_cols = 12L, lang = "en")
+  expect_match(ok_en$badge_label, "MB")
+  expect_false(grepl("\\bMo\\b", ok_en$badge_label))
+
+  over_en <- ts_capability_badge_info("sc_heatmap_hier", n_rows = 2000L, n_cols = 50000L,
+                                      ram_storage = "dense_double", max_mb = 512, lang = "en")
+  expect_match(over_en$reason, "Estimated RAM")
+  expect_match(over_en$reason, "MB")
 })

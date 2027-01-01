@@ -1186,7 +1186,8 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         n_rows = n_r,
         n_cols = n_c,
         storage = st,
-        ram_storage = ram_st
+        ram_storage = ram_st,
+        lang = global_data$language %||% "fr"
       )
       tags$span(
         class = paste0("badge text-bg-", info$badge_tone),

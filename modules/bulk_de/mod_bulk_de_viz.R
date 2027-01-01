@@ -904,7 +904,8 @@
       n_rows = length(genes),
       n_cols = ncol(vst_mat),
       storage = "in_memory",
-      ram_storage = "dense_double"
+      ram_storage = "dense_double",
+      lang = global_data$language %||% "fr"
     )
     tags$div(
       class = "mb-2 d-flex justify-content-end",
