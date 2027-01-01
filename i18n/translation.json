@@ -21196,6 +21196,170 @@
     {
       "fr": "Taux de victoire",
       "en": "Win rate"
+    },
+    {
+      "fr": "Mode assistant",
+      "en": "Assistant mode"
+    },
+    {
+      "fr": "Ask (lecture seule)",
+      "en": "Ask (read-only)"
+    },
+    {
+      "fr": "Plan (liste d'étapes)",
+      "en": "Plan (step checklist)"
+    },
+    {
+      "fr": "Agent (outils MCP)",
+      "en": "Agent (MCP tools)"
+    },
+    {
+      "fr": "Rapport (synthèse)",
+      "en": "Report (narrative)"
+    },
+    {
+      "fr": "Exclusions (analyses déjà testées)",
+      "en": "Exclusions (already tested)"
+    },
+    {
+      "fr": "Ex. : Voie p53 déjà testée",
+      "en": "e.g. p53 pathway already tested"
+    },
+    {
+      "fr": "Ajouter exclusion",
+      "en": "Add exclusion"
+    },
+    {
+      "fr": "Vider exclusions",
+      "en": "Clear exclusions"
+    },
+    {
+      "fr": "Réunion d'équipe (IA)",
+      "en": "Team meeting (AI)"
+    },
+    {
+      "fr": "Exporter réunion (.md)",
+      "en": "Export meeting (.md)"
+    },
+    {
+      "fr": "Catalogue d'outils MCP (capacités)",
+      "en": "MCP tool catalog (capabilities)"
+    },
+    {
+      "fr": "Filtrer les outils MCP...",
+      "en": "Filter MCP tools..."
+    },
+    {
+      "fr": "Lecture seule uniquement",
+      "en": "Read-only only"
+    },
+    {
+      "fr": "Aucun outil MCP correspondant.",
+      "en": "No matching MCP tool."
+    },
+    {
+      "fr": "Plan d'analyse interactif",
+      "en": "Interactive analysis plan"
+    },
+    {
+      "fr": "Plan d'analyse généré",
+      "en": "Generated analysis plan"
+    },
+    {
+      "fr": "Vérifier les métriques QC et effets batch",
+      "en": "Check QC metrics and batch effects"
+    },
+    {
+      "fr": "Examiner les gènes/marqueurs différentiels clés",
+      "en": "Inspect top differential genes/markers"
+    },
+    {
+      "fr": "Valider l'enrichissement fonctionnel et les voies",
+      "en": "Validate functional enrichment and pathways"
+    },
+    {
+      "fr": "Consigner les étapes approuvées dans la provenance",
+      "en": "Record approved steps in provenance"
+    },
+    {
+      "fr": "Vue scindée (Split View + fantômes)",
+      "en": "Split View (with ghost context)"
+    },
+    {
+      "fr": "Réduction (Split View)",
+      "en": "Reduction (Split View)"
+    },
+    {
+      "fr": "Colonne de scission",
+      "en": "Split category column"
+    },
+    {
+      "fr": "Colorer les points par",
+      "en": "Color points by"
+    },
+    {
+      "fr": "Couleur par facette",
+      "en": "Color by facet"
+    },
+    {
+      "fr": "Max facettes",
+      "en": "Max facets"
+    },
+    {
+      "fr": "Sous-clustering & Fusion (SC-13)",
+      "en": "Subcluster & Merge-Back (SC-13)"
+    },
+    {
+      "fr": "Colonne de clusters parent",
+      "en": "Parent cluster column"
+    },
+    {
+      "fr": "Clusters cibles à isoler",
+      "en": "Target clusters to isolate"
+    },
+    {
+      "fr": "Nombre de sous-clusters (k)",
+      "en": "Number of subclusters (k)"
+    },
+    {
+      "fr": "Préfixe de fusion (optionnel)",
+      "en": "Merge prefix (optional)"
+    },
+    {
+      "fr": "Exécuter sous-clustering",
+      "en": "Run subclustering"
+    },
+    {
+      "fr": "Fusionner dans métadonnées",
+      "en": "Merge back to metadata"
+    },
+    {
+      "fr": "Sélectionnez au moins un cluster cible.",
+      "en": "Select at least one target cluster."
+    },
+    {
+      "fr": "Aucune réduction disponible pour le sous-clustering.",
+      "en": "No reduction available for subclustering."
+    },
+    {
+      "fr": "Sous-clustering terminé",
+      "en": "Subclustering complete"
+    },
+    {
+      "fr": "Sous-clusters fusionnés dans",
+      "en": "Subclusters merged into"
+    },
+    {
+      "fr": "Exécutez d'abord le sous-clustering.",
+      "en": "Run subclustering first."
+    },
+    {
+      "fr": "Nouvelle analyse d'équipe",
+      "en": "New team meeting"
+    },
+    {
+      "fr": "Aucune exclusion définie.",
+      "en": "No exclusions defined."
     }
   ]
 }

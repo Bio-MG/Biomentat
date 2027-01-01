@@ -60,10 +60,11 @@ mod_sc_viz_ui <- function(id) {
         tagList(bsicons::bs_icon("sliders"), " ", i18n$t("Style de Visualisation")),
         choices = stats::setNames(
         list(
-          stats::setNames(c("dim", "multi_umap", "plot1cell"),
+          stats::setNames(c("dim", "multi_umap", "plot1cell", "split_view"),
                    c(.tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)"),
                      .tr_plain("Grille Multi-UMAP côte à côte"),
-                     .tr_plain("UMAP Circulaire Concentrique (plot1cell)"))),
+                     .tr_plain("UMAP Circulaire Concentrique (plot1cell)"),
+                     .tr_plain("Vue scindée (Split View + fantômes)"))),
           setNames(c("feature", "dot", "hist_brush"),
                    c(.tr_plain("Feature Plot (Expression sur Réduction)"),
                      .tr_plain("DotPlot"),
@@ -144,6 +145,33 @@ mod_sc_viz_ui <- function(id) {
       )
     ),
 
+    # SC-12: Side-by-side Split View with gray background ghost context points
+    conditionalPanel(
+      condition = "input.viz_type == 'split_view'", ns = ns,
+      div(
+        style = "background:#f8f9fa;padding:10px;border-radius:5px;margin-bottom:10px;",
+        h6(i18n$t("Vue scindée (Split View + fantômes)"), style = "font-weight:bold;color:#0d6efd;"),
+        selectInput(
+          ns("split_view_reduction"),
+          i18n$t("Réduction (Split View)"),
+          choices = c("UMAP" = "umap", "PCA" = "pca", "t-SNE" = "tsne"),
+          selected = "umap"
+        ),
+        selectInput(
+          ns("split_view_category"),
+          i18n$t("Colonne de scission"),
+          choices = NULL
+        ),
+        selectInput(
+          ns("split_view_color"),
+          i18n$t("Colorer les points par"),
+          choices = stats::setNames("", .tr_plain("Couleur par facette"))
+        ),
+        numericInput(ns("split_view_max_facets"), i18n$t("Max facettes"), value = 8, min = 2, max = 16, step = 1),
+        downloadButton(ns("dl_split_view_png"), "Split View PNG", class = "btn-sm btn-outline-primary w-100")
+      )
+    ),
+
     # Conditional: Scatter gene X / Y
     conditionalPanel(
       condition = "input.viz_type == 'scatter'", ns = ns,
@@ -192,9 +220,9 @@ mod_sc_viz_ui <- function(id) {
       )))
     ),
 
-    # Gene basket (hidden for scatter / multi_sample / volcano / density_2d / reduction_3d / plot1cell)
+    # Gene basket (hidden for scatter / multi_sample / volcano / density_2d / reduction_3d / plot1cell / split_view)
     conditionalPanel(
-      condition = "input.viz_type != 'scatter' && input.viz_type != 'multi_sample' && input.viz_type != 'volcano' && input.viz_type != 'density_2d' && input.viz_type != 'reduction_3d' && input.viz_type != 'plot1cell'",
+      condition = "input.viz_type != 'scatter' && input.viz_type != 'multi_sample' && input.viz_type != 'volcano' && input.viz_type != 'density_2d' && input.viz_type != 'reduction_3d' && input.viz_type != 'plot1cell' && input.viz_type != 'split_view'",
       ns = ns,
       div(
         class = "border-bottom pb-2 mb-2",
@@ -401,6 +429,21 @@ mod_sc_viz_ui <- function(id) {
                              class = "btn-sm btn-outline-primary flex-fill"),
               downloadButton(ns("dl_webgl_vector_pdf"), i18n$t("Export PDF 1M"),
                              class = "btn-sm btn-outline-primary flex-fill")))
+    ),
+
+    tags$details(
+      class = "mb-2 border rounded p-2",
+      tags$summary(style = "cursor:pointer; font-weight:bold; font-size:0.82rem;",
+                   i18n$t("Sous-clustering & Fusion (SC-13)")),
+      div(class = "mt-2",
+          selectInput(ns("subcl_parent_col"), i18n$t("Colonne de clusters parent"), choices = NULL),
+          selectizeInput(ns("subcl_targets"), i18n$t("Clusters cibles à isoler"), choices = NULL, multiple = TRUE),
+          numericInput(ns("subcl_k"), i18n$t("Nombre de sous-clusters (k)"), value = 3, min = 2, max = 12, step = 1),
+          textInput(ns("subcl_prefix"), i18n$t("Préfixe de fusion (optionnel)"), value = ""),
+          div(class = "d-flex flex-column gap-1",
+              actionButton(ns("subcl_run_btn"), i18n$t("Exécuter sous-clustering"), class = "btn-sm btn-outline-primary w-100"),
+              actionButton(ns("subcl_merge_btn"), i18n$t("Fusionner dans métadonnées"), class = "btn-sm btn-outline-success w-100")),
+          uiOutput(ns("subcl_status_ui")))
     ),
 
     hr(),
@@ -720,10 +763,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         label = .tr("Style de Visualisation"),
         choices = stats::setNames(
           list(
-            stats::setNames(c("dim", "multi_umap", "plot1cell"),
+            stats::setNames(c("dim", "multi_umap", "plot1cell", "split_view"),
                      c(.tr("Réduction Dimensionnelle (UMAP/PCA/t-SNE)"),
                        .tr("Grille Multi-UMAP côte à côte"),
-                       .tr("UMAP Circulaire Concentrique (plot1cell)"))),
+                       .tr("UMAP Circulaire Concentrique (plot1cell)"),
+                       .tr("Vue scindée (Split View + fantômes)"))),
             setNames(c("feature", "dot", "hist_brush"),
                      c(.tr("Feature Plot (Expression sur Réduction)"),
                        .tr("DotPlot"),
@@ -770,6 +814,16 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectizeInput(session, "plot1cell_ring_cols", label = .tr("Anneaux métadonnées (0–3)"))
       updateCheckboxInput(session, "plot1cell_show_labels", label = .tr("Afficher labels clusters"))
       updateSliderInput(session, "plot1cell_ring_gap", label = .tr("Espacement des anneaux"))
+      updateSelectInput(session, "split_view_reduction", label = .tr("Réduction (Split View)"))
+      updateSelectInput(session, "split_view_category", label = .tr("Colonne de scission"))
+      updateSelectInput(session, "split_view_color", label = .tr("Colorer les points par"))
+      updateNumericInput(session, "split_view_max_facets", label = .tr("Max facettes"))
+      updateSelectInput(session, "subcl_parent_col", label = .tr("Colonne de clusters parent"))
+      updateSelectizeInput(session, "subcl_targets", label = .tr("Clusters cibles à isoler"))
+      updateNumericInput(session, "subcl_k", label = .tr("Nombre de sous-clusters (k)"))
+      updateTextInput(session, "subcl_prefix", label = .tr("Préfixe de fusion (optionnel)"))
+      updateActionButton(session, "subcl_run_btn", label = .tr("Exécuter sous-clustering"))
+      updateActionButton(session, "subcl_merge_btn", label = .tr("Fusionner dans métadonnées"))
       updateSelectInput(session, "geneset_csv_pick", label = .tr("Set chargé"))
       updateActionButton(session, "geneset_csv_apply", label = .tr("Charger dans Viz"))
     }, ignoreInit = TRUE)
@@ -847,7 +901,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # possible sur le libellé ; gel test-mod-sc-viz-drawer-ui.R : 1 définition).
     .viz_category_label <- function(type) {
       .viz_category_map <- c(
-        dim = .tr("Réductions"), multi_umap = .tr("Réductions"), plot1cell = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
+        dim = .tr("Réductions"), multi_umap = .tr("Réductions"), plot1cell = .tr("Réductions"), split_view = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
         feature = .tr("Expression"), dot = .tr("Expression"), hist_brush = .tr("Expression"),
         violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"), raincloud = .tr("Profils"),
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
@@ -1148,6 +1202,19 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "plot1cell_reduction",
                         choices  = red_choices,
                         selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
+      updateSelectInput(session, "split_view_reduction",
+                        choices  = red_choices,
+                        selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
+
+      updateSelectInput(session, "split_view_category",
+                        choices = valid_cols,
+                        selected = if ("orig.ident" %in% valid_cols) "orig.ident" else if (length(valid_cols)) valid_cols[1L] else character(0))
+      updateSelectInput(session, "split_view_color",
+                        choices = c(stats::setNames("", .tr("Couleur par facette")), stats::setNames(unique(c(valid_cols, num_meta)), unique(c(valid_cols, num_meta)))),
+                        selected = "")
+      updateSelectInput(session, "subcl_parent_col",
+                        choices = valid_cols,
+                        selected = sel_grp)
 
       num_meta <- names(meta)[vapply(meta, is.numeric, logical(1))]
       pref_meta <- intersect(c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent_mito"), num_meta)
@@ -1279,6 +1346,8 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         plotlyOutput(ns("plot_3d"), height="100%")
       } else if (identical(input$viz_type, "multi_umap")) {
         plotOutput(ns("plot_multi_umap"), height = "100%")
+      } else if (identical(input$viz_type, "split_view")) {
+        plotOutput(ns("plot_split_view"), height = "100%")
       } else if (identical(input$viz_type, "hist_brush")) {
         div(
           style = "width:100%;display:flex;flex-direction:column;gap:16px;padding-bottom:12px;",
@@ -1616,6 +1685,134 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         ts_export_plot(file, res$combined, width = 10, height = 7.5, dpi = 300, format = "png")
       }
     )
+
+    # ── SC-12: Side-by-side Split View with gray ghost context points ─────────
+    split_view_plot_obj <- reactive({
+      req(identical(input$viz_type, "split_view"), global_data$sc_obj,
+          exists("ts_plot_sc_split_view", mode = "function"))
+      obj <- global_data$sc_obj
+      reds <- SeuratObject::Reductions(obj)
+      validate(need(length(reds) > 0L, .tr("UMAP non calculé.")))
+      red <- input$split_view_reduction %||% "umap"
+      if (!red %in% reds) red <- reds[1L]
+      emb <- SeuratObject::Embeddings(obj, red)[, 1:2, drop = FALSE]
+      meta <- obj@meta.data[rownames(emb), , drop = FALSE]
+      cat_col <- input$split_view_category %||% ""
+      validate(need(nzchar(cat_col) && cat_col %in% colnames(meta),
+                    .tr("Colonne de scission")))
+      df <- cbind(
+        data.frame(x = emb[, 1L], y = emb[, 2L], stringsAsFactors = FALSE),
+        meta
+      )
+      col_pick <- as.character(input$split_view_color %||% "")[1L]
+      color_col <- if (nzchar(col_pick) && col_pick %in% colnames(df)) col_pick else NULL
+      ts_plot_sc_split_view(
+        coords_df    = df,
+        category_col = cat_col,
+        color_col    = color_col,
+        max_facets   = as.integer(input$split_view_max_facets %||% 8L),
+        point_size   = as.numeric(input$pt_size %||% 0.8)
+      )
+    })
+
+    output$plot_split_view <- renderPlot({
+      split_view_plot_obj()
+    })
+
+    output$dl_split_view_png <- downloadHandler(
+      filename = function() paste0("sc_split_view_", Sys.Date(), ".png"),
+      content = function(file) {
+        p <- split_view_plot_obj()
+        ts_export_plot(file, p, width = 10, height = 7.5, dpi = 300, format = "png")
+      }
+    )
+
+    # ── SC-13: Subcluster & Recluster Workspace with Merge-Back Labels ────────
+    subcl_state_rv <- reactiveVal(NULL)
+    subcl_msg_rv <- reactiveVal(NULL)
+
+    observeEvent(list(global_data$sc_obj, input$subcl_parent_col), {
+      obj <- global_data$sc_obj
+      pcol <- input$subcl_parent_col %||% ""
+      if (is.null(obj) || !nzchar(pcol) || !(pcol %in% colnames(obj@meta.data))) {
+        updateSelectizeInput(session, "subcl_targets", choices = character(0), selected = character(0))
+        return(invisible(NULL))
+      }
+      lvls <- sort(unique(as.character(stats::na.omit(obj@meta.data[[pcol]]))))
+      lvls <- lvls[nzchar(lvls)]
+      updateSelectizeInput(session, "subcl_targets", choices = lvls, selected = utils::head(lvls, 1L))
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$subcl_run_btn, {
+      req(global_data$sc_obj,
+          exists("ts_sc_subcluster_prepare", mode = "function"),
+          exists("ts_sc_subcluster_run", mode = "function"))
+      obj <- global_data$sc_obj
+      pcol <- input$subcl_parent_col %||% ""
+      targets <- input$subcl_targets %||% character(0)
+      if (!length(targets)) {
+        subcl_msg_rv(list(ok = FALSE, text = .tr("Sélectionnez au moins un cluster cible.")))
+        return(invisible(NULL))
+      }
+      reds <- SeuratObject::Reductions(obj)
+      if (!length(reds)) {
+        subcl_msg_rv(list(ok = FALSE, text = .tr("Aucune réduction disponible pour le sous-clustering.")))
+        return(invisible(NULL))
+      }
+      use_red <- if ("pca" %in% reds) "pca" else reds[1L]
+      feat_mat <- SeuratObject::Embeddings(obj, use_red)
+      parent_vec <- stats::setNames(as.character(obj@meta.data[rownames(feat_mat), pcol]), rownames(feat_mat))
+      out <- tryCatch({
+        ws <- ts_sc_subcluster_prepare(parent_labels = parent_vec, target_clusters = targets, feature_mat = feat_mat)
+        res <- ts_sc_subcluster_run(ws, k = as.integer(input$subcl_k %||% 3L), seed = 42L)
+        list(ok = TRUE, ws = ws, res = res, parent_col = pcol, use_red = use_red)
+      }, error = function(e) list(ok = FALSE, err = conditionMessage(e)))
+      if (isTRUE(out$ok)) {
+        subcl_state_rv(out)
+        cnt_txt <- paste(paste0("#", out$res$cluster_counts$subcluster, "=", out$res$cluster_counts$n), collapse = ", ")
+        subcl_msg_rv(list(ok = TRUE, text = sprintf("%s (%d cells · %s · %s)", .tr("Sous-clustering terminé"), out$ws$n_selected, out$use_red, cnt_txt)))
+      } else {
+        subcl_msg_rv(list(ok = FALSE, text = out$err))
+      }
+    })
+
+    observeEvent(input$subcl_merge_btn, {
+      req(global_data$sc_obj, exists("ts_sc_subcluster_merge_back", mode = "function"))
+      st <- subcl_state_rv()
+      if (is.null(st) || !isTRUE(st$ok)) {
+        subcl_msg_rv(list(ok = FALSE, text = .tr("Exécutez d'abord le sous-clustering.")))
+        return(invisible(NULL))
+      }
+      obj <- global_data$sc_obj
+      cell_order <- colnames(obj)
+      parent_vec <- stats::setNames(as.character(obj@meta.data[cell_order, st$parent_col]), cell_order)
+      pfx <- trimws(as.character(input$subcl_prefix %||% "")[1L])
+      merged <- tryCatch(
+        ts_sc_subcluster_merge_back(
+          parent_labels = parent_vec,
+          cell_ids = st$res$cell_ids,
+          sublabels = unname(st$res$sublabels),
+          prefix = if (nzchar(pfx)) pfx else NULL
+        ),
+        error = function(e) e
+      )
+      if (inherits(merged, "error")) {
+        subcl_msg_rv(list(ok = FALSE, text = conditionMessage(merged)))
+        return(invisible(NULL))
+      }
+      new_col <- paste0(st$parent_col, "_subcluster")
+      obj@meta.data[[new_col]] <- unname(merged)
+      global_data$sc_obj <- obj
+      updateSelectInput(session, "group_by", selected = new_col)
+      subcl_msg_rv(list(ok = TRUE, text = paste0(.tr("Sous-clusters fusionnés dans"), " `", new_col, "`")))
+    })
+
+    output$subcl_status_ui <- renderUI({
+      msg <- subcl_msg_rv()
+      if (is.null(msg)) return(NULL)
+      cls <- if (isTRUE(msg$ok)) "small text-success mt-1" else "small text-danger mt-1"
+      tags$div(class = cls, msg$text)
+    })
 
     # ── Shared scatter df builder (WebGL2 & D1 scattermore) ──────────────────
     .build_scatter_df <- function(obj, red, type, feat_sel, group_by) {
@@ -2206,7 +2403,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(input$add_to_report, {
       req(global_data$sc_obj)
       cfg <- .current_cfg()
-      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush", "multi_umap", "plot1cell")) {
+      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush", "multi_umap", "plot1cell", "split_view")) {
         showNotification(
           "Ce type de visualisation n'est pas encore integrable au rapport HTML/PDF (live uniquement).",
           type = "warning", duration = 8)

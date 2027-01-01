@@ -77,6 +77,41 @@ mod_bio_ai_ui <- function(id) {
           "Biostat" = "biostat"
         ),
         selected = c("bulk", "sc", "spatial", "biostat")
+      ),
+      hr(class = "my-2"),
+      radioButtons(
+        ns("ai_mode"),
+        .tr("Mode assistant"),
+        choices = stats::setNames(
+          c("ask", "plan", "agent", "report"),
+          c(.tr("Ask (lecture seule)"),
+            .tr("Plan (liste d'étapes)"),
+            .tr("Agent (outils MCP)"),
+            .tr("Rapport (synthèse)"))
+        ),
+        selected = "ask"
+      ),
+      tags$details(
+        class = "mt-2 border rounded p-2",
+        tags$summary(
+          class = "small fw-semibold text-muted",
+          style = "cursor:pointer;",
+          icon("ban"), " ", .tr("Exclusions (analyses déjà testées)")
+        ),
+        div(
+          class = "mt-2",
+          textInput(
+            ns("exc_label"),
+            label = NULL,
+            placeholder = .tr("Ex. : Voie p53 déjà testée")
+          ),
+          div(
+            class = "d-flex gap-1 mb-2",
+            actionButton(ns("exc_add"), .tr("Ajouter exclusion"), class = "btn-outline-secondary btn-sm flex-fill"),
+            actionButton(ns("exc_clear"), .tr("Vider exclusions"), class = "btn-outline-danger btn-sm")
+          ),
+          uiOutput(ns("exc_list_ui"))
+        )
       )
     ),
     bslib::card(
@@ -218,7 +253,10 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rag_chunks = list(),
       rag_match_mode = "idle",
       audit_path = tempfile("biomentat_agent_audit_", fileext = ".jsonl"),
-      audit_rev = 0L
+      audit_rev = 0L,
+      exclusions = if (exists("bio_ai_exclusion_new", mode = "function")) bio_ai_exclusion_new() else list(items = list()),
+      meeting = NULL,
+      plan_checklist = NULL
     )
 
     observeEvent(input$provider, {
@@ -288,17 +326,36 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       .bio_ai_collect_global_context(global_data, scopes = input$context_scopes)
     })
 
+    output$exc_list_ui <- renderUI({
+      items <- if (is.list(rv$exclusions)) rv$exclusions$items %||% list() else list()
+      if (!length(items)) {
+        return(tags$div(class = "small text-muted", .tr("Aucune exclusion définie.")))
+      }
+      tags$div(
+        class = "d-flex flex-wrap gap-1",
+        lapply(items, function(it) {
+          tags$span(
+            class = "badge bg-light text-dark border",
+            as.character(it$label %||% "")
+          )
+        })
+      )
+    })
+
     output$status_badge <- renderUI({
       if (!isTRUE(input$enabled)) {
         return(span(class = "badge bg-secondary", .tr("Désactivé (opt-in)")))
       }
-      if (identical(rv$mode, "llm")) {
+      mode_id <- tolower(as.character(input$ai_mode %||% "ask")[1L])
+      mode_pill <- span(class = "badge bg-light text-dark border me-1 text-uppercase", mode_id)
+      state_pill <- if (identical(rv$mode, "llm")) {
         span(class = "badge bg-success", paste0(rv$provider, " · ", rv$model))
       } else if (identical(rv$mode, "error")) {
         span(class = "badge bg-danger", .tr("Erreur"))
       } else {
         span(class = "badge bg-info text-dark", .tr("Local / Prêt"))
       }
+      tagList(mode_pill, state_pill)
     })
 
     output$main_ui <- renderUI({
@@ -322,7 +379,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           actionButton(ns("quick_sc"), .tr("Résumer clusters Single-Cell"), class = "btn-outline-primary btn-sm"),
           actionButton(ns("quick_spatial"), .tr("Synthèse Spatiale"), class = "btn-outline-primary btn-sm"),
           actionButton(ns("mcp_ro_inspect"), .tr("MCP RO : Inspecter session"), icon = icon("magnifying-glass"), class = "btn-outline-secondary btn-sm"),
-          actionButton(ns("mcp_propose_run"), .tr("MCP Dry-Run : Simuler action"), icon = icon("shield"), class = "btn-outline-warning btn-sm")
+          actionButton(ns("mcp_propose_run"), .tr("MCP Dry-Run : Simuler action"), icon = icon("shield"), class = "btn-outline-warning btn-sm"),
+          actionButton(ns("btn_team_meeting"), .tr("Réunion d'équipe (IA)"), icon = icon("users"), class = "btn-outline-info btn-sm")
         ),
         textAreaInput(
           ns("prompt"),
@@ -351,18 +409,76 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           div(class = "alert alert-danger", rv$error)
         },
         if (!is.null(rv$pending_action)) {
+          lang_card <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
+          card_meta <- if (exists("bio_ai_format_approval_card", mode = "function")) {
+            tryCatch(
+              bio_ai_format_approval_card(
+                tool_name = as.character(rv$pending_action$tool %||% "unknown"),
+                args = rv$pending_action$args %||% list(),
+                reason = as.character(rv$pending_action$reason %||% ""),
+                action_id = as.character(rv$pending_action$action_id %||% ""),
+                lang = lang_card
+              ),
+              error = function(e) NULL
+            )
+          } else NULL
+          badge_cls <- if (!is.null(card_meta)) {
+            switch(card_meta$risk_level, low = "bg-success", high = "bg-warning text-dark", "bg-danger")
+          } else "bg-warning text-dark"
           div(
-            class = "alert alert-warning mb-3",
-            div(class = "fw-semibold mb-1", icon("triangle-exclamation"), " ", .tr("Action MCP en attente d'approbation humaine (dry-run)")),
-            tags$pre(
-              class = "small bg-white border rounded p-2 mb-2",
-              jsonlite::toJSON(rv$pending_action, auto_unbox = TRUE, pretty = TRUE, null = "null")
+            class = "card border-warning mb-3 biomentat-approval-card",
+            div(
+              class = "card-header d-flex justify-content-between align-items-center py-2 bg-warning-subtle",
+              span(class = "fw-semibold", icon("triangle-exclamation"), " ", .tr("Action MCP en attente d'approbation humaine (dry-run)")),
+              if (!is.null(card_meta)) span(class = paste("badge", badge_cls), card_meta$risk_badge)
             ),
             div(
-              class = "d-flex gap-2",
-              actionButton(ns("approve_action"), .tr("Approuver et exécuter"), icon = icon("check"), class = "btn-success btn-sm"),
-              actionButton(ns("reject_action"), .tr("Rejeter"), icon = icon("xmark"), class = "btn-outline-danger btn-sm")
+              class = "card-body py-2",
+              if (!is.null(card_meta) && nzchar(card_meta$reason %||% "")) {
+                tags$p(class = "small text-muted mb-2", card_meta$reason)
+              },
+              tags$pre(
+                class = "small bg-light border rounded p-2 mb-2",
+                if (!is.null(card_meta)) {
+                  paste0(card_meta$tool, "\n", card_meta$args_preview)
+                } else {
+                  jsonlite::toJSON(rv$pending_action, auto_unbox = TRUE, pretty = TRUE, null = "null")
+                }
+              ),
+              div(
+                class = "d-flex gap-2",
+                actionButton(ns("approve_action"), .tr("Approuver et exécuter"), icon = icon("check"), class = "btn-success btn-sm"),
+                actionButton(ns("reject_action"), .tr("Rejeter"), icon = icon("xmark"), class = "btn-outline-danger btn-sm")
+              )
             )
+          )
+        },
+        if (!is.null(rv$meeting)) {
+          div(
+            class = "card border-info mb-3",
+            div(
+              class = "card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 bg-info-subtle",
+              span(class = "fw-semibold", icon("users"), " ", .tr("Réunion d'équipe (IA)"), " — ", as.character(rv$meeting$topic %||% "")),
+              downloadButton(ns("dl_meeting_md"), .tr("Exporter réunion (.md)"), class = "btn-outline-primary btn-sm")
+            ),
+            div(
+              class = "card-body py-2 small",
+              lapply(rv$meeting$turns %||% list(), function(mt) {
+                div(
+                  class = "border-start border-2 border-info ps-2 mb-2",
+                  tags$strong(paste0("[", as.character(mt$role_label %||% mt$role), "] ")),
+                  span(as.character(mt$message %||% ""))
+                )
+              }),
+              tags$div(class = "fw-semibold text-success mt-2", as.character(rv$meeting$consensus_summary %||% ""))
+            )
+          )
+        },
+        if (!is.null(rv$plan_checklist) && exists("bio_ai_render_plan_checklist_html", mode = "function")) {
+          lang_chk <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
+          div(
+            class = "mb-3",
+            shiny::HTML(bio_ai_render_plan_checklist_html(rv$plan_checklist, checklist_id = ns("plan_chk"), lang = lang_chk))
           )
         },
         if (!is.null(rv$mcp_ro_result)) {
@@ -457,6 +573,15 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           bslib::accordion_panel(
             .tr("Journal d'audit agent (agent_audit.jsonl)"),
             verbatimTextOutput(ns("audit_preview"))
+          ),
+          bslib::accordion_panel(
+            .tr("Catalogue d'outils MCP (capacités)"),
+            div(
+              class = "d-flex flex-wrap align-items-center gap-2 mb-2",
+              textInput(ns("mcp_cat_query"), label = NULL, placeholder = .tr("Filtrer les outils MCP..."), width = "260px"),
+              checkboxInput(ns("mcp_cat_ro"), .tr("Lecture seule uniquement"), value = FALSE)
+            ),
+            uiOutput(ns("mcp_catalog_ui"))
           )
         )
       )
@@ -475,6 +600,82 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         return(.tr("Aucun événement d'audit enregistré."))
       }
       jsonlite::toJSON(entries, auto_unbox = TRUE, pretty = TRUE, null = "null")
+    })
+
+    output$mcp_catalog_ui <- renderUI({
+      if (!exists("ts_mcp_tool_catalog", mode = "function")) {
+        return(tags$p(class = "small text-muted mb-0", .tr("Aucun outil MCP correspondant.")))
+      }
+      q <- trimws(as.character(input$mcp_cat_query %||% "")[1L])
+      ro <- if (isTRUE(input$mcp_cat_ro)) TRUE else NULL
+      tbl <- tryCatch(
+        ts_mcp_tool_catalog(query = if (nzchar(q)) q else NULL, read_only = ro),
+        error = function(e) data.frame()
+      )
+      if (!is.data.frame(tbl) || nrow(tbl) == 0L) {
+        return(tags$p(class = "small text-muted mb-0", .tr("Aucun outil MCP correspondant.")))
+      }
+      div(
+        class = "table-responsive",
+        style = "max-height:280px;overflow-y:auto;",
+        tags$table(
+          class = "table table-sm table-striped small mb-0",
+          tags$thead(tags$tr(
+            tags$th("Tool"), tags$th("Category"), tags$th("Risk"), tags$th("RO"), tags$th("Description")
+          )),
+          tags$tbody(lapply(seq_len(nrow(tbl)), function(i) {
+            rk <- as.character(tbl$risk[i] %||% "")
+            rk_cls <- switch(rk, low = "bg-success", medium = "bg-warning text-dark", "bg-danger")
+            tags$tr(
+              tags$td(tags$code(as.character(tbl$name[i] %||% ""))),
+              tags$td(as.character(tbl$category[i] %||% "")),
+              tags$td(tags$span(class = paste("badge", rk_cls), rk)),
+              tags$td(if (isTRUE(tbl$read_only[i])) tags$span(class = "badge bg-info text-dark", "RO") else tags$span(class = "badge bg-secondary", "W")),
+              tags$td(as.character(tbl$description[i] %||% ""))
+            )
+          }))
+        )
+      )
+    })
+
+    output$dl_meeting_md <- downloadHandler(
+      filename = function() paste0("biomentat_team_meeting_", format(Sys.Date(), "%Y%m%d"), ".md"),
+      content = function(file) {
+        req(!is.null(rv$meeting), exists("bio_ai_export_meeting_transcript", mode = "function"))
+        md <- bio_ai_export_meeting_transcript(rv$meeting, format = "markdown")
+        writeLines(enc2utf8(md), file, useBytes = TRUE)
+      }
+    )
+
+    observeEvent(input$exc_add, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI Exclusion"))) return()
+      lbl <- trimws(as.character(input$exc_label %||% "")[1L])
+      if (!nzchar(lbl)) return()
+      if (exists("bio_ai_exclusion_add", mode = "function")) {
+        rv$exclusions <- bio_ai_exclusion_add(rv$exclusions, label = lbl)
+      }
+      updateTextInput(session, "exc_label", value = "")
+    })
+
+    observeEvent(input$exc_clear, {
+      if (exists("ts_guard_reviewer_readonly", mode = "function") && isTRUE(ts_guard_reviewer_readonly(global_data, .tr = .tr, action_label = "Bio AI Exclusion Clear"))) return()
+      rv$exclusions <- if (exists("bio_ai_exclusion_new", mode = "function")) bio_ai_exclusion_new() else list(items = list())
+    })
+
+    observeEvent(input$btn_team_meeting, {
+      req(isTRUE(input$enabled))
+      if (!exists("bio_ai_team_meeting", mode = "function")) return()
+      q <- trimws(as.character(input$prompt %||% "")[1L])
+      topic <- if (nzchar(q)) q else .tr("Nouvelle analyse d'équipe")
+      ctx <- isolate(current_context())
+      lang_now <- tryCatch(global_data$lang %||% global_data$language %||% "fr", error = function(e) "fr")
+      rv$meeting <- bio_ai_team_meeting(
+        topic = topic,
+        context_summary = ctx,
+        exclusions = rv$exclusions,
+        lang = lang_now,
+        rounds = 1L
+      )
     })
 
     output$methods_preview <- renderText({
@@ -619,6 +820,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rv$mcp_ro_result <- NULL
       rv$pending_action <- NULL
       rv$last_action_outcome <- NULL
+      rv$meeting <- NULL
+      rv$plan_checklist <- NULL
       rv$rag_chunks <- list()
       rv$rag_match_mode <- "idle"
       updateTextAreaInput(session, "prompt", value = "")
@@ -642,9 +845,21 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         rv$taint_flags <- character(0)
       }
       lang_now <- tryCatch(global_data$lang %||% global_data$language %||% "fr", error = function(e) "fr")
+      mode_now <- tryCatch(
+        if (exists("bio_ai_validate_mode", mode = "function")) bio_ai_validate_mode(input$ai_mode %||% "ask") else "ask",
+        error = function(e) "ask"
+      )
+      q_dispatch <- q
+      if (!identical(mode_now, "ask") && exists("bio_ai_mode_prompt_prefix", mode = "function")) {
+        q_dispatch <- paste0(bio_ai_mode_prompt_prefix(mode = mode_now, lang = lang_now), "\n\n", q_dispatch)
+      }
+      if (is.list(rv$exclusions) && length(rv$exclusions$items %||% list()) > 0L && exists("bio_ai_format_exclusion_block", mode = "function")) {
+        exc_blk <- bio_ai_format_exclusion_block(rv$exclusions, lang = lang_now)
+        if (nzchar(exc_blk)) q_dispatch <- paste0(q_dispatch, "\n\n", exc_blk)
+      }
       res <- if (is.function(ask_fn)) {
         out_fn <- ask_fn(
-          user_prompt = q,
+          user_prompt = q_dispatch,
           provider = input$provider %||% "local_offline",
           model = input$model,
           api_key = input$api_key,
@@ -662,7 +877,7 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         out_fn
       } else {
         bio_ai_ask_with_rag(
-          user_prompt = q,
+          user_prompt = q_dispatch,
           provider = input$provider %||% "local_offline",
           model = input$model,
           api_key = input$api_key,
@@ -682,6 +897,25 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         rv$reply <- res$text %||% ""
         rv$rag_chunks <- res$rag_chunks %||% list()
         rv$rag_match_mode <- res$rag_match_mode %||% "idle"
+        if (identical(mode_now, "plan") && exists("bio_ai_plan_checklist_new", mode = "function")) {
+          r_lines <- strsplit(as.character(rv$reply %||% ""), "\r?\n")[[1L]]
+          num_steps <- trimws(sub("^\\s*\\d+[.)]\\s+", "", grep("^\\s*\\d+[.)]\\s+", r_lines, value = TRUE)))
+          num_steps <- num_steps[nzchar(num_steps)]
+          if (!length(num_steps)) {
+            num_steps <- c(
+              .tr("Vérifier les métriques QC et effets batch"),
+              .tr("Examiner les gènes/marqueurs différentiels clés"),
+              .tr("Valider l'enrichissement fonctionnel et les voies"),
+              .tr("Consigner les étapes approuvées dans la provenance")
+            )
+          }
+          rv$plan_checklist <- bio_ai_plan_checklist_new(
+            title = .tr("Plan d'analyse généré"),
+            steps = utils::head(num_steps, 8L)
+          )
+        } else {
+          rv$plan_checklist <- NULL
+        }
         rv$error <- NULL
         rv$turn_seq <- as.integer(rv$turn_seq) + 1L
         rv$history <- bio_ai_history_push(
