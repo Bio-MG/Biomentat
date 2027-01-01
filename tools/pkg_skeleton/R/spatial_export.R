@@ -62,11 +62,23 @@
 #' @param histology Optional histology overlay list (bounds, rgba).
 #' @param clip_quantiles Logical (default `FALSE`); when `TRUE` and `df$value`
 #'   is numeric, clamps values to the 1st/99th percentile (BK-04).
+#' @param z_order_col Optional column name in `df` controlling point draw order
+#'   (A-SP-06; `NULL` preserves original row order).
+#' @param z_order_dir `"asc"` (default: highest on top) or `"desc"`.
+#' @param scale_bar Optional `ts_spatial_scale_bar` object (A-SP-16) or `TRUE`
+#'   to auto-compute a default scale bar over the plotted range.
 #' @return A ggplot object.
 render_spatial_static_map <- function(df, title = NULL, palette = "default",
                                       manual_gradient = NULL, manual_discrete = NULL,
-                                      histology = NULL, clip_quantiles = FALSE) {
+                                      histology = NULL, clip_quantiles = FALSE,
+                                      z_order_col = NULL, z_order_dir = "asc",
+                                      scale_bar = NULL) {
   df <- df[stats::complete.cases(df[, c("x", "y")]), , drop = FALSE]
+  if (!is.null(z_order_col) && nzchar(as.character(z_order_col)[1L]) &&
+      !identical(as.character(z_order_col)[1L], "none") &&
+      exists("ts_spatial_order_points", mode = "function")) {
+    df <- ts_spatial_order_points(df, z_col = z_order_col, direction = z_order_dir)
+  }
   if (isTRUE(clip_quantiles) && is.numeric(df$value) &&
       exists("spatial_clip_quantile_values", mode = "function")) {
     df$value <- spatial_clip_quantile_values(df$value, clip_quantiles = TRUE)
@@ -111,6 +123,20 @@ render_spatial_static_map <- function(df, title = NULL, palette = "default",
   .ylim <- if (!is.null(.hist_bounds)) range(c(range(-df$y), -.hist_bounds$y)) else NULL
   p <- p + ggplot2::coord_fixed(xlim = .xlim, ylim = .ylim) + ts_theme("void", 12) +
     ggplot2::labs(title = title, color = NULL)
+  if (!is.null(scale_bar) && exists("ts_spatial_scale_bar_ggplot", mode = "function")) {
+    sb_spec <- if (inherits(scale_bar, "ts_spatial_scale_bar")) {
+      scale_bar
+    } else if (isTRUE(scale_bar) && exists("ts_spatial_scale_bar_spec", mode = "function")) {
+      xr_sb <- if (!is.null(.xlim)) .xlim else range(df$x, na.rm = TRUE)
+      yr_sb <- if (!is.null(.ylim)) .ylim else range(-df$y, na.rm = TRUE)
+      tryCatch(ts_spatial_scale_bar_spec(xr_sb, yr_sb), error = function(e) NULL)
+    } else {
+      NULL
+    }
+    if (!is.null(sb_spec)) {
+      p <- p + ts_spatial_scale_bar_ggplot(sb_spec)
+    }
+  }
   if (is.numeric(df$value)) {
     p + sc_continuous_scale(palette = palette, aesthetic = "color", gradient = manual_gradient, na.value = "#CCCCCC")
   } else {

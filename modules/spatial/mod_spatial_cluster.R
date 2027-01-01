@@ -97,7 +97,41 @@ mod_spatial_cluster_ui <- function(id) {
       nav_panel(i18n$t("Marqueurs par cluster (FindMarkers)"),
                 div(class = "alert alert-light small mb-2",
                     i18n$t("Top marqueurs (triés par log2FC decroissant, p-adj < 0.05) par cluster — utilisez ces gènes pour interpreter biologiquement chaque domaine spatial.")),
-                card(full_screen = TRUE, DT::DTOutput(ns("markers_table"))))
+                card(full_screen = TRUE, DT::DTOutput(ns("markers_table")))),
+      nav_panel(
+        i18n$t("Heatmap Leiden (Norm. / Z-score)"),
+        div(
+          class = "d-flex flex-wrap gap-3 align-items-end mb-2",
+          radioButtons(
+            ns("cluster_hm_mode"),
+            i18n$t("Échelle d'affichage"),
+            choices = stats::setNames(
+              c("zscore", "normalized"),
+              c(.tr_plain("Z-score (par gène)"), .tr_plain("Normalisée (moyenne)"))
+            ),
+            selected = "zscore",
+            inline = TRUE
+          ),
+          numericInput(
+            ns("cluster_hm_top_n"),
+            i18n$t("Top gènes / cluster"),
+            value = 5L, min = 1L, max = 25L, step = 1L, width = "150px"
+          ),
+          checkboxInput(
+            ns("cluster_hm_show_vals"),
+            i18n$t("Afficher les valeurs"),
+            value = FALSE
+          ),
+          div(
+            class = "ms-auto d-flex gap-2 mb-2",
+            downloadButton(ns("dl_cluster_hm_png"), i18n$t("PNG"),
+                           class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_cluster_hm_csv"), i18n$t("CSV"),
+                           class = "btn-sm btn-outline-secondary")
+          )
+        ),
+        card(full_screen = TRUE, plotOutput(ns("cluster_heatmap_plot"), height = "520px"))
+      )
     )
 }
 
@@ -127,6 +161,20 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
                          label = .tr("Seuil log2FC minimum"))
       updateNumericInput(session, "min_pct",
                          label = .tr("% cellules exprimant le gène (min)"))
+      updateRadioButtons(
+        session, "cluster_hm_mode",
+        label = .tr("Échelle d'affichage"),
+        choices = stats::setNames(
+          c("zscore", "normalized"),
+          c(.tr("Z-score (par gène)"), .tr("Normalisée (moyenne)"))
+        ),
+        selected = shiny::isolate(input$cluster_hm_mode) %||% "zscore",
+        inline = TRUE
+      )
+      updateNumericInput(session, "cluster_hm_top_n",
+                         label = .tr("Top gènes / cluster"))
+      updateCheckboxInput(session, "cluster_hm_show_vals",
+                          label = .tr("Afficher les valeurs"))
     }, ignoreInit = TRUE)
 
     log_file <- spatial_log_path(session, "cluster")
@@ -416,5 +464,99 @@ mod_spatial_cluster_server <- function(id, global_data, shared_rv) {
         DT::formatRound(c("avg_log2FC", "pct.1", "pct.2"), 3) |>
         DT::formatSignif(c("p_val", "p_val_adj"), 3)
     })
+
+    # ── A-SP-17: Normalized vs Z-scored Leiden cluster heatmap ────────────────
+    cluster_heatmap_data <- reactive({
+      req(shared_rv$cluster_labels)
+      sp_obj <- global_data$spatial_obj
+      req(sp_obj, sp_obj$sketch)
+      req(exists("ts_spatial_cluster_heatmap_matrix", mode = "function"))
+
+      sk <- sp_obj$sketch
+      expr_mat <- tryCatch({
+        if (!("data" %in% SeuratObject::Layers(sk))) {
+          sk <- Seurat::NormalizeData(sk, verbose = FALSE)
+        }
+        SeuratObject::LayerData(sk, layer = "data")
+      }, error = function(e) NULL)
+      if (is.null(expr_mat) || nrow(expr_mat) < 1L || ncol(expr_mat) < 1L) return(NULL)
+
+      mode_use <- if (identical(input$cluster_hm_mode, "normalized")) "normalized" else "zscore"
+      top_n <- suppressWarnings(as.integer(input$cluster_hm_top_n %||% 5L)[1L])
+      if (is.na(top_n) || top_n < 1L) top_n <- 5L
+
+      tryCatch(
+        ts_spatial_cluster_heatmap_matrix(
+          expr_mat = expr_mat,
+          cluster_labels = shared_rv$cluster_labels,
+          markers_df = shared_rv$cluster_markers,
+          top_n_per_cluster = top_n,
+          mode = mode_use
+        ),
+        error = function(e) NULL
+      )
+    })
+
+    cluster_heatmap_gg <- reactive({
+      global_data$language
+      hm <- cluster_heatmap_data()
+      if (is.null(hm) || !exists("ts_plot_spatial_cluster_heatmap", mode = "function")) return(NULL)
+      ts_plot_spatial_cluster_heatmap(
+        hm,
+        show_values = isTRUE(input$cluster_hm_show_vals),
+        tr = .tr
+      )
+    })
+
+    output$cluster_heatmap_plot <- renderPlot({
+      global_data$language
+      shiny::validate(
+        shiny::need(!is.null(shared_rv$cluster_labels),
+                    .tr("Lancez le clustering spatial pour afficher la heatmap des clusters Leiden."))
+      )
+      p <- cluster_heatmap_gg()
+      shiny::validate(
+        shiny::need(!is.null(p),
+                    .tr("Aucune expression exploitable pour construire la heatmap Leiden."))
+      )
+      p
+    }, res = 105)
+
+    output$dl_cluster_hm_png <- downloadHandler(
+      filename = function() {
+        m <- if (identical(input$cluster_hm_mode, "normalized")) "normalized" else "zscore"
+        sprintf("spatial_leiden_heatmap_%s_%s.png", m, format(Sys.Date(), "%Y%m%d"))
+      },
+      content = function(file) {
+        p <- cluster_heatmap_gg()
+        if (is.null(p)) {
+          p <- ggplot2::ggplot() +
+            ggplot2::annotate("text", x = 0.5, y = 0.5, label = "No Leiden heatmap available") +
+            ggplot2::theme_void()
+        }
+        if (exists("ts_export_plot", mode = "function")) {
+          ts_export_plot(file, p, width = 9, height = 7, dpi = 300, bg = "white")
+        } else {
+          ggplot2::ggsave(file, plot = p, width = 9, height = 7, dpi = 300, bg = "white")
+        }
+      }
+    )
+
+    output$dl_cluster_hm_csv <- downloadHandler(
+      filename = function() {
+        m <- if (identical(input$cluster_hm_mode, "normalized")) "normalized" else "zscore"
+        sprintf("spatial_leiden_heatmap_%s_%s.csv", m, format(Sys.Date(), "%Y%m%d"))
+      },
+      content = function(file) {
+        hm <- cluster_heatmap_data()
+        df_out <- if (!is.null(hm) && is.data.frame(hm$long_df)) {
+          hm$long_df[, c("gene", "cluster", "mean_expr", "z_score", "value"), drop = FALSE]
+        } else {
+          data.frame(gene = character(0), cluster = character(0),
+                     mean_expr = numeric(0), z_score = numeric(0), value = numeric(0))
+        }
+        utils::write.csv(df_out, file, row.names = FALSE)
+      }
+    )
   })
 }

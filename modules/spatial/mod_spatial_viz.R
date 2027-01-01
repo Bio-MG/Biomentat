@@ -212,6 +212,52 @@ mod_spatial_viz_controls_ui <- function(id) {
       sliderInput(ns("pt_radius"), i18n$t("Taille des points"), 1, 20, 6, step = 1),
       sliderInput(ns("pt_opacity"), i18n$t("Opacite des points (hors mode Gene)"), 0.1, 1, 0.85, step = 0.05),
 
+      # A-SP-06: Point Z-order by table column + A-SP-16: Transform-aware scale bar
+      selectInput(
+        ns("point_z_order_col"),
+        i18n$t("Ordre Z des points (colonne)"),
+        choices = stats::setNames(
+          c("none", "value"),
+          c(.tr_plain("Aucun (ordre brut)"), .tr_plain("Valeur affichée"))
+        ),
+        selected = "none"
+      ),
+      conditionalPanel(
+        condition = sprintf("input['%s'] != 'none'", ns("point_z_order_col")),
+        radioButtons(
+          ns("point_z_order_dir"),
+          i18n$t("Sens ordre Z"),
+          choices = stats::setNames(
+            c("asc", "desc"),
+            c(.tr_plain("Croissant (haut au-dessus)"), .tr_plain("Décroissant (bas au-dessus)"))
+          ),
+          selected = "asc",
+          inline = FALSE
+        )
+      ),
+      checkboxInput(ns("show_scale_bar"), i18n$t("Barre d'échelle dynamique"), value = FALSE),
+      conditionalPanel(
+        condition = sprintf("input['%s'] == true", ns("show_scale_bar")),
+        div(
+          class = "border rounded p-2 mb-2 bg-light",
+          numericInput(
+            ns("scale_bar_um_per_unit"),
+            i18n$t("Calibration (µm / unité coord.)"),
+            value = 1.0, min = 0.001, max = 1000, step = 0.1
+          ),
+          selectInput(
+            ns("scale_bar_pos"),
+            i18n$t("Position barre d'échelle"),
+            choices = stats::setNames(
+              c("bottomright", "bottomleft", "topright", "topleft"),
+              c(.tr_plain("Bas droite"), .tr_plain("Bas gauche"),
+                .tr_plain("Haut droite"), .tr_plain("Haut gauche"))
+            ),
+            selected = "bottomright"
+          )
+        )
+      ),
+
       hr(),
       tags$details(
         tags$summary(style = "cursor:pointer; font-weight:bold; font-size:0.85rem;", i18n$t("Palette de couleurs")),
@@ -1223,6 +1269,29 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       updateSliderInput(session, "pt_radius", label = .tr("Taille des points"))
       updateSliderInput(session, "pt_opacity",
         label = .tr("Opacite des points (hors mode Gene)"))
+      updateRadioButtons(
+        session, "point_z_order_dir",
+        label = .tr("Sens ordre Z"),
+        choices = stats::setNames(
+          c("asc", "desc"),
+          c(.tr("Croissant (haut au-dessus)"), .tr("Décroissant (bas au-dessus)"))
+        ),
+        selected = shiny::isolate(input$point_z_order_dir) %||% "asc"
+      )
+      updateCheckboxInput(session, "show_scale_bar",
+        label = .tr("Barre d'échelle dynamique"))
+      updateNumericInput(session, "scale_bar_um_per_unit",
+        label = .tr("Calibration (µm / unité coord.)"))
+      updateSelectInput(
+        session, "scale_bar_pos",
+        label = .tr("Position barre d'échelle"),
+        choices = stats::setNames(
+          c("bottomright", "bottomleft", "topright", "topleft"),
+          c(.tr("Bas droite"), .tr("Bas gauche"),
+            .tr("Haut droite"), .tr("Haut gauche"))
+        ),
+        selected = shiny::isolate(input$scale_bar_pos) %||% "bottomright"
+      )
       updateSelectInput(session, "color_palette",
         label = .tr("Jeu de couleurs"),
         choices = .sp_pal_choices(.tr))
@@ -1976,6 +2045,102 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       
       df[stats::complete.cases(df[, c("x", "y")]), ]
     })
+
+    # ── A-SP-06: dynamic Z-order column choices & deterministic row ordering ──
+    observe({
+      global_data$language
+      ch_vals <- c("none", "value")
+      ch_labs <- c(.tr("Aucun (ordre brut)"), .tr("Valeur affichée"))
+      if (!is.null(shared_rv$qc_metrics) && is.data.frame(shared_rv$qc_metrics)) {
+        qcols <- setdiff(colnames(shared_rv$qc_metrics), "id")
+        if (length(qcols) > 0L) {
+          ch_vals <- c(ch_vals, paste0("qc:", qcols))
+          ch_labs <- c(ch_labs, paste0("QC: ", qcols))
+        }
+      }
+      if (!is.null(shared_rv$cluster_labels)) {
+        ch_vals <- c(ch_vals, "cluster")
+        ch_labs <- c(ch_labs, .tr("Cluster spatial"))
+      }
+      if (!is.null(shared_rv$niche_labels)) {
+        ch_vals <- c(ch_vals, "niche")
+        ch_labs <- c(ch_labs, .tr("Niche spatiale"))
+      }
+      if (!is.null(shared_rv$deconv_props) && is.data.frame(shared_rv$deconv_props)) {
+        dcols <- setdiff(colnames(shared_rv$deconv_props), "id")
+        if (length(dcols) > 0L) {
+          ch_vals <- c(ch_vals, paste0("deconv:", dcols))
+          ch_labs <- c(ch_labs, paste0("Deconv: ", dcols))
+        }
+      }
+      cur <- shiny::isolate(input$point_z_order_col) %||% "none"
+      sel <- if (cur %in% ch_vals) cur else "none"
+      updateSelectInput(
+        session, "point_z_order_col",
+        label = .tr("Ordre Z des points (colonne)"),
+        choices = stats::setNames(ch_vals, ch_labs),
+        selected = sel
+      )
+    })
+
+    .apply_point_z_order <- function(df) {
+      z_key <- input$point_z_order_col %||% "none"
+      if (identical(z_key, "none") || !nzchar(z_key) ||
+          !exists("ts_spatial_order_points", mode = "function") ||
+          nrow(df) <= 1L) {
+        return(df)
+      }
+      z_dir <- if (identical(input$point_z_order_dir, "desc")) "desc" else "asc"
+      if (identical(z_key, "value") && "value" %in% colnames(df)) {
+        return(ts_spatial_order_points(df, z_col = "value", direction = z_dir))
+      }
+      z_vec <- NULL
+      if (startsWith(z_key, "qc:") && !is.null(shared_rv$qc_metrics)) {
+        qc_col <- sub("^qc:", "", z_key)
+        if (qc_col %in% colnames(shared_rv$qc_metrics)) {
+          z_vec <- shared_rv$qc_metrics[[qc_col]][match(df$id, shared_rv$qc_metrics$id)]
+        }
+      } else if (identical(z_key, "cluster") && !is.null(shared_rv$cluster_labels)) {
+        z_vec <- as.character(shared_rv$cluster_labels[df$id])
+      } else if (identical(z_key, "niche") && !is.null(shared_rv$niche_labels)) {
+        z_vec <- as.character(shared_rv$niche_labels[df$id])
+      } else if (startsWith(z_key, "deconv:") && !is.null(shared_rv$deconv_props)) {
+        dc_col <- sub("^deconv:", "", z_key)
+        if (dc_col %in% colnames(shared_rv$deconv_props)) {
+          z_vec <- shared_rv$deconv_props[[dc_col]][match(df$id, shared_rv$deconv_props$id)]
+        }
+      }
+      if (is.null(z_vec) || length(z_vec) != nrow(df)) return(df)
+      df$.ts_z_tmp <- z_vec
+      df <- ts_spatial_order_points(df, z_col = ".ts_z_tmp", direction = z_dir)
+      df$.ts_z_tmp <- NULL
+      df
+    }
+
+    # ── A-SP-16: active transform-aware scale bar helper ──────────────────────
+    .active_scale_bar_spec <- function(x_range, y_range, transform = NULL) {
+      if (!isTRUE(input$show_scale_bar) ||
+          !exists("ts_spatial_scale_bar_spec", mode = "function")) {
+        return(NULL)
+      }
+      um_per_u <- suppressWarnings(as.numeric(input$scale_bar_um_per_unit %||% 1.0)[1L])
+      if (!is.finite(um_per_u) || um_per_u <= 0) um_per_u <- 1.0
+      pos_sb <- input$scale_bar_pos %||% "bottomright"
+      if (!(pos_sb %in% c("bottomright", "bottomleft", "topright", "topleft"))) {
+        pos_sb <- "bottomright"
+      }
+      tryCatch(
+        ts_spatial_scale_bar_spec(
+          x_range = x_range,
+          y_range = y_range,
+          units_per_coord = um_per_u,
+          unit = "um",
+          transform = transform,
+          position = pos_sb
+        ),
+        error = function(e) NULL
+      )
+    }
     
     # --------------------------------------------------------------------------
     # Échelle d'opacité pour l'expression génique
@@ -2078,6 +2243,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         set.seed(1)
         df_plot <- df_plot[sample.int(nrow(df_plot), max_preview_cells), , drop = FALSE]
       }
+      df_plot <- .apply_point_z_order(df_plot)
       
       img_single <- if (show_hist) {
         make_plotly_histology_image(
@@ -2098,6 +2264,13 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       
       trace_type <- if (isTRUE(show_hist)) "scatter" else "scattergl"
       
+      sb_spec <- .active_scale_bar_spec(spatial_ranges$x, spatial_ranges$y)
+      sb_pl <- if (!is.null(sb_spec) && exists("ts_spatial_scale_bar_plotly", mode = "function")) {
+        ts_spatial_scale_bar_plotly(sb_spec)
+      } else {
+        NULL
+      }
+
       p <- plotly::plot_ly(
         data = df_plot,
         x = ~x,
@@ -2125,6 +2298,8 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           dragmode = "pan",
           margin = list(l = 10, r = 10, t = 10, b = 10),
           images = plot_images,
+          shapes = if (!is.null(sb_pl)) sb_pl$shapes else NULL,
+          annotations = if (!is.null(sb_pl)) sb_pl$annotations else NULL,
           plot_bgcolor = "rgba(0,0,0,0)",
           paper_bgcolor = "rgba(0,0,0,0)",
           xaxis = list(
@@ -2142,6 +2317,55 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
             range = spatial_ranges$y
           )
         )
+
+      if (!is.null(sb_spec) && requireNamespace("htmlwidgets", quietly = TRUE)) {
+        js_sb <- sprintf("
+          function(el, x) {
+            var uPerCoord = %.12g;
+            var pos = '%s';
+            if (el._tsScaleBarBound) return;
+            el._tsScaleBarBound = true;
+            function niceLen(r) {
+              if (!isFinite(r) || r <= 0) return 1;
+              var e = Math.floor(Math.log(r) / Math.LN10);
+              var b = Math.pow(10, e);
+              var f = r / b;
+              var n = (f < 1.5) ? 1 : (f < 3.5) ? 2 : (f < 7.5) ? 5 : 10;
+              return n * b;
+            }
+            el.on('plotly_relayout', function(ev) {
+              if (el._tsUpdatingScaleBar || !el._fullLayout || !el._fullLayout.xaxis || !el._fullLayout.yaxis) return;
+              var xr = el._fullLayout.xaxis.range;
+              var yr = el._fullLayout.yaxis.range;
+              if (!xr || !yr || xr.length < 2 || yr.length < 2) return;
+              var xMin = Math.min(xr[0], xr[1]), xMax = Math.max(xr[0], xr[1]);
+              var yMin = Math.min(yr[0], yr[1]), yMax = Math.max(yr[0], yr[1]);
+              var sx = xMax - xMin, sy = yMax - yMin;
+              if (!isFinite(sx) || !isFinite(sy) || sx <= 0 || sy <= 0) return;
+              var phys = niceLen(sx * 0.18 * uPerCoord);
+              var barC = phys / uPerCoord;
+              var dispV = (phys >= 1000) ? (phys / 1000) : phys;
+              var dispU = (phys >= 1000) ? 'mm' : '\\u00b5m';
+              var lbl = (Math.abs(dispV - Math.round(dispV)) < 1e-9 ? Math.round(dispV) : Number(dispV.toPrecision(3))) + ' ' + dispU;
+              var px = sx * 0.05, py = sy * 0.05;
+              var isR = /right$/.test(pos), isT = /^top/.test(pos);
+              var x0 = isR ? (xMax - px - barC) : (xMin + px);
+              var x1 = x0 + barC;
+              var yB = isT ? (yMax - py - 0.032 * sy) : (yMin + py);
+              var tY = yB + 0.023 * sy;
+              var bx = Math.max(barC * 0.14, sx * 0.012);
+              var shapes = (el.layout.shapes || []).filter(function(s) { return s.name !== 'ts_scalebar_bg' && s.name !== 'ts_scalebar_line'; });
+              shapes.push({type:'rect', xref:'x', yref:'y', x0:x0-bx, x1:x1+bx, y0:yB-sy*0.014, y1:yB+sy*0.048, fillcolor:'rgba(255,255,255,0.82)', line:{color:'rgba(15,23,42,0.18)', width:0.8}, layer:'above', name:'ts_scalebar_bg'});
+              shapes.push({type:'line', xref:'x', yref:'y', x0:x0, x1:x1, y0:yB, y1:yB, line:{color:'#111827', width:3.5}, layer:'above', name:'ts_scalebar_line'});
+              var ann = (el.layout.annotations || []).filter(function(a) { return a.name !== 'ts_scalebar_label'; });
+              ann.push({x:(x0+x1)/2, y:tY, xref:'x', yref:'y', text:'<b>' + lbl + '</b>', showarrow:false, yanchor:'bottom', font:{size:11, color:'#111827'}, name:'ts_scalebar_label'});
+              el._tsUpdatingScaleBar = true;
+              Plotly.relayout(el, {shapes: shapes, annotations: ann}).then(function() { el._tsUpdatingScaleBar = false; }, function() { el._tsUpdatingScaleBar = false; });
+            });
+          }
+        ", sb_spec$units_per_disp_coord, sb_spec$position)
+        p <- htmlwidgets::onRender(p, js_sb)
+      }
       
       if (
         identical(input$color_by, "cluster") &&
@@ -2200,6 +2424,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       if (!has_fixed && isTRUE(input$clip_quantiles) && is.numeric(df$value)) {
         df$value <- spatial_clip_quantile_values(df$value, clip_quantiles = TRUE)
       }
+      df <- .apply_point_z_order(df)
       
       use_alpha_scale <- identical(input$color_by, "gene") &&
         isTRUE(input$scale_alpha_by_expr) &&
@@ -2298,6 +2523,11 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           expand = FALSE
         ) +
         ts_theme("void")
+
+      sb_gg_spec <- .active_scale_bar_spec(spatial_ranges$x, spatial_ranges$y)
+      if (!is.null(sb_gg_spec) && exists("ts_spatial_scale_bar_ggplot", mode = "function")) {
+        p <- p + ts_spatial_scale_bar_ggplot(sb_gg_spec)
+      }
       
       if (is.numeric(df$value)) {
         limits <- if (isTRUE(input$fixed_scale) &&
@@ -3513,7 +3743,21 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           tr_df <- ts_spatial_apply_coordsys(utils::head(df, 200L), reg, target_sys = target, x_col = x_c, y_col = y_c)
           rx <- range(tr_df[[x_c]], na.rm = TRUE)
           ry <- range(tr_df[[y_c]], na.rm = TRUE)
-          return(sprintf("coordsys=%s | x=[%.2f, %.2f] | y=[%.2f, %.2f]", target, rx[1L], rx[2L], ry[1L], ry[2L]))
+          sb_txt <- ""
+          if (exists("ts_spatial_scale_bar_spec", mode = "function")) {
+            um_u <- suppressWarnings(as.numeric(input$scale_bar_um_per_unit %||% 1.0)[1L])
+            if (!is.finite(um_u) || um_u <= 0) um_u <- 1.0
+            sb <- tryCatch(
+              ts_spatial_scale_bar_spec(rx, ry, units_per_coord = um_u, unit = "um",
+                                        transform = reg, target_sys = target),
+              error = function(e) NULL
+            )
+            if (!is.null(sb)) {
+              sb_txt <- sprintf(" | scale_bar=%s (lin_scale=%.3g)", sb$label, sb$linear_scale)
+            }
+          }
+          return(sprintf("coordsys=%s | x=[%.2f, %.2f] | y=[%.2f, %.2f]%s",
+                         target, rx[1L], rx[2L], ry[1L], ry[2L], sb_txt))
         }
       }
       sprintf("coordsys=%s (scale=%.2f) — %s", target, sc, .tr("Chargez un jeu spatial pour apercevoir les coordonnées transformées."))

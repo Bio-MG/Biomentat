@@ -20216,6 +20216,102 @@
     {
       "fr": "État Bulk restauré",
       "en": "Bulk state restored"
+    },
+    {
+      "fr": "Ordre Z des points (colonne)",
+      "en": "Point Z-order (column)"
+    },
+    {
+      "fr": "Aucun (ordre brut)",
+      "en": "None (raw order)"
+    },
+    {
+      "fr": "Valeur affichée",
+      "en": "Displayed value"
+    },
+    {
+      "fr": "Sens ordre Z",
+      "en": "Z-order direction"
+    },
+    {
+      "fr": "Croissant (haut au-dessus)",
+      "en": "Ascending (high on top)"
+    },
+    {
+      "fr": "Décroissant (bas au-dessus)",
+      "en": "Descending (low on top)"
+    },
+    {
+      "fr": "Barre d'échelle dynamique",
+      "en": "Dynamic scale bar"
+    },
+    {
+      "fr": "Calibration (µm / unité coord.)",
+      "en": "Calibration (µm / coord unit)"
+    },
+    {
+      "fr": "Position barre d'échelle",
+      "en": "Scale bar position"
+    },
+    {
+      "fr": "Bas droite",
+      "en": "Bottom right"
+    },
+    {
+      "fr": "Bas gauche",
+      "en": "Bottom left"
+    },
+    {
+      "fr": "Haut droite",
+      "en": "Top right"
+    },
+    {
+      "fr": "Haut gauche",
+      "en": "Top left"
+    },
+    {
+      "fr": "Heatmap Leiden (Norm. / Z-score)",
+      "en": "Leiden Heatmap (Norm. / Z-score)"
+    },
+    {
+      "fr": "Échelle d'affichage",
+      "en": "Display scale"
+    },
+    {
+      "fr": "Z-score (par gène)",
+      "en": "Z-score (per gene)"
+    },
+    {
+      "fr": "Normalisée (moyenne)",
+      "en": "Normalized (mean)"
+    },
+    {
+      "fr": "Top gènes / cluster",
+      "en": "Top genes / cluster"
+    },
+    {
+      "fr": "Afficher les valeurs",
+      "en": "Show values"
+    },
+    {
+      "fr": "Lancez le clustering spatial pour afficher la heatmap des clusters Leiden.",
+      "en": "Run spatial clustering to display the Leiden cluster heatmap."
+    },
+    {
+      "fr": "Aucune expression exploitable pour construire la heatmap Leiden.",
+      "en": "No usable expression matrix available to build the Leiden heatmap."
+    },
+    {
+      "fr": "Heatmap des clusters Leiden",
+      "en": "Leiden Cluster Heatmap"
+    },
+    {
+      "fr": "Expr. normalisée",
+      "en": "Normalized expr."
+    },
+    {
+      "fr": "Z-score (ligne)",
+      "en": "Row Z-score"
     }
   ]
 }

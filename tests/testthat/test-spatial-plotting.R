@@ -267,3 +267,211 @@ test_that("spatial_clip_quantile_values est inactif par defaut et borne les outl
   expect_identical(spatial_clip_quantile_values(c("a", "b"), clip_quantiles = TRUE), c("a", "b"))
   expect_identical(spatial_clip_quantile_values(c(5, 5, 5), clip_quantiles = TRUE), c(5, 5, 5))
 })
+
+# =============================================================================
+# 12. A-SP-06 — ts_spatial_order_points (Point Z-order by table column)
+# =============================================================================
+test_that("A-SP-06 ts_spatial_order_points orders numeric & categorical columns deterministically", {
+  df <- data.frame(
+    id    = c("s1", "s2", "s3", "s4", "s5"),
+    x     = 1:5,
+    y     = 5:1,
+    expr  = c(5.2, NA_real_, 1.1, 9.8, Inf),
+    cl    = c("10", "2", NA_character_, "1", "9"),
+    stringsAsFactors = FALSE
+  )
+
+  # Default / none returns df untouched
+  expect_identical(ts_spatial_order_points(df), df)
+  expect_identical(ts_spatial_order_points(df, z_col = "none"), df)
+
+  # Numeric ascending: NAs/Inf drawn first (back), highest value drawn last (top)
+  asc <- ts_spatial_order_points(df, z_col = "expr", direction = "asc", na_position = "back")
+  expect_identical(asc$id, c("s2", "s5", "s3", "s1", "s4"))
+  expect_identical(attr(asc, "z_order_col"), "expr")
+  expect_identical(attr(asc, "z_order_dir"), "asc")
+
+  # Numeric descending with NAs at front (drawn last)
+  desc <- ts_spatial_order_points(df, z_col = "expr", direction = "desc", na_position = "front")
+  expect_identical(desc$id, c("s4", "s1", "s3", "s2", "s5"))
+
+  # Numeric-aware categorical order ("1", "2", "9", "10", not lexicographic "1", "10", "2", "9")
+  cl_asc <- ts_spatial_order_points(df, z_col = "cl", direction = "asc", na_position = "back")
+  expect_identical(cl_asc$id, c("s3", "s4", "s2", "s5", "s1"))
+
+  # Invalid inputs raise typed spatial_plotting_error
+  expect_error(ts_spatial_order_points(list(a = 1), z_col = "a"), class = "spatial_plotting_error")
+  expect_error(ts_spatial_order_points(df, z_col = "missing_col"), class = "spatial_plotting_error")
+})
+
+# =============================================================================
+# 13. A-SP-16 — Transform-aware dynamic scale bar (SpatialData.js)
+# =============================================================================
+test_that("A-SP-16 scale bar computes rotation-invariant transform scales & Plotly/ggplot specs", {
+  # Identity, scalar, 3x3 affine (scale + 90-deg rotation + translation), and coordsys registry
+  expect_equal(ts_spatial_transform_scale_factor(NULL), 1.0)
+  expect_equal(ts_spatial_transform_scale_factor(0.5), 0.5)
+
+  m_rot_scale <- matrix(c(0, 0.5, 0, -0.5, 0, 0, 120, -45, 1), nrow = 3L, ncol = 3L)
+  expect_equal(ts_spatial_transform_scale_factor(m_rot_scale, axis = "x"), 0.5, tolerance = 1e-12)
+  expect_equal(ts_spatial_transform_scale_factor(m_rot_scale, axis = "y"), 0.5, tolerance = 1e-12)
+  expect_equal(ts_spatial_transform_scale_factor(m_rot_scale, axis = "mean"), 0.5, tolerance = 1e-12)
+
+  # Raw pixel coords (0.5 um/px) over [0, 2000] px -> physical span = 1000 um -> 200 um bar (= 400 px)
+  sb_raw <- ts_spatial_scale_bar_spec(c(0, 2000), c(-2000, 0), units_per_coord = 0.5, unit = "um")
+  expect_s3_class(sb_raw, "ts_spatial_scale_bar")
+  expect_identical(sb_raw$label, "200 \u00b5m")
+  expect_equal(sb_raw$bar_coords, 400, tolerance = 1e-9)
+
+  # Same tissue transformed to um via scale=0.5 + 90-deg rotation: displayed span = [0, 1000] -> IDENTICAL 200 um bar (= 200 disp units)
+  sb_tr <- ts_spatial_scale_bar_spec(
+    c(0, 1000), c(-1000, 0),
+    units_per_coord = 0.5, unit = "um", transform = m_rot_scale, position = "topleft"
+  )
+  expect_identical(sb_tr$label, "200 \u00b5m")
+  expect_equal(sb_tr$bar_coords, 200, tolerance = 1e-9)
+  expect_equal(sb_tr$linear_scale, 0.5, tolerance = 1e-12)
+
+  # 10x zoom dynamically shrinks bar to 20 um; wide FOV promotes >= 1000 um to mm
+  sb_zoom <- ts_spatial_scale_bar_spec(c(400, 600), c(-600, -400), units_per_coord = 0.5, unit = "um")
+  expect_identical(sb_zoom$label, "20 \u00b5m")
+  sb_mm <- ts_spatial_scale_bar_spec(c(0, 10000), c(0, 10000), units_per_coord = 1.0, unit = "um")
+  expect_identical(sb_mm$label, "2 mm")
+
+  # Registry integration
+  e_reg <- new.env(parent = globalenv())
+  sys.source(file.path(ts_project_root(), "tools/pkg_skeleton/R/spatial_stier_wave1b.R"), envir = e_reg)
+  reg <- e_reg$ts_spatial_coordsys_registry(list(
+    raw = diag(3),
+    um_scaled = list(scale_x = 0.5, scale_y = 0.5),
+    rotated_90 = list(rotation = pi / 2, scale_x = 0.5, scale_y = 0.5)
+  ))
+  sb_reg <- ts_spatial_scale_bar_spec(c(0, 1000), c(0, 1000), units_per_coord = 0.5,
+                                      transform = reg, target_sys = "rotated_90")
+  expect_identical(sb_reg$label, "200 \u00b5m")
+
+  # Plotly & ggplot builders
+  pl <- ts_spatial_scale_bar_plotly(sb_raw)
+  expect_named(pl, c("shapes", "annotations"))
+  expect_equal(length(pl$shapes), 2L)
+  expect_equal(length(pl$annotations), 1L)
+  expect_match(pl$annotations[[1L]]$text, "200", fixed = TRUE)
+
+  skip_if_not_installed("ggplot2")
+  gg_layers <- ts_spatial_scale_bar_ggplot(sb_raw)
+  expect_equal(length(gg_layers), 3L)
+  p_sb <- ggplot2::ggplot(data.frame(x = c(0, 2000), y = c(-2000, 0)), ggplot2::aes(x, y)) +
+    ggplot2::geom_point() + gg_layers
+  expect_s3_class(p_sb, "ggplot")
+  expect_equal(length(p_sb$layers), 4L)
+
+  # Error guards & internal helpers
+  expect_s3_class(.sp_plot_stop("boom"), "spatial_plotting_error")
+  expect_s3_class(.sp_plot_theme("minimal", 11), "theme")
+  expect_equal(.sp_nice_scale_length(180), 200)
+  expect_equal(.sp_nice_scale_length(NA_real_), 1.0)
+  expect_identical(.sp_format_scale_unit(2000, "nm")$label, "2 \u00b5m")
+  expect_identical(.sp_format_scale_unit(0.5, "mm")$label, "500 \u00b5m")
+  expect_error(ts_spatial_transform_scale_factor(0), class = "spatial_plotting_error")
+  expect_error(ts_spatial_transform_scale_factor(matrix(0, 3, 3)), class = "spatial_plotting_error")
+  expect_error(ts_spatial_scale_bar_spec(c(5, 5), c(0, 10)), class = "spatial_plotting_error")
+  expect_error(ts_spatial_scale_bar_spec(c(0, 10), c(0, 10), units_per_coord = -1), class = "spatial_plotting_error")
+  expect_error(ts_spatial_scale_bar_plotly(list()), class = "spatial_plotting_error")
+  expect_error(ts_spatial_scale_bar_ggplot(list()), class = "spatial_plotting_error")
+})
+
+# =============================================================================
+# 14. A-SP-17 — Normalized vs Z-scored Leiden cluster heatmap + UI wiring
+# =============================================================================
+test_that("A-SP-17 ts_spatial_cluster_heatmap_matrix toggles normalized vs Z-score cleanly", {
+  skip_if_not_installed("ggplot2")
+  set.seed(7)
+  genes <- paste0("G", 1:6)
+  cells <- paste0("C", 1:12)
+  mat <- matrix(
+    c(
+      5, 5, 5, 5,  1, 1, 1, 1,  0, 0, 0, 0,
+      4, 4, 4, 4,  0, 0, 0, 0,  1, 1, 1, 1,
+      0, 0, 0, 0,  6, 6, 6, 6,  1, 1, 1, 1,
+      1, 1, 1, 1,  5, 5, 5, 5,  0, 0, 0, 0,
+      0, 0, 0, 0,  1, 1, 1, 1,  7, 7, 7, 7,
+      2, 2, 2, 2,  2, 2, 2, 2,  2, 2, 2, 2   # constant row -> safe 0 Z-score
+    ),
+    nrow = 6L, ncol = 12L, byrow = TRUE,
+    dimnames = list(genes, cells)
+  )
+  cl <- stats::setNames(rep(c("0", "1", "2"), each = 4L), cells)
+  mk <- data.frame(
+    cluster = c("0", "1", "2"),
+    gene = c("G1", "G3", "G5"),
+    avg_log2FC = c(2.5, 3.1, 3.4),
+    stringsAsFactors = FALSE
+  )
+
+  hm_norm <- ts_spatial_cluster_heatmap_matrix(mat, cl, genes = genes, mode = "normalized")
+  hm_z    <- ts_spatial_cluster_heatmap_matrix(mat, cl, genes = genes, mode = "zscore", z_clip = 2.0)
+  hm_mk   <- ts_spatial_cluster_heatmap_matrix(mat, cl, markers_df = mk, top_n_per_cluster = 1L, mode = "zscore")
+
+  expect_s3_class(hm_norm, "ts_spatial_cluster_heatmap")
+  expect_identical(hm_norm$mode, "normalized")
+  expect_identical(hm_z$mode, "zscore")
+  expect_identical(hm_mk$gene_source, "markers")
+  expect_equal(hm_mk$n_genes, 3L)
+
+  # Normalized preserves exact cluster means; Z-score centers rows & keeps constant row G6 at 0 (no NaN)
+  expect_equal(unname(hm_norm$normalized_matrix["G1", "0"]), 5.0, tolerance = 1e-12)
+  expect_equal(unname(hm_norm$matrix["G1", "0"]), 5.0, tolerance = 1e-12)
+  expect_true(all(is.finite(hm_z$zscore_matrix)))
+  expect_equal(unname(hm_z$zscore_matrix["G6", ]), c(0, 0, 0), tolerance = 1e-12)
+  expect_true(all(abs(hm_z$zscore_matrix) <= 2.0 + 1e-12))
+
+  p_norm <- ts_plot_spatial_cluster_heatmap(hm_norm, show_values = TRUE)
+  p_z    <- ts_plot_spatial_cluster_heatmap(hm_z, show_values = FALSE)
+  expect_s3_class(p_norm, "ggplot")
+  expect_s3_class(p_z, "ggplot")
+  expect_equal(length(p_norm$layers), 2L)
+  expect_equal(length(p_z$layers), 1L)
+
+  # Error guards
+  expect_error(ts_spatial_cluster_heatmap_matrix(NULL, cl), class = "spatial_plotting_error")
+  expect_error(ts_spatial_cluster_heatmap_matrix(mat, stats::setNames("0", "NO_MATCH")),
+               class = "spatial_plotting_error")
+  expect_error(ts_plot_spatial_cluster_heatmap(list()), class = "spatial_plotting_error")
+
+  # Module UI & server wiring checks (A-SP-06, A-SP-16, A-SP-17)
+  viz_src <- paste(readLines(file.path(ts_project_root(), "modules", "spatial", "mod_spatial_viz.R"), warn = FALSE), collapse = "\n")
+  cl_src  <- paste(readLines(file.path(ts_project_root(), "modules", "spatial", "mod_spatial_cluster.R"), warn = FALSE), collapse = "\n")
+  expect_match(viz_src, "point_z_order_col", fixed = TRUE)
+  expect_match(viz_src, "ts_spatial_order_points", fixed = TRUE)
+  expect_match(viz_src, "show_scale_bar", fixed = TRUE)
+  expect_match(viz_src, "ts_spatial_scale_bar_spec", fixed = TRUE)
+  expect_match(viz_src, "ts_spatial_scale_bar_plotly", fixed = TRUE)
+  expect_match(viz_src, "ts_spatial_scale_bar_ggplot", fixed = TRUE)
+  expect_match(cl_src, "cluster_hm_mode", fixed = TRUE)
+  expect_match(cl_src, "ts_spatial_cluster_heatmap_matrix", fixed = TRUE)
+  expect_match(cl_src, "ts_plot_spatial_cluster_heatmap", fixed = TRUE)
+})
+
+test_that("render_spatial_static_map supports optional z_order_col and scale_bar without breaking default", {
+  skip_if_not_installed("ggplot2")
+  e <- new.env(parent = globalenv())
+  root <- ts_project_root()
+  for (f in c("tools/pkg_skeleton/R/palettes.R",
+              "tools/pkg_skeleton/R/theme.R",
+              "tools/pkg_skeleton/R/spatial_plotting.R",
+              "tools/pkg_skeleton/R/spatial_export.R")) {
+    sys.source(file.path(root, f), envir = e)
+  }
+  df <- data.frame(
+    x = c(0, 100, 200, 300),
+    y = c(0, 100, 200, 300),
+    value = c(5, 1, 9, 2)
+  )
+  p_def <- e$render_spatial_static_map(df)
+  p_opt <- e$render_spatial_static_map(df, z_order_col = "value", z_order_dir = "asc", scale_bar = TRUE)
+  expect_s3_class(p_def, "ggplot")
+  expect_s3_class(p_opt, "ggplot")
+  expect_identical(p_def$data$value, c(5, 1, 9, 2))
+  expect_identical(p_opt$data$value, c(1, 2, 5, 9))
+  expect_equal(length(p_opt$layers), length(p_def$layers) + 3L)
+})
