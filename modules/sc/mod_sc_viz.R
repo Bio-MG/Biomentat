@@ -58,11 +58,12 @@ mod_sc_viz_ui <- function(id) {
       selectInput(
         ns("viz_type"),
         tagList(bsicons::bs_icon("sliders"), " ", i18n$t("Style de Visualisation")),
-        choices = setNames(
+        choices = stats::setNames(
         list(
-          setNames(c("dim", "multi_umap"),
+          stats::setNames(c("dim", "multi_umap", "plot1cell"),
                    c(.tr_plain("Réduction Dimensionnelle (UMAP/PCA/t-SNE)"),
-                     .tr_plain("Grille Multi-UMAP côte à côte"))),
+                     .tr_plain("Grille Multi-UMAP côte à côte"),
+                     .tr_plain("UMAP Circulaire Concentrique (plot1cell)"))),
           setNames(c("feature", "dot", "hist_brush"),
                    c(.tr_plain("Feature Plot (Expression sur Réduction)"),
                      .tr_plain("DotPlot"),
@@ -118,6 +119,31 @@ mod_sc_viz_ui <- function(id) {
       )
     ),
 
+    # A-AI-01 (OmicVerse): plot1cell circular UMAP with concentric metadata rings
+    conditionalPanel(
+      condition = "input.viz_type == 'plot1cell'", ns = ns,
+      div(
+        style = "background:#f8f9fa;padding:10px;border-radius:5px;margin-bottom:10px;",
+        h6(i18n$t("UMAP Circulaire Concentrique (plot1cell)"), style = "font-weight:bold;color:#0d6efd;"),
+        selectInput(
+          ns("plot1cell_reduction"),
+          i18n$t("Réduction (plot1cell)"),
+          choices = c("UMAP" = "umap", "PCA" = "pca", "t-SNE" = "tsne"),
+          selected = "umap"
+        ),
+        selectizeInput(
+          ns("plot1cell_ring_cols"),
+          i18n$t("Anneaux métadonnées (0–3)"),
+          choices = NULL,
+          multiple = TRUE,
+          options = list(maxItems = 3)
+        ),
+        checkboxInput(ns("plot1cell_show_labels"), i18n$t("Afficher labels clusters"), value = TRUE),
+        sliderInput(ns("plot1cell_ring_gap"), i18n$t("Espacement des anneaux"),
+                    min = 0.01, max = 0.08, value = 0.03, step = 0.005)
+      )
+    ),
+
     # Conditional: Scatter gene X / Y
     conditionalPanel(
       condition = "input.viz_type == 'scatter'", ns = ns,
@@ -166,9 +192,9 @@ mod_sc_viz_ui <- function(id) {
       )))
     ),
 
-    # Gene basket (hidden for scatter / multi_sample / volcano)
+    # Gene basket (hidden for scatter / multi_sample / volcano / density_2d / reduction_3d / plot1cell)
     conditionalPanel(
-      condition = "input.viz_type != 'scatter' && input.viz_type != 'multi_sample' && input.viz_type != 'volcano' && input.viz_type != 'density_2d' && input.viz_type != 'reduction_3d'",
+      condition = "input.viz_type != 'scatter' && input.viz_type != 'multi_sample' && input.viz_type != 'volcano' && input.viz_type != 'density_2d' && input.viz_type != 'reduction_3d' && input.viz_type != 'plot1cell'",
       ns = ns,
       div(
         class = "border-bottom pb-2 mb-2",
@@ -692,11 +718,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(global_data$language, {
       updateSelectInput(session, "viz_type",
         label = .tr("Style de Visualisation"),
-        choices = setNames(
+        choices = stats::setNames(
           list(
-            setNames(c("dim", "multi_umap"),
+            stats::setNames(c("dim", "multi_umap", "plot1cell"),
                      c(.tr("Réduction Dimensionnelle (UMAP/PCA/t-SNE)"),
-                       .tr("Grille Multi-UMAP côte à côte"))),
+                       .tr("Grille Multi-UMAP côte à côte"),
+                       .tr("UMAP Circulaire Concentrique (plot1cell)"))),
             setNames(c("feature", "dot", "hist_brush"),
                      c(.tr("Feature Plot (Expression sur Réduction)"),
                        .tr("DotPlot"),
@@ -739,6 +766,10 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "multi_umap_reduction", label = .tr("Réduction (Grille)"))
       updateSelectizeInput(session, "multi_umap_meta", label = .tr("Métadonnées à juxtaposer"))
       updateNumericInput(session, "multi_umap_ncol", label = .tr("Colonnes (grille)"))
+      updateSelectInput(session, "plot1cell_reduction", label = .tr("Réduction (plot1cell)"))
+      updateSelectizeInput(session, "plot1cell_ring_cols", label = .tr("Anneaux métadonnées (0–3)"))
+      updateCheckboxInput(session, "plot1cell_show_labels", label = .tr("Afficher labels clusters"))
+      updateSliderInput(session, "plot1cell_ring_gap", label = .tr("Espacement des anneaux"))
       updateSelectInput(session, "geneset_csv_pick", label = .tr("Set chargé"))
       updateActionButton(session, "geneset_csv_apply", label = .tr("Charger dans Viz"))
     }, ignoreInit = TRUE)
@@ -816,7 +847,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # possible sur le libellé ; gel test-mod-sc-viz-drawer-ui.R : 1 définition).
     .viz_category_label <- function(type) {
       .viz_category_map <- c(
-        dim = .tr("Réductions"), multi_umap = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
+        dim = .tr("Réductions"), multi_umap = .tr("Réductions"), plot1cell = .tr("Réductions"), reduction_3d = .tr("Visualisation 3D"),
         feature = .tr("Expression"), dot = .tr("Expression"), hist_brush = .tr("Expression"),
         violin = .tr("Profils"), stacked_violin = .tr("Profils"), ridge = .tr("Profils"), raincloud = .tr("Profils"),
         scatter = .tr("Profils"), correlation_matrix = .tr("Profils"),
@@ -900,7 +931,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         nebulosa_method        = input$nebulosa_method,
         nebulosa_adjust        = input$nebulosa_adjust,
         reduction_3d_pick      = input$reduction_3d_pick,
-        reduction_3d_max_cells = input$reduction_3d_max_cells
+        reduction_3d_max_cells = input$reduction_3d_max_cells,
+        plot1cell_reduction    = input$plot1cell_reduction,
+        plot1cell_ring_cols    = input$plot1cell_ring_cols,
+        plot1cell_show_labels  = input$plot1cell_show_labels,
+        plot1cell_ring_gap     = input$plot1cell_ring_gap
       )
     }
 
@@ -1110,6 +1145,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       updateSelectInput(session, "multi_umap_reduction",
                         choices  = red_choices,
                         selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
+      updateSelectInput(session, "plot1cell_reduction",
+                        choices  = red_choices,
+                        selected = if ("umap" %in% red_choices) "umap" else red_choices[1])
 
       num_meta <- names(meta)[vapply(meta, is.numeric, logical(1))]
       pref_meta <- intersect(c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent_mito"), num_meta)
@@ -1122,6 +1160,9 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       mu_def <- utils::head(intersect(c("seurat_clusters", "nFeature_RNA", "orig.ident"), mu_choices), 2L)
       if (!length(mu_def) && length(mu_choices)) mu_def <- mu_choices[1L]
       updateSelectizeInput(session, "multi_umap_meta", choices = mu_choices, selected = mu_def)
+
+      p1c_def <- utils::head(intersect(setdiff(c("orig.ident", "condition", "nFeature_RNA", "percent.mt"), sel_grp), mu_choices), 2L)
+      updateSelectizeInput(session, "plot1cell_ring_cols", choices = mu_choices, selected = p1c_def)
 
       updateSelectizeInput(session, "density_gene", choices = gene_choices, server = TRUE)
 
@@ -1223,7 +1264,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     # contexte fill (tab_sc fillable), donc 100 % ne s’effondre jamais.
     output$plot_container <- renderUI({
       r_mode <- active_scatter_renderer()
-      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "nebulosa_kde", "raincloud")) ||
+      if (isTRUE(input$viz_type %in% c("heatmap", "stacked_violin", "heatmap_hier", "heatmap_annotated", "density_2d", "nebulosa_kde", "raincloud", "plot1cell")) ||
           identical(r_mode, "scattermore_ragg")) {
         plotOutput(ns("plot_static"), height="100%")
       } else if (identical(r_mode, "webgl2")) {
@@ -1775,12 +1816,64 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
       }
     )
 
-    # ── Static render (heatmap / stacked_violin / D1 scattermore raster) ─────
+    # ── A-AI-01 (OmicVerse): plot1cell circular UMAP static ggplot builder ──
+    .build_plot1cell_ggplot <- function(obj) {
+      reds <- SeuratObject::Reductions(obj)
+      if (length(reds) == 0L) {
+        return(ggplot2::ggplot() +
+          ggplot2::annotate("text", x = 1, y = 1, label = .tr("UMAP non calculé.")) +
+          ggplot2::theme_void())
+      }
+      red <- input$plot1cell_reduction %||% "umap"
+      if (!(red %in% reds)) red <- reds[1L]
+      emb <- Seurat::Embeddings(obj, red)[, 1:2, drop = FALSE]
+      coords <- data.frame(x = emb[, 1L], y = emb[, 2L], row.names = rownames(emb), stringsAsFactors = FALSE)
+      meta <- obj@meta.data[rownames(emb), , drop = FALSE]
+
+      cluster_col <- input$group_by %||% "seurat_clusters"
+      if (!nzchar(cluster_col) || !(cluster_col %in% colnames(meta))) {
+        cat_cols <- colnames(meta)[vapply(meta, function(x) is.factor(x) || is.character(x), logical(1))]
+        if (length(cat_cols) > 0L) {
+          cluster_col <- cat_cols[1L]
+        } else {
+          meta$.plot1cell_cluster <- "All"
+          cluster_col <- ".plot1cell_cluster"
+        }
+      }
+
+      ring_cols <- intersect(input$plot1cell_ring_cols %||% character(0), setdiff(colnames(meta), cluster_col))
+      p1c_data <- ts_sc_plot1cell_data(
+        coords      = coords,
+        meta_df     = meta,
+        cluster_col = cluster_col,
+        ring_cols   = ring_cols,
+        ring_gap    = as.numeric(input$plot1cell_ring_gap %||% 0.03),
+        max_points  = 50000L
+      )
+      ts_plot_sc_plot1cell(
+        p1c_data      = p1c_data,
+        palette       = input$sc_palette %||% "default",
+        manual_colors = sc_manual_colors_vec(),
+        show_labels   = isTRUE(input$plot1cell_show_labels %||% TRUE),
+        point_size    = as.numeric(input$pt_size %||% 1.1)
+      )
+    }
+
+    # ── Static render (heatmap / stacked_violin / plot1cell / D1 scattermore)
     output$plot_static <- renderPlot({
       global_data$plot_params  # refresh on Apply global plot params
       req(global_data$sc_obj)
       obj  <- global_data$sc_obj
       type <- input$viz_type
+      if (identical(type, "plot1cell")) {
+        p <- tryCatch(
+          .build_plot1cell_ggplot(obj),
+          error = function(e)
+            ggplot() + annotate("text", x = 1, y = 1, label = paste(.tr("Erreur:"), e$message)) + theme_void()
+        )
+        current_plot(p)
+        return(p)
+      }
       use_d1_raster <- identical(active_scatter_renderer(), "scattermore_ragg")
       if (use_d1_raster && exists("sc_render_scattermore_plot", mode = "function")) {
         red <- input$viz_reduction %||% "umap"
@@ -2075,8 +2168,12 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
               }, finally = { grDevices::dev.off() })
             } else {
               p <- tryCatch(
-                build_sc_viz_plot(global_data$sc_obj, cfg, cfg$sc_palette %||% input$sc_palette,
-                                  cfg$sc_manual_colors, cfg$sc_gradient, cfg$sc_volcano_colors),
+                if (identical(type, "plot1cell")) {
+                  .build_plot1cell_ggplot(global_data$sc_obj)
+                } else {
+                  build_sc_viz_plot(global_data$sc_obj, cfg, cfg$sc_palette %||% input$sc_palette,
+                                    cfg$sc_manual_colors, cfg$sc_gradient, cfg$sc_volcano_colors)
+                },
                 error = function(e) {
                   showNotification(paste("Erreur export:", conditionMessage(e)), type="error", duration=10)
                   stop(e)
@@ -2109,7 +2206,7 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
     observeEvent(input$add_to_report, {
       req(global_data$sc_obj)
       cfg <- .current_cfg()
-      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush", "multi_umap")) {
+      if (cfg$type %in% c("heatmap_hier", "heatmap_annotated", "reduction_3d", "hist_brush", "multi_umap", "plot1cell")) {
         showNotification(
           "Ce type de visualisation n'est pas encore integrable au rapport HTML/PDF (live uniquement).",
           type = "warning", duration = 8)

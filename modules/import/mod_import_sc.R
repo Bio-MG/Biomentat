@@ -500,6 +500,32 @@ mod_import_sc_ui <- function(id) {
 
       card(
         fill = FALSE,
+        card_header(i18n$t("Configuration métadonnées (scConf — ShinyCell2)")),
+        tags$details(
+          class = "ts-import-details",
+          tags$summary(i18n$t("Éditer les métadonnées, ordre des niveaux et couleurs")),
+          div(
+            class = "d-flex flex-wrap align-items-center gap-2 mb-2 mt-2",
+            actionButton(ns("scconf_refresh"), i18n$t("Actualiser scConf"),
+                         class = "btn-outline-secondary btn-sm", icon = icon("sync")),
+            actionButton(ns("scconf_apply"), i18n$t("Appliquer scConf"),
+                         class = "btn-primary btn-sm", icon = icon("check")),
+            downloadButton(ns("dl_scconf_json"), i18n$t("Exporter scConf (.json)"),
+                           class = "btn-outline-info btn-sm")
+          ),
+          div(
+            class = "mb-2",
+            fileInput(ns("scconf_json_upload"), i18n$t("Importer scConf (.json)"),
+                      accept = ".json",
+                      buttonLabel = i18n$t("Parcourir..."))
+          ),
+          uiOutput(ns("scconf_status_ui")),
+          DT::DTOutput(ns("scconf_dt"))
+        )
+      ),
+
+      card(
+        fill = FALSE,
         card_header(i18n$t("Datasets découverts")),
         tags$details(class = "ts-import-details",
           tags$summary(i18n$t("Formats acceptés — détails")),
@@ -1545,6 +1571,220 @@ mod_import_sc_server <- function(id, global_data) {
       df <- as.data.frame(smry, check.names = FALSE, stringsAsFactors = FALSE)
       ts_datatable(df, page_length = 10, buttons = FALSE,
                    dom = "t", filter = "none")
+    })
+
+    # ── A-SC-14 : ShinyCell2 Editable Metadata Config Builder (scConf) ───────
+    scconf_rv <- reactiveVal(NULL)
+    scconf_msg_rv <- reactiveVal(NULL)
+
+    .rebuild_scconf <- function(obj) {
+      if (is.null(obj)) {
+        scconf_rv(NULL)
+        scconf_msg_rv(NULL)
+        return(invisible(NULL))
+      }
+      if (!exists("ts_sc_conf_build", mode = "function")) {
+        return(invisible(NULL))
+      }
+      built <- tryCatch(ts_sc_conf_build(obj), error = function(e) e)
+      if (inherits(built, "condition")) {
+        scconf_rv(NULL)
+        scconf_msg_rv(list(type = "warning", text = .sc_utf8(conditionMessage(built))))
+        return(invisible(NULL))
+      }
+      scconf_rv(built)
+      warns <- attr(built, "warnings", exact = TRUE)
+      if (length(warns) > 0L) {
+        scconf_msg_rv(list(type = "warning", text = .sc_utf8(paste(warns, collapse = " "))))
+      } else {
+        scconf_msg_rv(NULL)
+      }
+      invisible(built)
+    }
+
+    observeEvent(global_data$sc_obj, {
+      .rebuild_scconf(global_data$sc_obj)
+    }, ignoreNULL = FALSE)
+
+    observeEvent(input$scconf_refresh, {
+      obj <- global_data$sc_obj
+      if (is.null(obj)) {
+        scconf_rv(NULL)
+        scconf_msg_rv(list(type = "warning", text = .tr("Chargez d'abord un objet Single-Cell.")))
+        .notify_sc(.tr("Chargez d'abord un objet Single-Cell."), type = "warning")
+        return()
+      }
+      .rebuild_scconf(obj)
+      scconf_msg_rv(list(type = "info", text = .tr("Table scConf actualisée depuis les métadonnées.")))
+    })
+
+    output$scconf_status_ui <- renderUI({
+      global_data$language
+      obj <- global_data$sc_obj
+      conf <- scconf_rv()
+      msg <- scconf_msg_rv()
+      if (is.null(obj) && is.null(conf)) {
+        return(div(
+          class = "alert alert-light py-1 px-2 small mb-2",
+          .tr("Chargez un objet Single-Cell pour configurer ses métadonnées (scConf).")
+        ))
+      }
+      badges <- if (is.data.frame(conf)) {
+        div(
+          class = "d-flex flex-wrap gap-1 mb-2",
+          tags$span(
+            class = "badge text-bg-secondary",
+            sprintf(.tr("scConf : %d colonne(s), %d active(s), %d catégorielle(s)"),
+                    nrow(conf),
+                    sum(as.logical(conf$show), na.rm = TRUE),
+                    sum(as.logical(conf$is_categorical), na.rm = TRUE))
+          )
+        )
+      } else NULL
+      alert_ui <- if (!is.null(msg) && nzchar(msg$text %||% "")) {
+        cls <- switch(msg$type %||% "info",
+                      success = "alert-success",
+                      warning = "alert-warning",
+                      danger = "alert-danger",
+                      "alert-info")
+        div(class = paste("alert", cls, "py-1 px-2 small mb-2"), .sc_utf8(msg$text))
+      } else NULL
+      tagList(badges, alert_ui)
+    })
+
+    output$scconf_dt <- DT::renderDT({
+      conf <- scconf_rv()
+      req(conf)
+      DT::datatable(
+        conf,
+        rownames = FALSE,
+        selection = "none",
+        editable = list(target = "cell", disable = list(columns = c(0L, 2L, 3L))),
+        options = list(pageLength = 10L, scrollX = TRUE, dom = "tip")
+      )
+    })
+
+    observeEvent(input$scconf_dt_cell_edit, {
+      info <- input$scconf_dt_cell_edit
+      cur <- scconf_rv()
+      req(!is.null(info), !is.null(cur))
+      if (!exists("ts_sc_conf_validate", mode = "function")) return()
+
+      row_idx <- suppressWarnings(as.integer(info$row)[1L])
+      col_idx <- suppressWarnings(as.integer(info$col)[1L]) + 1L
+      req(!is.na(row_idx), !is.na(col_idx), row_idx >= 1L, row_idx <= nrow(cur),
+          col_idx >= 1L, col_idx <= ncol(cur))
+      col_nm <- names(cur)[col_idx]
+      updated <- cur
+
+      if (col_nm %in% c("default_grp", "show", "is_categorical")) {
+        val_chr <- tolower(trimws(as.character(info$value)[1L]))
+        if (val_chr %in% c("true", "t", "1", "oui", "yes")) {
+          if (identical(col_nm, "default_grp")) updated$default_grp <- rep(FALSE, nrow(updated))
+          updated[[col_nm]][row_idx] <- TRUE
+        } else if (val_chr %in% c("false", "f", "0", "non", "no")) {
+          updated[[col_nm]][row_idx] <- FALSE
+        } else {
+          updated[[col_nm]][row_idx] <- as.character(info$value)[1L]
+        }
+      } else {
+        updated <- suppressWarnings(DT::editData(cur, info, rownames = FALSE))
+      }
+
+      meta_cols <- if (!is.null(global_data$sc_obj)) colnames(global_data$sc_obj@meta.data) else NULL
+      res <- tryCatch(
+        ts_sc_conf_validate(updated, meta_cols = meta_cols),
+        error = function(e) e
+      )
+      if (inherits(res, "condition")) {
+        err_msg <- .sc_utf8(conditionMessage(res))
+        try(DT::replaceData(DT::dataTableProxy("scconf_dt"), cur, resetPaging = FALSE, rownames = FALSE),
+            silent = TRUE)
+        scconf_rv(cur)
+        scconf_msg_rv(list(type = "danger", text = err_msg))
+        .notify_sc(err_msg, type = "error", duration = 8)
+        return()
+      }
+      scconf_rv(res)
+      scconf_msg_rv(list(type = "info", text = .tr("Modification scConf validée (cliquez sur Appliquer pour publier).")))
+    })
+
+    observeEvent(input$scconf_apply, {
+      obj <- global_data$sc_obj
+      if (is.null(obj)) {
+        scconf_msg_rv(list(type = "warning", text = .tr("Chargez d'abord un objet Single-Cell.")))
+        .notify_sc(.tr("Chargez d'abord un objet Single-Cell."), type = "warning")
+        return()
+      }
+      if (!exists("ts_sc_conf_validate", mode = "function") ||
+          !exists("ts_sc_conf_apply", mode = "function")) {
+        return()
+      }
+      conf <- scconf_rv()
+      if (is.null(conf)) conf <- .rebuild_scconf(obj)
+      req(!is.null(conf))
+
+      res <- tryCatch({
+        val_conf <- ts_sc_conf_validate(conf, meta_cols = colnames(obj@meta.data))
+        ts_sc_conf_apply(obj, val_conf)
+      }, error = function(e) e)
+      if (inherits(res, "condition")) {
+        err_msg <- .sc_utf8(conditionMessage(res))
+        scconf_msg_rv(list(type = "danger", text = err_msg))
+        .notify_sc(err_msg, type = "error", duration = 8)
+        return()
+      }
+      # Publish validated config on global_data$sc_conf without mutating global_data$sc_obj
+      # (preserves test-sc-obj-epoch-coverage.R Tier 1 n_sc == 5L / n_ep == 5L).
+      published_conf <- res$conf
+      attr(published_conf, "obj_meta") <- res$object@misc$scConf
+      global_data$sc_conf <- published_conf
+      scconf_rv(published_conf)
+      ok_msg <- sprintf(.tr("scConf appliqué : %d colonne(s) active(s), défaut = %s."),
+                        res$n_active, res$default_col %||% "-")
+      scconf_msg_rv(list(type = "success", text = ok_msg))
+      add_log(paste("✅", ok_msg))
+      .notify_sc(ok_msg, type = "message", duration = 5)
+    })
+
+    output$dl_scconf_json <- downloadHandler(
+      filename = function() paste0("biomentat_scConf_", format(Sys.Date(), "%Y%m%d"), ".json"),
+      content = function(file) {
+        if (!exists("ts_sc_conf_to_json", mode = "function")) {
+          stop(errorCondition("Moteur scConf indisponible.", class = "sc_conf_error"))
+        }
+        conf <- scconf_rv()
+        if (is.null(conf) && !is.null(global_data$sc_obj)) {
+          conf <- ts_sc_conf_build(global_data$sc_obj)
+        }
+        if (is.null(conf)) {
+          stop(errorCondition("Aucune table scConf à exporter.", class = "sc_conf_error"))
+        }
+        writeLines(ts_sc_conf_to_json(conf), file, useBytes = TRUE)
+      }
+    )
+
+    observeEvent(input$scconf_json_upload, {
+      f <- input$scconf_json_upload
+      req(f, f$datapath)
+      if (!exists("ts_sc_conf_from_json", mode = "function")) return()
+      meta_cols <- if (!is.null(global_data$sc_obj)) colnames(global_data$sc_obj@meta.data) else NULL
+      imported <- tryCatch(
+        ts_sc_conf_from_json(f$datapath, meta_cols = meta_cols),
+        error = function(e) e
+      )
+      if (inherits(imported, "condition")) {
+        err_msg <- .sc_utf8(conditionMessage(imported))
+        scconf_msg_rv(list(type = "danger", text = err_msg))
+        .notify_sc(err_msg, type = "error", duration = 8)
+        return()
+      }
+      scconf_rv(imported)
+      ok_msg <- sprintf(.tr("scConf importé (%d colonnes) — cliquez sur Appliquer pour publier."),
+                        nrow(imported))
+      scconf_msg_rv(list(type = "success", text = ok_msg))
+      add_log(paste("✅", ok_msg))
+      .notify_sc(ok_msg, type = "message", duration = 5)
     })
 
     # ── load_single_cell_data ─────────────────────────────────────────────

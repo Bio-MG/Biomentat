@@ -126,6 +126,83 @@ mod_sc_qc_ui <- function(id, i18n) {
             plotOutput(ns("qc_w1b_oncoprint_plot"), height = "360px")
           )
         )
+      ),
+      bslib::nav_panel(
+        i18n$t("Assistant QC pas-à-pas (Trailmaker)"),
+        value = "qc_wizard",
+        div(
+          class = "d-flex flex-wrap align-items-center justify-content-between gap-2 my-2",
+          uiOutput(ns("wiz_step_header_ui")),
+          div(
+            class = "d-flex gap-2",
+            actionButton(ns("wiz_prev"), i18n$t("Précédent"), class = "btn-sm btn-outline-secondary"),
+            actionButton(ns("wiz_next"), i18n$t("Suivant"), class = "btn-sm btn-primary")
+          )
+        ),
+        uiOutput(ns("wiz_summary_ui")),
+        bslib::navset_hidden(
+          id = ns("wiz_step_panels"),
+          bslib::nav_panel_hidden(
+            "step1",
+            tags$strong(i18n$t("Étape 1 : Gènes & UMI par cellule")),
+            fluidRow(
+              class = "mt-2",
+              column(3, numericInput(ns("wiz_min_features"), i18n$t("Min gènes"), value = 200L, min = 0L, step = 50L)),
+              column(3, numericInput(ns("wiz_max_features"), i18n$t("Max gènes"), value = 8000L, min = 100L, step = 500L)),
+              column(3, numericInput(ns("wiz_min_counts"), i18n$t("Min UMI"), value = 0L, min = 0L, step = 500L)),
+              column(3, numericInput(ns("wiz_max_counts"), i18n$t("Max UMI (vide = ∞)"), value = NA, min = 0L, step = 5000L))
+            )
+          ),
+          bslib::nav_panel_hidden(
+            "step2",
+            tags$strong(i18n$t("Étape 2 : Pourcentage Mitochondrial & Ribosomal")),
+            fluidRow(
+              class = "mt-2",
+              column(6, sliderInput(ns("wiz_max_mito"), i18n$t("Max % Mitochondrial"), min = 0, max = 100, value = 20, step = 1)),
+              column(6, sliderInput(ns("wiz_max_ribo"), i18n$t("Max % Ribosomal"), min = 0, max = 100, value = 100, step = 1))
+            )
+          ),
+          bslib::nav_panel_hidden(
+            "step3",
+            tags$strong(i18n$t("Étape 3 : Doublets & RNA ambiant")),
+            fluidRow(
+              class = "mt-2",
+              column(6, checkboxInput(ns("wiz_drop_doublets"), i18n$t("Exclure les doublets détectés"), value = FALSE)),
+              column(6, sliderInput(ns("wiz_max_ambient"), i18n$t("Max fraction RNA ambiant"), min = 0, max = 1, value = 1, step = 0.05))
+            )
+          ),
+          bslib::nav_panel_hidden(
+            "step4",
+            tags$strong(i18n$t("Étape 4 : Comparaison Pré vs Post & Appliquer")),
+            div(
+              class = "d-flex flex-wrap align-items-center gap-2 my-2",
+              actionButton(ns("wiz_apply_filter"), i18n$t("Appliquer le filtre QC"), class = "btn-sm btn-warning"),
+              downloadButton(ns("dl_wiz_prepost_csv"), i18n$t("Exporter Pré/Post CSV"), class = "btn-sm btn-outline-secondary")
+            ),
+            DT::DTOutput(ns("wiz_prepost_table")),
+            tags$hr(class = "my-2"),
+            fluidRow(
+              column(6, plotOutput(ns("wiz_funnel_plot"), height = "340px")),
+              column(
+                6,
+                selectInput(
+                  ns("wiz_dist_metric"),
+                  i18n$t("Métrique de distribution"),
+                  choices = stats::setNames(
+                    c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent.rb"),
+                    c(
+                      .tr_plain("Gènes détectés (nFeature_RNA)"),
+                      .tr_plain("UMIs totaux (nCount_RNA)"),
+                      .tr_plain("% Mitochondrial"),
+                      .tr_plain("% Ribosomal")
+                    )
+                  )
+                ),
+                plotOutput(ns("wiz_prepost_plot"), height = "300px")
+              )
+            )
+          )
+        )
       )
     )
   )
@@ -142,6 +219,11 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
     }
 
     last_qc <- reactiveVal(NULL)
+    wizard_step <- reactiveVal(1L)
+
+    .commit_qc_sc_obj <- function(new_obj) {
+      global_data$sc_obj <- new_obj
+    }
 
     observeEvent(global_data$sc_obj, {
       obj <- global_data$sc_obj
@@ -207,7 +289,7 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
         }
       )
       if (!is.null(res)) {
-        global_data$sc_obj <- res$object
+        .commit_qc_sc_obj(res$object)
         last_qc(res$qc_summary)
         showNotification(
           sprintf("%s: %d -> %d (-%d)", .tr("Filtrage donneur appliqué"), res$before_n, res$after_n, res$dropped_n),
@@ -215,6 +297,169 @@ mod_sc_qc_server <- function(id, global_data, shared_rv = NULL) {
         )
       }
     })
+
+    # ── A-SC-16 (Trailmaker) : Assistant QC pas-à-pas ──────────────────────
+    observeEvent(global_data$language, {
+      updateSelectInput(
+        session,
+        "wiz_dist_metric",
+        choices = stats::setNames(
+          c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent.rb"),
+          c(
+            .tr("Gènes détectés (nFeature_RNA)"),
+            .tr("UMIs totaux (nCount_RNA)"),
+            .tr("% Mitochondrial"),
+            .tr("% Ribosomal")
+          )
+        ),
+        selected = isolate(input$wiz_dist_metric) %||% "nFeature_RNA"
+      )
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$wiz_prev, {
+      s <- max(1L, wizard_step() - 1L)
+      wizard_step(s)
+      bslib::nav_select("wiz_step_panels", paste0("step", s), session = session)
+    })
+
+    observeEvent(input$wiz_next, {
+      s <- min(4L, wizard_step() + 1L)
+      wizard_step(s)
+      bslib::nav_select("wiz_step_panels", paste0("step", s), session = session)
+    })
+
+    wizard_preview <- reactive({
+      obj <- global_data$sc_obj
+      req(obj)
+      dcol <- if (nzchar(input$doublets_col %||% "")) input$doublets_col else NULL
+      acol <- if (nzchar(input$ambient_col %||% "")) input$ambient_col else NULL
+      min_f <- input$wiz_min_features
+      if (is.null(min_f) || length(min_f) == 0L || is.na(min_f)) min_f <- 0L
+      max_f <- input$wiz_max_features
+      if (is.null(max_f) || length(max_f) == 0L || is.na(max_f)) max_f <- Inf
+      min_c <- input$wiz_min_counts
+      if (is.null(min_c) || length(min_c) == 0L || is.na(min_c)) min_c <- 0L
+      max_c <- input$wiz_max_counts
+      if (is.null(max_c) || length(max_c) == 0L || is.na(max_c)) max_c <- Inf
+
+      tryCatch(
+        ts_sc_qc_wizard_preview(
+          obj,
+          sample_col    = input$sample_col %||% "orig.ident",
+          min_features  = min_f,
+          max_features  = max_f,
+          min_counts    = min_c,
+          max_counts    = max_c,
+          max_mito      = input$wiz_max_mito %||% 20,
+          max_ribo      = input$wiz_max_ribo %||% 100,
+          drop_doublets = isTRUE(input$wiz_drop_doublets),
+          doublets_col  = dcol,
+          max_ambient   = input$wiz_max_ambient %||% 1,
+          ambient_col   = acol
+        ),
+        error = function(e) list(.error = conditionMessage(e))
+      )
+    })
+
+    output$wiz_step_header_ui <- renderUI({
+      s <- wizard_step()
+      step_titles <- c(
+        .tr("1. Gènes & UMI"),
+        .tr("2. Mito & Ribo"),
+        .tr("3. Doublets & Ambiant"),
+        .tr("4. Pré vs Post & Appliquer")
+      )
+      badges <- lapply(seq_len(4L), function(k) {
+        cls <- if (k == s) "badge text-bg-primary me-1" else if (k < s) "badge text-bg-success me-1" else "badge text-bg-secondary me-1"
+        span(class = cls, step_titles[k])
+      })
+      div(class = "d-flex flex-wrap align-items-center gap-1", badges)
+    })
+
+    output$wiz_summary_ui <- renderUI({
+      wiz <- wizard_preview()
+      if (is.null(wiz)) return(NULL)
+      if (!is.null(wiz$.error)) {
+        return(div(class = "alert alert-danger py-1 px-2 small my-1", wiz$.error))
+      }
+      pct <- if (wiz$before_n > 0L) round(100 * wiz$after_n / wiz$before_n, 1) else 0
+      cls <- if (wiz$after_n == 0L) "alert alert-warning py-1 px-2 small my-1" else "alert alert-info py-1 px-2 small my-1"
+      div(
+        class = cls,
+        sprintf("%s : %d | %s : %d (%.1f%%) | %s : %d",
+                .tr("Pré-filtre"), wiz$before_n,
+                .tr("Post-filtre"), wiz$after_n, pct,
+                .tr("Écartées"), wiz$dropped_n)
+      )
+    })
+
+    output$wiz_prepost_table <- DT::renderDT({
+      wiz <- wizard_preview()
+      req(wiz, is.null(wiz$.error))
+      ts_datatable(wiz$pre_post, page_length = 10L, filename_base = "sc_qc_wizard_pre_post")
+    })
+
+    output$wiz_funnel_plot <- renderPlot({
+      wiz <- wizard_preview()
+      req(wiz)
+      validate(need(is.null(wiz$.error), wiz$.error))
+      .apply_sc_theme(ts_plot_sc_qc_wizard_funnel(wiz))
+    })
+
+    output$wiz_prepost_plot <- renderPlot({
+      wiz <- wizard_preview()
+      req(wiz)
+      validate(need(is.null(wiz$.error), wiz$.error))
+      metric_use <- input$wiz_dist_metric %||% "nFeature_RNA"
+      .apply_sc_theme(ts_plot_sc_qc_pre_post(wiz, metric = metric_use))
+    })
+
+    observeEvent(input$wiz_apply_filter, {
+      req(global_data$sc_obj)
+      wiz <- wizard_preview()
+      if (!is.null(wiz$.error)) {
+        showNotification(paste(.tr("Erreur assistant QC:"), wiz$.error), type = "error")
+        return()
+      }
+      res <- tryCatch(
+        ts_sc_qc_wizard_apply(global_data$sc_obj, wiz),
+        error = function(e) {
+          showNotification(paste(.tr("Erreur filtrage QC:"), e$message), type = "error")
+          NULL
+        }
+      )
+      if (!is.null(res)) {
+        .commit_qc_sc_obj(res$object)
+        dcol <- if (nzchar(input$doublets_col %||% "")) input$doublets_col else NULL
+        acol <- if (nzchar(input$ambient_col %||% "")) input$ambient_col else NULL
+        refreshed_qc <- tryCatch(
+          sc_qc_compute_sample_metrics(
+            res$object,
+            sample_col   = input$sample_col %||% "orig.ident",
+            doublets_col = dcol,
+            ambient_col  = acol,
+            min_features = wiz$thresholds$min_features,
+            max_features = wiz$thresholds$max_features,
+            max_mito     = wiz$thresholds$max_mito
+          ),
+          error = function(e) NULL
+        )
+        if (!is.null(refreshed_qc)) last_qc(refreshed_qc)
+        showNotification(
+          sprintf("%s: %d -> %d (-%d)", .tr("Filtre QC assistant appliqué"), res$before_n, res$after_n, res$dropped_n),
+          type = "message"
+        )
+      }
+    })
+
+    output$dl_wiz_prepost_csv <- downloadHandler(
+      filename = function() sprintf("biomentat_sc_qc_pre_post_%s.csv", format(Sys.Date(), "%Y%m%d")),
+      content = function(file) {
+        wiz <- wizard_preview()
+        req(wiz, is.null(wiz$.error))
+        utils::write.csv(wiz$pre_post, file = file, row.names = FALSE)
+      }
+    )
 
     output$qc_status_ui <- renderUI({
       qc <- last_qc()

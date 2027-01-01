@@ -215,6 +215,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       mcp_ro_result = NULL,
       pending_action = NULL,
       last_action_outcome = NULL,
+      rag_chunks = list(),
+      rag_match_mode = "idle",
       audit_path = tempfile("biomentat_agent_audit_", fileext = ".jsonl"),
       audit_rev = 0L
     )
@@ -378,6 +380,57 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
             shiny::markdown(bio_ai_escape_reply_html(rv$reply))
           )
         },
+        if (nzchar(rv$reply) || length(rv$rag_chunks) > 0L) {
+          div(
+            class = "p-3 border rounded bg-light mb-3",
+            div(
+              class = "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2",
+              div(
+                class = "fw-semibold",
+                icon("book-open"), " ",
+                paste0(.tr("Sources & Contexte RAG récupérés"), " (", length(rv$rag_chunks), " chunks)"),
+                if (length(rv$rag_chunks) > 0L && nzchar(rv$rag_match_mode %||% "") && !identical(rv$rag_match_mode, "idle")) {
+                  span(class = "badge bg-outline-secondary border text-dark ms-2 small", as.character(rv$rag_match_mode))
+                }
+              ),
+              downloadButton(ns("dl_rag_json"), .tr("Exporter sources RAG (.json)"), class = "btn-outline-secondary btn-sm")
+            ),
+            if (length(rv$rag_chunks) == 0L) {
+              tags$p(class = "text-muted small mb-0", .tr("Aucune source de contexte agrégé disponible pour cette réponse."))
+            } else {
+              tagList(lapply(seq_along(rv$rag_chunks), function(i) {
+                ch <- rv$rag_chunks[[i]]
+                c_idx <- as.integer(ch$citation_idx %||% i)[1L]
+                m_terms <- as.character(ch$matched_terms %||% character(0))
+                snip <- as.character(bio_ai_sanitize_data_field(as.character(ch$snippet %||% "")[1L]))[1L]
+                div(
+                  class = "border rounded bg-white p-2 mb-2",
+                  div(
+                    class = "d-flex flex-wrap align-items-center gap-1 mb-1",
+                    span(class = "badge bg-primary", paste0("[", c_idx, "]")),
+                    span(class = "badge bg-secondary text-uppercase", as.character(ch$domain %||% "context")),
+                    if (nzchar(as.character(ch$source_table %||% ""))) {
+                      span(class = "badge bg-light text-dark border", as.character(ch$source_table))
+                    },
+                    span(
+                      class = "badge bg-info text-dark",
+                      sprintf("%s: %.2f", .tr("Score"), as.numeric(ch$score %||% 0))
+                    ),
+                    tags$strong(class = "small ms-1", as.character(ch$title %||% ""))
+                  ),
+                  if (length(m_terms) > 0L) {
+                    tags$div(
+                      class = "small text-muted mb-1",
+                      tags$span(class = "fw-semibold", .tr("Termes correspondants"), ": "),
+                      paste(m_terms, collapse = ", ")
+                    )
+                  },
+                  tags$div(class = "small font-monospace text-break", snip)
+                )
+              }))
+            }
+          )
+        },
         bslib::accordion(
           open = FALSE,
           bslib::accordion_panel(
@@ -445,6 +498,34 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       }
     )
 
+    output$dl_rag_json <- downloadHandler(
+      filename = function() {
+        paste0("biomentat_rag_sources_", format(Sys.Date(), "%Y%m%d"), ".json")
+      },
+      content = function(file) {
+        payload <- list(
+          schema = "biomentat-rag-sources/v1",
+          generated_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+          match_mode = rv$rag_match_mode %||% "idle",
+          n_chunks = length(rv$rag_chunks),
+          chunks = lapply(rv$rag_chunks, function(ch) {
+            list(
+              citation_idx = as.integer(ch$citation_idx %||% 0L),
+              chunk_id = as.character(ch$chunk_id %||% ""),
+              domain = as.character(ch$domain %||% ""),
+              source_table = as.character(ch$source_table %||% ""),
+              title = as.character(bio_ai_sanitize_data_field(as.character(ch$title %||% ""))),
+              score = as.numeric(ch$score %||% 0),
+              matched_terms = as.character(ch$matched_terms %||% character(0)),
+              snippet = as.character(bio_ai_sanitize_data_field(as.character(ch$snippet %||% "")))
+            )
+          })
+        )
+        json_txt <- jsonlite::toJSON(payload, auto_unbox = TRUE, pretty = TRUE, null = "null")
+        writeLines(enc2utf8(as.character(json_txt)), file, useBytes = TRUE)
+      }
+    )
+
     observeEvent(input$quick_bulk, {
       updateTextAreaInput(session, "prompt", value = .tr("Interprète les gènes différentiellement exprimés de tête du contraste Bulk actif et propose des vérifications."))
     })
@@ -463,9 +544,19 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       n_left <- length(rv$history$turns)
       if (n_left > 0L) {
         rv$reply <- rv$history$turns[[n_left]]$reply %||% ""
+        prev_prompt <- rv$history$turns[[n_left]]$user_prompt %||% ""
+        ctx_now <- isolate(current_context())
+        rag_prev <- tryCatch(
+          bio_ai_retrieve_rag_chunks(prev_prompt, context_summary = ctx_now, top_k = 5L),
+          error = function(e) list(chunks = list(), match_mode = "idle")
+        )
+        rv$rag_chunks <- rag_prev$chunks %||% list()
+        rv$rag_match_mode <- rag_prev$match_mode %||% "idle"
       } else {
         rv$reply <- ""
         rv$mode <- "idle"
+        rv$rag_chunks <- list()
+        rv$rag_match_mode <- "idle"
       }
       rv$methods_md <- bio_ai_history_export_methods(rv$history, lang = lang_now)
     })
@@ -528,6 +619,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rv$mcp_ro_result <- NULL
       rv$pending_action <- NULL
       rv$last_action_outcome <- NULL
+      rv$rag_chunks <- list()
+      rv$rag_match_mode <- "idle"
       updateTextAreaInput(session, "prompt", value = "")
     })
 
@@ -548,9 +641,9 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       } else {
         rv$taint_flags <- character(0)
       }
-      lang_now <- tryCatch(global_data$lang %||% "fr", error = function(e) "fr")
+      lang_now <- tryCatch(global_data$lang %||% global_data$language %||% "fr", error = function(e) "fr")
       res <- if (is.function(ask_fn)) {
-        ask_fn(
+        out_fn <- ask_fn(
           user_prompt = q,
           provider = input$provider %||% "local_offline",
           model = input$model,
@@ -558,8 +651,17 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           context_summary = ctx,
           lang = lang_now
         )
+        if (is.list(out_fn) && is.null(out_fn$rag_chunks)) {
+          rag_res <- tryCatch(
+            bio_ai_retrieve_rag_chunks(q, context_summary = ctx, top_k = 5L),
+            error = function(e) list(chunks = list(), match_mode = "idle")
+          )
+          out_fn$rag_chunks <- rag_res$chunks %||% list()
+          out_fn$rag_match_mode <- rag_res$match_mode %||% "idle"
+        }
+        out_fn
       } else {
-        bio_ai_ask(
+        bio_ai_ask_with_rag(
           user_prompt = q,
           provider = input$provider %||% "local_offline",
           model = input$model,
@@ -568,7 +670,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
           lang = lang_now,
           endpoint = input$local_endpoint,
           allow_external = isTRUE(input$allow_external),
-          audit_path = rv$audit_path
+          audit_path = rv$audit_path,
+          top_k = 5L
         )
       }
       rv$audit_rev <- as.integer(rv$audit_rev) + 1L
@@ -577,6 +680,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
       rv$model <- res$model %||% "deterministic-summary"
       if (isTRUE(res$ok)) {
         rv$reply <- res$text %||% ""
+        rv$rag_chunks <- res$rag_chunks %||% list()
+        rv$rag_match_mode <- res$rag_match_mode %||% "idle"
         rv$error <- NULL
         rv$turn_seq <- as.integer(rv$turn_seq) + 1L
         rv$history <- bio_ai_history_push(
@@ -589,6 +694,8 @@ mod_bio_ai_server <- function(id, global_data = list(), ask_fn = NULL) {
         rv$methods_md <- bio_ai_history_export_methods(rv$history, lang = lang_now)
       } else {
         rv$reply <- ""
+        rv$rag_chunks <- list()
+        rv$rag_match_mode <- "idle"
         rv$error <- res$error %||% .tr("Erreur inconnue de l'assistant.")
       }
     })

@@ -221,7 +221,27 @@ mod_spatial_multi_ui <- function(id) {
         i18n$t("Resume"),
         value = "summary",
         uiOutput(ns("summary_ui")),
-        DT::DTOutput(ns("n_per_dataset_table"))
+        DT::DTOutput(ns("n_per_dataset_table")),
+        card(
+          class = "mt-3",
+          card_header(i18n$t("Gestion Mémoire & Chargement Paresseux (TissUUmaps 4)")),
+          card_body(
+            uiOutput(ns("spatial_lazy_status_ui")),
+            fluidRow(
+              column(5, selectInput(ns("spatial_lazy_target"), i18n$t("Échantillon cible"), choices = NULL)),
+              column(7, div(style = "margin-top:24px; display:flex; gap:8px; flex-wrap:wrap;",
+                            actionButton(ns("btn_spatial_unload"),
+                                         i18n$t("Décharger en disque"),
+                                         icon = icon("box-archive"),
+                                         class = "btn-outline-warning btn-sm"),
+                            actionButton(ns("btn_spatial_reload"),
+                                         i18n$t("Recharger en RAM"),
+                                         icon = icon("rotate-right"),
+                                         class = "btn-outline-primary btn-sm")))
+            ),
+            div(class = "mt-2", DT::DTOutput(ns("spatial_lazy_inventory_dt")))
+          )
+        )
       )
     )
 }
@@ -255,6 +275,12 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
         label = .tr("Échantillons Cible (>= 2)"))
       updateActionButton(session, "btn_spatial_milo",
         label = .tr("Lancer Milo spatial"))
+      updateSelectInput(session, "spatial_lazy_target",
+        label = .tr("Échantillon cible"))
+      updateActionButton(session, "btn_spatial_unload",
+        label = .tr("Décharger en disque"))
+      updateActionButton(session, "btn_spatial_reload",
+        label = .tr("Recharger en RAM"))
     }, ignoreInit = TRUE)
 
     # ── Dataset picker (dynamic: reflects whatever has been imported) ────
@@ -266,8 +292,17 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
                     sprintf(.tr("%d échantillon(s) importé(s) — importez-en au moins 2 (onglet Import > Spatial) pour utiliser cette page."),
                             length(ds_names))))
       }
+      labels <- vapply(ds_names, function(nm) {
+        entry <- global_data$spatial_datasets[[nm]]
+        if (is.null(entry) || isTRUE(entry$unloaded) || is.null(entry$sketch)) {
+          paste0(nm, " [", .tr("déchargé sur disque"), "]")
+        } else {
+          nm
+        }
+      }, character(1))
       checkboxGroupInput(ns("selected_datasets"), .tr("Échantillons a comparer"),
-                         choices = ds_names, selected = ds_names)
+                         choices = stats::setNames(ds_names, labels),
+                         selected = ds_names)
     })
 
     selected_ds <- reactive({
@@ -300,6 +335,38 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
       if (length(ds) < 2) {
         showNotification(.tr("Sélectionnez au moins 2 échantillons."), type = "warning", duration = 6)
         return()
+      }
+      ds_map <- global_data$spatial_datasets %||% list()
+      for (nm in ds) {
+        entry <- ds_map[[nm]]
+        if (is.null(entry) || isTRUE(entry$unloaded) || is.null(entry$sketch)) {
+          if (exists("ts_spatial_reload_dataset", mode = "function")) {
+            reload_res <- tryCatch(
+              ts_spatial_reload_dataset(ds_map, nm),
+              error = function(e) e
+            )
+            if (inherits(reload_res, "error")) {
+              showNotification(
+                sprintf(.tr("Intégration impossible : '%s' est déchargé et le rechargement a échoué (%s)."),
+                        nm, conditionMessage(reload_res)),
+                type = "error", duration = 8
+              )
+              return()
+            }
+            ds_map <- reload_res$spatial_datasets
+            global_data$spatial_datasets <- ds_map
+            showNotification(
+              sprintf(.tr("Échantillon '%s' rechargé depuis le disque pour l'intégration."), nm),
+              type = "message", duration = 4
+            )
+          } else {
+            showNotification(
+              sprintf(.tr("Intégration impossible : '%s' est déchargé sur disque."), nm),
+              type = "error", duration = 8
+            )
+            return()
+          }
+        }
       }
       reset_log(log_file)
       sketch_paths <- stats::setNames(
@@ -361,7 +428,7 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
 
     section_df <- function(dataset_name) {
       obj <- global_data$spatial_datasets[[dataset_name]]
-      req(obj$sketch, obj$coords)
+      req(obj, !isTRUE(obj$unloaded), obj$sketch, obj$coords)
       sk_ids <- colnames(obj$sketch)
       df <- obj$coords[match(sk_ids, obj$coords$id), c("id", "x", "y")]
 
@@ -378,14 +445,27 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
     }
 
     output$section_maps_ui <- renderUI({
+      global_data$language
       ds <- selected_ds()
       req(length(ds) > 0)
+      ds_map <- global_data$spatial_datasets %||% list()
       div(
         style = "display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem;",
         lapply(ds, function(nm) {
-          card(height = "380px",
-               card_header(nm),
-               card_body(class = "p-0", plotly::plotlyOutput(ns(paste0("map_", nm)), height = "100%")))
+          entry <- ds_map[[nm]]
+          if (is.null(entry) || isTRUE(entry$unloaded) || is.null(entry$sketch)) {
+            card(height = "380px",
+                 card_header(nm),
+                 card_body(
+                   div(class = "alert alert-info m-3",
+                       bsicons::bs_icon("hdd"), " ",
+                       .tr("Échantillon déchargé sur disque (TissUUmaps 4) — rechargez-le depuis l'onglet Résumé ou activez-le pour afficher la carte."))
+                 ))
+          } else {
+            card(height = "380px",
+                 card_header(nm),
+                 card_body(class = "p-0", plotly::plotlyOutput(ns(paste0("map_", nm)), height = "100%")))
+          }
         })
       )
     })
@@ -393,7 +473,10 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
     observe({
       ds <- selected_ds()
       req(length(ds) > 0)
+      ds_map <- global_data$spatial_datasets %||% list()
       for (nm in ds) {
+        entry <- ds_map[[nm]]
+        if (is.null(entry) || isTRUE(entry$unloaded) || is.null(entry$sketch)) next
         local({
           dataset_name <- nm
           output_id <- paste0("map_", dataset_name)
@@ -547,6 +630,120 @@ mod_spatial_multi_server <- function(id, global_data, shared_rv) {
       colnames(tab) <- c(.tr("Échantillon"), .tr("Elements (sketch)"))
       ts_datatable(tab, page_length = 15L, filename_base = "spatial_multi_n_per_dataset",
                    filter = "none", scroll_x = FALSE)
+    })
+
+    # ── A-SP-09 (TissUUmaps 4) : Lazy Load / Manual Unload Spatial Objects ──
+    observe({
+      ds_map <- global_data$spatial_datasets %||% list()
+      nms <- names(ds_map) %||% character(0)
+      cur <- isolate(input$spatial_lazy_target)
+      sel <- if (!is.null(cur) && cur %in% nms) {
+        cur
+      } else {
+        inactive <- setdiff(nms, global_data$active_spatial_dataset %||% "")
+        if (length(inactive) > 0L) inactive[1L] else if (length(nms) > 0L) nms[1L] else character(0)
+      }
+      updateSelectInput(session, "spatial_lazy_target", choices = nms, selected = sel)
+    })
+
+    output$spatial_lazy_status_ui <- renderUI({
+      global_data$language
+      ds_map <- global_data$spatial_datasets %||% list()
+      if (length(ds_map) == 0L) {
+        return(div(class = "alert alert-light small mb-2",
+                   .tr("Aucun échantillon spatial importé.")))
+      }
+      if (!exists("ts_spatial_memory_summary", mode = "function")) {
+        return(NULL)
+      }
+      ms <- ts_spatial_memory_summary(ds_map, active_name = global_data$active_spatial_dataset)
+      div(
+        class = "alert alert-light small mb-2",
+        sprintf(.tr("Échantillons : %d total | %d en RAM | %d déchargé(s) sur disque | RAM sketches ~%.2f Mo (libérable inactif : ~%.2f Mo)"),
+                ms$n_total_ds, ms$n_loaded, ms$n_unloaded, ms$total_ram_mb, ms$reclaimable_inactive_mb)
+      )
+    })
+
+    output$spatial_lazy_inventory_dt <- DT::renderDT({
+      global_data$language
+      ds_map <- global_data$spatial_datasets %||% list()
+      req(length(ds_map) > 0L, exists("ts_spatial_object_inventory", mode = "function"))
+      inv <- ts_spatial_object_inventory(ds_map, active_name = global_data$active_spatial_dataset)
+      if (exists("ts_datatable", mode = "function")) {
+        ts_datatable(inv, page_length = 10L, filename_base = "spatial_lazy_inventory",
+                     filter = "none", scroll_x = TRUE)
+      } else {
+        DT::datatable(inv, options = list(pageLength = 10L, scrollX = TRUE), rownames = FALSE)
+      }
+    })
+
+    observeEvent(input$btn_spatial_unload, {
+      global_data$language
+      target <- input$spatial_lazy_target
+      ds_map <- global_data$spatial_datasets %||% list()
+      if (is.null(target) || !nzchar(target) || !(target %in% names(ds_map))) {
+        showNotification(.tr("Sélectionnez un échantillon spatial valide."), type = "warning", duration = 5)
+        return()
+      }
+      entry <- ds_map[[target]]
+      has_bp_parent <- !is.null(entry$bpcells_dir) && is.character(entry$bpcells_dir) &&
+        length(entry$bpcells_dir) == 1L && !is.na(entry$bpcells_dir) &&
+        nzchar(entry$bpcells_dir) &&
+        !grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", entry$bpcells_dir) &&
+        dir.exists(dirname(entry$bpcells_dir))
+      lazy_cache_dir <- if (!has_bp_parent) {
+        d <- file.path(tempdir(), "biomentat_spatial_lazy")
+        if (!dir.exists(d)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
+        d
+      } else {
+        NULL
+      }
+      res <- tryCatch(
+        ts_spatial_unload_dataset(
+          ds_map,
+          name = target,
+          cache_dir = lazy_cache_dir,
+          allow_active = FALSE,
+          active_name = global_data$active_spatial_dataset
+        ),
+        error = function(e) e
+      )
+      if (inherits(res, "error")) {
+        showNotification(conditionMessage(res), type = "error", duration = 6)
+        return()
+      }
+      global_data$spatial_datasets <- res$spatial_datasets
+      gc(FALSE)
+      showNotification(
+        sprintf(.tr("Échantillon '%s' déchargé sur disque (~%.2f Mo libérés)."), target, res$freed_mb_est),
+        type = "message", duration = 5
+      )
+    })
+
+    observeEvent(input$btn_spatial_reload, {
+      global_data$language
+      target <- input$spatial_lazy_target
+      ds_map <- global_data$spatial_datasets %||% list()
+      if (is.null(target) || !nzchar(target) || !(target %in% names(ds_map))) {
+        showNotification(.tr("Sélectionnez un échantillon spatial valide."), type = "warning", duration = 5)
+        return()
+      }
+      res <- tryCatch(
+        ts_spatial_reload_dataset(ds_map, name = target),
+        error = function(e) e
+      )
+      if (inherits(res, "error")) {
+        showNotification(conditionMessage(res), type = "error", duration = 6)
+        return()
+      }
+      global_data$spatial_datasets <- res$spatial_datasets
+      if (identical(target, global_data$active_spatial_dataset)) {
+        global_data$spatial_obj <- res$spatial_datasets[[target]]
+      }
+      showNotification(
+        sprintf(.tr("Échantillon '%s' rechargé en RAM (%s)."), target, res$source),
+        type = "message", duration = 5
+      )
     })
 
     # ── P2.4 (iii): Abondance différentielle spatiale (Milo spatial) ────────

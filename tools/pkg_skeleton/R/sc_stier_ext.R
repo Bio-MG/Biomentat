@@ -6,9 +6,10 @@
 #   - SC-05 (Seurat): DimHeatmap — top positive/negative driver genes per PC
 #   - SC-07 (Seurat): CellScatter — direct expression scatter w/ Pearson r
 #   - SC-15 (Seurat): DarkTheme & LabelClusters — dark theme & median centroids
+#   - A-SC-14 (ShinyCell2): Editable metadata config builder (scConf table)
 #
 # Zero Shiny symbols. Zero new package dependencies
-# (base R, stats, utils, ggplot2).
+# (base R, stats, utils, grDevices, ggplot2, jsonlite).
 # =============================================================================
 
 .sc_se_stop <- function(msg) {
@@ -346,4 +347,510 @@ ts_sc_label_centroids <- function(coords, group_col, x_col = "x", y_col = "y") {
   names(out) <- c(group_col, x_col, y_col, "n")
   rownames(out) <- NULL
   out
+}
+
+# =============================================================================
+# A-SC-14 — Editable Metadata Config Builder (ShinyCell2 scConf Table)
+# =============================================================================
+
+#' Build an editable ShinyCell2-style metadata configuration table (`scConf`)
+#'
+#' Inspects a `Seurat` object or `meta.data` `data.frame` and produces a
+#' structured `ts_sc_conf` configuration table describing UI labels, factor
+#' level orderings (`fID`), hex palettes (`fCL`), primary default grouping
+#' (`default_grp`), and visibility (`show`).
+#'
+#' @param obj_or_meta A `Seurat` object or a non-empty `data.frame`.
+#' @param max_levels Integer maximum unique levels for auto-showing categorical
+#'   columns (default `50L`).
+#' @param default_palette Palette name passed to `sc_discrete_colors()` when
+#'   available, with an Okabe-Ito fallback (default `"default"`).
+#' @return A `data.frame` of class `c("ts_sc_conf", "data.frame")`.
+ts_sc_conf_build <- function(obj_or_meta, max_levels = 50L, default_palette = "default") {
+  meta <- if (inherits(obj_or_meta, "Seurat")) {
+    tryCatch(obj_or_meta@meta.data, error = function(e) NULL)
+  } else if (is.data.frame(obj_or_meta)) {
+    obj_or_meta
+  } else {
+    NULL
+  }
+  if (!is.data.frame(meta) || nrow(meta) < 1L || ncol(meta) < 1L) {
+    stop(errorCondition(
+      paste0("Un objet Seurat ou un data.frame de métadonnées non vide est requis pour ts_sc_conf_build()."),
+      class = "sc_conf_error"
+    ))
+  }
+  max_levels_int <- suppressWarnings(as.integer(max_levels)[1L])
+  if (is.na(max_levels_int) || max_levels_int < 1L) {
+    stop(errorCondition(
+      paste0("Le paramètre max_levels doit être un entier >= 1."),
+      class = "sc_conf_error"
+    ))
+  }
+
+  okabe_base <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442",
+                  "#0072B2", "#D55E00", "#CC79A7", "#999999")
+
+  cols <- colnames(meta)
+  n_cols <- length(cols)
+  is_cat <- logical(n_cols)
+  n_lvls <- integer(n_cols)
+  f_id <- character(n_cols)
+  f_cl <- character(n_cols)
+  show_vec <- logical(n_cols)
+  high_card_cols <- character(0)
+
+  for (i in seq_len(n_cols)) {
+    col_nm <- cols[i]
+    v <- meta[[col_nm]]
+    is_qc_metric <- grepl("^(nCount_|nFeature_|percent\\.|pFeature|S\\.Score|G2M\\.Score)", col_nm)
+
+    cat_flag <- FALSE
+    if (is.character(v) || is.factor(v) || is.logical(v)) {
+      cat_flag <- TRUE
+    } else if (is.numeric(v)) {
+      v_fin <- v[is.finite(v)]
+      u_fin <- unique(v_fin)
+      if (!is_qc_metric && length(u_fin) >= 1L && length(u_fin) <= 12L &&
+          all(abs(u_fin - round(u_fin)) < 1e-9)) {
+        cat_flag <- TRUE
+      }
+    }
+    is_cat[i] <- cat_flag
+
+    if (cat_flag) {
+      v_chr <- as.character(v)
+      v_ok <- v_chr[!is.na(v_chr) & nzchar(v_chr)]
+      lvls <- if (is.factor(v)) {
+        lv <- as.character(levels(v))
+        lv[lv %in% v_ok]
+      } else {
+        sort(unique(v_ok))
+      }
+      nl <- length(lvls)
+      n_lvls[i] <- nl
+      if (nl > max_levels_int) {
+        high_card_cols <- c(high_card_cols, col_nm)
+        show_vec[i] <- FALSE
+        f_id[i] <- ""
+        f_cl[i] <- ""
+      } else if (nl == 0L) {
+        show_vec[i] <- FALSE
+        f_id[i] <- ""
+        f_cl[i] <- ""
+      } else {
+        pal_cols <- if (exists("sc_discrete_colors", mode = "function")) {
+          tryCatch(sc_discrete_colors(lvls, palette = default_palette), error = function(e) NULL)
+        } else {
+          NULL
+        }
+        if (is.null(pal_cols) || length(pal_cols) != nl) {
+          pal_cols <- if (nl <= length(okabe_base)) okabe_base[seq_len(nl)] else grDevices::colorRampPalette(okabe_base)(nl)
+        }
+        pal_cols <- substr(toupper(as.character(pal_cols)), 1L, 7L)
+        bad_hex <- !grepl("^#[0-9A-F]{6}$", pal_cols)
+        if (any(bad_hex)) {
+          fb_cols <- if (nl <= length(okabe_base)) okabe_base[seq_len(nl)] else grDevices::colorRampPalette(okabe_base)(nl)
+          pal_cols[bad_hex] <- toupper(fb_cols[bad_hex])
+        }
+        show_vec[i] <- nl > 1L
+        f_id[i] <- paste(lvls, collapse = "|")
+        f_cl[i] <- paste(pal_cols, collapse = "|")
+      }
+    } else {
+      v_fin <- if (is.numeric(v)) v[is.finite(v)] else character(0)
+      nl <- length(unique(v_fin))
+      n_lvls[i] <- nl
+      show_vec[i] <- nl > 1L
+      f_id[i] <- ""
+      f_cl[i] <- ""
+    }
+  }
+
+  def_vec <- logical(n_cols)
+  elig <- which(is_cat & show_vec & n_lvls >= 1L)
+  if (length(elig) > 0L) {
+    pref <- c("seurat_clusters", "cell_type", "celltype", "cluster", "orig.ident")
+    hit <- intersect(pref, cols[elig])
+    pick <- if (length(hit) > 0L) match(hit[1L], cols) else elig[1L]
+    def_vec[pick] <- TRUE
+  }
+
+  out <- data.frame(
+    ID = cols,
+    UI_label = cols,
+    is_categorical = is_cat,
+    n_levels = as.integer(n_lvls),
+    fID = f_id,
+    fCL = f_cl,
+    default_grp = def_vec,
+    show = show_vec,
+    stringsAsFactors = FALSE
+  )
+  rownames(out) <- NULL
+  if (length(high_card_cols) > 0L) {
+    attr(out, "warnings") <- sprintf(
+      "Colonne(s) catégorielle(s) masquée(s) car > %d niveaux : %s",
+      max_levels_int, paste(high_card_cols, collapse = ", ")
+    )
+  }
+  class(out) <- c("ts_sc_conf", "data.frame")
+  out
+}
+
+#' Validate and normalize a ShinyCell2-style `scConf` table (A-SC-14)
+#'
+#' Checks required columns, unique IDs, optional alignment with `meta_cols`,
+#' valid hex colors (`#RRGGBB`), matching `fID`/`fCL` token lengths, and at
+#' most one `default_grp`.
+#'
+#' @param conf_df A `data.frame` conforming to the `scConf` schema.
+#' @param meta_cols Optional character vector of valid metadata column names.
+#' @return Normalized `data.frame` of class `c("ts_sc_conf", "data.frame")`.
+ts_sc_conf_validate <- function(conf_df, meta_cols = NULL) {
+  if (!is.data.frame(conf_df) || nrow(conf_df) < 1L) {
+    stop(errorCondition(
+      paste0("La table scConf doit être un data.frame non vide."),
+      class = "sc_conf_error"
+    ))
+  }
+  req_cols <- c("ID", "UI_label", "is_categorical", "n_levels",
+                "fID", "fCL", "default_grp", "show")
+  missing_cols <- setdiff(req_cols, colnames(conf_df))
+  if (length(missing_cols) > 0L) {
+    stop(errorCondition(
+      paste0("Colonne(s) scConf manquante(s) : ", paste(missing_cols, collapse = ", ")),
+      class = "sc_conf_error"
+    ))
+  }
+
+  ids <- as.character(conf_df$ID)
+  if (any(is.na(ids) | !nzchar(trimws(ids)))) {
+    stop(errorCondition(
+      paste0("La colonne ID de scConf ne peut pas contenir de valeurs vides ou NA."),
+      class = "sc_conf_error"
+    ))
+  }
+  ids <- trimws(ids)
+  if (anyDuplicated(ids) > 0L) {
+    dup <- unique(ids[duplicated(ids)])
+    stop(errorCondition(
+      paste0("Identifiant(s) ID dupliqué(s) dans scConf : ", paste(dup, collapse = ", ")),
+      class = "sc_conf_error"
+    ))
+  }
+  if (!is.null(meta_cols)) {
+    meta_cols <- as.character(meta_cols)
+    bad_cols <- setdiff(ids, meta_cols)
+    if (length(bad_cols) > 0L) {
+      stop(errorCondition(
+        paste0("Colonne(s) scConf absente(s) des métadonnées : ", paste(bad_cols, collapse = ", ")),
+        class = "sc_conf_error"
+      ))
+    }
+  }
+
+  bool_cols <- list()
+  for (bcol in c("is_categorical", "default_grp", "show")) {
+    vec <- conf_df[[bcol]]
+    if (is.logical(vec)) {
+      if (any(is.na(vec))) {
+        stop(errorCondition(
+          paste0("La colonne booléenne '", bcol, "' contient des valeurs NA."),
+          class = "sc_conf_error"
+        ))
+      }
+      bool_cols[[bcol]] <- vec
+    } else {
+      chr <- tolower(trimws(as.character(vec)))
+      parsed_b <- rep(NA, length(chr))
+      parsed_b[chr %in% c("true", "t", "1", "oui", "yes")] <- TRUE
+      parsed_b[chr %in% c("false", "f", "0", "non", "no")] <- FALSE
+      if (any(is.na(parsed_b))) {
+        stop(errorCondition(
+          paste0("Valeur booléenne invalide dans la colonne '", bcol, "'."),
+          class = "sc_conf_error"
+        ))
+      }
+      bool_cols[[bcol]] <- parsed_b
+    }
+  }
+  is_cat <- bool_cols[["is_categorical"]]
+  def_grp <- bool_cols[["default_grp"]]
+  show_vec <- bool_cols[["show"]]
+
+  n_lvls <- suppressWarnings(as.integer(conf_df$n_levels))
+  if (any(is.na(n_lvls) | n_lvls < 0L)) {
+    stop(errorCondition(
+      paste0("La colonne n_levels doit contenir uniquement des entiers >= 0."),
+      class = "sc_conf_error"
+    ))
+  }
+
+  if (sum(def_grp) > 1L) {
+    stop(errorCondition(
+      paste0("Une seule colonne peut être définie comme groupe par défaut (default_grp)."),
+      class = "sc_conf_error"
+    ))
+  }
+
+  ui_lbl <- as.character(conf_df$UI_label)
+  ui_lbl[is.na(ui_lbl) | !nzchar(trimws(ui_lbl))] <- ids[is.na(ui_lbl) | !nzchar(trimws(ui_lbl))]
+  ui_lbl <- trimws(ui_lbl)
+
+  f_id <- as.character(conf_df$fID)
+  f_id[is.na(f_id)] <- ""
+  f_cl <- as.character(conf_df$fCL)
+  f_cl[is.na(f_cl)] <- ""
+
+  for (i in seq_along(ids)) {
+    id_i <- ids[i]
+    fid_raw <- trimws(f_id[i])
+    fcl_raw <- trimws(f_cl[i])
+    f_id[i] <- fid_raw
+    f_cl[i] <- fcl_raw
+
+    ids_tok <- if (nzchar(fid_raw)) strsplit(fid_raw, "|", fixed = TRUE)[[1L]] else character(0)
+    cols_tok <- if (nzchar(fcl_raw)) strsplit(fcl_raw, "|", fixed = TRUE)[[1L]] else character(0)
+
+    if (length(ids_tok) > 0L) {
+      if (any(!nzchar(trimws(ids_tok))) || grepl("\\|$", fid_raw)) {
+        stop(errorCondition(
+          paste0("Niveau vide détecté dans fID pour la colonne '", id_i, "'."),
+          class = "sc_conf_error"
+        ))
+      }
+    }
+    if (length(cols_tok) > 0L) {
+      if (grepl("\\|$", fcl_raw)) {
+        stop(errorCondition(
+          paste0("Couleur vide détectée dans fCL pour la colonne '", id_i, "'."),
+          class = "sc_conf_error"
+        ))
+      }
+      cols_tok <- toupper(trimws(cols_tok))
+      bad_hex <- cols_tok[!grepl("^#[0-9A-F]{6}$", cols_tok)]
+      if (length(bad_hex) > 0L) {
+        stop(errorCondition(
+          paste0("Couleur hexadécimale invalide pour '", id_i, "' : ", paste(bad_hex, collapse = ", ")),
+          class = "sc_conf_error"
+        ))
+      }
+      f_cl[i] <- paste(cols_tok, collapse = "|")
+    }
+    if (length(ids_tok) != length(cols_tok)) {
+      stop(errorCondition(
+        paste0("Longueur incohérente entre fID (", length(ids_tok), ") et fCL (", length(cols_tok),
+               ") pour la colonne '", id_i, "'."),
+        class = "sc_conf_error"
+      ))
+    }
+  }
+
+  out <- data.frame(
+    ID = ids,
+    UI_label = ui_lbl,
+    is_categorical = is_cat,
+    n_levels = n_lvls,
+    fID = f_id,
+    fCL = f_cl,
+    default_grp = def_grp,
+    show = show_vec,
+    stringsAsFactors = FALSE
+  )
+  rownames(out) <- NULL
+  warns <- attr(conf_df, "warnings", exact = TRUE)
+  if (!is.null(warns)) attr(out, "warnings") <- warns
+  class(out) <- c("ts_sc_conf", "data.frame")
+  out
+}
+
+#' Apply a validated `scConf` table onto a `Seurat` object (A-SC-14)
+#'
+#' Reorders factor levels in `obj@meta.data` according to `fID` while
+#' preserving any unlisted observed values at the end, and stores the metadata
+#' configuration on `obj@misc$scConf`.
+#'
+#' @param obj A `Seurat` object.
+#' @param conf_df A `scConf` `data.frame`.
+#' @return List with `object`, `conf`, `default_col`, `n_active`, `n_categorical`.
+ts_sc_conf_apply <- function(obj, conf_df) {
+  if (!inherits(obj, "Seurat")) {
+    stop(errorCondition(
+      paste0("Un objet Seurat est requis pour ts_sc_conf_apply()."),
+      class = "sc_conf_error"
+    ))
+  }
+  conf <- ts_sc_conf_validate(conf_df, meta_cols = colnames(obj@meta.data))
+
+  color_map <- list()
+  for (i in seq_len(nrow(conf))) {
+    id_i <- conf$ID[i]
+    if (isTRUE(conf$is_categorical[i]) && nzchar(conf$fID[i])) {
+      declared <- strsplit(conf$fID[i], "|", fixed = TRUE)[[1L]]
+      obs_chr <- as.character(obj@meta.data[[id_i]])
+      obs_unique <- unique(obs_chr[!is.na(obs_chr) & nzchar(obs_chr)])
+      final_lvls <- c(declared, setdiff(obs_unique, declared))
+      obj@meta.data[[id_i]] <- factor(obs_chr, levels = final_lvls)
+      if (nzchar(conf$fCL[i])) {
+        cols_i <- strsplit(conf$fCL[i], "|", fixed = TRUE)[[1L]]
+        color_map[[id_i]] <- stats::setNames(cols_i, declared)
+      }
+    }
+  }
+
+  ui_labels <- stats::setNames(conf$UI_label, conf$ID)
+  default_col <- if (any(conf$default_grp)) conf$ID[which(conf$default_grp)[1L]] else NULL
+  obj@misc$scConf <- list(
+    schema = "biomentat-scconf/v1",
+    table = conf,
+    ui_labels = ui_labels,
+    color_map = color_map,
+    default_col = default_col
+  )
+
+  list(
+    object = obj,
+    conf = conf,
+    default_col = default_col,
+    n_active = as.integer(sum(conf$show)),
+    n_categorical = as.integer(sum(conf$is_categorical))
+  )
+}
+
+#' Serialize a validated `scConf` table to JSON (`biomentat-scconf/v1`)
+#'
+#' @param conf_df A `scConf` `data.frame`.
+#' @return Single JSON character string.
+ts_sc_conf_to_json <- function(conf_df) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(errorCondition(
+      paste0("Le package 'jsonlite' est requis pour l'export JSON scConf."),
+      class = "sc_conf_error"
+    ))
+  }
+  conf <- ts_sc_conf_validate(conf_df)
+  rows_list <- unname(lapply(seq_len(nrow(conf)), function(i) {
+    list(
+      ID = as.character(conf$ID[i]),
+      UI_label = as.character(conf$UI_label[i]),
+      is_categorical = isTRUE(conf$is_categorical[i]),
+      n_levels = as.integer(conf$n_levels[i]),
+      fID = as.character(conf$fID[i]),
+      fCL = as.character(conf$fCL[i]),
+      default_grp = isTRUE(conf$default_grp[i]),
+      show = isTRUE(conf$show[i])
+    )
+  }))
+  payload <- list(
+    schema = "biomentat-scconf/v1",
+    saved_utc = format(as.POSIXct(Sys.time(), tz = "UTC"), "%Y-%m-%dT%H:%M:%SZ"),
+    n_cols = nrow(conf),
+    rows = rows_list
+  )
+  as.character(jsonlite::toJSON(payload, auto_unbox = TRUE, pretty = TRUE, null = "null"))
+}
+
+#' Deserialize and validate a `scConf` table from JSON string or file path
+#'
+#' @param json_str_or_path Either a JSON string or path to a `.json` file.
+#' @param max_bytes Maximum payload size in bytes (default `1048576L`).
+#' @param meta_cols Optional character vector of valid metadata column names.
+#' @return Normalized `data.frame` of class `c("ts_sc_conf", "data.frame")`.
+ts_sc_conf_from_json <- function(json_str_or_path, max_bytes = 1048576L, meta_cols = NULL) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(errorCondition(
+      paste0("Le package 'jsonlite' est requis pour l'import JSON scConf."),
+      class = "sc_conf_error"
+    ))
+  }
+  if (!is.character(json_str_or_path) || length(json_str_or_path) != 1L ||
+      is.na(json_str_or_path) || !nzchar(trimws(json_str_or_path))) {
+    stop(errorCondition(
+      paste0("Une chaîne JSON ou un chemin de fichier valide est requis."),
+      class = "sc_conf_error"
+    ))
+  }
+  max_bytes <- suppressWarnings(as.numeric(max_bytes)[1L])
+  if (is.na(max_bytes) || max_bytes <= 0) max_bytes <- 1048576
+
+  raw_txt <- trimws(json_str_or_path)
+  if (grepl("^\\s*[\\{\\[]", raw_txt)) {
+    if (nchar(raw_txt, type = "bytes") > max_bytes) {
+      stop(errorCondition(
+        paste0("Le JSON scConf dépasse la taille maximale autorisée."),
+        class = "sc_conf_error"
+      ))
+    }
+    json_blob <- raw_txt
+  } else {
+    if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", json_str_or_path)) {
+      stop(errorCondition(
+        paste0("Chemin JSON refusé : traversée '..' interdite."),
+        class = "sc_conf_error"
+      ))
+    }
+    if (!file.exists(json_str_or_path)) {
+      stop(errorCondition(
+        paste0("Fichier JSON scConf introuvable : ", basename(json_str_or_path)),
+        class = "sc_conf_error"
+      ))
+    }
+    f_sz <- tryCatch(file.info(json_str_or_path)$size, error = function(e) NA_real_)
+    if (is.na(f_sz) || f_sz > max_bytes) {
+      stop(errorCondition(
+        paste0("Le fichier JSON scConf dépasse la taille maximale autorisée."),
+        class = "sc_conf_error"
+      ))
+    }
+    json_blob <- paste(readLines(json_str_or_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  }
+
+  parsed <- tryCatch(
+    jsonlite::fromJSON(json_blob, simplifyVector = FALSE),
+    error = function(e) {
+      stop(errorCondition(
+        paste0("JSON scConf invalide : ", conditionMessage(e)),
+        class = "sc_conf_error"
+      ))
+    }
+  )
+  if (!is.list(parsed) || !identical(parsed$schema, "biomentat-scconf/v1") ||
+      !is.list(parsed$rows) || length(parsed$rows) < 1L) {
+    stop(errorCondition(
+      paste0("Schéma JSON scConf invalide (attendu : biomentat-scconf/v1 avec 'rows' non vide)."),
+      class = "sc_conf_error"
+    ))
+  }
+
+  req_cols <- c("ID", "UI_label", "is_categorical", "n_levels",
+                "fID", "fCL", "default_grp", "show")
+  present_keys <- unique(unlist(lapply(parsed$rows, names), use.names = FALSE))
+  missing_keys <- setdiff(req_cols, present_keys)
+  if (length(missing_keys) > 0L) {
+    stop(errorCondition(
+      paste0("Colonne(s) scConf manquante(s) dans le JSON : ", paste(missing_keys, collapse = ", ")),
+      class = "sc_conf_error"
+    ))
+  }
+
+  cols_extracted <- stats::setNames(lapply(req_cols, function(k) {
+    vapply(parsed$rows, function(r) {
+      val <- r[[k]]
+      if (is.null(val) || length(val) == 0L) NA_character_ else as.character(val)[1L]
+    }, character(1L))
+  }), req_cols)
+
+  df <- data.frame(
+    ID = cols_extracted[["ID"]],
+    UI_label = cols_extracted[["UI_label"]],
+    is_categorical = cols_extracted[["is_categorical"]],
+    n_levels = suppressWarnings(as.integer(cols_extracted[["n_levels"]])),
+    fID = cols_extracted[["fID"]],
+    fCL = cols_extracted[["fCL"]],
+    default_grp = cols_extracted[["default_grp"]],
+    show = cols_extracted[["show"]],
+    stringsAsFactors = FALSE
+  )
+  ts_sc_conf_validate(df, meta_cols = meta_cols)
 }

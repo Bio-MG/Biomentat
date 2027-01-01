@@ -237,6 +237,20 @@ mod_sc_annotation_ui <- function(id) {
                   value = TRUE),
     div(class = "small text-muted", textOutput(ns("annot_autosave_status"))),
     hr(),
+    # ── A-AI-03 (OmicVerse CellVote): multi-annotator consensus + confidence
+    div(class = "small text-muted mb-1", style = "border-left:3px solid #9b59b6;padding-left:6px;",
+        tags$b(i18n$t("CellVote — Consensus multi-annotateurs"))),
+    selectizeInput(ns("cellvote_cols"), i18n$t("Colonnes d'annotation (>= 2)"),
+                   choices = character(0), multiple = TRUE,
+                   options = list(placeholder = "SingleR_*, predicted.*, cell_type*")),
+    textInput(ns("cellvote_weights"), i18n$t("Poids (optionnel, ex: 1,1,2)"),
+              placeholder = "1, 1, ..."),
+    textAreaInput(ns("cellvote_aliases"), i18n$t("Alias d'étiquettes (optionnel, src=cible)"),
+                  rows = 2, placeholder = "CD4 T=CD4+ T cell\nB_cells=B cell"),
+    actionButton(ns("run_cellvote"), i18n$t("Calculer le consensus CellVote"),
+                 class = "btn-primary w-100 mb-1", icon = icon("check-double")),
+    div(class = "small text-muted", textOutput(ns("cellvote_status"))),
+    hr(),
     div(class="small text-muted",textOutput(ns("annot_status")))
   )
 }
@@ -288,6 +302,23 @@ mod_sc_annotation_output_ui <- function(id) {
       div(class = "small text-muted mb-2",
           i18n$t("Marge delta.next vs score max, flux clusters → types cellulaires et taux élagué.")),
       plotOutput(ns("lw5_annot_calib_plot"), height = "460px")
+    ),
+    nav_panel(
+      title = i18n$t("CellVote (Consensus)"),
+      value = "tab_cellvote",
+      uiOutput(ns("cellvote_kpis_ui")),
+      div(style = "display:flex;justify-content:flex-end;gap:6px;margin-bottom:8px;",
+          downloadButton(ns("dl_cellvote_csv"), i18n$t("Exporter consensus CSV"),
+                         class = "btn-sm btn-info")),
+      layout_columns(
+        col_widths = c(6, 6),
+        card(fill = TRUE, card_header(i18n$t("Confiance par cluster (CellVote)")),
+             plotOutput(ns("cellvote_conf_plot"), height = "320px")),
+        card(fill = TRUE, card_header(i18n$t("Accord inter-annotateurs (Kappa de Cohen)")),
+             plotOutput(ns("cellvote_agree_plot"), height = "320px"))
+      ),
+      card(fill = TRUE, card_header(i18n$t("Table consensus par cluster")),
+           card_body(fillable = TRUE, DTOutput(ns("cellvote_table"))))
     )
   )
 }
@@ -323,6 +354,10 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       updateTextInput(session, "manual_label", label = .tr("Nouveau type cellulaire"))
       updateActionButton(session, "apply_manual_label", label = .tr("Appliquer (non destructif)"))
       updateCheckboxInput(session, "annot_autosave_enabled", label = .tr("Auto-sauvegarde CSV non destructive"))
+      updateSelectizeInput(session, "cellvote_cols", label = .tr("Colonnes d'annotation (>= 2)"))
+      updateTextInput(session, "cellvote_weights", label = .tr("Poids (optionnel, ex: 1,1,2)"))
+      updateTextAreaInput(session, "cellvote_aliases", label = .tr("Alias d'étiquettes (optionnel, src=cible)"))
+      updateActionButton(session, "run_cellvote", label = .tr("Calculer le consensus CellVote"))
     }, ignoreInit = TRUE)
 
     # ── A-SC-04 : session-confined non-destructive CSV auto-save helper ─────
@@ -355,15 +390,44 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
       invisible(res)
     }
 
+    # Tier 2 in-lineage enrichment commit helper (shared by apply_manual_label &
+    # run_cellvote; MUST NOT assign global_data$sc_obj_epoch).
+    .commit_annot_sc_obj <- function(new_obj) {
+      global_data$sc_obj <- new_obj
+      invisible(new_obj)
+    }
+
     observeEvent(global_data$sc_obj, {
       obj <- global_data$sc_obj
-      if (is.null(obj) || !inherits(obj, "Seurat") || !("seurat_clusters" %in% colnames(obj@meta.data))) {
+      if (is.null(obj) || !inherits(obj, "Seurat")) {
         updateSelectInput(session, "manual_cluster", choices = character(0))
+        updateSelectizeInput(session, "cellvote_cols", choices = character(0), selected = character(0))
         return()
       }
-      cls <- sort(unique(as.character(obj@meta.data$seurat_clusters)))
-      updateSelectInput(session, "manual_cluster", choices = cls,
-                        selected = if (length(cls) > 0L) cls[1L] else character(0))
+      meta <- obj@meta.data
+      if ("seurat_clusters" %in% colnames(meta)) {
+        cls <- sort(unique(as.character(meta$seurat_clusters)))
+        updateSelectInput(session, "manual_cluster", choices = cls,
+                          selected = if (length(cls) > 0L) cls[1L] else character(0))
+      } else {
+        updateSelectInput(session, "manual_cluster", choices = character(0))
+      }
+
+      cols <- colnames(meta)
+      cat_cols <- cols[vapply(cols, function(cn) {
+        if (cn %in% c("cell_type_cellvote", "cellvote_confidence", "cellvote_n_sources")) return(FALSE)
+        if (grepl("\\.score$", cn)) return(FALSE)
+        v <- meta[[cn]]
+        if (!(is.character(v) || is.factor(v) || is.logical(v))) return(FALSE)
+        n_u <- length(unique(v[!is.na(v)]))
+        n_u >= 1L && n_u <= 200L
+      }, logical(1L))]
+
+      annot_prio <- cat_cols[grepl("^(SingleR_|predicted\\.|cell_type)", cat_cols)]
+      ordered_cols <- unique(c(annot_prio, cat_cols))
+      prev_sel <- intersect(isolate(input$cellvote_cols) %||% character(0), ordered_cols)
+      sel_cols <- if (length(prev_sel) >= 2L) prev_sel else annot_prio
+      updateSelectizeInput(session, "cellvote_cols", choices = ordered_cols, selected = sel_cols)
     }, ignoreInit = FALSE)
 
     observeEvent(input$apply_manual_label, ignoreInit = TRUE, {
@@ -389,7 +453,7 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
         }
       )
       if (!is.null(res)) {
-        global_data$sc_obj <- res$obj
+        .commit_annot_sc_obj(res$obj)
         .maybe_autosave_annot(res$obj, res$target_col)
         showNotification(
           sprintf("\u2713 Cluster %s -> %s (%d cells, %s)", cl, lbl, res$n_updated, res$target_col),
@@ -397,6 +461,138 @@ mod_sc_annotation_server <- function(id, global_data, shared_rv) {
         )
       }
     })
+
+    # ── A-AI-03 (CellVote) : multi-annotator consensus + confidence ────────
+    cellvote_res_rv <- reactiveVal(NULL)
+    cellvote_status_rv <- reactiveVal("")
+
+    observeEvent(input$run_cellvote, ignoreInit = TRUE, {
+      req(global_data$sc_obj)
+      if (!exists("ts_sc_cellvote_consensus", mode = "function")) return()
+      obj <- isolate(global_data$sc_obj)
+      cols <- unique(as.character(input$cellvote_cols %||% character(0)))
+      cols <- cols[nzchar(cols) & cols %in% colnames(obj@meta.data)]
+      if (length(cols) < 2L) {
+        msg <- .tr("Sélectionnez au moins 2 colonnes d'annotation pour CellVote.")
+        cellvote_status_rv(msg)
+        showNotification(msg, type = "warning", duration = 5)
+        return()
+      }
+
+      w_txt <- trimws(as.character(input$cellvote_weights %||% ""))
+      w_vec <- NULL
+      if (nzchar(w_txt)) {
+        tokens <- trimws(unlist(strsplit(w_txt, "[,;]+")))
+        tokens <- tokens[nzchar(tokens)]
+        w_num <- suppressWarnings(as.numeric(tokens))
+        if (length(w_num) != length(cols) || any(!is.finite(w_num)) || any(w_num < 0) || sum(w_num) <= 0) {
+          msg <- .tr("Poids invalides : fournissez un nombre par colonne sélectionnée.")
+          cellvote_status_rv(msg)
+          showNotification(msg, type = "warning", duration = 6)
+          return()
+        }
+        w_vec <- stats::setNames(w_num, cols)
+      }
+
+      al_txt <- trimws(as.character(input$cellvote_aliases %||% ""))
+      alias_map <- NULL
+      if (nzchar(al_txt)) {
+        lines <- trimws(unlist(strsplit(al_txt, "[\r\n;]+")))
+        lines <- lines[nzchar(lines) & grepl("=", lines, fixed = TRUE)]
+        if (length(lines) > 0L) {
+          src_k <- trimws(sub("=.*$", "", lines))
+          dst_v <- trimws(sub("^[^=]*=", "", lines))
+          keep_al <- nzchar(src_k) & nzchar(dst_v)
+          if (any(keep_al)) {
+            alias_map <- stats::setNames(dst_v[keep_al], src_k[keep_al])
+          }
+        }
+      }
+
+      cl_col <- if ("seurat_clusters" %in% colnames(obj@meta.data)) "seurat_clusters" else NULL
+      vote_res <- tryCatch(
+        ts_sc_cellvote_consensus(
+          meta_df = obj@meta.data,
+          source_cols = cols,
+          weights = w_vec,
+          cluster_col = cl_col,
+          alias_map = alias_map
+        ),
+        error = function(e) {
+          cellvote_status_rv(paste(.tr("Erreur:"), conditionMessage(e)))
+          showNotification(paste(.tr("Erreur:"), conditionMessage(e)), type = "error", duration = 8)
+          NULL
+        }
+      )
+      if (!is.null(vote_res)) {
+        cellvote_res_rv(vote_res)
+        obj$cell_type_cellvote <- vote_res$cell_table$consensus_label
+        obj$cellvote_confidence <- vote_res$cell_table$confidence
+        obj$cellvote_n_sources <- vote_res$cell_table$n_valid_sources
+        .commit_annot_sc_obj(obj)
+        .maybe_autosave_annot(obj, "cell_type_cellvote")
+        st_txt <- sprintf(
+          "\u2713 CellVote: %d sources, %d clusters, %.1f%% accord (conf. med. %.2f)",
+          length(vote_res$source_cols),
+          nrow(vote_res$cluster_summary),
+          vote_res$global_agreement_pct,
+          vote_res$median_confidence
+        )
+        cellvote_status_rv(st_txt)
+        showNotification(st_txt, type = "message", duration = 5)
+      }
+    })
+
+    output$cellvote_status <- renderText({ cellvote_status_rv() })
+
+    output$cellvote_kpis_ui <- renderUI({
+      vr <- cellvote_res_rv()
+      if (is.null(vr)) {
+        return(div(
+          class = "small text-muted mb-2",
+          .tr("Sélectionnez >= 2 colonnes d'annotation et cliquez sur 'Calculer le consensus CellVote'.")
+        ))
+      }
+      n_types <- length(setdiff(unique(vr$cell_table$consensus_label), "Unassigned"))
+      div(
+        class = "d-flex flex-wrap gap-2 mb-2",
+        span(class = "badge text-bg-primary fs-6",
+             sprintf("%s: %d (%d clusters)", .tr("Consensus"), n_types, nrow(vr$cluster_summary))),
+        span(class = "badge text-bg-success fs-6",
+             sprintf("%s: %.1f%%", .tr("Accord global %"), vr$global_agreement_pct)),
+        span(class = "badge text-bg-info fs-6",
+             sprintf("%s: %.2f", .tr("Confiance médiane"), vr$median_confidence))
+      )
+    })
+
+    output$cellvote_conf_plot <- renderPlot({
+      vr <- cellvote_res_rv()
+      validate(need(!is.null(vr) && exists("ts_plot_sc_cellvote_confidence", mode = "function"),
+                    .tr("Lancez 'Calculer le consensus CellVote' pour afficher les résultats.")))
+      ts_plot_sc_cellvote_confidence(vr)
+    })
+
+    output$cellvote_agree_plot <- renderPlot({
+      vr <- cellvote_res_rv()
+      validate(need(!is.null(vr) && exists("ts_plot_sc_cellvote_agreement", mode = "function"),
+                    .tr("Lancez 'Calculer le consensus CellVote' pour afficher les résultats.")))
+      ts_plot_sc_cellvote_agreement(vr)
+    })
+
+    output$cellvote_table <- renderDT({
+      vr <- cellvote_res_rv()
+      validate(need(!is.null(vr), .tr("Aucun consensus CellVote.")))
+      ts_datatable(vr$cluster_summary, page_length = 8L, filename_base = "sc_cellvote_consensus")
+    })
+
+    output$dl_cellvote_csv <- downloadHandler(
+      filename = function() paste0("sc_cellvote_consensus_", Sys.Date(), ".csv"),
+      content = function(file) {
+        vr <- cellvote_res_rv()
+        validate(need(!is.null(vr), .tr("Aucun consensus CellVote.")))
+        utils::write.csv(vr$cell_table, file, row.names = FALSE)
+      }
+    )
 
     output$annot_autosave_status <- renderText({ autosave_status_rv() })
 

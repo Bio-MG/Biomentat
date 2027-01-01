@@ -691,3 +691,513 @@ ts_plot_sc_oncoprint <- function(alt_mat, title = "Cohort OncoPrint") {
       panel.grid = ggplot2::element_blank()
     )
 }
+
+# =============================================================================
+# A-AI-03 — OmicVerse CellVote Multi-Annotator Consensus & Confidence
+# =============================================================================
+
+#' Compute multi-annotator CellVote consensus and confidence (A-AI-03)
+#'
+#' Aggregates multiple cell-type annotation columns with optional weights and
+#' label alias canonicalization, breaks ties deterministically, computes
+#' per-cell margin confidence, per-cluster consensus/entropy, and pairwise
+#' inter-annotator Cohen's kappa & exact agreement matrices.
+#'
+#' @param meta_df A non-empty `data.frame` (e.g. `obj@meta.data`).
+#' @param source_cols Character vector of at least `min_sources` column names
+#'   in `meta_df`.
+#' @param weights Optional numeric vector of non-negative weights (unnamed of
+#'   length `length(source_cols)`, or named by `source_cols`). Defaults to equal
+#'   weights.
+#' @param cluster_col Column name in `meta_df` defining clusters (default
+#'   `"seurat_clusters"`). Falls back to `"All"` when `NULL` or when the
+#'   default `"seurat_clusters"` column is absent.
+#' @param alias_map Optional label canonicalization map: named character vector,
+#'   named list, or 2-column `data.frame` (`source -> canonical`).
+#' @param min_sources Minimum number of distinct annotation columns required
+#'   (default `2L`).
+#' @param unknown_tokens Character vector of label tokens treated as
+#'   abstentions (default `c("Unknown", "unknown", "NA", "", "unassigned")`).
+#' @return A list of class `"ts_sc_cellvote"` containing `cell_table`,
+#'   `cluster_summary`, `agreement_matrix`, `exact_match_matrix`,
+#'   `pairwise_table`, `source_cols`, `weights`, `global_agreement_pct`, and
+#'   `median_confidence`.
+ts_sc_cellvote_consensus <- function(meta_df,
+                                     source_cols,
+                                     weights = NULL,
+                                     cluster_col = "seurat_clusters",
+                                     alias_map = NULL,
+                                     min_sources = 2L,
+                                     unknown_tokens = c("Unknown", "unknown", "NA", "", "unassigned")) {
+  if (!is.data.frame(meta_df) || nrow(meta_df) < 1L) {
+    stop(errorCondition(
+      paste0("'meta_df' doit être un data.frame non vide."),
+      class = "sc_cellvote_error"
+    ))
+  }
+
+  min_src <- suppressWarnings(as.integer(min_sources)[1L])
+  if (!is.finite(min_src) || min_src < 1L) {
+    stop(errorCondition(
+      paste0("'min_sources' doit être un entier >= 1."),
+      class = "sc_cellvote_error"
+    ))
+  }
+
+  if (missing(source_cols) || is.null(source_cols) || !is.character(source_cols)) {
+    stop(errorCondition(
+      paste0("'source_cols' doit être un vecteur de noms de colonnes."),
+      class = "sc_cellvote_error"
+    ))
+  }
+  src_clean <- unique(trimws(source_cols[!is.na(source_cols) & nzchar(trimws(source_cols))]))
+  if (length(src_clean) < min_src) {
+    stop(errorCondition(
+      paste0("CellVote requiert au moins ", min_src, " colonnes d'annotation distinctes."),
+      class = "sc_cellvote_error"
+    ))
+  }
+
+  missing_cols <- setdiff(src_clean, colnames(meta_df))
+  if (length(missing_cols) > 0L) {
+    stop(errorCondition(
+      paste0("Colonne(s) d'annotation introuvable(s) dans meta_df : ",
+             paste(missing_cols, collapse = ", "), "."),
+      class = "sc_cellvote_error"
+    ))
+  }
+
+  n_src <- length(src_clean)
+  if (is.null(weights)) {
+    w_raw <- rep(1, n_src)
+  } else {
+    if (!is.numeric(weights)) {
+      stop(errorCondition(
+        paste0("'weights' doit être un vecteur numérique."),
+        class = "sc_cellvote_error"
+      ))
+    }
+    w_names <- names(weights)
+    if (!is.null(w_names) && any(nzchar(w_names))) {
+      miss_w <- setdiff(src_clean, w_names)
+      if (length(miss_w) > 0L) {
+        stop(errorCondition(
+          paste0("Poids nommé(s) manquant(s) pour : ", paste(miss_w, collapse = ", "), "."),
+          class = "sc_cellvote_error"
+        ))
+      }
+      w_raw <- as.numeric(weights[src_clean])
+    } else {
+      if (length(weights) != n_src) {
+        stop(errorCondition(
+          paste0("La longueur de 'weights' (", length(weights),
+                 ") doit correspondre aux colonnes (", n_src, ")."),
+          class = "sc_cellvote_error"
+        ))
+      }
+      w_raw <- as.numeric(weights)
+    }
+    if (any(!is.finite(w_raw)) || any(w_raw < 0) || sum(w_raw) <= 0) {
+      stop(errorCondition(
+        paste0("Les poids doivent être finis, >= 0 et de somme strictement positive."),
+        class = "sc_cellvote_error"
+      ))
+    }
+  }
+  w_norm <- w_raw / sum(w_raw)
+  names(w_norm) <- src_clean
+
+  n_cells <- nrow(meta_df)
+  if (is.null(cluster_col) || length(cluster_col) == 0L ||
+      is.na(cluster_col[1L]) || !nzchar(trimws(as.character(cluster_col[1L])))) {
+    clusters <- rep("All", n_cells)
+  } else {
+    cl_col <- as.character(cluster_col)[1L]
+    if (cl_col %in% colnames(meta_df)) {
+      clusters <- trimws(as.character(meta_df[[cl_col]]))
+      clusters[is.na(clusters) | !nzchar(clusters)] <- "Unclustered"
+    } else if (identical(cl_col, "seurat_clusters")) {
+      clusters <- rep("All", n_cells)
+    } else {
+      stop(errorCondition(
+        paste0("Colonne de cluster introuvable : ", cl_col, "."),
+        class = "sc_cellvote_error"
+      ))
+    }
+  }
+
+  am_exact <- character(0)
+  am_lower <- character(0)
+  if (!is.null(alias_map)) {
+    if (is.data.frame(alias_map) && ncol(alias_map) >= 2L) {
+      am_keys <- trimws(as.character(alias_map[[1L]]))
+      am_vals <- trimws(as.character(alias_map[[2L]]))
+    } else if (is.list(alias_map) && !is.null(names(alias_map))) {
+      am_keys <- trimws(names(alias_map))
+      am_vals <- trimws(vapply(alias_map, function(x) {
+        if (length(x) == 0L) "" else as.character(x)[1L]
+      }, character(1L)))
+    } else if (is.character(alias_map) && !is.null(names(alias_map))) {
+      am_keys <- trimws(names(alias_map))
+      am_vals <- trimws(unname(alias_map))
+    } else {
+      stop(errorCondition(
+        paste0("'alias_map' doit être un vecteur nommé, une liste nommée ou un data.frame à 2 colonnes."),
+        class = "sc_cellvote_error"
+      ))
+    }
+    keep_am <- !is.na(am_keys) & nzchar(am_keys) & !is.na(am_vals) & nzchar(am_vals)
+    if (any(keep_am)) {
+      am_keys <- am_keys[keep_am]
+      am_vals <- am_vals[keep_am]
+      am_exact <- stats::setNames(am_vals, am_keys)
+      low_keys <- tolower(am_keys)
+      dedup <- !duplicated(low_keys)
+      am_lower <- stats::setNames(am_vals[dedup], low_keys[dedup])
+    }
+  }
+
+  unk_lower <- unique(c("", tolower(trimws(as.character(unknown_tokens[!is.na(unknown_tokens)])))))
+
+  lbl_mat <- matrix(NA_character_, nrow = n_cells, ncol = n_src, dimnames = list(NULL, src_clean))
+  for (s_i in seq_len(n_src)) {
+    col_vals <- trimws(as.character(meta_df[[src_clean[s_i]]]))
+    is_unk <- is.na(col_vals) | (tolower(col_vals) %in% unk_lower)
+    col_vals[is_unk] <- NA_character_
+
+    if (length(am_exact) > 0L && any(!is_unk)) {
+      ok_idx <- which(!is_unk)
+      v_ok <- col_vals[ok_idx]
+      hit_ex <- match(v_ok, names(am_exact))
+      mapped <- ifelse(!is.na(hit_ex), unname(am_exact[hit_ex]), v_ok)
+      still_unmapped <- is.na(hit_ex)
+      if (any(still_unmapped)) {
+        hit_lo <- match(tolower(v_ok[still_unmapped]), names(am_lower))
+        mapped[still_unmapped] <- ifelse(
+          !is.na(hit_lo),
+          unname(am_lower[hit_lo]),
+          mapped[still_unmapped]
+        )
+      }
+      mapped[tolower(mapped) %in% unk_lower] <- NA_character_
+      col_vals[ok_idx] <- mapped
+    }
+    lbl_mat[, s_i] <- col_vals
+  }
+
+  valid_entries <- lbl_mat[!is.na(lbl_mat)]
+  global_freq <- if (length(valid_entries) > 0L) table(valid_entries) else integer(0)
+
+  cons_lbl <- character(n_cells)
+  conf_vec <- numeric(n_cells)
+  n_agree_vec <- integer(n_cells)
+  n_valid_vec <- integer(n_cells)
+  agree_frac_vec <- numeric(n_cells)
+
+  for (i in seq_len(n_cells)) {
+    vals <- lbl_mat[i, ]
+    v_idx <- which(!is.na(vals))
+    nv <- length(v_idx)
+    if (nv == 0L) {
+      cons_lbl[i] <- "Unassigned"
+      conf_vec[i] <- 0
+      n_agree_vec[i] <- 0L
+      n_valid_vec[i] <- 0L
+      agree_frac_vec[i] <- 0
+    } else if (nv == 1L) {
+      cons_lbl[i] <- vals[v_idx]
+      conf_vec[i] <- if (w_norm[v_idx] > 0) 1 else 0
+      n_agree_vec[i] <- 1L
+      n_valid_vec[i] <- 1L
+      agree_frac_vec[i] <- 1
+    } else {
+      v_lbls <- vals[v_idx]
+      if (length(unique(v_lbls)) == 1L) {
+        cons_lbl[i] <- v_lbls[1L]
+        conf_vec[i] <- if (sum(w_norm[v_idx]) > 0) 1 else 0
+        n_agree_vec[i] <- nv
+        n_valid_vec[i] <- nv
+        agree_frac_vec[i] <- 1
+      } else {
+        v_w <- w_norm[v_idx]
+        u_lbls <- unique(v_lbls)
+        n_u <- length(u_lbls)
+        cand_w <- numeric(n_u)
+        cand_max_w <- numeric(n_u)
+        for (u_i in seq_len(n_u)) {
+          m <- v_lbls == u_lbls[u_i]
+          cand_w[u_i] <- sum(v_w[m])
+          cand_max_w[u_i] <- max(v_w[m])
+        }
+        cand_gf <- as.numeric(global_freq[u_lbls])
+        cand_gf[is.na(cand_gf)] <- 0
+        ord <- order(-round(cand_w, 12), -round(cand_max_w, 12), -cand_gf, u_lbls)
+        winner <- u_lbls[ord[1L]]
+        w_top <- cand_w[ord[1L]]
+        w_second <- cand_w[ord[2L]]
+        w_tot <- sum(v_w)
+        cons_lbl[i] <- winner
+        conf_vec[i] <- if (w_tot > 0) max(0, min(1, (w_top - w_second) / w_tot)) else 0
+        n_ag <- sum(v_lbls == winner)
+        n_agree_vec[i] <- n_ag
+        n_valid_vec[i] <- nv
+        agree_frac_vec[i] <- n_ag / nv
+      }
+    }
+  }
+
+  cell_ids <- rownames(meta_df)
+  if (is.null(cell_ids) || length(cell_ids) != n_cells) {
+    cell_ids <- paste0("Cell_", seq_len(n_cells))
+  }
+
+  cell_table <- data.frame(
+    cell_id = cell_ids,
+    cluster = clusters,
+    consensus_label = cons_lbl,
+    confidence = round(conf_vec, 6),
+    n_agreeing = n_agree_vec,
+    n_valid_sources = n_valid_vec,
+    agreement_frac = round(agree_frac_vec, 6),
+    stringsAsFactors = FALSE
+  )
+  rownames(cell_table) <- NULL
+
+  u_clusters <- unique(clusters)
+  num_cl <- suppressWarnings(as.numeric(u_clusters))
+  if (all(is.finite(num_cl))) {
+    u_clusters <- u_clusters[order(num_cl)]
+  } else {
+    u_clusters <- sort(u_clusters)
+  }
+
+  cl_rows <- lapply(u_clusters, function(cl) {
+    idx <- which(clusters == cl)
+    sub_lbl <- cons_lbl[idx]
+    sub_cnf <- conf_vec[idx]
+    tab <- table(sub_lbl)
+    u_c <- names(tab)
+    cnts <- as.numeric(tab)
+    c_means <- vapply(u_c, function(lb) mean(sub_cnf[sub_lbl == lb]), numeric(1L))
+    ord_c <- order(-cnts, -round(c_means, 12), u_c)
+    probs <- cnts / sum(cnts)
+    ent <- -sum(probs[probs > 0] * log2(probs[probs > 0]))
+    data.frame(
+      cluster = cl,
+      consensus_label = u_c[ord_c[1L]],
+      n_cells = as.integer(length(idx)),
+      consensus_frac = round(cnts[ord_c[1L]] / length(idx), 4),
+      mean_confidence = round(mean(sub_cnf), 4),
+      entropy = round(ent, 4),
+      runner_up = if (length(ord_c) >= 2L) u_c[ord_c[2L]] else NA_character_,
+      runner_up_frac = if (length(ord_c) >= 2L) round(cnts[ord_c[2L]] / length(idx), 4) else 0,
+      stringsAsFactors = FALSE
+    )
+  })
+  cluster_summary <- do.call(rbind, cl_rows)
+  rownames(cluster_summary) <- NULL
+
+  kappa_mat <- matrix(NA_real_, nrow = n_src, ncol = n_src, dimnames = list(src_clean, src_clean))
+  exact_mat <- matrix(NA_real_, nrow = n_src, ncol = n_src, dimnames = list(src_clean, src_clean))
+  diag(kappa_mat) <- 1.0
+  diag(exact_mat) <- 1.0
+  pair_rows <- list()
+
+  for (i in seq_len(n_src - 1L)) {
+    for (j in (i + 1L):n_src) {
+      ok <- !is.na(lbl_mat[, i]) & !is.na(lbl_mat[, j])
+      n_ov <- sum(ok)
+      if (n_ov > 0L) {
+        a <- lbl_mat[ok, i]
+        b <- lbl_mat[ok, j]
+        p_o <- mean(a == b)
+        lvls <- union(unique(a), unique(b))
+        pa <- vapply(lvls, function(lv) sum(a == lv) / n_ov, numeric(1L))
+        pb <- vapply(lvls, function(lv) sum(b == lv) / n_ov, numeric(1L))
+        p_e <- sum(pa * pb)
+        kap <- if (abs(1 - p_e) < 1e-12) {
+          if (abs(p_o - 1) < 1e-12) 1.0 else 0.0
+        } else {
+          (p_o - p_e) / (1 - p_e)
+        }
+        kappa_mat[i, j] <- kap
+        kappa_mat[j, i] <- kap
+        exact_mat[i, j] <- p_o
+        exact_mat[j, i] <- p_o
+      } else {
+        kap <- NA_real_
+        p_o <- NA_real_
+      }
+      pair_rows[[length(pair_rows) + 1L]] <- data.frame(
+        source_a = src_clean[i],
+        source_b = src_clean[j],
+        n_overlap = as.integer(n_ov),
+        cohen_kappa = if (is.finite(kap)) round(kap, 4) else NA_real_,
+        exact_match_pct = if (is.finite(p_o)) round(100 * p_o, 2) else NA_real_,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  pairwise_table <- do.call(rbind, pair_rows)
+  rownames(pairwise_table) <- NULL
+
+  multi_idx <- which(n_valid_vec >= 2L)
+  if (length(multi_idx) > 0L) {
+    global_agreement_pct <- 100 * mean(agree_frac_vec[multi_idx])
+  } else if (any(n_valid_vec >= 1L)) {
+    global_agreement_pct <- 100 * mean(agree_frac_vec[n_valid_vec >= 1L])
+  } else {
+    global_agreement_pct <- 0
+  }
+
+  valid_conf_idx <- which(n_valid_vec >= 1L)
+  median_conf <- if (length(valid_conf_idx) > 0L) stats::median(conf_vec[valid_conf_idx]) else 0
+
+  res <- list(
+    cell_table = cell_table,
+    cluster_summary = cluster_summary,
+    agreement_matrix = kappa_mat,
+    exact_match_matrix = exact_mat,
+    pairwise_table = pairwise_table,
+    source_cols = src_clean,
+    weights = w_norm,
+    global_agreement_pct = round(as.numeric(global_agreement_pct), 2),
+    median_confidence = round(as.numeric(median_conf), 4)
+  )
+  class(res) <- c("ts_sc_cellvote", "list")
+  res
+}
+
+#' Plot per-cluster CellVote consensus confidence (A-AI-03)
+#'
+#' Visualizes per-cluster cell counts, consensus label, and mean vote margin
+#' confidence returned by [ts_sc_cellvote_consensus()].
+#'
+#' @param vote_res Output list from [ts_sc_cellvote_consensus()].
+#' @param title Optional plot title.
+#' @return A `ggplot` object.
+ts_plot_sc_cellvote_confidence <- function(vote_res, title = NULL) {
+  req_cols <- c("cluster", "consensus_label", "n_cells", "mean_confidence")
+  if (!is.list(vote_res) || !is.data.frame(vote_res$cluster_summary) ||
+      nrow(vote_res$cluster_summary) < 1L ||
+      !all(req_cols %in% names(vote_res$cluster_summary))) {
+    stop(errorCondition(
+      paste0("'vote_res' doit être un résultat valide de ts_sc_cellvote_consensus()."),
+      class = "sc_cellvote_error"
+    ))
+  }
+
+  df <- vote_res$cluster_summary
+  df$cluster <- factor(df$cluster, levels = df$cluster)
+  df$bar_label <- sprintf("%s (%.2f)", df$consensus_label, df$mean_confidence)
+
+  ttl <- if (!is.null(title) && nzchar(trimws(as.character(title)[1L]))) {
+    as.character(title)[1L]
+  } else {
+    "CellVote Per-Cluster Consensus & Confidence"
+  }
+  sub_txt <- sprintf(
+    "%d clusters | Global agreement: %.1f%% | Median conf: %.2f",
+    nrow(df),
+    if (!is.null(vote_res$global_agreement_pct)) vote_res$global_agreement_pct else 0,
+    if (!is.null(vote_res$median_confidence)) vote_res$median_confidence else 0
+  )
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$cluster, y = .data$n_cells, fill = .data$mean_confidence)) +
+    ggplot2::geom_col(color = "#FFFFFF", linewidth = 0.4, width = 0.72) +
+    ggplot2::geom_text(
+      ggplot2::aes(label = .data$bar_label),
+      hjust = -0.08,
+      size = 3.1,
+      color = "#0F172A"
+    ) +
+    ggplot2::scale_fill_gradient(low = "#F59E0B", high = "#10B981", limits = c(0, 1)) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.32))) +
+    ggplot2::coord_flip() +
+    ggplot2::labs(
+      title = ttl,
+      subtitle = sub_txt,
+      x = "Cluster",
+      y = "Cells",
+      fill = "Mean Conf."
+    ) +
+    .sc_w1b_theme()
+}
+
+#' Plot pairwise inter-annotator agreement heatmap (A-AI-03)
+#'
+#' Displays pairwise Cohen's kappa and exact match percentages across
+#' annotation sources from [ts_sc_cellvote_consensus()].
+#'
+#' @param vote_res Output list from [ts_sc_cellvote_consensus()].
+#' @param title Optional plot title.
+#' @return A `ggplot` object.
+ts_plot_sc_cellvote_agreement <- function(vote_res, title = NULL) {
+  if (!is.list(vote_res) || !is.matrix(vote_res$agreement_matrix) ||
+      !is.numeric(vote_res$agreement_matrix) ||
+      nrow(vote_res$agreement_matrix) < 2L ||
+      nrow(vote_res$agreement_matrix) != ncol(vote_res$agreement_matrix)) {
+    stop(errorCondition(
+      paste0("'vote_res' doit contenir une matrice carrée 'agreement_matrix' (>= 2x2)."),
+      class = "sc_cellvote_error"
+    ))
+  }
+
+  kap_mat <- vote_res$agreement_matrix
+  ex_mat <- vote_res$exact_match_matrix
+  has_ex <- is.matrix(ex_mat) && identical(dim(ex_mat), dim(kap_mat))
+
+  rn <- rownames(kap_mat)
+  cn <- colnames(kap_mat)
+  if (is.null(rn)) rn <- paste0("Src", seq_len(nrow(kap_mat)))
+  if (is.null(cn)) cn <- rn
+
+  long_df <- data.frame(
+    src_x = factor(rep(cn, each = nrow(kap_mat)), levels = cn),
+    src_y = factor(rep(rn, times = ncol(kap_mat)), levels = rev(rn)),
+    kappa = as.numeric(kap_mat),
+    exact = if (has_ex) as.numeric(ex_mat) else rep(NA_real_, length(kap_mat)),
+    stringsAsFactors = FALSE
+  )
+  long_df$label <- ifelse(
+    is.finite(long_df$kappa),
+    if (has_ex) {
+      ifelse(
+        is.finite(long_df$exact),
+        sprintf("k=%.2f\n(%.0f%%)", long_df$kappa, 100 * long_df$exact),
+        sprintf("k=%.2f", long_df$kappa)
+      )
+    } else {
+      sprintf("k=%.2f", long_df$kappa)
+    },
+    "NA"
+  )
+
+  ttl <- if (!is.null(title) && nzchar(trimws(as.character(title)[1L]))) {
+    as.character(title)[1L]
+  } else {
+    "CellVote Inter-Annotator Agreement"
+  }
+
+  ggplot2::ggplot(long_df, ggplot2::aes(x = .data$src_x, y = .data$src_y, fill = .data$kappa)) +
+    ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.5) +
+    ggplot2::geom_text(ggplot2::aes(label = .data$label), size = 3.1, color = "#0F172A") +
+    ggplot2::scale_fill_gradient2(
+      low = "#DC2626",
+      mid = "#FEF3C7",
+      high = "#059669",
+      midpoint = 0.4,
+      limits = c(-1, 1),
+      na.value = "#CBD5E1"
+    ) +
+    ggplot2::coord_fixed() +
+    ggplot2::labs(
+      title = ttl,
+      subtitle = sprintf("%d annotation sources (Cohen's kappa & exact match)", nrow(kap_mat)),
+      x = "Annotator",
+      y = "Annotator",
+      fill = "Kappa"
+    ) +
+    .sc_w1b_theme() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 30, hjust = 1))
+}

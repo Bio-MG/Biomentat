@@ -521,3 +521,429 @@ ts_plot_perseus_multiscatter <- function(expr_mat,
       panel.grid = ggplot2::element_blank()
     )
 }
+
+# ── A-PM-14: Pattern Hunter Profile-Correlation Barplot (MetaboAnalyst 6.0) ──
+#' Preset named profile templates for MetaboAnalyst-style Pattern Hunter
+#'
+#' @return Named list of preset profile templates (`linear_up`, `linear_down`,
+#'   `peak_mid`, `valley_mid`, `late_surge`, `early_drop`).
+ts_pattern_hunter_templates <- function() {
+  list(
+    linear_up = list(
+      id = "linear_up",
+      label = "Linear Up (1 -> K)",
+      weights = c(1, 2, 3, 4, 5)
+    ),
+    linear_down = list(
+      id = "linear_down",
+      label = "Linear Down (K -> 1)",
+      weights = c(5, 4, 3, 2, 1)
+    ),
+    peak_mid = list(
+      id = "peak_mid",
+      label = "Mid-Point Peak",
+      weights = c(1, 3, 5, 3, 1)
+    ),
+    valley_mid = list(
+      id = "valley_mid",
+      label = "Mid-Point Valley",
+      weights = c(5, 3, 1, 3, 5)
+    ),
+    late_surge = list(
+      id = "late_surge",
+      label = "Late Surge",
+      weights = c(1, 1, 1.5, 3, 5)
+    ),
+    early_drop = list(
+      id = "early_drop",
+      label = "Early Drop",
+      weights = c(5, 3, 1.5, 1, 1)
+    )
+  )
+}
+
+#' Compute MetaboAnalyst 6.0 Pattern Hunter feature correlations
+#'
+#' Correlates all features in `expr_mat` against either an ordered/custom
+#' pattern template (`mode = "template"`) or a chosen reference feature
+#' (`mode = "feature"`), returning Pearson, Spearman, or Kendall statistics
+#' with Benjamini-Hochberg FDR adjustment.
+#'
+#' @param expr_mat Numeric matrix (features x samples) with `nrow >= 2L` and `ncol >= 3L`.
+#' @param groups Optional sample group vector of length `ncol(expr_mat)`.
+#' @param mode `"template"` or `"feature"`.
+#' @param target_feature Feature name in `rownames(expr_mat)` when `mode = "feature"`.
+#' @param pattern_vec Optional numeric vector (or delimited numeric string) of
+#'   length `nlevels(groups)` or `ncol(expr_mat)` when `mode = "template"`.
+#' @param preset Preset template name from `ts_pattern_hunter_templates()`.
+#' @param method `"pearson"`, `"spearman"`, or `"kendall"`.
+#' @param top_n Positive integer count of top features for `$top_table`.
+#' @return List with `table`, `top_table`, `mode`, `method`, `preset`,
+#'   `pattern_used`, `target_feature`, `n_features_tested`, `n_valid`, `n_samples`.
+ts_pattern_hunter_correlate <- function(expr_mat,
+                                        groups = NULL,
+                                        mode = c("template", "feature"),
+                                        target_feature = NULL,
+                                        pattern_vec = NULL,
+                                        preset = "linear_up",
+                                        method = c("pearson", "spearman", "kendall"),
+                                        top_n = 25L) {
+  if (is.null(expr_mat) || (!is.matrix(expr_mat) && !is.data.frame(expr_mat))) {
+    stop(errorCondition(
+      paste0("expr_mat doit être une matrice ou un data.frame numérique non vide."),
+      class = "pattern_hunter_error"
+    ))
+  }
+  mat <- as.matrix(expr_mat)
+  if (!is.numeric(mat) || nrow(mat) < 2L || ncol(mat) < 3L) {
+    stop(errorCondition(
+      paste0("expr_mat doit être une matrice numérique avec au moins 2 variables et 3 échantillons."),
+      class = "pattern_hunter_error"
+    ))
+  }
+
+  if (!is.character(mode) || length(mode) == 0L || is.na(mode[1L]) ||
+      !(mode[1L] %in% c("template", "feature"))) {
+    stop(errorCondition(
+      paste0("Mode Pattern Hunter invalide : '", as.character(mode)[1L],
+             "' (attendu : 'template' ou 'feature')."),
+      class = "pattern_hunter_error"
+    ))
+  }
+  mode <- mode[1L]
+
+  if (!is.character(method) || length(method) == 0L || is.na(method[1L]) ||
+      !(method[1L] %in% c("pearson", "spearman", "kendall"))) {
+    stop(errorCondition(
+      paste0("Méthode de corrélation invalide : '", as.character(method)[1L],
+             "' (attendu : 'pearson', 'spearman' ou 'kendall')."),
+      class = "pattern_hunter_error"
+    ))
+  }
+  method <- method[1L]
+
+  if (!is.numeric(top_n) || length(top_n) != 1L || !is.finite(top_n) || top_n < 1L) {
+    stop(errorCondition(
+      paste0("top_n doit être un entier positif (>= 1)."),
+      class = "pattern_hunter_error"
+    ))
+  }
+  top_n_int <- as.integer(top_n)
+
+  rnames <- rownames(mat)
+  if (identical(mode, "feature")) {
+    if (is.null(rnames) || !is.character(target_feature) || length(target_feature) != 1L ||
+        is.na(target_feature) || !nzchar(target_feature) || !(target_feature %in% rnames)) {
+      stop(errorCondition(
+        paste0("La variable cible '", paste(as.character(target_feature), collapse = ""),
+               "' est introuvable dans rownames(expr_mat)."),
+        class = "pattern_hunter_error"
+      ))
+    }
+    target_idx <- match(target_feature, rnames)
+    target_vec <- as.numeric(mat[target_idx, ])
+    ok_t <- is.finite(target_vec)
+    if (sum(ok_t) < 3L || length(unique(target_vec[ok_t])) < 2L) {
+      stop(errorCondition(
+        paste0("La variable cible '", target_feature,
+               "' possède moins de 3 valeurs finies ou une variance nulle."),
+        class = "pattern_hunter_error"
+      ))
+    }
+    cand_idx <- setdiff(seq_len(nrow(mat)), target_idx)
+    cand_names <- rnames[cand_idx]
+    preset_used <- NULL
+  } else {
+    if (is.null(rnames)) {
+      rnames <- paste0("F", seq_len(nrow(mat)))
+      rownames(mat) <- rnames
+    }
+    cand_idx <- seq_len(nrow(mat))
+    cand_names <- rnames
+
+    parsed_pat <- NULL
+    if (!is.null(pattern_vec)) {
+      if (is.numeric(pattern_vec)) {
+        parsed_pat <- as.numeric(pattern_vec)
+      } else if (is.character(pattern_vec) && length(pattern_vec) == 1L && nzchar(trimws(pattern_vec))) {
+        txt_pat <- trimws(pattern_vec)
+        toks <- if (grepl("[,;[:space:]]", txt_pat)) {
+          strsplit(txt_pat, "\\s*[,;[:space:]]+\\s*")[[1L]]
+        } else {
+          strsplit(txt_pat, "(?<=[0-9.])-(?=[0-9.])", perl = TRUE)[[1L]]
+        }
+        toks <- toks[nzchar(toks)]
+        parsed_pat <- suppressWarnings(as.numeric(toks))
+      } else {
+        stop(errorCondition(
+          paste0("pattern_vec doit être un vecteur numérique fini."),
+          class = "pattern_hunter_error"
+        ))
+      }
+      if (length(parsed_pat) < 2L || any(!is.finite(parsed_pat))) {
+        stop(errorCondition(
+          paste0("pattern_vec doit contenir au moins 2 valeurs numériques finies."),
+          class = "pattern_hunter_error"
+        ))
+      }
+    }
+
+    if (!is.null(groups)) {
+      if (length(groups) != ncol(mat)) {
+        stop(errorCondition(
+          paste0("La longueur de groups (", length(groups),
+                 ") doit correspondre à ncol(expr_mat) (", ncol(mat), ")."),
+          class = "pattern_hunter_error"
+        ))
+      }
+      grp_f <- if (is.factor(groups)) {
+        droplevels(groups)
+      } else {
+        factor(as.character(groups), levels = unique(as.character(groups[!is.na(groups)])))
+      }
+      k_grp <- nlevels(grp_f)
+      if (k_grp < 2L) {
+        stop(errorCondition(
+          paste0("groups doit contenir au moins 2 niveaux distincts."),
+          class = "pattern_hunter_error"
+        ))
+      }
+      if (!is.null(parsed_pat)) {
+        if (length(parsed_pat) == k_grp) {
+          target_vec <- parsed_pat[as.integer(grp_f)]
+        } else if (length(parsed_pat) == ncol(mat)) {
+          target_vec <- parsed_pat
+        } else {
+          stop(errorCondition(
+            paste0("La longueur de pattern_vec (", length(parsed_pat),
+                   ") doit correspondre au nombre de groupes (", k_grp,
+                   ") ou d'échantillons (", ncol(mat), ")."),
+            class = "pattern_hunter_error"
+          ))
+        }
+        preset_used <- NULL
+      } else {
+        templates <- ts_pattern_hunter_templates()
+        if (!is.character(preset) || length(preset) != 1L || is.na(preset) ||
+            !(preset %in% names(templates))) {
+          stop(errorCondition(
+            paste0("Modèle prédéfini inconnu : '", paste(as.character(preset), collapse = ""),
+                   "'."),
+            class = "pattern_hunter_error"
+          ))
+        }
+        anchor <- templates[[preset]]$weights
+        grp_w <- stats::approx(
+          x = seq(0, 1, length.out = length(anchor)),
+          y = anchor,
+          xout = seq(0, 1, length.out = k_grp)
+        )$y
+        target_vec <- grp_w[as.integer(grp_f)]
+        preset_used <- preset
+      }
+    } else {
+      if (!is.null(parsed_pat)) {
+        if (length(parsed_pat) != ncol(mat)) {
+          stop(errorCondition(
+            paste0("Sans groups, la longueur de pattern_vec (", length(parsed_pat),
+                   ") doit être égale à ncol(expr_mat) (", ncol(mat), ")."),
+            class = "pattern_hunter_error"
+          ))
+        }
+        target_vec <- parsed_pat
+        preset_used <- NULL
+      } else {
+        templates <- ts_pattern_hunter_templates()
+        if (!is.character(preset) || length(preset) != 1L || is.na(preset) ||
+            !(preset %in% names(templates))) {
+          stop(errorCondition(
+            paste0("Modèle prédéfini inconnu : '", paste(as.character(preset), collapse = ""),
+                   "'."),
+            class = "pattern_hunter_error"
+          ))
+        }
+        anchor <- templates[[preset]]$weights
+        target_vec <- stats::approx(
+          x = seq(0, 1, length.out = length(anchor)),
+          y = anchor,
+          xout = seq(0, 1, length.out = ncol(mat))
+        )$y
+        preset_used <- preset
+      }
+    }
+
+    ok_t <- is.finite(target_vec)
+    if (sum(ok_t) < 3L || length(unique(target_vec[ok_t])) < 2L) {
+      stop(errorCondition(
+        paste0("Le profil cible possède moins de 3 valeurs finies ou une variance nulle."),
+        class = "pattern_hunter_error"
+      ))
+    }
+  }
+
+  n_cand <- length(cand_idx)
+  cor_vals <- rep(NA_real_, n_cand)
+  p_vals <- rep(NA_real_, n_cand)
+  n_pairs <- integer(n_cand)
+
+  for (k in seq_len(n_cand)) {
+    row_v <- as.numeric(mat[cand_idx[k], ])
+    ok <- is.finite(row_v) & is.finite(target_vec)
+    n_ok <- sum(ok)
+    n_pairs[k] <- n_ok
+    if (n_ok < 3L) next
+    xv <- row_v[ok]
+    yv <- target_vec[ok]
+    if (length(unique(xv)) < 2L || length(unique(yv)) < 2L) next
+    sdx <- stats::sd(xv)
+    sdy <- stats::sd(yv)
+    if (!is.finite(sdx) || sdx <= 0 || !is.finite(sdy) || sdy <= 0) next
+
+    ct <- tryCatch(
+      suppressWarnings(stats::cor.test(xv, yv, method = method)),
+      error = function(e) NULL
+    )
+    if (!is.null(ct) && is.finite(ct$estimate)) {
+      cor_vals[k] <- as.numeric(ct$estimate)
+      p_vals[k] <- if (is.finite(ct$p.value)) as.numeric(ct$p.value) else NA_real_
+    }
+  }
+
+  fdr_vals <- rep(NA_real_, n_cand)
+  ok_p <- is.finite(p_vals)
+  if (any(ok_p)) {
+    fdr_vals[ok_p] <- stats::p.adjust(p_vals[ok_p], method = "BH")
+  }
+
+  abs_cor <- abs(cor_vals)
+  direction <- ifelse(
+    is.na(cor_vals),
+    NA_character_,
+    ifelse(cor_vals >= 0, "Positive", "Negative")
+  )
+
+  out_df <- data.frame(
+    feature = cand_names,
+    cor = cor_vals,
+    abs_cor = abs_cor,
+    p_val = p_vals,
+    fdr = fdr_vals,
+    n_pairs = n_pairs,
+    direction = direction,
+    stringsAsFactors = FALSE
+  )
+
+  ord <- order(-out_df$abs_cor, out_df$fdr, out_df$p_val, -out_df$cor, out_df$feature, na.last = TRUE)
+  out_df <- out_df[ord, , drop = FALSE]
+  rownames(out_df) <- NULL
+
+  list(
+    table = out_df,
+    top_table = utils::head(out_df, top_n_int),
+    mode = mode,
+    method = method,
+    preset = preset_used,
+    pattern_used = as.numeric(target_vec),
+    target_feature = if (identical(mode, "feature")) target_feature else NULL,
+    n_features_tested = nrow(out_df),
+    n_valid = sum(is.finite(out_df$cor)),
+    n_samples = ncol(mat)
+  )
+}
+
+#' Plot MetaboAnalyst 6.0-style diverging Pattern Hunter correlation barplot
+#'
+#' @param ph_res Result list from `ts_pattern_hunter_correlate()`.
+#' @param top_n Positive integer max number of top features to display.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_pattern_hunter <- function(ph_res,
+                                   top_n = 25L,
+                                   title = NULL) {
+  if (!is.list(ph_res) || !is.data.frame(ph_res$table) ||
+      !all(c("feature", "cor", "fdr") %in% colnames(ph_res$table))) {
+    stop(errorCondition(
+      paste0("ph_res doit être une liste valide issue de ts_pattern_hunter_correlate()."),
+      class = "pattern_hunter_error"
+    ))
+  }
+  if (!is.numeric(top_n) || length(top_n) != 1L || !is.finite(top_n) || top_n < 1L) {
+    stop(errorCondition(
+      paste0("top_n doit être un entier positif (>= 1)."),
+      class = "pattern_hunter_error"
+    ))
+  }
+  top_n_int <- as.integer(top_n)
+
+  df <- ph_res$table
+  df <- df[is.finite(df$cor), , drop = FALSE]
+  if (nrow(df) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate(
+          "text", x = 0, y = 0,
+          label = "No valid feature correlations available",
+          size = 4, color = "#64748B"
+        ) +
+        ggplot2::labs(title = title %||% "Pattern Hunter — Profile Correlation") +
+        ggplot2::theme_void(base_size = 11)
+    )
+  }
+
+  ord <- order(-abs(df$cor), df$fdr, df$feature, na.last = TRUE)
+  df_top <- utils::head(df[ord, , drop = FALSE], top_n_int)
+  df_top$direction <- factor(
+    ifelse(df_top$cor >= 0, "Positive", "Negative"),
+    levels = c("Positive", "Negative")
+  )
+  df_top$feature_fac <- factor(df_top$feature, levels = rev(df_top$feature))
+  df_top$lbl <- sprintf(
+    "r=%.2f (FDR=%.2g)",
+    df_top$cor,
+    ifelse(is.finite(df_top$fdr), df_top$fdr, 1)
+  )
+  df_top$hjust_val <- ifelse(df_top$cor >= 0, -0.06, 1.06)
+
+  x_min <- if (any(df_top$cor < 0)) min(-0.15, min(df_top$cor) - 0.50) else -0.05
+  x_max <- if (any(df_top$cor >= 0)) max(0.15, max(df_top$cor) + 0.50) else 0.05
+
+  mode_lbl <- ph_res$mode %||% "template"
+  method_lbl <- ph_res$method %||% "pearson"
+  default_title <- if (identical(mode_lbl, "feature") && !is.null(ph_res$target_feature)) {
+    sprintf("Pattern Hunter — Correlated with %s", ph_res$target_feature)
+  } else if (!is.null(ph_res$preset)) {
+    sprintf("Pattern Hunter — %s", ph_res$preset)
+  } else {
+    "Pattern Hunter — Profile Correlation"
+  }
+
+  ggplot2::ggplot(
+    df_top,
+    ggplot2::aes(x = .data$cor, y = .data$feature_fac, fill = .data$direction)
+  ) +
+    ggplot2::geom_col(width = 0.72, alpha = 0.92) +
+    ggplot2::geom_vline(xintercept = 0, color = "#334155", linewidth = 0.5) +
+    ggplot2::geom_text(
+      ggplot2::aes(label = .data$lbl, hjust = .data$hjust_val),
+      size = 2.9,
+      color = "#1E293B"
+    ) +
+    ggplot2::scale_fill_manual(
+      values = c("Positive" = "#E11D48", "Negative" = "#2563EB"),
+      drop = FALSE
+    ) +
+    ggplot2::coord_cartesian(xlim = c(x_min, x_max), clip = "off") +
+    ggplot2::labs(
+      title = title %||% default_title,
+      subtitle = sprintf("Mode: %s | Method: %s | Top %d / %d valid features",
+                         mode_lbl, method_lbl, nrow(df_top), nrow(df)),
+      x = sprintf("Correlation (%s r)", method_lbl),
+      y = NULL,
+      fill = "Direction"
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(
+      legend.position = "top",
+      panel.grid.major.y = ggplot2::element_blank()
+    )
+}

@@ -197,6 +197,45 @@ mod_bulk_de_volcano_ui <- function(id) {
                                  choices = NULL,
                                  options = list(placeholder = .tr_plain("Cliquer un point ou choisir un gène..."))))
       ),
+      div(
+        class = "d-flex flex-wrap gap-2 align-items-end border rounded p-2 mb-2 bg-light",
+        selectInput(
+          ns("volcano_named_theme"),
+          i18n$t("Th\u00e8me Curtain"),
+          choices = stats::setNames(
+            c("curtain_default", "nature_clean", "dark_slate", "high_contrast_cb", "pastel_minimal"),
+            c(.tr_plain("Curtain par d\u00e9faut"),
+              .tr_plain("Nature \u00e9pur\u00e9"),
+              .tr_plain("Ardoise sombre"),
+              .tr_plain("Contraste \u00e9lev\u00e9 (daltonisme)"),
+              .tr_plain("Pastel minimal"))
+          ),
+          selected = "curtain_default",
+          width = "210px"
+        ),
+        textInput(
+          ns("volcano_highlight_genes"),
+          i18n$t("G\u00e8nes surlign\u00e9s (Curtain)"),
+          value = "",
+          placeholder = "Ex: TP53, MYC, EGFR",
+          width = "220px"
+        ),
+        div(
+          class = "mb-3",
+          downloadButton(
+            ns("dl_volcano_session_json"),
+            i18n$t("Exporter Volcano JSON"),
+            class = "btn-sm btn-outline-primary"
+          )
+        ),
+        fileInput(
+          ns("volcano_session_json_upload"),
+          i18n$t("Importer Volcano JSON"),
+          accept = c(".json"),
+          width = "220px"
+        )
+      ),
+      uiOutput(ns("volcano_session_status_ui")),
       uiOutput(ns("volcano_container")),
       uiOutput(ns("volcano_drilldown_card")),
       uiOutput(ns("generic_omics_viz_ui")),

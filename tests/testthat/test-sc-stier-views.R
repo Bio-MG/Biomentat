@@ -259,3 +259,148 @@ testthat::test_that("A-SC-02, A-SC-03, and A-SC-07 UI & server wiring exist in m
     testthat::expect_match(src, sym, fixed = TRUE)
   }
 })
+
+testthat::test_that("A-AI-01 ts_sc_plot1cell_data computes closed polar polygons, mixed rings, and handles edge cases", {
+  set.seed(123L)
+  n_cells <- 90L
+  coords <- data.frame(
+    x = c(stats::rnorm(30, 3, 0.4), stats::rnorm(30, -3, 0.4), stats::rnorm(30, 0, 0.4)),
+    y = c(stats::rnorm(30, 0, 0.4), stats::rnorm(30, 2, 0.4), stats::rnorm(30, -3, 0.4)),
+    row.names = paste0("Cell_", seq_len(n_cells)),
+    stringsAsFactors = FALSE
+  )
+  meta <- data.frame(
+    seurat_clusters = factor(rep(c("C0", "C1", "C2"), each = 30L)),
+    condition = rep(c("Ctrl", "Stim"), length.out = n_cells),
+    nFeature_RNA = c(rep(1200, 30L), rep(2400, 30L), rep(3600, 30L)),
+    sample_id = rep(c("S1", "S2", "S3"), times = 30L),
+    stringsAsFactors = FALSE
+  )
+
+  # Mixed categorical + numeric rings
+  p1c <- ts_sc_plot1cell_data(
+    coords = coords,
+    meta_df = meta,
+    cluster_col = "seurat_clusters",
+    ring_cols = c("condition", "nFeature_RNA", "sample_id")
+  )
+  testthat::expect_equal(p1c$n_cells_total, n_cells)
+  testthat::expect_equal(p1c$n_cells_plotted, n_cells)
+  testthat::expect_false(isTRUE(p1c$subsampled))
+  testthat::expect_true(all(sqrt(p1c$points_df$x^2 + p1c$points_df$y^2) <= p1c$inner_radius * 0.90 + 1e-9))
+  testthat::expect_true(p1c$outer_radius > p1c$inner_radius)
+  testthat::expect_equal(nrow(p1c$labels_df), 3L)
+
+  # Polar polygon closure on every sector & ring polygon
+  for (pid in unique(p1c$sectors_df$poly_id)) {
+    sub <- p1c$sectors_df[p1c$sectors_df$poly_id == pid, , drop = FALSE]
+    testthat::expect_equal(sub$px[1L], sub$px[nrow(sub)], tolerance = 1e-12)
+    testthat::expect_equal(sub$py[1L], sub$py[nrow(sub)], tolerance = 1e-12)
+  }
+  for (pid in unique(p1c$rings_df$poly_id)) {
+    sub <- p1c$rings_df[p1c$rings_df$poly_id == pid, , drop = FALSE]
+    testthat::expect_equal(sub$px[1L], sub$px[nrow(sub)], tolerance = 1e-12)
+    testthat::expect_equal(sub$py[1L], sub$py[nrow(sub)], tolerance = 1e-12)
+  }
+
+  testthat::expect_identical(p1c$ring_meta$ring_kind, c("categorical", "numeric", "categorical"))
+
+  # Empty ring_cols renders cluster sector ring only
+  p1c_empty <- ts_sc_plot1cell_data(coords, meta, cluster_col = "seurat_clusters", ring_cols = character(0))
+  testthat::expect_equal(nrow(p1c_empty$rings_df), 0L)
+  testthat::expect_gt(nrow(p1c_empty$sectors_df), 0L)
+
+  # Single cluster edge case
+  meta_1cl <- data.frame(seurat_clusters = rep("OnlyCluster", n_cells), stringsAsFactors = FALSE)
+  p1c_1cl <- ts_sc_plot1cell_data(coords, meta_1cl, cluster_col = "seurat_clusters")
+  testthat::expect_equal(nrow(p1c_1cl$labels_df), 1L)
+
+  # Honest errors with sc_plot1cell_error class
+  testthat::expect_error(
+    ts_sc_plot1cell_data(data.frame(x = 1:2, y = 1:2), meta[1:2, , drop = FALSE], "seurat_clusters"),
+    class = "sc_plot1cell_error"
+  )
+  testthat::expect_error(
+    ts_sc_plot1cell_data(coords, meta[1:10, , drop = FALSE], "seurat_clusters"),
+    class = "sc_plot1cell_error"
+  )
+  testthat::expect_error(
+    ts_sc_plot1cell_data(coords, meta, "missing_col"),
+    class = "sc_plot1cell_error"
+  )
+  testthat::expect_error(
+    ts_sc_plot1cell_data(coords, meta, "seurat_clusters", ring_cols = "missing_ring"),
+    class = "sc_plot1cell_error"
+  )
+})
+
+testthat::test_that("A-AI-01 deterministic subsampling for >50000 cells preserves rare clusters and exact sector counts", {
+  n_big <- 52000L
+  set.seed(7L)
+  coords_big <- data.frame(
+    x = stats::rnorm(n_big),
+    y = stats::rnorm(n_big),
+    stringsAsFactors = FALSE
+  )
+  meta_big <- data.frame(
+    cl = c(rep("MajorA", 30000L), rep("MajorB", 21995L), rep("RareC", 5L)),
+    stringsAsFactors = FALSE
+  )
+  r1 <- ts_sc_plot1cell_data(coords_big, meta_big, cluster_col = "cl", max_points = 50000L)
+  r2 <- ts_sc_plot1cell_data(coords_big, meta_big, cluster_col = "cl", max_points = 50000L)
+
+  testthat::expect_true(isTRUE(r1$subsampled))
+  testthat::expect_equal(r1$n_cells_total, 52000L)
+  testthat::expect_lte(r1$n_cells_plotted, 50000L)
+  testthat::expect_identical(r1$points_df$cell_id, r2$points_df$cell_id)
+  testthat::expect_true("RareC" %in% as.character(r1$points_df$cluster))
+  testthat::expect_equal(sum(unique(r1$sectors_df[, c("cluster", "n_cells")])$n_cells), 52000L)
+})
+
+testthat::test_that("A-AI-01 ts_plot_sc_plot1cell builds valid ggplot2 object with geom_polygon, coord_fixed & theme_void", {
+  set.seed(42L)
+  n_cells <- 60L
+  coords <- data.frame(x = stats::rnorm(n_cells), y = stats::rnorm(n_cells))
+  meta <- data.frame(
+    seurat_clusters = rep(c("T_cell", "B_cell", "Mono"), each = 20L),
+    condition = rep(c("Ctrl", "Treat"), length.out = n_cells),
+    nCount_RNA = seq(500, 5000, length.out = n_cells),
+    stringsAsFactors = FALSE
+  )
+  p1c_mixed <- ts_sc_plot1cell_data(coords, meta, cluster_col = "seurat_clusters",
+                                    ring_cols = c("condition", "nCount_RNA"))
+  p1 <- ts_plot_sc_plot1cell(p1c_mixed, show_labels = TRUE)
+  p2 <- ts_plot_sc_plot1cell(p1c_mixed, show_labels = FALSE)
+  p3 <- ts_plot_sc_plot1cell(ts_sc_plot1cell_data(coords, meta, "seurat_clusters", ring_cols = character(0)))
+
+  testthat::expect_s3_class(p1, "ggplot")
+  testthat::expect_s3_class(p2, "ggplot")
+  testthat::expect_s3_class(p3, "ggplot")
+  testthat::expect_no_error(ggplot2::ggplot_build(p1))
+  testthat::expect_no_error(ggplot2::ggplot_build(p2))
+  testthat::expect_no_error(ggplot2::ggplot_build(p3))
+  testthat::expect_equal(p1$coordinates$ratio, 1)
+  testthat::expect_error(ts_plot_sc_plot1cell(list()), class = "sc_plot1cell_error")
+})
+
+testthat::test_that("A-AI-01 mod_sc_viz.R routes plot1cell to Réductions & static renderPlot/export cleanly", {
+  root <- normalizePath(file.path(testthat::test_path(), "..", ".."), winslash = "/")
+  src <- paste(readLines(file.path(root, "modules", "sc", "mod_sc_viz.R"),
+                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  for (sym in c(
+    '"plot1cell"', "plot1cell_reduction", "plot1cell_ring_cols",
+    "plot1cell_show_labels", "plot1cell_ring_gap",
+    "ts_sc_plot1cell_data", "ts_plot_sc_plot1cell",
+    ".build_plot1cell_ggplot", 'plot1cell = .tr("Réductions")'
+  )) {
+    testthat::expect_match(src, sym, fixed = TRUE)
+  }
+
+  # Verify .viz_category_label("plot1cell") returns "Réductions" directly
+  fn_blk <- regmatches(src, regexpr("(?s)\\.viz_category_label <- function\\(type\\) \\{.*?\\n    \\}", src, perl = TRUE))
+  testthat::expect_length(fn_blk, 1L)
+  env_tst <- new.env(parent = baseenv())
+  env_tst$.tr <- function(x) x
+  fn_cat <- eval(parse(text = fn_blk), envir = env_tst)
+  testthat::expect_identical(fn_cat("plot1cell"), "Réductions")
+})

@@ -13,6 +13,7 @@
 #   - A-PM-02  (Curtain/CurtainPTM): Quantitative Rank Plot w/ search groups
 #   - A-PM-03  (Curtain/CurtainPTM): Sample Profile trend plot across replicates
 #   - A-PM-10  (FragPipe-Analyst): Feature count coverage bars + TMT plex PCA
+#   - A-PM-06  (Curtain/CurtainPTM): Shareable volcano session JSON + named themes
 #
 # Zero Shiny symbols. Zero new package dependencies (base R, stats, utils, ggplot2).
 # =============================================================================
@@ -1863,4 +1864,571 @@ ts_plot_proteo_plex_pca <- function(pca_res, pc_x = 1L, pc_y = 2L, title = NULL)
       color = pca_res$plex_col %||% "Plex / Batch",
       shape = if (isTRUE(use_shape)) (pca_res$condition_col %||% "Condition") else NULL
     )
+}
+
+# =============================================================================
+# A-PM-06 (Curtain / CurtainPTM): Shareable Volcano Session JSON + Named Themes
+# =============================================================================
+
+#' Return named Curtain-style volcano themes (A-PM-06)
+#'
+#' Provides 5 curated, colorblind-conscious volcano themes specifying Up/Down/NS
+#' colors, highlight callout color, background color, `ts_theme()` base style,
+#' font size, point size, and alpha transparency.
+#'
+#' @return Named list of 5 theme definitions (`"curtain_default"`,
+#'   `"nature_clean"`, `"dark_slate"`, `"high_contrast_cb"`, `"pastel_minimal"`).
+ts_volcano_named_themes <- function() {
+  list(
+    curtain_default = list(
+      id            = "curtain_default",
+      label         = "Curtain Default",
+      up_col        = "#E11D48",
+      down_col      = "#2563EB",
+      ns_col        = "#94A3B8",
+      highlight_col = "#F59E0B",
+      bg_col        = "#FFFFFF",
+      plot_theme    = "minimal",
+      base_size     = 11,
+      point_size    = 1.6,
+      alpha         = 0.72
+    ),
+    nature_clean = list(
+      id            = "nature_clean",
+      label         = "Nature Clean",
+      up_col        = "#DC0000",
+      down_col      = "#3C5488",
+      ns_col        = "#CBD5E1",
+      highlight_col = "#00A087",
+      bg_col        = "#FFFFFF",
+      plot_theme    = "classic",
+      base_size     = 11,
+      point_size    = 1.5,
+      alpha         = 0.78
+    ),
+    dark_slate = list(
+      id            = "dark_slate",
+      label         = "Dark Slate",
+      up_col        = "#FB7185",
+      down_col      = "#38BDF8",
+      ns_col        = "#64748B",
+      highlight_col = "#FBBF24",
+      bg_col        = "#0F172A",
+      plot_theme    = "minimal",
+      base_size     = 11,
+      point_size    = 1.7,
+      alpha         = 0.80
+    ),
+    high_contrast_cb = list(
+      id            = "high_contrast_cb",
+      label         = "High Contrast Colorblind",
+      up_col        = "#D55E00",
+      down_col      = "#0072B2",
+      ns_col        = "#9CA3AF",
+      highlight_col = "#CC79A7",
+      bg_col        = "#FFFFFF",
+      plot_theme    = "bw",
+      base_size     = 12,
+      point_size    = 1.8,
+      alpha         = 0.82
+    ),
+    pastel_minimal = list(
+      id            = "pastel_minimal",
+      label         = "Pastel Minimal",
+      up_col        = "#F43F5E",
+      down_col      = "#6366F1",
+      ns_col        = "#D1D5DB",
+      highlight_col = "#10B981",
+      bg_col        = "#FAFAFA",
+      plot_theme    = "light",
+      base_size     = 11,
+      point_size    = 1.5,
+      alpha         = 0.70
+    )
+  )
+}
+
+#' Retrieve a named Curtain-style volcano theme with safe fallback (A-PM-06)
+#'
+#' Accepts either a theme identifier string or a partial/custom theme list
+#' (merging valid hex colors and bounded typography/point overrides onto the
+#' matching named base theme).
+#'
+#' @param theme_id Theme identifier (one of `names(ts_volcano_named_themes())`)
+#'   or a named theme list. Unknown, `NULL`, or `NA` values degrade gracefully
+#'   to `"curtain_default"`.
+#' @return A single named list containing the complete volcano theme specification.
+ts_volcano_theme_get <- function(theme_id = "curtain_default") {
+  themes <- ts_volcano_named_themes()
+  raw_list <- if (is.list(theme_id)) theme_id else NULL
+  id_cand <- if (!is.null(raw_list)) raw_list$id else theme_id
+  key <- if (!is.null(id_cand) && is.character(id_cand) &&
+             length(id_cand) >= 1L && !is.na(id_cand[1L])) {
+    tolower(trimws(as.character(id_cand)[1L]))
+  } else {
+    "curtain_default"
+  }
+  if (!(key %in% names(themes))) {
+    key <- "curtain_default"
+  }
+  th <- themes[[key]]
+  if (!is.null(raw_list)) {
+    for (ck in c("up_col", "down_col", "ns_col", "highlight_col", "bg_col")) {
+      cv <- raw_list[[ck]]
+      if (is.character(cv) && length(cv) == 1L && !is.na(cv) && grepl("^#[0-9A-Fa-f]{6}$", trimws(cv))) {
+        th[[ck]] <- toupper(trimws(cv))
+      }
+    }
+    if (is.character(raw_list$plot_theme) && length(raw_list$plot_theme) == 1L &&
+        raw_list$plot_theme %in% c("minimal", "classic", "bw", "light", "void")) {
+      th$plot_theme <- raw_list$plot_theme
+    }
+    bs <- suppressWarnings(as.numeric(raw_list$base_size)[1L])
+    if (length(bs) == 1L && is.finite(bs)) th$base_size <- max(6, min(30, bs))
+    ps <- suppressWarnings(as.numeric(raw_list$point_size)[1L])
+    if (length(ps) == 1L && is.finite(ps)) th$point_size <- max(0.3, min(10, ps))
+    al <- suppressWarnings(as.numeric(raw_list$alpha)[1L])
+    if (length(al) == 1L && is.finite(al)) th$alpha <- max(0.05, min(1.0, al))
+  }
+  th
+}
+
+.volcano_confine_file <- function(file, allowed_roots = NULL) {
+  if (!is.character(file) || length(file) != 1L || is.na(file) || !nzchar(trimws(file))) {
+    stop(errorCondition(paste0("Le chemin du fichier de session Volcano JSON doit être une chaîne non vide."),
+                        class = "volcano_session_error"))
+  }
+  if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", file)) {
+    stop(errorCondition(paste0("Le chemin du fichier de session Volcano JSON ne doit pas contenir de segments '..'."),
+                        class = "volcano_session_error"))
+  }
+  p_abs <- sub("/+$", "", normalizePath(file, winslash = "/", mustWork = FALSE))
+  if (!is.null(allowed_roots)) {
+    if (!is.character(allowed_roots) || length(allowed_roots) == 0L ||
+        anyNA(allowed_roots) || any(!nzchar(trimws(allowed_roots)))) {
+      stop(errorCondition(paste0("allowed_roots doit être un vecteur non vide de répertoires autorisés."),
+                          class = "volcano_session_error"))
+    }
+    roots_norm <- vapply(allowed_roots, function(r) {
+      sub("/+$", "", normalizePath(r, winslash = "/", mustWork = FALSE))
+    }, character(1))
+    is_win <- identical(.Platform$OS.type, "windows")
+    cmp_p <- if (is_win) tolower(p_abs) else p_abs
+    cmp_r <- if (is_win) tolower(roots_norm) else roots_norm
+    in_root <- any(vapply(cmp_r, function(r) {
+      nzchar(r) && (identical(cmp_p, r) || startsWith(cmp_p, paste0(r, "/")))
+    }, logical(1)))
+    if (!isTRUE(in_root)) {
+      stop(errorCondition(paste0("Le chemin du fichier JSON Volcano sort des répertoires autorisés (allowed_roots)."),
+                          class = "volcano_session_error"))
+    }
+  }
+  p_abs
+}
+
+#' Serialize a shareable Curtain-style Volcano session to a versioned list (A-PM-06)
+#'
+#' Captures contrast selection, clamped significance thresholds (`lfc` in `[0, 20]`,
+#' `padj` in `[1e-12, 1]`), named theme settings, highlighted genes, search
+#' groups, selected drill-down gene, and summary counts under schema
+#' `"biomentat-curtain-volcano/v1"`.
+#'
+#' @param contrast_name Character scalar naming the active DE contrast.
+#' @param lfc_thresh Numeric `|log2FC|` threshold (clamped to `[0, 20]`).
+#' @param padj_thresh Numeric adjusted p-value threshold (clamped to `[1e-12, 1]`).
+#' @param theme_id Character theme identifier (or theme list from [ts_volcano_theme_get()]).
+#' @param highlight_genes Character vector (or delimited string) of highlighted gene IDs.
+#' @param search_groups Optional named list or delimited string of Curtain search groups.
+#' @param selected_gene Optional scalar gene symbol for drill-down focus.
+#' @param plot_title Optional custom volcano plot title.
+#' @param interactive Logical; whether interactive Plotly/WebGL mode was active.
+#' @param de_df Optional DE results `data.frame` to compute `summary_counts`.
+#' @return Versioned list (`schema = "biomentat-curtain-volcano/v1"`).
+ts_volcano_session_serialize <- function(contrast_name = "",
+                                         lfc_thresh = 1,
+                                         padj_thresh = 0.05,
+                                         theme_id = "curtain_default",
+                                         highlight_genes = character(0),
+                                         search_groups = list(),
+                                         selected_gene = "",
+                                         plot_title = "",
+                                         interactive = FALSE,
+                                         de_df = NULL) {
+  c_name <- if (!is.null(contrast_name) && length(contrast_name) >= 1L && !is.na(contrast_name[1L])) {
+    trimws(as.character(contrast_name)[1L])
+  } else ""
+
+  lfc_num <- suppressWarnings(as.numeric(lfc_thresh)[1L])
+  lfc_val <- if (length(lfc_num) == 1L && is.finite(lfc_num)) max(0, min(20, lfc_num)) else 1.0
+
+  padj_num <- suppressWarnings(as.numeric(padj_thresh)[1L])
+  padj_val <- if (length(padj_num) == 1L && is.finite(padj_num)) max(1e-12, min(1.0, padj_num)) else 0.05
+
+  th_obj <- ts_volcano_theme_get(theme_id)
+
+  hi_genes <- character(0)
+  if (!is.null(highlight_genes) && length(highlight_genes) > 0L) {
+    if (is.character(highlight_genes) && length(highlight_genes) == 1L &&
+        grepl("[,;\\n\\r]", highlight_genes[1L])) {
+      hi_genes <- unlist(strsplit(highlight_genes[1L], "[,;\\n\\r]+"))
+    } else {
+      hi_genes <- as.character(unlist(highlight_genes))
+    }
+    hi_genes <- unique(trimws(hi_genes))
+    hi_genes <- utils::head(hi_genes[!is.na(hi_genes) & nzchar(hi_genes)], 2000L)
+  }
+
+  sg_list <- .proteo_parse_search_groups(search_groups)
+
+  sel_g <- if (!is.null(selected_gene) && length(selected_gene) >= 1L && !is.na(selected_gene[1L])) {
+    trimws(as.character(selected_gene)[1L])
+  } else ""
+
+  p_title <- if (!is.null(plot_title) && length(plot_title) >= 1L && !is.na(plot_title[1L])) {
+    trimws(as.character(plot_title)[1L])
+  } else ""
+
+  sum_counts <- list(
+    n_total       = 0L,
+    n_up          = 0L,
+    n_down        = 0L,
+    n_ns          = 0L,
+    n_highlighted = as.integer(length(hi_genes))
+  )
+  if (is.data.frame(de_df) && nrow(de_df) > 0L) {
+    l_col <- intersect(c("log2FoldChange", "log2FC", "logFC", "avg_log2FC"), colnames(de_df))[1L]
+    p_col <- intersect(c("padj", "adj.P.Val", "FDR", "p_val_adj", "pvalue"), colnames(de_df))[1L]
+    g_col <- intersect(c("gene", "Gene", "gene_symbol", "SYMBOL", "feature", "protein"), colnames(de_df))[1L]
+    if (!is.na(l_col) && !is.na(p_col)) {
+      lv <- suppressWarnings(as.numeric(de_df[[l_col]]))
+      pv <- suppressWarnings(as.numeric(de_df[[p_col]]))
+      ok <- is.finite(lv) & is.finite(pv)
+      n_tot <- as.integer(sum(ok))
+      n_up <- as.integer(sum(ok & pv <= padj_val & lv >= lfc_val))
+      n_dn <- as.integer(sum(ok & pv <= padj_val & lv <= -lfc_val))
+      n_ns <- as.integer(max(0L, n_tot - n_up - n_dn))
+      n_hi <- if (!is.na(g_col)) {
+        g_vals <- trimws(as.character(de_df[[g_col]]))
+        as.integer(length(intersect(hi_genes, g_vals[!is.na(g_vals) & nzchar(g_vals)])))
+      } else {
+        as.integer(length(hi_genes))
+      }
+      sum_counts <- list(
+        n_total       = n_tot,
+        n_up          = n_up,
+        n_down        = n_dn,
+        n_ns          = n_ns,
+        n_highlighted = n_hi
+      )
+    }
+  }
+
+  list(
+    schema        = "biomentat-curtain-volcano/v1",
+    saved_utc     = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+    contrast_name = c_name,
+    thresholds    = list(lfc = lfc_val, padj = padj_val),
+    theme         = th_obj,
+    highlights    = list(
+      genes         = hi_genes,
+      search_groups = sg_list,
+      selected_gene = sel_g
+    ),
+    plot_title     = p_title,
+    interactive    = isTRUE(interactive),
+    summary_counts = sum_counts
+  )
+}
+
+#' Save a Curtain Volcano session object to a confined JSON file (A-PM-06)
+#'
+#' Rejects `..` path traversal segments and paths escaping `allowed_roots`,
+#' validates schema `"biomentat-curtain-volcano/v1"`, and returns file metadata.
+#'
+#' @param session_obj List returned by [ts_volcano_session_serialize()].
+#' @param file Destination `.json` file path.
+#' @param allowed_roots Optional character vector of permitted parent directories.
+#' @return Invisible list with `path`, `bytes`, and `sha256`.
+ts_volcano_session_save_json <- function(session_obj, file, allowed_roots = NULL) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(errorCondition(paste0("Le package 'jsonlite' est requis pour enregistrer une session Volcano JSON."),
+                        class = "volcano_session_error"))
+  }
+  if (!is.list(session_obj) || !identical(session_obj$schema, "biomentat-curtain-volcano/v1") ||
+      !is.list(session_obj$thresholds) || !is.list(session_obj$theme) ||
+      !is.list(session_obj$highlights)) {
+    stop(errorCondition(paste0("L'objet session_obj doit être une session valide au schéma 'biomentat-curtain-volcano/v1'."),
+                        class = "volcano_session_error"))
+  }
+  p_abs <- .volcano_confine_file(file, allowed_roots = allowed_roots)
+
+  parent_dir <- dirname(p_abs)
+  if (!dir.exists(parent_dir)) {
+    ok_dir <- dir.create(parent_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!isTRUE(ok_dir) && !dir.exists(parent_dir)) {
+      stop(errorCondition(paste0("Impossible de créer le répertoire parent pour la session Volcano : ", parent_dir),
+                          class = "volcano_session_error"))
+    }
+  }
+  jsonlite::write_json(session_obj, path = p_abs, auto_unbox = TRUE, pretty = TRUE, null = "null")
+  sha <- if (requireNamespace("digest", quietly = TRUE)) {
+    unname(digest::digest(file = p_abs, algo = "sha256", serialize = FALSE))
+  } else {
+    NA_character_
+  }
+  invisible(list(
+    path   = p_abs,
+    bytes  = as.integer(file.info(p_abs)$size),
+    sha256 = sha
+  ))
+}
+
+#' Load, confine, validate, and clamp a Curtain Volcano JSON session (A-PM-06)
+#'
+#' Enforces `..` traversal rejection, `allowed_roots` confinement, file size
+#' limits (`1..max_bytes`), schema `"biomentat-curtain-volcano/v1"`, and numeric
+#' clamping (`lfc` in `[0, 20]`, `padj` in `[1e-12, 1]`).
+#'
+#' @param file Path to a `.json` session file.
+#' @param max_bytes Maximum permitted file size in bytes (default `1048576L`).
+#' @param allowed_roots Optional character vector of permitted parent directories.
+#' @return Validated and normalized `"biomentat-curtain-volcano/v1"` list.
+ts_volcano_session_load_json <- function(file, max_bytes = 1048576L, allowed_roots = NULL) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(errorCondition(paste0("Le package 'jsonlite' est requis pour charger une session Volcano JSON."),
+                        class = "volcano_session_error"))
+  }
+  max_b <- suppressWarnings(as.numeric(max_bytes)[1L])
+  if (!is.finite(max_b) || max_b <= 0) {
+    stop(errorCondition(paste0("max_bytes doit être un entier positif."),
+                        class = "volcano_session_error"))
+  }
+  p_abs <- .volcano_confine_file(file, allowed_roots = allowed_roots)
+  if (!file.exists(p_abs) || dir.exists(p_abs)) {
+    stop(errorCondition(paste0("Fichier de session Volcano JSON introuvable : ", p_abs),
+                        class = "volcano_session_error"))
+  }
+  fsize <- as.numeric(file.info(p_abs)$size)
+  if (!is.finite(fsize) || fsize <= 0 || fsize > max_b) {
+    stop(errorCondition(paste0("La taille du fichier JSON Volcano (", as.character(fsize),
+                               " octets) dépasse les bornes autorisées (1..", as.integer(max_b), ")."),
+                        class = "volcano_session_error"))
+  }
+
+  raw <- tryCatch(jsonlite::fromJSON(p_abs, simplifyVector = TRUE), error = function(e) NULL)
+  if (!is.list(raw) || !identical(raw$schema, "biomentat-curtain-volcano/v1") || !is.list(raw$thresholds)) {
+    stop(errorCondition(paste0("Schéma JSON Volcano invalide ou non supporté (attendu : 'biomentat-curtain-volcano/v1')."),
+                        class = "volcano_session_error"))
+  }
+
+  lfc_raw <- suppressWarnings(as.numeric(raw$thresholds$lfc)[1L])
+  lfc_clamped <- if (length(lfc_raw) == 1L && is.finite(lfc_raw)) max(0, min(20, lfc_raw)) else 1.0
+
+  padj_raw <- suppressWarnings(as.numeric(raw$thresholds$padj)[1L])
+  padj_clamped <- if (length(padj_raw) == 1L && is.finite(padj_raw)) max(1e-12, min(1.0, padj_raw)) else 0.05
+
+  th_norm <- ts_volcano_theme_get(if (is.list(raw$theme)) raw$theme else "curtain_default")
+
+  raw_hi <- if (is.list(raw$highlights)) raw$highlights else list()
+  hi_genes <- if (!is.null(raw_hi$genes) && length(raw_hi$genes) > 0L) {
+    v <- unique(trimws(as.character(unlist(raw_hi$genes))))
+    utils::head(v[!is.na(v) & nzchar(v)], 2000L)
+  } else {
+    character(0)
+  }
+
+  sg_norm <- list()
+  if (is.list(raw_hi$search_groups) && length(raw_hi$search_groups) > 0L) {
+    sg_names <- names(raw_hi$search_groups)
+    for (idx in seq_along(raw_hi$search_groups)) {
+      g_nm <- if (!is.null(sg_names) && nzchar(trimws(sg_names[idx]))) trimws(sg_names[idx]) else paste0("Group_", idx)
+      vals <- unique(trimws(as.character(unlist(raw_hi$search_groups[[idx]]))))
+      vals <- vals[!is.na(vals) & nzchar(vals)]
+      if (length(vals) > 0L) sg_norm[[g_nm]] <- vals
+    }
+  }
+
+  sel_g <- if (!is.null(raw_hi$selected_gene) && length(raw_hi$selected_gene) >= 1L &&
+               !is.na(raw_hi$selected_gene[1L])) {
+    trimws(as.character(raw_hi$selected_gene)[1L])
+  } else ""
+
+  c_name <- if (!is.null(raw$contrast_name) && length(raw$contrast_name) >= 1L &&
+                !is.na(raw$contrast_name[1L])) {
+    trimws(as.character(raw$contrast_name)[1L])
+  } else ""
+
+  p_title <- if (!is.null(raw$plot_title) && length(raw$plot_title) >= 1L &&
+                 !is.na(raw$plot_title[1L])) {
+    trimws(as.character(raw$plot_title)[1L])
+  } else ""
+
+  saved_u <- if (!is.null(raw$saved_utc) && length(raw$saved_utc) >= 1L &&
+                 !is.na(raw$saved_utc[1L])) {
+    trimws(as.character(raw$saved_utc)[1L])
+  } else ""
+
+  raw_sc <- if (is.list(raw$summary_counts)) raw$summary_counts else list()
+  sum_counts <- list(
+    n_total       = as.integer(suppressWarnings(as.numeric(raw_sc$n_total)[1L]) %||% 0L),
+    n_up          = as.integer(suppressWarnings(as.numeric(raw_sc$n_up)[1L]) %||% 0L),
+    n_down        = as.integer(suppressWarnings(as.numeric(raw_sc$n_down)[1L]) %||% 0L),
+    n_ns          = as.integer(suppressWarnings(as.numeric(raw_sc$n_ns)[1L]) %||% 0L),
+    n_highlighted = as.integer(suppressWarnings(as.numeric(raw_sc$n_highlighted)[1L]) %||% length(hi_genes))
+  )
+
+  list(
+    schema        = "biomentat-curtain-volcano/v1",
+    saved_utc     = saved_u,
+    contrast_name = c_name,
+    thresholds    = list(lfc = lfc_clamped, padj = padj_clamped),
+    theme         = th_norm,
+    highlights    = list(
+      genes         = hi_genes,
+      search_groups = sg_norm,
+      selected_gene = sel_g
+    ),
+    plot_title     = p_title,
+    interactive    = isTRUE(raw$interactive),
+    summary_counts = sum_counts
+  )
+}
+
+#' Compute an honest apply/skip plan for a Curtain Volcano session (A-PM-06)
+#'
+#' Evaluates a validated `"biomentat-curtain-volcano/v1"` session against the
+#' currently loaded genes and contrasts, reporting exactly which fields can be
+#' applied and which genes/contrasts were skipped because they are absent.
+#'
+#' @param session_obj List from [ts_volcano_session_serialize()] or [ts_volcano_session_load_json()].
+#' @param available_genes Character vector of gene IDs present in the active dataset.
+#' @param available_contrasts Character vector of contrast names present in the active dataset.
+#' @return Named list with `applied`, `skipped`, `values`,
+#'   `highlight_genes_matched`, and `highlight_genes_missing`.
+ts_volcano_session_apply <- function(session_obj,
+                                     available_genes = character(0),
+                                     available_contrasts = character(0)) {
+  if (!is.list(session_obj) || !identical(session_obj$schema, "biomentat-curtain-volcano/v1") ||
+      !is.list(session_obj$thresholds)) {
+    stop(errorCondition(paste0("L'objet session_obj doit être une session valide au schéma 'biomentat-curtain-volcano/v1'."),
+                        class = "volcano_session_error"))
+  }
+
+  avail_g <- if (!is.null(available_genes) && length(available_genes) > 0L) {
+    v <- unique(trimws(as.character(available_genes)))
+    v[!is.na(v) & nzchar(v)]
+  } else character(0)
+
+  avail_c <- if (!is.null(available_contrasts) && length(available_contrasts) > 0L) {
+    v <- unique(trimws(as.character(available_contrasts)))
+    v[!is.na(v) & nzchar(v)]
+  } else character(0)
+
+  lfc_raw <- suppressWarnings(as.numeric(session_obj$thresholds$lfc)[1L])
+  lfc_val <- if (length(lfc_raw) == 1L && is.finite(lfc_raw)) max(0, min(20, lfc_raw)) else 1.0
+
+  padj_raw <- suppressWarnings(as.numeric(session_obj$thresholds$padj)[1L])
+  padj_val <- if (length(padj_raw) == 1L && is.finite(padj_raw)) max(1e-12, min(1.0, padj_raw)) else 0.05
+
+  th_norm <- ts_volcano_theme_get(if (is.list(session_obj$theme)) session_obj$theme else "curtain_default")
+
+  applied <- c("lfc_thresh", "padj_thresh", "theme_id", "theme", "interactive")
+  skipped <- character(0)
+  vals <- list(
+    lfc_thresh  = lfc_val,
+    padj_thresh = padj_val,
+    theme_id    = th_norm$id,
+    theme       = th_norm,
+    interactive = isTRUE(session_obj$interactive)
+  )
+
+  p_title <- if (!is.null(session_obj$plot_title) && length(session_obj$plot_title) >= 1L &&
+                 !is.na(session_obj$plot_title[1L])) {
+    trimws(as.character(session_obj$plot_title)[1L])
+  } else ""
+  if (nzchar(p_title)) {
+    vals$plot_title <- p_title
+    applied <- c(applied, "plot_title")
+  }
+
+  c_name <- if (!is.null(session_obj$contrast_name) && length(session_obj$contrast_name) >= 1L &&
+                !is.na(session_obj$contrast_name[1L])) {
+    trimws(as.character(session_obj$contrast_name)[1L])
+  } else ""
+  if (nzchar(c_name)) {
+    if (c_name %in% avail_c) {
+      vals$contrast_name <- c_name
+      applied <- c(applied, "contrast_name")
+    } else {
+      skipped <- c(skipped, paste0("contrast_name (", c_name, " absent)"))
+    }
+  }
+
+  hi <- if (is.list(session_obj$highlights)) session_obj$highlights else list()
+  req_genes <- if (!is.null(hi$genes) && length(hi$genes) > 0L) {
+    v <- unique(trimws(as.character(unlist(hi$genes))))
+    v[!is.na(v) & nzchar(v)]
+  } else character(0)
+
+  matched <- intersect(req_genes, avail_g)
+  missing <- setdiff(req_genes, avail_g)
+  if (length(req_genes) > 0L) {
+    if (length(matched) > 0L) {
+      vals$highlight_genes <- matched
+      applied <- c(applied, "highlight_genes")
+    }
+    if (length(missing) > 0L) {
+      skipped <- c(skipped, paste0("highlight_genes (", length(missing), " absent(s) : ",
+                                   paste(utils::head(missing, 5L), collapse = ", "), ")"))
+    }
+  } else {
+    vals$highlight_genes <- character(0)
+  }
+
+  sel_g <- if (!is.null(hi$selected_gene) && length(hi$selected_gene) >= 1L &&
+               !is.na(hi$selected_gene[1L])) {
+    trimws(as.character(hi$selected_gene)[1L])
+  } else ""
+  if (nzchar(sel_g)) {
+    if (sel_g %in% avail_g) {
+      vals$selected_gene <- sel_g
+      applied <- c(applied, "selected_gene")
+    } else {
+      skipped <- c(skipped, paste0("selected_gene (", sel_g, " absent)"))
+    }
+  }
+
+  if (is.list(hi$search_groups) && length(hi$search_groups) > 0L) {
+    matched_sg <- list()
+    skipped_sg <- character(0)
+    sg_nms <- names(hi$search_groups)
+    for (idx in seq_along(hi$search_groups)) {
+      g_nm <- if (!is.null(sg_nms) && nzchar(trimws(sg_nms[idx]))) trimws(sg_nms[idx]) else paste0("Group_", idx)
+      g_req <- unique(trimws(as.character(unlist(hi$search_groups[[idx]]))))
+      g_req <- g_req[!is.na(g_req) & nzchar(g_req)]
+      g_hit <- intersect(g_req, avail_g)
+      if (length(g_hit) > 0L) {
+        matched_sg[[g_nm]] <- g_hit
+      }
+      g_miss <- setdiff(g_req, avail_g)
+      if (length(g_miss) > 0L) {
+        skipped_sg <- c(skipped_sg, paste0(g_nm, " (", length(g_miss), " absent(s))"))
+      }
+    }
+    if (length(matched_sg) > 0L) {
+      vals$search_groups <- matched_sg
+      applied <- c(applied, "search_groups")
+    }
+    if (length(skipped_sg) > 0L) {
+      skipped <- c(skipped, paste0("search_groups: ", paste(skipped_sg, collapse = "; ")))
+    }
+  }
+
+  list(
+    applied                 = applied,
+    skipped                 = skipped,
+    values                  = vals,
+    highlight_genes_matched = matched,
+    highlight_genes_missing = missing
+  )
 }

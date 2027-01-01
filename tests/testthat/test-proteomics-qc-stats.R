@@ -369,3 +369,255 @@ test_that("A-PM-02, A-PM-03, and A-PM-10 UI & server wiring are present in mod_b
     expect_match(vz_txt, sym, fixed = TRUE)
   }
 })
+
+test_that("A-PM-06 ts_volcano_named_themes & ts_volcano_theme_get expose 5 valid themes with safe fallback", {
+  themes <- ts_volcano_named_themes()
+  expected_ids <- c("curtain_default", "nature_clean", "dark_slate", "high_contrast_cb", "pastel_minimal")
+  expect_identical(names(themes), expected_ids)
+
+  req_fields <- c("up_col", "down_col", "ns_col", "highlight_col", "bg_col",
+                  "plot_theme", "base_size", "point_size", "alpha")
+  for (tid in expected_ids) {
+    th <- ts_volcano_theme_get(tid)
+    expect_true(all(req_fields %in% names(th)))
+    expect_identical(th$id, tid)
+    for (ck in c("up_col", "down_col", "ns_col", "highlight_col", "bg_col")) {
+      expect_match(th[[ck]], "^#[0-9A-Fa-f]{6}$")
+    }
+    expect_true(th$plot_theme %in% c("minimal", "classic", "bw", "light", "void"))
+    expect_gt(th$base_size, 0)
+    expect_gt(th$point_size, 0)
+    expect_gt(th$alpha, 0)
+    expect_lte(th$alpha, 1)
+  }
+
+  # Case-insensitive lookup + graceful fallback on invalid/NULL/NA + custom list override
+  expect_identical(ts_volcano_theme_get("  DARK_SLATE  ")$id, "dark_slate")
+  expect_identical(ts_volcano_theme_get(NULL)$id, "curtain_default")
+  expect_identical(ts_volcano_theme_get(NA_character_)$id, "curtain_default")
+  expect_identical(ts_volcano_theme_get("unknown_theme_xyz")$id, "curtain_default")
+  th_custom <- ts_volcano_theme_get(list(id = "nature_clean", up_col = "#1234ab", base_size = 99, alpha = 0.01))
+  expect_identical(th_custom$id, "nature_clean")
+  expect_identical(th_custom$up_col, "#1234AB")
+  expect_equal(th_custom$base_size, 30)
+  expect_equal(th_custom$alpha, 0.05)
+})
+
+test_that("A-PM-06 ts_volcano_session_serialize, save_json & load_json roundtrip cleanly with security & clamping", {
+  de_df <- data.frame(
+    gene = c("TP53", "EGFR", "MAPK1", "AKT1", "GAPDH"),
+    log2FoldChange = c(2.4, -1.9, 1.3, 0.2, -0.1),
+    padj = c(1e-6, 0.002, 0.01, 0.4, 0.9),
+    stringsAsFactors = FALSE
+  )
+
+  sess <- ts_volcano_session_serialize(
+    contrast_name   = "Treat_vs_Ctrl",
+    lfc_thresh      = 1.25,
+    padj_thresh     = 0.01,
+    theme_id        = "high_contrast_cb",
+    highlight_genes = c("TP53", "EGFR", "TP53"),
+    search_groups   = list(Kinases = c("MAPK1", "AKT1"), Singleton = "TP53"),
+    selected_gene   = "TP53",
+    plot_title      = "Curtain Proteomics Volcano",
+    interactive     = TRUE,
+    de_df           = de_df
+  )
+  expect_identical(sess$schema, "biomentat-curtain-volcano/v1")
+  expect_identical(sess$contrast_name, "Treat_vs_Ctrl")
+  expect_equal(sess$thresholds$lfc, 1.25)
+  expect_equal(sess$thresholds$padj, 0.01)
+  expect_identical(sess$theme$id, "high_contrast_cb")
+  expect_identical(sess$highlights$genes, c("TP53", "EGFR"))
+  expect_identical(sess$highlights$search_groups$Kinases, c("MAPK1", "AKT1"))
+  expect_identical(sess$highlights$search_groups$Singleton, "TP53")
+  expect_identical(sess$highlights$selected_gene, "TP53")
+  expect_identical(sess$plot_title, "Curtain Proteomics Volcano")
+  expect_true(sess$interactive)
+  expect_equal(sess$summary_counts$n_total, 5L)
+  expect_equal(sess$summary_counts$n_up, 2L)
+  expect_equal(sess$summary_counts$n_down, 1L)
+  expect_equal(sess$summary_counts$n_ns, 2L)
+  expect_equal(sess$summary_counts$n_highlighted, 2L)
+
+  # Clamping on serialize + null de_df honest zeros
+  sess_clamped <- ts_volcano_session_serialize(
+    contrast_name = "C1", lfc_thresh = 999, padj_thresh = 0, de_df = NULL
+  )
+  expect_equal(sess_clamped$thresholds$lfc, 20)
+  expect_equal(sess_clamped$thresholds$padj, 1e-12)
+  expect_equal(sess_clamped$summary_counts$n_total, 0L)
+
+  root_dir <- tempfile("volcano_sess_root_")
+  on.exit(unlink(root_dir, recursive = TRUE, force = TRUE), add = TRUE)
+  dir.create(root_dir, recursive = TRUE)
+  json_path <- file.path(root_dir, "nested", "volcano_session.json")
+
+  saved <- ts_volcano_session_save_json(sess, json_path, allowed_roots = root_dir)
+  expect_true(file.exists(saved$path))
+  expect_gt(saved$bytes, 0L)
+  if (requireNamespace("digest", quietly = TRUE)) {
+    expect_identical(
+      saved$sha256,
+      unname(digest::digest(file = saved$path, algo = "sha256", serialize = FALSE))
+    )
+  }
+
+  loaded <- ts_volcano_session_load_json(saved$path, allowed_roots = root_dir)
+  expect_identical(loaded$schema, "biomentat-curtain-volcano/v1")
+  expect_identical(loaded$contrast_name, "Treat_vs_Ctrl")
+  expect_equal(loaded$thresholds$lfc, 1.25)
+  expect_equal(loaded$thresholds$padj, 0.01)
+  expect_identical(loaded$theme$id, "high_contrast_cb")
+  expect_identical(loaded$highlights$genes, c("TP53", "EGFR"))
+  expect_identical(loaded$highlights$search_groups$Kinases, c("MAPK1", "AKT1"))
+  expect_identical(loaded$highlights$search_groups$Singleton, "TP53")
+  expect_identical(loaded$highlights$selected_gene, "TP53")
+  expect_true(loaded$interactive)
+
+  # Single-gene highlight & empty highlights roundtrip
+  sess_1g <- ts_volcano_session_serialize("C1", highlight_genes = "TP53")
+  p_1g <- file.path(root_dir, "one_gene.json")
+  ts_volcano_session_save_json(sess_1g, p_1g, allowed_roots = root_dir)
+  loaded_1g <- ts_volcano_session_load_json(p_1g, allowed_roots = root_dir)
+  expect_identical(loaded_1g$highlights$genes, "TP53")
+
+  # Security: path traversal '..' and allowed_roots confinement (save & load & helper)
+  expect_error(.volcano_confine_file("", allowed_roots = root_dir), class = "volcano_session_error")
+  expect_error(.volcano_confine_file(file.path(root_dir, "..", "x.json"), allowed_roots = root_dir), class = "volcano_session_error")
+  expect_error(
+    ts_volcano_session_save_json(sess, file.path(root_dir, "..", "escape.json"), allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+  expect_error(
+    ts_volcano_session_save_json(sess, paste0(root_dir, "_evil.json"), allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+  expect_error(
+    ts_volcano_session_load_json(file.path(root_dir, "..", "escape.json"), allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+  expect_error(
+    ts_volcano_session_load_json(paste0(root_dir, "_evil.json"), allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+
+  # Oversize rejection
+  expect_error(
+    ts_volcano_session_load_json(saved$path, max_bytes = 20L, allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+
+  # Bad schema rejection
+  bad_schema_path <- file.path(root_dir, "bad_schema.json")
+  writeLines('{"schema":"wrong-schema/v9","thresholds":{"lfc":1,"padj":0.05}}', bad_schema_path)
+  expect_error(
+    ts_volcano_session_load_json(bad_schema_path, allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+
+  # Missing file & malformed JSON rejection
+  expect_error(
+    ts_volcano_session_load_json(file.path(root_dir, "missing.json"), allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+  bad_json_path <- file.path(root_dir, "corrupt.json")
+  writeLines("{not valid json", bad_json_path)
+  expect_error(
+    ts_volcano_session_load_json(bad_json_path, allowed_roots = root_dir),
+    class = "volcano_session_error"
+  )
+
+  # Threshold clamping & color validation on load from out-of-range JSON
+  oob_path <- file.path(root_dir, "oob.json")
+  writeLines(
+    '{"schema":"biomentat-curtain-volcano/v1","thresholds":{"lfc":-4,"padj":3.5},"theme":{"id":"dark_slate","up_col":"not_hex"}}',
+    oob_path
+  )
+  loaded_oob <- ts_volcano_session_load_json(oob_path, allowed_roots = root_dir)
+  expect_equal(loaded_oob$thresholds$lfc, 0)
+  expect_equal(loaded_oob$thresholds$padj, 1.0)
+  expect_identical(loaded_oob$theme$id, "dark_slate")
+  expect_identical(loaded_oob$theme$up_col, ts_volcano_theme_get("dark_slate")$up_col)
+
+  oob_hi_path <- file.path(root_dir, "oob_hi.json")
+  writeLines(
+    '{"schema":"biomentat-curtain-volcano/v1","thresholds":{"lfc":99,"padj":1e-30}}',
+    oob_hi_path
+  )
+  loaded_hi <- ts_volcano_session_load_json(oob_hi_path, allowed_roots = root_dir)
+  expect_equal(loaded_hi$thresholds$lfc, 20)
+  expect_equal(loaded_hi$thresholds$padj, 1e-12)
+})
+
+test_that("A-PM-06 ts_volcano_session_apply produces honest apply/skip plans for full, partial, and empty matches", {
+  sess <- ts_volcano_session_serialize(
+    contrast_name   = "Treat_vs_Ctrl",
+    lfc_thresh      = 1.5,
+    padj_thresh     = 0.01,
+    theme_id        = "nature_clean",
+    highlight_genes = c("TP53", "EGFR", "MISSING_1"),
+    search_groups   = list(G1 = c("TP53", "MISSING_2"), G2 = c("MISSING_3")),
+    selected_gene   = "EGFR",
+    plot_title      = "Nature Volcano",
+    interactive     = FALSE
+  )
+
+  # Partial gene match + contrast present
+  plan_partial <- ts_volcano_session_apply(
+    sess,
+    available_genes     = c("TP53", "EGFR", "GAPDH"),
+    available_contrasts = c("Treat_vs_Ctrl", "Alt_vs_Ctrl")
+  )
+  expect_true(all(c("lfc_thresh", "padj_thresh", "theme_id", "theme",
+                    "contrast_name", "highlight_genes", "selected_gene",
+                    "search_groups", "plot_title") %in% plan_partial$applied))
+  expect_identical(plan_partial$highlight_genes_matched, c("TP53", "EGFR"))
+  expect_identical(plan_partial$highlight_genes_missing, "MISSING_1")
+  expect_identical(plan_partial$values$highlight_genes, c("TP53", "EGFR"))
+  expect_identical(plan_partial$values$contrast_name, "Treat_vs_Ctrl")
+  expect_identical(plan_partial$values$selected_gene, "EGFR")
+  expect_identical(plan_partial$values$theme_id, "nature_clean")
+  expect_identical(plan_partial$values$search_groups$G1, "TP53")
+  expect_false("G2" %in% names(plan_partial$values$search_groups))
+  expect_gt(length(plan_partial$skipped), 0L)
+
+  # Full match (no missing genes/contrasts)
+  sess_full <- ts_volcano_session_serialize(
+    contrast_name   = "Treat_vs_Ctrl",
+    lfc_thresh      = 1.0,
+    padj_thresh     = 0.05,
+    theme_id        = "pastel_minimal",
+    highlight_genes = c("TP53", "EGFR"),
+    selected_gene   = "TP53"
+  )
+  plan_full <- ts_volcano_session_apply(
+    sess_full,
+    available_genes     = c("TP53", "EGFR", "GAPDH"),
+    available_contrasts = c("Treat_vs_Ctrl")
+  )
+  expect_equal(length(plan_full$skipped), 0L)
+  expect_identical(plan_full$highlight_genes_matched, c("TP53", "EGFR"))
+  expect_equal(length(plan_full$highlight_genes_missing), 0L)
+
+  # Disjoint genes & contrast absent
+  plan_none <- ts_volcano_session_apply(
+    sess,
+    available_genes     = c("ACTB"),
+    available_contrasts = c("Other_Contrast")
+  )
+  expect_equal(length(plan_none$highlight_genes_matched), 0L)
+  expect_identical(plan_none$highlight_genes_missing, c("TP53", "EGFR", "MISSING_1"))
+  expect_false("contrast_name" %in% plan_none$applied)
+  expect_false("selected_gene" %in% plan_none$applied)
+  expect_false("highlight_genes" %in% plan_none$applied)
+  expect_true(any(grepl("contrast_name", plan_none$skipped, fixed = TRUE)))
+  expect_true(any(grepl("highlight_genes", plan_none$skipped, fixed = TRUE)))
+  expect_true(any(grepl("selected_gene", plan_none$skipped, fixed = TRUE)))
+
+  # Invalid session object throws volcano_session_error
+  expect_error(
+    ts_volcano_session_apply(list(schema = "bad/v0")),
+    class = "volcano_session_error"
+  )
+})

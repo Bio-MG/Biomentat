@@ -1189,3 +1189,519 @@ ts_plot_sc_multi_umap_grid <- function(coords,
     panel_summary   = panel_summary
   )
 }
+
+# =============================================================================
+# A-AI-01 — Circular UMAP with Concentric Metadata Rings (OmicVerse plot1cell)
+# =============================================================================
+
+#' Compute polar geometry & concentric metadata rings for circular UMAP (A-AI-01)
+#'
+#' Clean-room pure-R implementation of `plot1cell` / OmicVerse circular UMAP:
+#' centers and scales 2D embedding coordinates inside a central disk, sorts
+#' clusters by their circular mean angle, allocates proportional angular
+#' sectors, and converts cluster + metadata rings (categorical sub-arcs or
+#' numeric cluster-mean intensity bands) into closed polar polygons for
+#' `ggplot2::geom_polygon()`.
+#'
+#' @param coords Data frame with 2D coordinates (`x_col`, `y_col`), 1 row per cell.
+#' @param meta_df Cell metadata `data.frame` aligned row-for-row with `coords`.
+#' @param cluster_col Column name in `meta_df` defining cluster/cell-type sectors.
+#' @param ring_cols Optional character vector (up to 4) of metadata columns for
+#'   outer concentric rings (categorical and/or numeric).
+#' @param x_col X coordinate column name (default `"x"`).
+#' @param y_col Y coordinate column name (default `"y"`).
+#' @param inner_radius Radius enclosing scaled UMAP points (default `0.62`).
+#' @param ring_width Radial thickness of each concentric ring (default `0.10`).
+#' @param ring_gap Radial gap between inner disk and rings (default `0.03`).
+#' @param max_points Deterministic subsampling cap for `points_df` (default `50000L`).
+#' @param sector_pad Angular gap in radians between adjacent cluster sectors (default `0.025`).
+#' @param arc_steps Number of vertices along outer/inner arcs per polygon (default `24L`).
+#' @return Named list with `points_df`, `sectors_df`, `rings_df`, `labels_df`,
+#'   `centroids_df`, `cluster_col`, `ring_cols`, `inner_radius`, `outer_radius`,
+#'   `n_cells_total`, `n_cells_plotted`, `subsampled`, and `ring_meta`.
+ts_sc_plot1cell_data <- function(coords,
+                                 meta_df,
+                                 cluster_col,
+                                 ring_cols = character(0),
+                                 x_col = "x",
+                                 y_col = "y",
+                                 inner_radius = 0.62,
+                                 ring_width = 0.10,
+                                 ring_gap = 0.03,
+                                 max_points = 50000L,
+                                 sector_pad = 0.025,
+                                 arc_steps = 24L) {
+  if (!is.data.frame(coords) || nrow(coords) == 0L || !all(c(x_col, y_col) %in% names(coords))) {
+    stop(errorCondition(
+      paste0("'coords' doit être un data.frame non vide contenant '", x_col, "' et '", y_col, "'."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+  if (!is.data.frame(meta_df) || nrow(meta_df) != nrow(coords)) {
+    stop(errorCondition(
+      paste0("'meta_df' doit être un data.frame avec exactement nrow(coords) lignes."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+  if (!is.character(cluster_col) || length(cluster_col) != 1L || !nzchar(trimws(cluster_col)) ||
+      !(cluster_col %in% names(meta_df))) {
+    stop(errorCondition(
+      paste0("Colonne cluster_col introuvable dans meta_df : '", paste(cluster_col, collapse = ","), "'."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+
+  ring_cols <- if (is.null(ring_cols)) character(0) else as.character(ring_cols)
+  ring_cols <- unique(trimws(ring_cols[!is.na(ring_cols) & nzchar(trimws(ring_cols))]))
+  ring_cols <- setdiff(ring_cols, cluster_col)
+  if (length(ring_cols) > 4L) ring_cols <- utils::head(ring_cols, 4L)
+  missing_rings <- setdiff(ring_cols, names(meta_df))
+  if (length(missing_rings) > 0L) {
+    stop(errorCondition(
+      paste0("Colonne(s) d'anneau introuvable(s) dans meta_df : ", paste(missing_rings, collapse = ", "), "."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+
+  inner_radius <- suppressWarnings(as.numeric(inner_radius)[1L])
+  ring_width   <- suppressWarnings(as.numeric(ring_width)[1L])
+  ring_gap     <- suppressWarnings(as.numeric(ring_gap)[1L])
+  if (!is.finite(inner_radius) || inner_radius <= 0.1 || inner_radius >= 0.95) {
+    stop(errorCondition(
+      paste0("'inner_radius' doit être fini dans (0.1, 0.95)."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+  if (!is.finite(ring_width) || ring_width <= 0.01) {
+    stop(errorCondition(
+      paste0("'ring_width' doit être fini et > 0.01."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+  if (!is.finite(ring_gap) || ring_gap < 0) {
+    stop(errorCondition(
+      paste0("'ring_gap' doit être fini et >= 0."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+
+  xv <- suppressWarnings(as.numeric(coords[[x_col]]))
+  yv <- suppressWarnings(as.numeric(coords[[y_col]]))
+  fin_idx <- which(is.finite(xv) & is.finite(yv))
+  if (length(fin_idx) < 3L) {
+    stop(errorCondition(
+      paste0("Au moins 3 cellules avec coordonnées 2D finies sont requises pour plot1cell."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+
+  xv <- xv[fin_idx]
+  yv <- yv[fin_idx]
+  meta_fin <- meta_df[fin_idx, , drop = FALSE]
+  n_tot <- length(xv)
+
+  cl_vec <- as.character(meta_fin[[cluster_col]])
+  cl_vec[is.na(cl_vec) | !nzchar(trimws(cl_vec))] <- "NA"
+
+  # Center and scale embedding isotropically inside radius <= inner_radius * 0.90
+  dx <- xv - mean(range(xv))
+  dy <- yv - mean(range(yv))
+  r_max <- max(sqrt(dx^2 + dy^2))
+  if (!is.finite(r_max) || r_max <= 0) r_max <- 1
+  scale_f <- (inner_radius * 0.90) / r_max
+  ux <- dx * scale_f
+  uy <- dy * scale_f
+
+  # Sort clusters by circular mean angle so ring sectors match spatial orientation
+  uniq_cl <- unique(cl_vec)
+  cl_angles <- vapply(uniq_cl, function(cl) {
+    idx <- which(cl_vec == cl)
+    th <- atan2(uy[idx], ux[idx])
+    mx <- mean(cos(th))
+    my <- mean(sin(th))
+    if (!is.finite(mx) || !is.finite(my) || (mx == 0 && my == 0)) 0 else atan2(my, mx) %% (2 * pi)
+  }, numeric(1))
+  ord_cl <- uniq_cl[order(cl_angles, uniq_cl)]
+  cl_angles_ord <- cl_angles[order(cl_angles, uniq_cl)]
+  n_clusters <- length(ord_cl)
+
+  cl_counts <- vapply(ord_cl, function(cl) sum(cl_vec == cl), integer(1))
+  pad_eff <- if (n_clusters <= 1L) 0 else {
+    min(max(0, as.numeric(sector_pad)[1L]), (pi * 0.8) / n_clusters)
+  }
+  usable_arc <- 2 * pi - n_clusters * pad_eff
+  spans <- usable_arc * (cl_counts / sum(cl_counts))
+
+  # Align first cluster sector midpoint to its dominant embedding angle
+  offset <- (cl_angles_ord[1L] - spans[1L] / 2)
+  t_starts <- numeric(n_clusters)
+  t_ends   <- numeric(n_clusters)
+  cur_t <- offset
+  for (k in seq_len(n_clusters)) {
+    t_starts[k] <- cur_t
+    t_ends[k]   <- cur_t + spans[k]
+    cur_t       <- t_ends[k] + pad_eff
+  }
+  t_mids <- 0.5 * (t_starts + t_ends)
+
+  n_steps <- max(6L, as.integer(arc_steps)[1L])
+  make_arc_poly <- function(r0, r1, t0, t1, poly_id) {
+    th_out <- seq(t0, t1, length.out = n_steps)
+    th_in  <- rev(th_out)
+    px <- c(r1 * cos(th_out), r0 * cos(th_in), r1 * cos(th_out[1L]))
+    py <- c(r1 * sin(th_out), r0 * sin(th_in), r1 * sin(th_out[1L]))
+    data.frame(poly_id = rep(poly_id, length(px)), px = px, py = py, stringsAsFactors = FALSE)
+  }
+
+  # Inner cluster ring (ring_idx = 0)
+  r0_cl <- inner_radius + ring_gap
+  r1_cl <- r0_cl + ring_width
+  sec_list <- vector("list", n_clusters)
+  for (k in seq_len(n_clusters)) {
+    pid <- paste0("sector_", k)
+    poly <- make_arc_poly(r0_cl, r1_cl, t_starts[k], t_ends[k], pid)
+    poly$cluster     <- ord_cl[k]
+    poly$n_cells     <- cl_counts[k]
+    poly$frac        <- cl_counts[k] / n_tot
+    poly$theta_start <- t_starts[k]
+    poly$theta_end   <- t_ends[k]
+    poly$theta_mid   <- t_mids[k]
+    poly$r0          <- r0_cl
+    poly$r1          <- r1_cl
+    sec_list[[k]] <- poly
+  }
+  sectors_df <- do.call(rbind, sec_list)
+  rownames(sectors_df) <- NULL
+
+  # Additional concentric metadata rings
+  rings_list <- list()
+  ring_meta_rows <- list()
+  for (ri in seq_along(ring_cols)) {
+    rc <- ring_cols[ri]
+    v <- meta_fin[[rc]]
+    r0_k <- r1_cl + ring_gap + (ri - 1L) * (ring_width + ring_gap)
+    r1_k <- r0_k + ring_width
+    is_num <- is.numeric(v) && !is.factor(v)
+
+    if (is_num) {
+      v_num <- suppressWarnings(as.numeric(v))
+      cl_means <- vapply(ord_cl, function(cl) {
+        vals <- v_num[cl_vec == cl]
+        vals <- vals[is.finite(vals)]
+        if (length(vals) == 0L) NA_real_ else mean(vals)
+      }, numeric(1))
+      fin_m <- cl_means[is.finite(cl_means)]
+      rng_m <- if (length(fin_m) > 0L) range(fin_m) else c(0, 1)
+      span_m <- rng_m[2L] - rng_m[1L]
+      for (k in seq_len(n_clusters)) {
+        mv <- cl_means[k]
+        mnorm <- if (!is.finite(mv)) 0 else if (span_m <= 0) 0.5 else (mv - rng_m[1L]) / span_m
+        pid <- paste0("ring", ri, "_cl", k)
+        poly <- make_arc_poly(r0_k, r1_k, t_starts[k], t_ends[k], pid)
+        poly$ring_idx     <- as.integer(ri)
+        poly$ring_name    <- rc
+        poly$ring_kind    <- "numeric"
+        poly$cluster      <- ord_cl[k]
+        poly$level        <- NA_character_
+        poly$numeric_val  <- mv
+        poly$numeric_norm <- mnorm
+        poly$prop         <- 1
+        poly$r0           <- r0_k
+        poly$r1           <- r1_k
+        poly$theta_start  <- t_starts[k]
+        poly$theta_end    <- t_ends[k]
+        rings_list[[length(rings_list) + 1L]] <- poly
+      }
+      ring_meta_rows[[ri]] <- data.frame(
+        ring_idx = as.integer(ri), ring_name = rc, ring_kind = "numeric",
+        n_levels = as.integer(n_clusters), r0 = r0_k, r1 = r1_k, stringsAsFactors = FALSE
+      )
+    } else {
+      v_chr <- as.character(v)
+      v_chr[is.na(v_chr) | !nzchar(trimws(v_chr))] <- "NA"
+      all_lvls <- if (is.factor(v)) {
+        base_l <- levels(v)
+        c(base_l[base_l %in% v_chr], setdiff(sort(unique(v_chr)), base_l))
+      } else {
+        sort(unique(v_chr))
+      }
+      for (k in seq_len(n_clusters)) {
+        sub_v <- v_chr[cl_vec == ord_cl[k]]
+        n_cl <- length(sub_v)
+        cur_sub_t <- t_starts[k]
+        sec_span  <- t_ends[k] - t_starts[k]
+        for (li in seq_along(all_lvls)) {
+          lv <- all_lvls[li]
+          cnt <- sum(sub_v == lv)
+          if (cnt == 0L) next
+          frac_lv <- cnt / n_cl
+          sub_t1 <- cur_sub_t + sec_span * frac_lv
+          pid <- paste0("ring", ri, "_cl", k, "_lv", li)
+          poly <- make_arc_poly(r0_k, r1_k, cur_sub_t, sub_t1, pid)
+          poly$ring_idx     <- as.integer(ri)
+          poly$ring_name    <- rc
+          poly$ring_kind    <- "categorical"
+          poly$cluster      <- ord_cl[k]
+          poly$level        <- lv
+          poly$numeric_val  <- NA_real_
+          poly$numeric_norm <- NA_real_
+          poly$prop         <- frac_lv
+          poly$r0           <- r0_k
+          poly$r1           <- r1_k
+          poly$theta_start  <- cur_sub_t
+          poly$theta_end    <- sub_t1
+          rings_list[[length(rings_list) + 1L]] <- poly
+          cur_sub_t <- sub_t1
+        }
+      }
+      ring_meta_rows[[ri]] <- data.frame(
+        ring_idx = as.integer(ri), ring_name = rc, ring_kind = "categorical",
+        n_levels = as.integer(length(all_lvls)), r0 = r0_k, r1 = r1_k, stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  rings_df <- if (length(rings_list) > 0L) {
+    out_r <- do.call(rbind, rings_list)
+    rownames(out_r) <- NULL
+    out_r
+  } else {
+    data.frame(
+      poly_id = character(0), px = numeric(0), py = numeric(0),
+      ring_idx = integer(0), ring_name = character(0), ring_kind = character(0),
+      cluster = character(0), level = character(0), numeric_val = numeric(0),
+      numeric_norm = numeric(0), prop = numeric(0), r0 = numeric(0), r1 = numeric(0),
+      theta_start = numeric(0), theta_end = numeric(0), stringsAsFactors = FALSE
+    )
+  }
+
+  ring_meta_df <- if (length(ring_meta_rows) > 0L) {
+    do.call(rbind, ring_meta_rows)
+  } else {
+    data.frame(
+      ring_idx = integer(0), ring_name = character(0), ring_kind = character(0),
+      n_levels = integer(0), r0 = numeric(0), r1 = numeric(0), stringsAsFactors = FALSE
+    )
+  }
+
+  outer_radius <- if (length(ring_cols) > 0L) {
+    r1_cl + length(ring_cols) * (ring_width + ring_gap)
+  } else {
+    r1_cl
+  }
+
+  # Radial labels outside outermost ring
+  r_lab <- outer_radius + ring_width * 0.45
+  deg <- (t_mids * 180 / pi) %% 360
+  labels_df <- data.frame(
+    cluster = ord_cl,
+    n_cells = cl_counts,
+    theta_mid = t_mids,
+    lx = r_lab * cos(t_mids),
+    ly = r_lab * sin(t_mids),
+    angle = ifelse(deg > 90 & deg < 270, deg - 180, deg),
+    hjust = ifelse(deg > 90 & deg < 270, 1, 0),
+    label = sprintf("%s (%d)", ord_cl, cl_counts),
+    stringsAsFactors = FALSE
+  )
+
+  centroids_df <- data.frame(
+    cluster = ord_cl,
+    cx = vapply(ord_cl, function(cl) stats::median(ux[cl_vec == cl]), numeric(1)),
+    cy = vapply(ord_cl, function(cl) stats::median(uy[cl_vec == cl]), numeric(1)),
+    n_cells = cl_counts,
+    stringsAsFactors = FALSE
+  )
+
+  # Deterministic subsampling of scatter points above max_points while retaining >= 1 cell per cluster
+  cap_n <- max(100L, as.integer(max_points)[1L])
+  subsampled <- FALSE
+  if (n_tot > cap_n) {
+    subsampled <- TRUE
+    keep_pt <- integer(0)
+    for (k in seq_len(n_clusters)) {
+      idx_k <- which(cl_vec == ord_cl[k])
+      alloc_k <- max(1L, round(cap_n * (length(idx_k) / n_tot)))
+      if (length(idx_k) <= alloc_k) {
+        keep_pt <- c(keep_pt, idx_k)
+      } else {
+        sel <- unique(round(seq(1, length(idx_k), length.out = alloc_k)))
+        keep_pt <- c(keep_pt, idx_k[sel])
+      }
+    }
+    keep_pt <- sort(unique(keep_pt))
+    if (length(keep_pt) > cap_n) {
+      keep_pt <- keep_pt[unique(round(seq(1, length(keep_pt), length.out = cap_n)))]
+    }
+  } else {
+    keep_pt <- seq_len(n_tot)
+  }
+
+  cids <- rownames(coords)
+  if (is.null(cids) || length(cids) != nrow(coords)) {
+    cids <- paste0("Cell_", seq_len(nrow(coords)))
+  }
+  points_df <- data.frame(
+    cell_id = cids[fin_idx[keep_pt]],
+    x       = ux[keep_pt],
+    y       = uy[keep_pt],
+    cluster = factor(cl_vec[keep_pt], levels = ord_cl),
+    stringsAsFactors = FALSE
+  )
+  sectors_df$cluster <- factor(sectors_df$cluster, levels = ord_cl)
+
+  list(
+    points_df       = points_df,
+    sectors_df      = sectors_df,
+    rings_df        = rings_df,
+    labels_df       = labels_df,
+    centroids_df    = centroids_df,
+    cluster_col     = cluster_col,
+    ring_cols       = ring_cols,
+    inner_radius    = inner_radius,
+    outer_radius    = outer_radius,
+    n_cells_total   = as.integer(n_tot),
+    n_cells_plotted = as.integer(nrow(points_df)),
+    subsampled      = isTRUE(subsampled),
+    ring_meta       = ring_meta_df
+  )
+}
+
+#' Render circular UMAP with concentric metadata rings via pure ggplot2 (A-AI-01)
+#'
+#' Builds a layered `ggplot2` figure from [ts_sc_plot1cell_data()]: central
+#' UMAP `geom_point()`, concentric `geom_polygon()` cluster & metadata tracks,
+#' optional radial `geom_text()` labels, `coord_fixed()`, and `theme_void()`.
+#'
+#' @param p1c_data Output list of [ts_sc_plot1cell_data()].
+#' @param palette Discrete palette name (default `"default"`).
+#' @param manual_colors Optional named/unnamed vector of hex colors when `palette == "manual"`.
+#' @param show_labels Logical; draw radial cluster labels outside outermost ring (default `TRUE`).
+#' @param point_size Point size for central UMAP (default `1.1`).
+#' @param alpha Point opacity (default `0.82`).
+#' @param title Optional plot title.
+#' @return A `ggplot` object.
+ts_plot_sc_plot1cell <- function(p1c_data,
+                                 palette = "default",
+                                 manual_colors = NULL,
+                                 show_labels = TRUE,
+                                 point_size = 1.1,
+                                 alpha = 0.82,
+                                 title = NULL) {
+  if (!is.list(p1c_data) || !is.data.frame(p1c_data$points_df) ||
+      !is.data.frame(p1c_data$sectors_df) || !is.data.frame(p1c_data$labels_df)) {
+    stop(errorCondition(
+      paste0("'p1c_data' doit être une sortie valide de ts_sc_plot1cell_data()."),
+      class = "sc_plot1cell_error"
+    ))
+  }
+
+  lvls <- levels(p1c_data$sectors_df$cluster)
+  if (is.null(lvls)) lvls <- sort(unique(as.character(p1c_data$sectors_df$cluster)))
+
+  cl_cols <- if (exists("sc_discrete_colors", mode = "function")) {
+    tryCatch(sc_discrete_colors(lvls, palette = palette %||% "default", manual_colors = manual_colors),
+             error = function(e) NULL)
+  } else {
+    NULL
+  }
+  if (is.null(cl_cols) || length(cl_cols) == 0L) {
+    base_pal <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9",
+                  "#7F3C8D", "#11A579", "#3969AC", "#F2B701", "#E73F74", "#80BA5A")
+    cl_cols <- stats::setNames(rep_len(base_pal, length(lvls)), lvls)
+  }
+  if (is.null(names(cl_cols))) {
+    cl_cols <- stats::setNames(rep_len(cl_cols, length(lvls)), lvls)
+  }
+
+  th_circ <- seq(0, 2 * pi, length.out = 180L)
+  r_in_frame <- p1c_data$inner_radius * 0.96
+  r_out_frame <- p1c_data$outer_radius + 0.02
+  frame_in <- data.frame(x = r_in_frame * cos(th_circ), y = r_in_frame * sin(th_circ))
+  frame_out <- data.frame(x = r_out_frame * cos(th_circ), y = r_out_frame * sin(th_circ))
+
+  p <- ggplot2::ggplot() +
+    ggplot2::geom_path(data = frame_in, ggplot2::aes(x = .data$x, y = .data$y),
+                       color = "#CBD5E1", linewidth = 0.45, linetype = "dashed") +
+    ggplot2::geom_path(data = frame_out, ggplot2::aes(x = .data$x, y = .data$y),
+                       color = "#94A3B8", linewidth = 0.40) +
+    ggplot2::geom_point(
+      data = p1c_data$points_df,
+      ggplot2::aes(x = .data$x, y = .data$y, color = .data$cluster),
+      size = point_size, alpha = alpha
+    ) +
+    ggplot2::geom_polygon(
+      data = p1c_data$sectors_df,
+      ggplot2::aes(x = .data$px, y = .data$py, group = .data$poly_id, fill = .data$cluster),
+      color = "#FFFFFF", linewidth = 0.35
+    ) +
+    ggplot2::scale_color_manual(values = cl_cols, name = p1c_data$cluster_col) +
+    ggplot2::scale_fill_manual(values = cl_cols, guide = "none")
+
+  # Overlay concentric metadata rings with per-ring deterministic palettes
+  rings_df <- p1c_data$rings_df
+  ring_caption_parts <- character(0)
+  if (is.data.frame(rings_df) && nrow(rings_df) > 0L) {
+    ring_cat_pal <- c("#3B82F6", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899",
+                      "#14B8A6", "#F97316", "#6366F1", "#84CC16", "#06B6D4", "#64748B")
+    num_ramp <- grDevices::colorRampPalette(c("#F1F5F9", "#38BDF8", "#1D4ED8", "#0F172A"))(101L)
+    ring_ids <- unique(rings_df$ring_idx)
+    for (ri in ring_ids) {
+      sub_r <- rings_df[rings_df$ring_idx == ri, , drop = FALSE]
+      r_name <- sub_r$ring_name[1L]
+      r_kind <- sub_r$ring_kind[1L]
+      if (identical(r_kind, "numeric")) {
+        idx_c <- pmin(101L, pmax(1L, as.integer(round(sub_r$numeric_norm * 100)) + 1L))
+        idx_c[!is.finite(idx_c)] <- 1L
+        fill_vec <- num_ramp[idx_c]
+        ring_caption_parts <- c(ring_caption_parts, sprintf("Ring %d: %s (mean)", ri, r_name))
+      } else {
+        rlvls <- sort(unique(sub_r$level))
+        # Shift starting color per ring so adjacent categorical rings stay visually distinct
+        shift_pal <- ring_cat_pal[((seq_along(rlvls) - 1L + (ri - 1L) * 3L) %% length(ring_cat_pal)) + 1L]
+        lv_map <- stats::setNames(shift_pal, rlvls)
+        fill_vec <- unname(lv_map[sub_r$level])
+        ring_caption_parts <- c(ring_caption_parts, sprintf("Ring %d: %s (%d lvl)", ri, r_name, length(rlvls)))
+      }
+      p <- p + ggplot2::geom_polygon(
+        data = sub_r,
+        ggplot2::aes(x = .data$px, y = .data$py, group = .data$poly_id),
+        fill = fill_vec,
+        color = "#FFFFFF",
+        linewidth = 0.25
+      )
+    }
+  }
+
+  if (isTRUE(show_labels) && nrow(p1c_data$labels_df) > 0L) {
+    p <- p + ggplot2::geom_text(
+      data = p1c_data$labels_df,
+      ggplot2::aes(x = .data$lx, y = .data$ly, label = .data$label,
+                   angle = .data$angle, hjust = .data$hjust),
+      size = 3.0, fontface = "bold", color = "#1E293B"
+    )
+  }
+
+  lim <- p1c_data$outer_radius + if (isTRUE(show_labels)) 0.42 else 0.12
+  sub_txt <- sprintf(
+    "%d / %d cells%s%s",
+    p1c_data$n_cells_plotted, p1c_data$n_cells_total,
+    if (isTRUE(p1c_data$subsampled)) " (subsampled)" else "",
+    if (length(ring_caption_parts) > 0L) paste0(" | ", paste(ring_caption_parts, collapse = " | ")) else ""
+  )
+
+  p +
+    ggplot2::coord_fixed(xlim = c(-lim, lim), ylim = c(-lim, lim), clip = "off") +
+    ggplot2::labs(
+      title = if (!is.null(title)) title else sprintf("Circular UMAP (plot1cell) — %s", p1c_data$cluster_col),
+      subtitle = sub_txt
+    ) +
+    ggplot2::theme_void(base_size = 11) +
+    ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold", hjust = 0.5, margin = ggplot2::margin(b = 4)),
+      plot.subtitle = ggplot2::element_text(size = 8.5, color = "#475569", hjust = 0.5, margin = ggplot2::margin(b = 6)),
+      legend.position = "right",
+      plot.margin = ggplot2::margin(12, 16, 12, 16)
+    ) +
+    ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(size = 3, alpha = 1)))
+}

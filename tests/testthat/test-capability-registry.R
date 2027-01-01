@@ -111,3 +111,36 @@ test_that("ts_capability_badge_info() combine garde capacite et budget RAM", {
   expect_match(over_en$reason, "Estimated RAM")
   expect_match(over_en$reason, "MB")
 })
+
+test_that("Wave 1 SOTA A-Tier capability rows are registered and validate cleanly", {
+  reg <- ts_capability_registry()
+  expect_true(ts_capability_validate(reg))
+
+  wave1_ops <- c(
+    "core_storyboard_canvas",
+    "core_rag_context",
+    "sc_conf_metadata",
+    "sc_qc_wizard",
+    "sc_cellvote",
+    "sc_plot1cell",
+    "spatial_lazy_unload",
+    "bulk_pattern_hunter",
+    "lipid_refmet_harmonizer"
+  )
+  expect_true(all(wave1_ops %in% reg$operation_id))
+
+  for (op in wave1_ops) {
+    cap <- ts_capability_get(op, reg = reg)
+    expect_identical(cap$network_policy, "offline_strict")
+    expect_true(cap$domain %in% TS_CAPABILITY_ENUMS$domain)
+    expect_true(cap$storage %in% TS_CAPABILITY_ENUMS$storage)
+    expect_true(cap$materialization %in% TS_CAPABILITY_ENUMS$materialization)
+    expect_true(cap$subset_strategy %in% TS_CAPABILITY_ENUMS$subset_strategy)
+    expect_true(cap$worker_mode %in% TS_CAPABILITY_ENUMS$worker_mode)
+    chk <- ts_capability_check(op, offline_strict = TRUE, reg = reg)
+    expect_true(chk$allowed, info = op)
+  }
+
+  online_ops <- ts_capability_list(network_policy = "optin_online", reg = reg)
+  expect_identical(online_ops$operation_id, "core_enrichr_download")
+})

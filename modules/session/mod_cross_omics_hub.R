@@ -39,6 +39,7 @@ ts_cross_omics_chord_gene_sets <- function(global_data) {
 #' Dedicated Wave 2 Cross-Omics Hub workspace UI (tab_cross_omics)
 #' @param i18n shiny.i18n Translator.
 mod_cross_omics_hub_ui <- function(i18n) {
+  .hub_tr_plain <- function(x) gsub("<[^>]+>", "", paste(as.character(x), collapse = ""))
   div(
     class = "container-fluid py-3",
     div(
@@ -266,6 +267,133 @@ mod_cross_omics_hub_ui <- function(i18n) {
                 class = "col-12 col-lg-5",
                 h6(class = "fw-bold small mb-1", i18n$t("Diff paramètres & métriques")),
                 verbatimTextOutput("cross_hub_snap_cmp_params_txt")
+              )
+            )
+          )
+        )
+      ),
+      # Card 7: Experiment Canvas & Storyboard (A-AI-08, Pluto Bio)
+      div(
+        class = "col-12",
+        div(
+          class = "card border shadow-sm",
+          div(
+            class = "card-header d-flex flex-wrap justify-content-between align-items-center gap-2",
+            span(class = "fw-bold", icon("layer-group"), " ",
+                 i18n$t("Experiment Canvas & Storyboard (Pluto Bio)")),
+            div(
+              class = "d-flex flex-wrap gap-1",
+              downloadButton("cross_hub_sb_png_dl", i18n$t("Export PNG"),
+                             class = "btn-sm btn-outline-primary"),
+              downloadButton("cross_hub_sb_svg_dl", i18n$t("Export SVG"),
+                             class = "btn-sm btn-outline-success"),
+              downloadButton("cross_hub_sb_html_dl", i18n$t("Storyboard HTML"),
+                             class = "btn-sm btn-outline-info"),
+              downloadButton("cross_hub_sb_json_dl", i18n$t("Exporter JSON"),
+                             class = "btn-sm btn-outline-secondary")
+            )
+          ),
+          div(
+            class = "card-body",
+            div(
+              class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
+              div(
+                class = "col-12 col-md-4",
+                textInput("cross_hub_sb_title", i18n$t("Titre du Storyboard"),
+                          value = "Biomentat Experiment Storyboard")
+              ),
+              div(
+                class = "col-6 col-md-2",
+                selectInput(
+                  "cross_hub_sb_layout", i18n$t("Mise en page"),
+                  choices = stats::setNames(
+                    c("2x2", "1x2", "2x1", "2x3", "3x2", "1x1"),
+                    c("2 x 2", "1 x 2", "2 x 1", "2 x 3", "3 x 2", "1 x 1")
+                  ),
+                  selected = "2x2"
+                )
+              ),
+              div(
+                class = "col-6 col-md-2",
+                selectInput(
+                  "cross_hub_sb_preset", i18n$t("Format journal"),
+                  choices = stats::setNames(
+                    c("nature_double", "nature_single",
+                      "cell_double", "cell_single",
+                      "science_double", "science_single"),
+                    c("Nature Double (183 mm)", "Nature Single (89 mm)",
+                      "Cell Double (174 mm)", "Cell Single (85 mm)",
+                      "Science Double (120 mm)", "Science Single (55 mm)")
+                  ),
+                  selected = "nature_double"
+                )
+              ),
+              div(
+                class = "col-6 col-md-2",
+                selectInput(
+                  "cross_hub_sb_palette", i18n$t("Palette Studio"),
+                  choices = stats::setNames(
+                    c("npg", "aaas", "nejm", "lancet", "jco", "d3"),
+                    c("NPG (Nature)", "AAAS", "NEJM", "Lancet", "JCO", "D3")
+                  ),
+                  selected = "npg"
+                )
+              ),
+              div(
+                class = "col-6 col-md-2",
+                fileInput("cross_hub_sb_json_upload", i18n$t("Importer JSON"),
+                          accept = c(".json", "application/json"),
+                          buttonLabel = "JSON", placeholder = "storyboard.json")
+              )
+            ),
+            div(
+              class = "row g-2 align-items-end mb-3 pb-2 border-bottom",
+              div(
+                class = "col-12 col-md-3",
+                selectInput(
+                  "cross_hub_sb_panel_type", i18n$t("Type de panneau"),
+                  choices = stats::setNames(
+                    c("volcano_de", "ma_de", "sc_umap", "sc_qc_funnel",
+                      "spatial_map", "pathway_grid", "snapshot_metric", "narrative_note"),
+                    c(.hub_tr_plain(i18n$t("Volcano DE (Bulk)")),
+                      .hub_tr_plain(i18n$t("MA Plot DE (Bulk)")),
+                      .hub_tr_plain(i18n$t("UMAP (Single-Cell)")),
+                      .hub_tr_plain(i18n$t("QC Funnel (Single-Cell)")),
+                      .hub_tr_plain(i18n$t("Carte Spatiale")),
+                      .hub_tr_plain(i18n$t("Grille Pathways")),
+                      .hub_tr_plain(i18n$t("Métriques Session")),
+                      .hub_tr_plain(i18n$t("Note Narrative")))
+                  ),
+                  selected = "volcano_de"
+                )
+              ),
+              div(
+                class = "col-12 col-md-3",
+                textInput("cross_hub_sb_panel_title", i18n$t("Titre du panneau"),
+                          placeholder = "ex. Fig 1A - Bulk DE Volcano")
+              ),
+              div(
+                class = "col-12 col-md-4",
+                textAreaInput("cross_hub_sb_panel_caption", i18n$t("Légende / Note scientifique"),
+                              rows = 1, placeholder = "ex. Top interferon genes enriched in condition B...")
+              ),
+              div(
+                class = "col-12 col-md-2",
+                actionButton("cross_hub_sb_add", i18n$t("Ajouter au Storyboard"),
+                             class = "btn-primary btn-sm w-100", icon = icon("plus"))
+              )
+            ),
+            div(
+              class = "row g-3",
+              div(
+                class = "col-12 col-xl-5",
+                h6(class = "fw-bold small mb-2", i18n$t("Panneaux du Storyboard")),
+                uiOutput("cross_hub_sb_panels_ui")
+              ),
+              div(
+                class = "col-12 col-xl-7",
+                h6(class = "fw-bold small mb-2", i18n$t("Aperçu Canvas multi-panneaux")),
+                plotOutput("cross_hub_sb_preview_plot", height = "480px")
               )
             )
           )
@@ -1933,6 +2061,313 @@ register_cross_omics_hub_server <- function(input, output, session, global_data,
       ts_snapshot_gallery_save_json(.get_snapshot_gallery(), file = file, allowed_roots = tempdir())
     }
   )
+
+  # ── A-AI-08 (Pluto Bio) : Experiment Canvas & Storyboard ─────────────────
+  .get_storyboard <- function() {
+    sb <- global_data$storyboard
+    if (is.list(sb) && identical(sb$schema, "biomentat-storyboard/v1") && is.list(sb$panels)) {
+      return(sb)
+    }
+    if (exists("ts_storyboard_new", mode = "function")) {
+      return(ts_storyboard_new())
+    }
+    list(
+      schema = "biomentat-storyboard/v1",
+      title = "Biomentat Experiment Storyboard",
+      layout = "2x2",
+      journal_preset = "nature_double",
+      palette = "npg",
+      panels = list()
+    )
+  }
+
+  .sb_source_domain <- function(ptype) {
+    switch(
+      as.character(ptype)[1L],
+      volcano_de      = "Bulk RNA-seq",
+      ma_de           = "Bulk RNA-seq",
+      sc_umap         = "Single-Cell",
+      sc_qc_funnel    = "Single-Cell",
+      spatial_map     = "Spatial",
+      pathway_grid    = "Pathways",
+      snapshot_metric = "Cross-Omics",
+      narrative_note  = "Cross-Omics",
+      "Cross-Omics"
+    )
+  }
+
+  .build_sb_data_bundle <- function() {
+    bulk_de <- tryCatch(resolve_bulk_de_df(), error = function(e) NULL)
+    pw_df <- global_data$bulk_pathway_results %||%
+      (if (is.list(global_data$bulk_obj)) global_data$bulk_obj$pathways else NULL)
+    sc_n <- if (!is.null(global_data$sc_obj)) {
+      tryCatch(ncol(global_data$sc_obj), error = function(e) 0L)
+    } else 0L
+    bk_n <- if (is.data.frame(bulk_de)) nrow(bulk_de) else 0L
+    sp_n <- if (is.list(global_data$spatial_obj) && !is.null(global_data$spatial_obj$sketch)) {
+      tryCatch(ncol(global_data$spatial_obj$sketch), error = function(e) 0L)
+    } else 0L
+    cart_n <- length((global_data$gene_scratchpad %||% list())$genes %||% character(0))
+    sm <- list()
+    if (sc_n > 0L) sm$SC_Cells <- sc_n
+    if (bk_n > 0L) sm$Bulk_DE_Rows <- bk_n
+    if (sp_n > 0L) sm$Spatial_Spots <- sp_n
+    if (cart_n > 0L) sm$Study_Cart_Genes <- cart_n
+
+    list(
+      bulk_de          = bulk_de,
+      sc_obj           = global_data$sc_obj,
+      spatial_obj      = global_data$spatial_obj,
+      pathways         = pw_df,
+      snapshot_metrics = sm
+    )
+  }
+
+  observeEvent(global_data$language, {
+    updateSelectInput(
+      session, "cross_hub_sb_panel_type",
+      choices = stats::setNames(
+        c("volcano_de", "ma_de", "sc_umap", "sc_qc_funnel",
+          "spatial_map", "pathway_grid", "snapshot_metric", "narrative_note"),
+        c(.tr("Volcano DE (Bulk)"), .tr("MA Plot DE (Bulk)"),
+          .tr("UMAP (Single-Cell)"), .tr("QC Funnel (Single-Cell)"),
+          .tr("Carte Spatiale"), .tr("Grille Pathways"),
+          .tr("Métriques Session"), .tr("Note Narrative"))
+      ),
+      selected = isolate(input$cross_hub_sb_panel_type) %||% "volcano_de"
+    )
+  }, ignoreInit = TRUE)
+
+  observeEvent(list(
+    input$cross_hub_sb_title,
+    input$cross_hub_sb_layout,
+    input$cross_hub_sb_preset,
+    input$cross_hub_sb_palette
+  ), {
+    sb <- isolate(.get_storyboard())
+    ttl <- trimws(as.character(input$cross_hub_sb_title %||% ""))
+    if (nzchar(ttl)) sb$title <- ttl
+    lay <- as.character(input$cross_hub_sb_layout %||% "")[1L]
+    if (lay %in% c("1x1", "1x2", "2x1", "2x2", "2x3", "3x2", "1x3", "3x1", "auto")) {
+      sb$layout <- lay
+    }
+    pr <- as.character(input$cross_hub_sb_preset %||% "")[1L]
+    if (exists("ts_figure_studio_presets", mode = "function") &&
+        pr %in% names(ts_figure_studio_presets())) {
+      sb$journal_preset <- pr
+    }
+    pal <- tolower(as.character(input$cross_hub_sb_palette %||% "")[1L])
+    if (pal %in% c("npg", "aaas", "nejm", "lancet", "jco", "d3")) {
+      sb$palette <- pal
+    }
+    global_data$storyboard <- sb
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_sb_add, {
+    req(exists("ts_storyboard_add_panel", mode = "function"))
+    sb <- isolate(.get_storyboard())
+    ptype <- as.character(input$cross_hub_sb_panel_type %||% "volcano_de")[1L]
+    ttl   <- as.character(input$cross_hub_sb_panel_title %||% "")[1L]
+    cap   <- as.character(input$cross_hub_sb_panel_caption %||% "")[1L]
+    sb_new <- tryCatch(
+      ts_storyboard_add_panel(
+        sb            = sb,
+        panel_type    = ptype,
+        title         = if (nzchar(trimws(ttl))) ttl else NULL,
+        caption       = cap,
+        source_domain = .sb_source_domain(ptype)
+      ),
+      error = function(e) {
+        showNotification(conditionMessage(e), type = "error", duration = 4)
+        NULL
+      }
+    )
+    req(!is.null(sb_new))
+    global_data$storyboard <- sb_new
+    updateTextInput(session, "cross_hub_sb_panel_title", value = "")
+    updateTextAreaInput(session, "cross_hub_sb_panel_caption", value = "")
+    showNotification(
+      sprintf("%s (%d)", .tr("Panneau ajouté au Storyboard"), length(sb_new$panels)),
+      type = "message", duration = 3
+    )
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$cross_hub_sb_panel_op, {
+    op_info <- input$cross_hub_sb_panel_op
+    req(is.list(op_info), !is.null(op_info$id), !is.null(op_info$op))
+    pid <- as.character(op_info$id)[1L]
+    op  <- as.character(op_info$op)[1L]
+    sb  <- isolate(.get_storyboard())
+    sb_next <- tryCatch({
+      if (identical(op, "remove") && exists("ts_storyboard_remove_panel", mode = "function")) {
+        ts_storyboard_remove_panel(sb, pid)
+      } else if (op %in% c("up", "down") && exists("ts_storyboard_reorder_panels", mode = "function")) {
+        ts_storyboard_reorder_panels(sb, pid, direction = op)
+      } else {
+        sb
+      }
+    }, error = function(e) {
+      showNotification(conditionMessage(e), type = "error", duration = 3)
+      sb
+    })
+    global_data$storyboard <- sb_next
+  }, ignoreInit = TRUE)
+
+  output$cross_hub_sb_panels_ui <- renderUI({
+    global_data$language
+    sb <- .get_storyboard()
+    if (length(sb$panels) == 0L) {
+      return(div(
+        class = "alert alert-light border small text-muted mb-0",
+        .tr("Aucun panneau dans le Storyboard — ajoutez un panneau ci-dessus pour composer votre figure.")
+      ))
+    }
+    op_input_json <- as.character(jsonlite::toJSON(session$ns("cross_hub_sb_panel_op"), auto_unbox = TRUE))
+    n_tot <- length(sb$panels)
+    cards <- lapply(seq_len(n_tot), function(i) {
+      p <- sb$panels[[i]]
+      pid_raw  <- as.character(p$panel_id %||% "")[1L]
+      pid_attr <- htmltools::htmlEscape(pid_raw, attribute = TRUE)
+      pid_txt  <- htmltools::htmlEscape(pid_raw)
+      dom_txt  <- htmltools::htmlEscape(as.character(p$source_domain %||% "Cross-Omics")[1L])
+      typ_txt  <- htmltools::htmlEscape(as.character(p$panel_type %||% "")[1L])
+      ttl_txt  <- htmltools::htmlEscape(as.character(p$title %||% "")[1L])
+      cap_txt  <- htmltools::htmlEscape(as.character(p$caption %||% "")[1L])
+
+      mk_op_btn <- function(op_val, label_txt, cls_txt, disabled = FALSE) {
+        js_fn <- sprintf(
+          "if(window.Shiny){Shiny.setInputValue(%s,{id:this.getAttribute('data-panel-id'),op:'%s',nonce:Date.now()},{priority:'event'});}",
+          op_input_json, op_val
+        )
+        dis_attr <- if (isTRUE(disabled)) " disabled" else ""
+        htmltools::HTML(sprintf(
+          '<button type="button" class="btn btn-sm %s" data-panel-id="%s" onclick="%s"%s>%s</button>',
+          cls_txt,
+          pid_attr,
+          htmltools::htmlEscape(js_fn, attribute = TRUE),
+          dis_attr,
+          htmltools::htmlEscape(label_txt)
+        ))
+      }
+
+      div(
+        class = "card border mb-2 shadow-sm",
+        `data-panel-id` = pid_raw,
+        div(
+          class = "card-body p-2",
+          div(
+            class = "d-flex justify-content-between align-items-start gap-2",
+            div(
+              class = "flex-grow-1",
+              div(
+                class = "d-flex flex-wrap gap-1 mb-1",
+                tags$span(class = "badge text-bg-secondary", htmltools::HTML(pid_txt)),
+                tags$span(class = "badge text-bg-info text-dark", htmltools::HTML(dom_txt)),
+                tags$span(class = "badge text-bg-light border text-dark", htmltools::HTML(typ_txt))
+              ),
+              tags$div(class = "fw-bold small", htmltools::HTML(ttl_txt)),
+              if (nzchar(cap_txt)) {
+                tags$div(class = "text-muted small mt-1", htmltools::HTML(cap_txt))
+              }
+            ),
+            div(
+              class = "d-flex flex-nowrap gap-1 flex-shrink-0",
+              mk_op_btn("up", .tr("Monter"), "btn-outline-secondary", disabled = (i == 1L)),
+              mk_op_btn("down", .tr("Descendre"), "btn-outline-secondary", disabled = (i == n_tot)),
+              mk_op_btn("remove", .tr("Supprimer"), "btn-outline-danger", disabled = FALSE)
+            )
+          )
+        )
+      )
+    })
+    div(class = "d-flex flex-column", style = "max-height: 460px; overflow-y: auto;", cards)
+  })
+
+  output$cross_hub_sb_preview_plot <- renderPlot({
+    sb <- .get_storyboard()
+    if (length(sb$panels) == 0L) {
+      if (exists(".ts_storyboard_placeholder_plot", mode = "function")) {
+        return(.ts_storyboard_placeholder_plot(
+          sb$title,
+          .tr("Aucun panneau dans le Storyboard — ajoutez un panneau ci-dessus pour composer votre figure.")
+        ))
+      }
+      plot.new()
+      text(0.5, 0.5, .tr("Aucun panneau dans le Storyboard — ajoutez un panneau ci-dessus pour composer votre figure."))
+      return(invisible(NULL))
+    }
+    req(exists("ts_storyboard_compose_figure", mode = "function"))
+    ts_storyboard_compose_figure(sb, data_bundle = .build_sb_data_bundle())
+  }, res = 110)
+
+  output$cross_hub_sb_png_dl <- downloadHandler(
+    filename = function() sprintf("biomentat_storyboard_%s.png", format(Sys.Date(), "%Y-%m-%d")),
+    content = function(file) {
+      req(exists("ts_storyboard_compose_figure", mode = "function"),
+          exists("ts_figure_studio_export", mode = "function"))
+      sb <- isolate(.get_storyboard())
+      req(length(sb$panels) > 0L)
+      comp <- ts_storyboard_compose_figure(sb, data_bundle = isolate(.build_sb_data_bundle()))
+      ts_figure_studio_export(comp, file = file, preset = sb$journal_preset)
+    }
+  )
+
+  output$cross_hub_sb_svg_dl <- downloadHandler(
+    filename = function() sprintf("biomentat_storyboard_%s.svg", format(Sys.Date(), "%Y-%m-%d")),
+    content = function(file) {
+      req(exists("ts_storyboard_compose_figure", mode = "function"),
+          exists("ts_figure_studio_export", mode = "function"))
+      sb <- isolate(.get_storyboard())
+      req(length(sb$panels) > 0L)
+      comp <- ts_storyboard_compose_figure(sb, data_bundle = isolate(.build_sb_data_bundle()))
+      ts_figure_studio_export(comp, file = file, preset = sb$journal_preset)
+    }
+  )
+
+  output$cross_hub_sb_html_dl <- downloadHandler(
+    filename = function() sprintf("biomentat_storyboard_%s.html", format(Sys.Date(), "%Y-%m-%d")),
+    content = function(file) {
+      req(exists("ts_storyboard_export_html", mode = "function"))
+      sb <- isolate(.get_storyboard())
+      ts_storyboard_export_html(
+        sb = sb,
+        file = file,
+        data_bundle = isolate(.build_sb_data_bundle()),
+        allowed_roots = dirname(file)
+      )
+    }
+  )
+
+  output$cross_hub_sb_json_dl <- downloadHandler(
+    filename = function() sprintf("biomentat_storyboard_%s.json", format(Sys.Date(), "%Y-%m-%d")),
+    content = function(file) {
+      req(exists("ts_storyboard_save_json", mode = "function"))
+      sb <- isolate(.get_storyboard())
+      ts_storyboard_save_json(sb, file = file, allowed_roots = dirname(file))
+    }
+  )
+
+  observeEvent(input$cross_hub_sb_json_upload, {
+    f <- input$cross_hub_sb_json_upload
+    req(!is.null(f), nzchar(f$datapath), exists("ts_storyboard_load_json", mode = "function"))
+    sb_loaded <- tryCatch(
+      ts_storyboard_load_json(f$datapath, allowed_roots = dirname(f$datapath)),
+      error = function(e) {
+        showNotification(conditionMessage(e), type = "error", duration = 4)
+        NULL
+      }
+    )
+    req(!is.null(sb_loaded))
+    global_data$storyboard <- sb_loaded
+    updateTextInput(session, "cross_hub_sb_title", value = sb_loaded$title)
+    updateSelectInput(session, "cross_hub_sb_layout", selected = sb_loaded$layout)
+    updateSelectInput(session, "cross_hub_sb_preset", selected = sb_loaded$journal_preset)
+    updateSelectInput(session, "cross_hub_sb_palette", selected = sb_loaded$palette)
+    showNotification(
+      sprintf("%s (%d)", .tr("Storyboard importé"), length(sb_loaded$panels)),
+      type = "message", duration = 3
+    )
+  }, ignoreInit = TRUE)
 
   invisible(list(
     open_concordance_modal = .open_concordance_modal

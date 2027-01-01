@@ -510,7 +510,36 @@ mod_spatial_server <- function(id, global_data) {
     observeEvent(list(global_data$active_spatial_dataset, global_data$spatial_datasets), {
       nm <- global_data$active_spatial_dataset
       if (!is.null(nm) && nm %in% names(global_data$spatial_datasets)) {
-        global_data$spatial_obj <- global_data$spatial_datasets[[nm]]
+        ds <- global_data$spatial_datasets[[nm]]
+        has_disk_backing <- !is.null(ds) && (
+          (!is.null(ds$lazy_snapshot_path) && is.character(ds$lazy_snapshot_path) &&
+             length(ds$lazy_snapshot_path) == 1L && nzchar(ds$lazy_snapshot_path)) ||
+          (!is.null(ds$bpcells_dir) && is.character(ds$bpcells_dir) &&
+             length(ds$bpcells_dir) == 1L && nzchar(ds$bpcells_dir) && dir.exists(ds$bpcells_dir))
+        )
+        needs_reload <- !is.null(ds) && (isTRUE(ds$unloaded) || (is.null(ds$sketch) && has_disk_backing))
+        if (needs_reload && exists("ts_spatial_reload_dataset", mode = "function")) {
+          reload_res <- tryCatch(
+            ts_spatial_reload_dataset(global_data$spatial_datasets, nm),
+            error = function(e) e
+          )
+          if (!inherits(reload_res, "error")) {
+            global_data$spatial_datasets <- reload_res$spatial_datasets
+            ds <- reload_res$spatial_datasets[[nm]]
+            showNotification(
+              .t_fmt(.tr("Échantillon '{name}' rechargé automatiquement en RAM ({src})."),
+                     name = nm, src = reload_res$source),
+              type = "message", duration = 4
+            )
+          } else {
+            showNotification(
+              sprintf(.tr("Rechargement automatique impossible pour '%s' : %s"),
+                      nm, conditionMessage(reload_res)),
+              type = "error", duration = 8
+            )
+          }
+        }
+        global_data$spatial_obj <- ds
       }
     }, ignoreNULL = FALSE, ignoreInit = TRUE)
 

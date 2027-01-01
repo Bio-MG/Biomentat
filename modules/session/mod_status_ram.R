@@ -78,25 +78,50 @@ register_status_ram_server <- function(input, output, session, global_data) {
       
       obj <- global_data$spatial_obj
       
-      n_total  <- obj$n_total %||% ncol(obj$sketch)
+      n_sketch <- if (!is.null(obj$sketch)) ncol(obj$sketch) else 0L
       
-      n_sketch <- ncol(obj$sketch)
+      n_total  <- obj$n_total %||% n_sketch
       
-      disk_ok  <- !is.null(obj$bpcells_dir) && dir.exists(obj$bpcells_dir)
+      is_unloaded_active <- isTRUE(obj$unloaded) || is.null(obj$sketch)
       
-      n_ds     <- length(global_data$spatial_datasets)
+      disk_ok  <- (!is.null(obj$bpcells_dir) && dir.exists(obj$bpcells_dir)) ||
+        (!is.null(obj$lazy_snapshot_path) && file.exists(obj$lazy_snapshot_path))
+      
+      ds_list <- global_data$spatial_datasets %||% list()
+      n_ds     <- length(ds_list)
+      n_ds_unloaded <- if (n_ds > 0L) {
+        sum(vapply(ds_list, function(d) isTRUE(d$unloaded) || is.null(d$sketch), logical(1)))
+      } else {
+        0L
+      }
+      n_ds_loaded <- n_ds - n_ds_unloaded
+      
+      ds_summary_txt <- if (n_ds_unloaded > 0L) {
+        paste0(" ", .t_fmt(.tr("— {loaded}/{total} en RAM ({unloaded} sur disque)"),
+                           loaded = n_ds_loaded, total = n_ds, unloaded = n_ds_unloaded))
+      } else if (n_ds > 1L) {
+        paste0(" ", .t_fmt(.tr("— {n} échantillons charges"), n = n_ds))
+      } else {
+        ""
+      }
+      
+      sketch_txt <- if (is_unloaded_active) {
+        .tr("déchargé sur disque")
+      } else {
+        paste0(format(n_sketch, big.mark = ","), " ", .tr("en RAM, sketch"))
+      }
       
       list(
         
-        icon   = if (disk_ok) "🟢" else "🟠",
+        icon   = if (!disk_ok) "🟠" else if (is_unloaded_active) "🟡" else "🟢",
         
         label  = .tr("Spatial"),
         
-        detail = paste0(format(n_total, big.mark = ","), " ", .tr("elements"), " (", format(n_sketch, big.mark = ","), " ", .tr("en RAM, sketch"), ")",
+        detail = paste0(format(n_total, big.mark = ","), " ", .tr("elements"), " (", sketch_txt, ")",
                          
                          if (!disk_ok) paste0(" ", .tr("— disque introuvable")) else "",
                          
-                         if (n_ds > 1) paste0(" ", .t_fmt(.tr("— {n} échantillons charges"), n = n_ds)) else "",
+                         ds_summary_txt,
                          
                          if (!is.null(global_data$spatial_reference)) {
                            

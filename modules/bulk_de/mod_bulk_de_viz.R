@@ -190,6 +190,79 @@
   list(mirror = mirror_res, plot = p)
 }
 
+.parse_curtain_highlight_genes <- function(raw_txt) {
+  if (is.null(raw_txt) || length(raw_txt) == 0L) return(character(0))
+  vals <- as.character(unlist(raw_txt))
+  vals <- unlist(strsplit(vals, "[,;\\n\\r\\t]+"))
+  vals <- unique(trimws(vals))
+  vals[!is.na(vals) & nzchar(vals)]
+}
+
+.is_dark_hex_color <- function(hex_col) {
+  if (!is.character(hex_col) || length(hex_col) != 1L ||
+      !grepl("^#[0-9A-Fa-f]{6}$", trimws(hex_col))) {
+    return(FALSE)
+  }
+  rgb_v <- grDevices::col2rgb(trimws(hex_col))[, 1L]
+  lum <- (0.299 * rgb_v[["red"]] + 0.587 * rgb_v[["green"]] + 0.114 * rgb_v[["blue"]]) / 255
+  is.finite(lum) && lum < 0.45
+}
+
+.sanitize_ph_top_n <- function(top_n) {
+  val <- suppressWarnings(as.numeric(top_n)[1L])
+  if (length(val) != 1L || is.na(val) || !is.finite(val)) return(25L)
+  as.integer(max(5, min(100, trunc(val))))
+}
+
+.apply_curtain_theme_to_ggplot <- function(p, res_df, th, hi_genes = character(0)) {
+  if (is.null(p) || is.null(th) || !is.list(th)) return(p)
+  if (length(p$layers) >= 1L && inherits(p$layers[[1L]]$geom, "GeomPoint")) {
+    if (is.finite(th$point_size %||% NA_real_)) p$layers[[1L]]$aes_params$size <- th$point_size
+    if (is.finite(th$alpha %||% NA_real_))      p$layers[[1L]]$aes_params$alpha <- th$alpha
+  }
+  is_dark <- .is_dark_hex_color(th$bg_col %||% "#FFFFFF")
+  if (length(hi_genes) > 0L && is.data.frame(res_df) &&
+      all(c("gene", "log2FoldChange", "padj") %in% colnames(res_df))) {
+    hi_df <- res_df[as.character(res_df$gene) %in% hi_genes &
+                      !is.na(res_df$padj) & !is.na(res_df$log2FoldChange), , drop = FALSE]
+    if (nrow(hi_df) > 0L) {
+      hi_df$neg_log10_padj <- -log10(pmax(hi_df$padj, 1e-300))
+      p <- p + ggplot2::geom_point(
+        data = hi_df,
+        ggplot2::aes(x = .data$log2FoldChange, y = .data$neg_log10_padj),
+        shape = 21,
+        fill = th$highlight_col %||% "#F59E0B",
+        color = if (is_dark) "#F8FAFC" else "#111827",
+        stroke = 1.0,
+        size = max(3.4, (th$point_size %||% 1.6) * 2.1),
+        inherit.aes = FALSE
+      )
+    }
+  }
+  bg <- th$bg_col %||% "#FFFFFF"
+  if (is_dark) {
+    bs <- th$base_size %||% 11
+    p <- p + ggplot2::theme(
+      plot.background = ggplot2::element_rect(fill = bg, color = NA),
+      panel.background = ggplot2::element_rect(fill = bg, color = NA),
+      legend.background = ggplot2::element_rect(fill = bg, color = NA),
+      legend.key = ggplot2::element_rect(fill = bg, color = NA),
+      text = ggplot2::element_text(color = "#F8FAFC"),
+      axis.text = ggplot2::element_text(color = "#CBD5E1"),
+      plot.title = ggplot2::element_text(face = "bold", size = bs + 3, color = "#F8FAFC"),
+      plot.subtitle = ggplot2::element_text(size = max(8, bs - 1), color = "#CBD5E1"),
+      panel.grid.major = ggplot2::element_line(color = "#334155"),
+      panel.grid.minor = ggplot2::element_line(color = "#1E293B")
+    )
+  } else if (!identical(toupper(bg), "#FFFFFF")) {
+    p <- p + ggplot2::theme(
+      plot.background = ggplot2::element_rect(fill = bg, color = NA),
+      panel.background = ggplot2::element_rect(fill = bg, color = NA)
+    )
+  }
+  p
+}
+
 .de_viz_server <- function(input, output, session, ns, global_data, shared_rv) {
 
   .tr <- function(key) {
@@ -295,10 +368,21 @@
 
   # =========================================================================
   # VOLCANO — static (export) + optional interactive (plotly, native tooltip)
+  # + A-PM-06 Curtain named themes, highlight callouts & JSON session I/O
   # =========================================================================
   # Up/Down/NS are FIXED semantic roles (not an arbitrary N-level grouping),
   # so this reuses bulk_role_colors() with manual overrides controlled by the
-  # floating PiP Palette (`shared_rv$manual_role_colors`).
+  # floating PiP Palette (`shared_rv$manual_role_colors`) or active Curtain theme.
+  volcano_curtain_theme <- reactive({
+    th_id <- trimws(as.character(input$volcano_named_theme %||% "")[1L])
+    if (!nzchar(th_id) || !exists("ts_volcano_theme_get", mode = "function")) return(NULL)
+    ts_volcano_theme_get(th_id)
+  })
+
+  curtain_highlight_genes <- reactive({
+    .parse_curtain_highlight_genes(input$volcano_highlight_genes)
+  })
+
   volcano_role_colors <- reactive({
     pal <- shared_rv$bulk_palette %||% "default"
     ov <- shared_rv$manual_role_colors
@@ -308,6 +392,15 @@
         NS = ov[["NS"]] %||% "#BDC3C7")
     } else NULL
     cols <- bulk_role_colors(pal, manual_vec)
+    th_id <- trimws(as.character(input$volcano_named_theme %||% "")[1L])
+    if (!identical(pal, "manual") && nzchar(th_id) &&
+        exists("ts_volcano_theme_get", mode = "function") &&
+        (identical(pal, "default") || !identical(th_id, "curtain_default"))) {
+      th <- ts_volcano_theme_get(th_id)
+      cols[["Up"]]   <- th$up_col
+      cols[["Down"]] <- th$down_col
+      cols[["NS"]]   <- th$ns_col
+    }
     if (!is.null(ov) && length(ov) > 0L) {
       for (k in intersect(names(ov), names(cols))) {
         if (nzchar(ov[[k]]) && grepl("^#[0-9A-Fa-f]{6}$", ov[[k]])) cols[[k]] <- ov[[k]]
@@ -335,16 +428,28 @@
 
   volcano_plot <- reactive({
     global_data$language                     # i18n trigger
-    req(active_de_results())
+    res_df <- active_de_results()
+    req(res_df)
     rc <- volcano_role_colors()
-    hi_g <- unique(c(table_de_selected_genes(), drilldown_gene() %||% character(0)))
-    plot_volcano_bulk(active_de_results(), lfc_thresh = input$lfc_thresh, padj_thresh = input$padj_thresh,
-                      up_color = rc[["Up"]], down_color = rc[["Down"]], ns_color = rc[["NS"]],
-                      engine = .engine_label(),
-                      theme_choice = input$plot_theme %||% TS_THEME_DEFAULT,
-                      base_size    = input$base_size %||% TS_BASE_SIZE_DEFAULT,
-                      tr = .tr_fn(global_data),
-                      highlight_genes = if (length(hi_g) > 0L) hi_g else NULL)
+    th <- volcano_curtain_theme()
+    cur_hi <- curtain_highlight_genes()
+    hi_g <- unique(c(table_de_selected_genes(), drilldown_gene() %||% character(0), cur_hi))
+    eff_theme <- if (!is.null(th) && nzchar(th$plot_theme %||% "")) th$plot_theme else (input$plot_theme %||% TS_THEME_DEFAULT)
+    eff_base  <- if (!is.null(th) && is.finite(th$base_size %||% NA_real_)) th$base_size else (input$base_size %||% TS_BASE_SIZE_DEFAULT)
+    p <- plot_volcano_bulk(
+      res_df,
+      lfc_thresh = input$lfc_thresh,
+      padj_thresh = input$padj_thresh,
+      up_color = rc[["Up"]],
+      down_color = rc[["Down"]],
+      ns_color = rc[["NS"]],
+      engine = .engine_label(),
+      theme_choice = eff_theme,
+      base_size = eff_base,
+      tr = .tr_fn(global_data),
+      highlight_genes = if (length(hi_g) > 0L) hi_g else NULL
+    )
+    .apply_curtain_theme_to_ggplot(p, res_df, th, cur_hi)
   })
   output$plot_volcano <- renderPlot({ volcano_plot() })
 
@@ -368,14 +473,55 @@
     output$plot_volcano_gpu_gl <- plotly::renderPlotly({
       req(isTRUE(input$volcano_gpu_canvas), active_de_results())
       rc <- volcano_role_colors()
-      ts_webgl_volcano_plotly(
-        active_de_results(),
+      th <- volcano_curtain_theme()
+      res_df <- active_de_results()
+      p_gl <- ts_webgl_volcano_plotly(
+        res_df,
         lfc_thresh = input$lfc_thresh %||% 1,
         padj_thresh = input$padj_thresh %||% 0.05,
         colors = rc,
         label_top_n = 12L,
         height = 650L
       )
+      hi_g <- unique(c(table_de_selected_genes(), drilldown_gene() %||% character(0), curtain_highlight_genes()))
+      if (length(hi_g) > 0L && is.data.frame(res_df) &&
+          all(c("gene", "log2FoldChange", "padj") %in% colnames(res_df))) {
+        hi_df <- res_df[as.character(res_df$gene) %in% hi_g &
+                          !is.na(res_df$padj) & !is.na(res_df$log2FoldChange), , drop = FALSE]
+        if (nrow(hi_df) > 0L) {
+          hi_df$neg_log10_padj <- -log10(pmax(hi_df$padj, 1e-300))
+          hi_col <- if (!is.null(th)) (th$highlight_col %||% "#F59E0B") else "#F59E0B"
+          fg_hi  <- if (!is.null(th) && .is_dark_hex_color(th$bg_col %||% "#FFFFFF")) "#F8FAFC" else "#1E293B"
+          p_gl <- plotly::add_trace(
+            p_gl,
+            data = hi_df,
+            x = ~log2FoldChange,
+            y = ~neg_log10_padj,
+            type = "scattergl",
+            mode = "markers+text",
+            name = .tr("Gènes surlignés"),
+            text = ~gene,
+            textposition = "top center",
+            textfont = list(size = 10, color = fg_hi),
+            marker = list(symbol = "circle-open", color = hi_col, size = 11,
+                          line = list(color = hi_col, width = 2)),
+            hovertext = ~paste0("<b>", gene, "</b><br>log2FC: ", round(log2FoldChange, 3)),
+            hoverinfo = "text",
+            inherit = FALSE
+          )
+        }
+      }
+      if (!is.null(th)) {
+        bg_col <- th$bg_col %||% "#FFFFFF"
+        fg_col <- if (.is_dark_hex_color(bg_col)) "#F8FAFC" else "#1E293B"
+        p_gl <- plotly::layout(
+          p_gl,
+          paper_bgcolor = bg_col,
+          plot_bgcolor = bg_col,
+          font = list(size = th$base_size %||% 11, color = fg_col)
+        )
+      }
+      p_gl
     })
   }
 
@@ -412,21 +558,54 @@
       res <- volcano_data()
       lfc <- input$lfc_thresh; pval <- input$padj_thresh
       color_map <- volcano_role_colors()
+      th <- volcano_curtain_theme()
+      pt_sz <- if (!is.null(th) && is.finite(th$point_size %||% NA_real_)) round(th$point_size * 4, 1) else 6
+      pt_al <- if (!is.null(th) && is.finite(th$alpha %||% NA_real_)) th$alpha else 0.75
+      bg_col <- if (!is.null(th)) (th$bg_col %||% "#FFFFFF") else "#FFFFFF"
+      fg_col <- if (.is_dark_hex_color(bg_col)) "#F8FAFC" else "#1E293B"
+      hi_col <- if (!is.null(th)) (th$highlight_col %||% "#F59E0B") else "#F59E0B"
 
       # STAT-Q2 : texte de survol (ajoute SE: <lfcSE> quand DESeq2 l'a fourni —
       # jamais pour edgeR/limma). Voir .de_volcano_hover() en tête de fichier.
       res <- .de_volcano_hover(res)
 
-      plotly::plot_ly(
+      p_ly <- plotly::plot_ly(
         data = res, x = ~log2FoldChange, y = ~-log10(padj + 1e-300),
         source = ns("volcano_ly"), customdata = ~gene,
         type = "scatter", mode = "markers",
-        marker = list(color = ~color_map[status], size = 6, opacity = 0.75, line = list(width = 0)),
+        marker = list(color = ~color_map[status], size = pt_sz, opacity = pt_al, line = list(width = 0)),
         hovertext = ~hover,
         hoverinfo = "text"
-      ) |>
+      )
+      hi_g <- unique(c(table_de_selected_genes(), drilldown_gene() %||% character(0), curtain_highlight_genes()))
+      if (length(hi_g) > 0L) {
+        hi_df <- res[as.character(res$gene) %in% hi_g, , drop = FALSE]
+        if (nrow(hi_df) > 0L) {
+          p_ly <- plotly::add_trace(
+            p_ly,
+            data = hi_df,
+            x = ~log2FoldChange,
+            y = ~-log10(padj + 1e-300),
+            type = "scatter",
+            mode = "markers+text",
+            text = ~gene,
+            textposition = "top center",
+            textfont = list(size = 10, color = fg_col),
+            marker = list(symbol = "circle-open", color = hi_col, size = 11,
+                          line = list(color = hi_col, width = 2)),
+            hovertext = ~hover,
+            hoverinfo = "text",
+            showlegend = FALSE,
+            inherit = FALSE
+          )
+        }
+      }
+      p_ly |>
         plotly::layout(
           title  = paste("Volcano —", shared_rv$active_contrast %||% ""),
+          paper_bgcolor = bg_col,
+          plot_bgcolor = bg_col,
+          font = list(size = if (!is.null(th)) (th$base_size %||% 11) else 11, color = fg_col),
           xaxis  = list(title = "Log2 Fold Change", zeroline = TRUE),
           yaxis  = list(title = "-log10(P-adj)"),
           shapes = list(
@@ -455,6 +634,125 @@
                                              dpi = 300,
                                              format = input$volcano_export_fmt %||% "png")
   )
+
+  volcano_session_status_rv <- reactiveVal(NULL)
+
+  output$volcano_session_status_ui <- renderUI({
+    global_data$language
+    st <- volcano_session_status_rv()
+    if (is.null(st)) return(NULL)
+    if (isTRUE(st$is_error)) {
+      return(div(class = "alert alert-danger py-1 px-2 small mb-2", st$message))
+    }
+    app_txt <- if (length(st$applied) > 0L) paste(st$applied, collapse = ", ") else "-"
+    skp_txt <- if (length(st$skipped) > 0L) paste(st$skipped, collapse = " ; ") else .tr("Aucun")
+    div(
+      class = "alert alert-info py-1 px-2 small mb-2",
+      tags$strong(.tr("Session Volcano JSON restaurée : ")),
+      sprintf("%s [%s] | %s [%s]",
+              .tr("Appliqué :"), app_txt,
+              .tr("Ignoré :"), skp_txt)
+    )
+  })
+
+  output$dl_volcano_session_json <- downloadHandler(
+    filename = function() {
+      c_nm <- gsub("[^A-Za-z0-9_.-]+", "_", shared_rv$active_contrast %||% "volcano")
+      paste0("curtain_volcano_", c_nm, "_", Sys.Date(), ".json")
+    },
+    content = function(file) {
+      req(exists("ts_volcano_session_serialize", mode = "function"),
+          exists("ts_volcano_session_save_json", mode = "function"))
+      de_df <- tryCatch(active_de_results(), error = function(e) NULL)
+      sess_obj <- ts_volcano_session_serialize(
+        contrast_name = shared_rv$active_contrast %||% "",
+        lfc_thresh = input$lfc_thresh %||% 1,
+        padj_thresh = input$padj_thresh %||% 0.05,
+        theme_id = input$volcano_named_theme %||% "curtain_default",
+        highlight_genes = curtain_highlight_genes(),
+        selected_gene = drilldown_gene() %||% "",
+        plot_title = paste("Volcano —", shared_rv$active_contrast %||% ""),
+        interactive = isTRUE(input$volcano_interactive),
+        de_df = de_df
+      )
+      ts_volcano_session_save_json(sess_obj, file, allowed_roots = dirname(file))
+    }
+  )
+
+  observeEvent(input$volcano_session_json_upload, {
+    fi <- input$volcano_session_json_upload
+    req(fi, fi$datapath, file.exists(fi$datapath))
+    req(exists("ts_volcano_session_load_json", mode = "function"),
+        exists("ts_volcano_session_apply", mode = "function"))
+    sess_obj <- tryCatch(
+      ts_volcano_session_load_json(fi$datapath, allowed_roots = dirname(fi$datapath)),
+      error = function(e) e
+    )
+    if (inherits(sess_obj, "error")) {
+      msg <- conditionMessage(sess_obj)
+      volcano_session_status_rv(list(is_error = TRUE, message = msg))
+      showNotification(msg, type = "error", duration = 6)
+      return()
+    }
+    de_df <- tryCatch(active_de_results(), error = function(e) NULL)
+    avail_g <- if (is.data.frame(de_df) && "gene" %in% colnames(de_df)) {
+      as.character(de_df$gene)
+    } else if (!is.null(shared_rv$filtered_counts) && !is.null(rownames(shared_rv$filtered_counts))) {
+      rownames(shared_rv$filtered_counts)
+    } else {
+      character(0)
+    }
+    avail_c <- names(shared_rv$contrasts) %||% character(0)
+    plan <- ts_volcano_session_apply(sess_obj, available_genes = avail_g, available_contrasts = avail_c)
+    vals <- plan$values
+
+    updateNumericInput(session, "lfc_thresh", value = vals$lfc_thresh)
+    updateNumericInput(session, "padj_thresh", value = vals$padj_thresh)
+    updateSelectInput(session, "volcano_named_theme", selected = vals$theme_id)
+    updateCheckboxInput(session, "volcano_interactive", value = isTRUE(vals$interactive))
+    hi_str <- paste(vals$highlight_genes %||% character(0), collapse = ", ")
+    updateTextInput(session, "volcano_highlight_genes", value = hi_str)
+
+    if ("contrast_name" %in% plan$applied && nzchar(vals$contrast_name %||% "")) {
+      shared_rv$active_contrast <- vals$contrast_name
+      updateSelectInput(session, "active_contrast_view", selected = vals$contrast_name)
+      updateSelectInput(session, "active_contrast_sticky", selected = vals$contrast_name)
+    }
+    if ("selected_gene" %in% plan$applied && nzchar(vals$selected_gene %||% "")) {
+      drilldown_gene(vals$selected_gene)
+      updateSelectizeInput(session, "volcano_drilldown_gene", selected = vals$selected_gene)
+    }
+
+    volcano_session_status_rv(list(
+      is_error = FALSE,
+      applied = plan$applied,
+      skipped = plan$skipped
+    ))
+    note_msg <- sprintf(
+      "%s (%d) | %s (%d)",
+      .tr("Session Volcano JSON restaurée — appliqués :"), length(plan$applied),
+      .tr("ignorés :"), length(plan$skipped)
+    )
+    showNotification(note_msg, type = if (length(plan$skipped) > 0L) "warning" else "message", duration = 5)
+  })
+
+  observeEvent(global_data$language, {
+    cur_th <- isolate(input$volcano_named_theme) %||% "curtain_default"
+    updateSelectInput(
+      session, "volcano_named_theme",
+      label = .tr("Thème Curtain"),
+      choices = stats::setNames(
+        c("curtain_default", "nature_clean", "dark_slate", "high_contrast_cb", "pastel_minimal"),
+        c(.tr("Curtain par défaut"),
+          .tr("Nature épuré"),
+          .tr("Ardoise sombre"),
+          .tr("Contraste élevé (daltonisme)"),
+          .tr("Pastel minimal"))
+      ),
+      selected = cur_th
+    )
+    updateTextInput(session, "volcano_highlight_genes", label = .tr("Gènes surlignés (Curtain)"))
+  }, ignoreInit = TRUE)
 
   # ── F-02 : Curtain-Style Volcano -> Replicate Distribution Drilldown ─────
   drilldown_gene <- reactiveVal(NULL)
@@ -1288,16 +1586,52 @@
             downloadButton(ns("dl_lipid_lion_csv"), "LION CSV", class = "btn-sm btn-outline-secondary")),
         plotOutput(ns("lipid_chain_heatmap"), height = "420px"),
         plotOutput(ns("lipid_lion_enrichment_plot"), height = "420px"),
-        DT::DTOutput(ns("lipid_lion_table")),
+        DT::DTOutput(ns("lipid_lion_table"))
+      ),
+      if (has_lipid || has_metab) {
+        refmet_pol_val <- isolate(input$refmet_collision_policy) %||% "keep_first"
+        if (!(refmet_pol_val %in% c("keep_first", "suffix", "aggregate_mean"))) refmet_pol_val <- "keep_first"
         bslib::navset_tab(
           id = ns("lipid_wave1_tabs"),
-          bslib::nav_panel(.trl("LSEA structurelle"), plotOutput(ns("lipid_lsea_plot"), height = "380px")),
-          bslib::nav_panel(.trl("Tendance chaîne / insaturation"), plotOutput(ns("lipid_chain_trend_plot"), height = "360px")),
-          bslib::nav_panel(.trl("Corrélation traits"), plotOutput(ns("lipid_trait_heatmap"), height = "380px")),
-          bslib::nav_panel(.trl("LION-PCA"), plotOutput(ns("lipid_pca_heatmap"), height = "380px")),
-          bslib::nav_panel(.trl("Ratios biophysiques"), plotOutput(ns("lipid_ratio_forest_plot"), height = "340px"))
+          if (has_lipid) bslib::nav_panel(.trl("LSEA structurelle"), plotOutput(ns("lipid_lsea_plot"), height = "380px")),
+          if (has_lipid) bslib::nav_panel(.trl("Tendance chaîne / insaturation"), plotOutput(ns("lipid_chain_trend_plot"), height = "360px")),
+          if (has_lipid) bslib::nav_panel(.trl("Corrélation traits"), plotOutput(ns("lipid_trait_heatmap"), height = "380px")),
+          if (has_lipid) bslib::nav_panel(.trl("LION-PCA"), plotOutput(ns("lipid_pca_heatmap"), height = "380px")),
+          if (has_lipid) bslib::nav_panel(.trl("Ratios biophysiques"), plotOutput(ns("lipid_ratio_forest_plot"), height = "340px")),
+          bslib::nav_panel(
+            .trl("Harmonisation RefMet / Lipides"),
+            div(
+              class = "d-flex flex-wrap gap-2 align-items-end my-1",
+              selectInput(
+                ns("refmet_collision_policy"),
+                .trl("Politique de collision"),
+                choices = stats::setNames(
+                  c("keep_first", "suffix", "aggregate_mean"),
+                  c(.trl("Conserver le premier"),
+                    .trl("Ajouter suffixe"),
+                    .trl("Moyenne agrégée"))
+                ),
+                selected = refmet_pol_val,
+                width = "220px"
+              ),
+              actionButton(
+                ns("btn_run_refmet"),
+                .trl("Analyser RefMet"),
+                icon = icon("tags"),
+                class = "btn-sm btn-primary mb-3"
+              ),
+              downloadButton(
+                ns("dl_refmet_csv"),
+                "RefMet CSV",
+                class = "btn-sm btn-outline-secondary mb-3"
+              )
+            ),
+            uiOutput(ns("refmet_kpi_pills")),
+            plotOutput(ns("refmet_coverage_plot"), height = "380px"),
+            DT::DTOutput(ns("refmet_mapping_table"))
+          )
         )
-      ),
+      },
       if (has_ptm) tagList(
         div(class = "d-flex justify-content-end gap-1 mb-1",
             downloadButton(ns("dl_ptm_volcano_plot"), "Volcano PNG", class = "btn-sm btn-outline-secondary"),
@@ -1474,6 +1808,28 @@
           active_contrast = isolate(shared_rv$active_contrast)
         )
         pm04_top_n_val <- .sanitize_pm04_top_n(isolate(input$pm04_top_n) %||% 30L)
+        ph_mode_val <- isolate(input$ph_mode) %||% "template"
+        if (!(ph_mode_val %in% c("template", "feature"))) ph_mode_val <- "template"
+        ph_preset_val <- isolate(input$ph_preset) %||% "linear_up"
+        ph_preset_ids <- c("linear_up", "linear_down", "peak_mid", "valley_mid", "late_surge", "early_drop")
+        if (!(ph_preset_val %in% ph_preset_ids)) ph_preset_val <- "linear_up"
+        ph_custom_val <- isolate(input$ph_custom_pattern) %||% ""
+        ph_feat_choices <- if (!is.null(rownames(shared_rv$filtered_counts))) {
+          utils::head(rownames(shared_rv$filtered_counts), 2000L)
+        } else {
+          character(0)
+        }
+        ph_feat_cur <- isolate(input$ph_target_feature) %||% ""
+        ph_feat_val <- if (nzchar(ph_feat_cur) && ph_feat_cur %in% ph_feat_choices) {
+          ph_feat_cur
+        } else if (length(ph_feat_choices) > 0L) {
+          ph_feat_choices[1L]
+        } else {
+          character(0)
+        }
+        ph_method_val <- isolate(input$ph_method) %||% "pearson"
+        if (!(ph_method_val %in% c("pearson", "spearman", "kendall"))) ph_method_val <- "pearson"
+        ph_top_n_val <- .sanitize_ph_top_n(isolate(input$ph_top_n) %||% 25L)
         tagList(
           tags$hr(class = "my-2"),
           tags$h6(class = "fw-bold mb-1", .trl("Diagnostics PCA / MDS (Bulk Glimma / pcaExplorer)")),
@@ -1518,6 +1874,75 @@
                 )
               ),
               plotOutput(ns("perseus_gnps_mirror_plot"), height = "400px")
+            ),
+            bslib::nav_panel(
+              .trl("Pattern Hunter (Corrélation)"),
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                radioButtons(
+                  ns("ph_mode"),
+                  .trl("Mode Pattern Hunter"),
+                  choices = stats::setNames(
+                    c("template", "feature"),
+                    c(.trl("Modèle prédéfini / personnalisé"), .trl("Par entité cible"))
+                  ),
+                  selected = ph_mode_val,
+                  inline = TRUE
+                ),
+                selectInput(
+                  ns("ph_preset"),
+                  .trl("Modèle prédéfini"),
+                  choices = stats::setNames(
+                    ph_preset_ids,
+                    c(.trl("Croissance linéaire (1 -> K)"),
+                      .trl("Décroissance linéaire (K -> 1)"),
+                      .trl("Pic médian"),
+                      .trl("Creux médian"),
+                      .trl("Poussée tardive"),
+                      .trl("Chute précoce"))
+                  ),
+                  selected = ph_preset_val,
+                  width = "210px"
+                ),
+                textInput(
+                  ns("ph_custom_pattern"),
+                  .trl("Séquence personnalisée (ex: 1-2-3-4)"),
+                  value = ph_custom_val,
+                  placeholder = "Ex: 1-2-3-4",
+                  width = "210px"
+                ),
+                selectizeInput(
+                  ns("ph_target_feature"),
+                  .trl("Entité cible (mode Feature)"),
+                  choices = ph_feat_choices,
+                  selected = ph_feat_val,
+                  options = list(placeholder = .trl("Choisir une entité...")),
+                  width = "200px"
+                ),
+                selectInput(
+                  ns("ph_method"),
+                  .trl("Méthode"),
+                  choices = stats::setNames(
+                    c("pearson", "spearman", "kendall"),
+                    c("Pearson", "Spearman", "Kendall")
+                  ),
+                  selected = ph_method_val,
+                  width = "130px"
+                ),
+                numericInput(
+                  ns("ph_top_n"),
+                  .trl("Top N"),
+                  value = ph_top_n_val,
+                  min = 5L, max = 100L, step = 5L,
+                  width = "95px"
+                ),
+                downloadButton(ns("dl_pattern_hunter_png"), "Pattern Hunter PNG",
+                               class = "btn-sm btn-outline-secondary mb-3"),
+                downloadButton(ns("dl_pattern_hunter_csv"), "Pattern Hunter CSV",
+                               class = "btn-sm btn-outline-secondary mb-3")
+              ),
+              plotOutput(ns("metab_pattern_hunter_plot"), height = "460px"),
+              DT::DTOutput(ns("metab_pattern_hunter_table"))
             ),
             bslib::nav_panel(
               .trl("Vues avancées Bulk"),
@@ -2839,6 +3264,220 @@
         data.frame(aa_pos = integer(0), count = integer(0), variant_class = character(0), label = character(0))
       }
       utils::write.csv(df_out, file, row.names = FALSE)
+    }
+  )
+
+  # ── A-PM-14 (MetaboAnalyst 6.0): Pattern Hunter Profile Correlation ───────
+  .pattern_hunter_res <- reactive({
+    global_data$language
+    req(exists("ts_pattern_hunter_correlate", mode = "function"))
+    mat <- .be_expr_mat()
+    validate(need(
+      is.matrix(mat) && is.numeric(mat) && nrow(mat) >= 2L && ncol(mat) >= 3L,
+      .trl("Matrice insuffisante pour Pattern Hunter (min 2 variables × 3 échantillons).")
+    ))
+    mode_val <- input$ph_mode %||% "template"
+    if (!(mode_val %in% c("template", "feature"))) mode_val <- "template"
+    method_val <- input$ph_method %||% "pearson"
+    if (!(method_val %in% c("pearson", "spearman", "kendall"))) method_val <- "pearson"
+    top_n_val <- .sanitize_ph_top_n(input$ph_top_n %||% 25L)
+    preset_val <- input$ph_preset %||% "linear_up"
+    cust_txt <- trimws(as.character(input$ph_custom_pattern %||% "")[1L])
+    pat_vec <- if (identical(mode_val, "template") && nzchar(cust_txt)) cust_txt else NULL
+
+    grp_info <- tryCatch(.resolve_generic_omics_groups(global_data$bulk_obj, shared_rv, mat), error = function(e) NULL)
+    grp_use <- NULL
+    if (!is.null(grp_info) && !is.null(grp_info$groups) && length(grp_info$groups) == ncol(mat)) {
+      g_raw <- trimws(as.character(grp_info$groups))
+      if (!anyNA(g_raw) && all(nzchar(g_raw)) && length(unique(g_raw)) >= 2L) {
+        grp_use <- g_raw
+      }
+    }
+
+    tf_val <- trimws(as.character(input$ph_target_feature %||% "")[1L])
+    if (identical(mode_val, "feature") && (!nzchar(tf_val) || !(tf_val %in% rownames(mat)))) {
+      tf_val <- if (!is.null(rownames(mat)) && length(rownames(mat)) > 0L) rownames(mat)[1L] else NULL
+    }
+
+    tryCatch(
+      ts_pattern_hunter_correlate(
+        expr_mat = mat,
+        groups = grp_use,
+        mode = mode_val,
+        target_feature = if (identical(mode_val, "feature")) tf_val else NULL,
+        pattern_vec = pat_vec,
+        preset = preset_val,
+        method = method_val,
+        top_n = top_n_val
+      ),
+      error = function(e) e
+    )
+  })
+
+  output$metab_pattern_hunter_plot <- renderPlot({
+    global_data$language
+    res <- .pattern_hunter_res()
+    validate(need(!inherits(res, "error"),
+                  if (inherits(res, "error")) conditionMessage(res) else ""))
+    req(exists("ts_plot_pattern_hunter", mode = "function"))
+    top_n_val <- .sanitize_ph_top_n(input$ph_top_n %||% 25L)
+    ts_plot_pattern_hunter(res, top_n = top_n_val)
+  })
+
+  if (requireNamespace("DT", quietly = TRUE)) {
+    output$metab_pattern_hunter_table <- DT::renderDT({
+      global_data$language
+      res <- .pattern_hunter_res()
+      validate(need(!inherits(res, "error") && is.list(res) &&
+                      is.data.frame(res$table) && nrow(res$table) > 0L,
+                    if (inherits(res, "error")) conditionMessage(res) else .trl("Aucun résultat Pattern Hunter disponible.")))
+      ts_datatable(res$table, page_length = 10L, filename_base = "pattern_hunter", filter = "none")
+    })
+  }
+
+  output$dl_pattern_hunter_png <- downloadHandler(
+    filename = function() paste0("pattern_hunter_", Sys.Date(), ".png"),
+    content = function(file) {
+      res <- .pattern_hunter_res()
+      req(!inherits(res, "error"), is.list(res), exists("ts_plot_pattern_hunter", mode = "function"))
+      p <- ts_plot_pattern_hunter(res, top_n = .sanitize_ph_top_n(input$ph_top_n %||% 25L))
+      ts_export_plot(file, p, width = 8.5, height = 5.5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_pattern_hunter_csv <- downloadHandler(
+    filename = function() paste0("pattern_hunter_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      res <- tryCatch(.pattern_hunter_res(), error = function(e) NULL)
+      if (!is.null(res) && !inherits(res, "error") && is.data.frame(res$table)) {
+        utils::write.csv(res$table, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
+
+  # ── A-PM-17 (MetaboAnalyst 6.0): RefMet / Lipid Shorthand ID Harmonizer ──
+  refmet_state_rv <- reactiveVal(NULL)
+
+  observeEvent(global_data$bulk_obj, {
+    refmet_state_rv(NULL)
+  }, ignoreNULL = FALSE)
+
+  .refmet_source_data <- function() {
+    mat <- shared_rv$filtered_counts
+    if (!is.null(mat) && is.matrix(mat) && nrow(mat) >= 1L && !is.null(rownames(mat))) {
+      return(list(obj = mat, ids = rownames(mat)))
+    }
+    de_df <- tryCatch(.prepare_t9_de_df(active_de_results()), error = function(e) NULL)
+    if (is.data.frame(de_df) && nrow(de_df) >= 1L) {
+      ids <- if ("feature_id" %in% colnames(de_df)) {
+        as.character(de_df$feature_id)
+      } else if ("gene" %in% colnames(de_df)) {
+        as.character(de_df$gene)
+      } else {
+        rownames(de_df)
+      }
+      return(list(obj = de_df, ids = ids))
+    }
+    NULL
+  }
+
+  observeEvent(input$btn_run_refmet, {
+    req(exists("ts_refmet_harmonize_ids", mode = "function"),
+        exists("ts_refmet_apply_harmonization", mode = "function"))
+    src <- .refmet_source_data()
+    if (is.null(src) || length(src$ids) == 0L) {
+      showNotification(.trl("Aucune entité disponible pour l'harmonisation RefMet."),
+                       type = "warning", duration = 4)
+      return()
+    }
+    pol <- input$refmet_collision_policy %||% "keep_first"
+    if (!(pol %in% c("keep_first", "suffix", "aggregate_mean"))) pol <- "keep_first"
+    harm <- tryCatch(ts_refmet_harmonize_ids(src$ids), error = function(e) e)
+    if (inherits(harm, "error")) {
+      showNotification(conditionMessage(harm), type = "error", duration = 5)
+      return()
+    }
+    applied_obj <- tryCatch(
+      ts_refmet_apply_harmonization(src$obj, harm, collision_policy = pol),
+      error = function(e) NULL
+    )
+    app_sum <- if (!is.null(applied_obj)) attr(applied_obj, "refmet_apply_summary") else NULL
+    refmet_state_rv(list(harm = harm, apply_summary = app_sum, policy = pol))
+    showNotification(
+      sprintf("%s %d/%d (%.1f%%) | %s: %d",
+              .tr("RefMet harmonisé :"),
+              harm$summary$n_mapped, harm$summary$n_total, harm$summary$pct_mapped,
+              .tr("Collisions"), harm$summary$n_collisions),
+      type = "message", duration = 4
+    )
+  })
+
+  .refmet_active_state <- reactive({
+    global_data$language
+    st <- refmet_state_rv()
+    if (!is.null(st)) return(st)
+    req(exists("ts_refmet_harmonize_ids", mode = "function"))
+    src <- .refmet_source_data()
+    validate(need(!is.null(src) && length(src$ids) > 0L,
+                  .trl("Aucune entité disponible pour l'harmonisation RefMet.")))
+    harm <- tryCatch(ts_refmet_harmonize_ids(src$ids), error = function(e) e)
+    validate(need(!inherits(harm, "error"),
+                  if (inherits(harm, "error")) conditionMessage(harm) else ""))
+    list(harm = harm, apply_summary = NULL, policy = input$refmet_collision_policy %||% "keep_first")
+  })
+
+  output$refmet_kpi_pills <- renderUI({
+    global_data$language
+    st <- tryCatch(.refmet_active_state(), error = function(e) NULL)
+    if (is.null(st) || !is.list(st$harm)) return(NULL)
+    sm <- st$harm$summary
+    app_sum <- st$apply_summary
+    div(
+      class = "d-flex flex-wrap gap-2 my-2",
+      tags$span(
+        class = "badge text-bg-primary",
+        sprintf("%s %d / %d (%.1f%%)", .tr("Mappés RefMet :"), sm$n_mapped, sm$n_total, sm$pct_mapped)
+      ),
+      tags$span(
+        class = if ((sm$n_collisions %||% 0L) > 0L) "badge text-bg-warning text-dark" else "badge text-bg-secondary",
+        sprintf("%s: %d", .tr("Collisions"), sm$n_collisions %||% 0L)
+      ),
+      if (!is.null(app_sum)) tags$span(
+        class = "badge text-bg-success",
+        sprintf("%s (%s): %d -> %d",
+                .tr("Lignes après résolution"), app_sum$collision_policy,
+                app_sum$n_before, app_sum$n_after)
+      )
+    )
+  })
+
+  output$refmet_coverage_plot <- renderPlot({
+    global_data$language
+    st <- .refmet_active_state()
+    req(exists("ts_plot_refmet_coverage", mode = "function"))
+    ts_plot_refmet_coverage(st$harm)
+  })
+
+  if (requireNamespace("DT", quietly = TRUE)) {
+    output$refmet_mapping_table <- DT::renderDT({
+      global_data$language
+      st <- .refmet_active_state()
+      req(is.data.frame(st$harm$table), nrow(st$harm$table) > 0L)
+      ts_datatable(st$harm$table, page_length = 10L, filename_base = "refmet_harmonization", filter = "none")
+    })
+  }
+
+  output$dl_refmet_csv <- downloadHandler(
+    filename = function() paste0("refmet_harmonization_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv"),
+    content = function(file) {
+      st <- tryCatch(.refmet_active_state(), error = function(e) NULL)
+      if (!is.null(st) && is.list(st$harm) && is.data.frame(st$harm$table)) {
+        utils::write.csv(st$harm$table, file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
     }
   )
 }

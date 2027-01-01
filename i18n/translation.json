@@ -20516,6 +20516,658 @@
     {
       "fr": "Checkpoint supprimé.",
       "en": "Checkpoint deleted."
+    },
+    {
+      "fr": "Configuration métadonnées (scConf — ShinyCell2)",
+      "en": "Metadata Configuration (scConf — ShinyCell2)"
+    },
+    {
+      "fr": "Éditer les métadonnées, ordre des niveaux et couleurs",
+      "en": "Edit metadata, level ordering and colors"
+    },
+    {
+      "fr": "Actualiser scConf",
+      "en": "Refresh scConf"
+    },
+    {
+      "fr": "Appliquer scConf",
+      "en": "Apply scConf"
+    },
+    {
+      "fr": "Exporter scConf (.json)",
+      "en": "Export scConf (.json)"
+    },
+    {
+      "fr": "Importer scConf (.json)",
+      "en": "Import scConf (.json)"
+    },
+    {
+      "fr": "Chargez d'abord un objet Single-Cell.",
+      "en": "Load a Single-Cell object first."
+    },
+    {
+      "fr": "Table scConf actualisée depuis les métadonnées.",
+      "en": "scConf table refreshed from metadata."
+    },
+    {
+      "fr": "Chargez un objet Single-Cell pour configurer ses métadonnées (scConf).",
+      "en": "Load a Single-Cell object to configure its metadata (scConf)."
+    },
+    {
+      "fr": "scConf : %d colonne(s), %d active(s), %d catégorielle(s)",
+      "en": "scConf: %d column(s), %d active, %d categorical"
+    },
+    {
+      "fr": "Modification scConf validée (cliquez sur Appliquer pour publier).",
+      "en": "scConf edit validated (click Apply to publish)."
+    },
+    {
+      "fr": "scConf appliqué : %d colonne(s) active(s), défaut = %s.",
+      "en": "scConf applied: %d active column(s), default = %s."
+    },
+    {
+      "fr": "scConf importé (%d colonnes) — cliquez sur Appliquer pour publier.",
+      "en": "scConf imported (%d columns) — click Apply to publish."
+    },
+    {
+      "fr": "Assistant QC pas-à-pas (Trailmaker)",
+      "en": "Step-by-step QC Wizard (Trailmaker)"
+    },
+    {
+      "fr": "1. Gènes & UMI",
+      "en": "1. Genes & UMI"
+    },
+    {
+      "fr": "2. Mito & Ribo",
+      "en": "2. Mito & Ribo"
+    },
+    {
+      "fr": "3. Doublets & Ambiant",
+      "en": "3. Doublets & Ambient"
+    },
+    {
+      "fr": "4. Pré vs Post & Appliquer",
+      "en": "4. Pre vs Post & Apply"
+    },
+    {
+      "fr": "Étape 1 : Gènes & UMI par cellule",
+      "en": "Step 1: Genes & UMI per cell"
+    },
+    {
+      "fr": "Min UMI",
+      "en": "Min UMI"
+    },
+    {
+      "fr": "Max UMI (vide = ∞)",
+      "en": "Max UMI (blank = ∞)"
+    },
+    {
+      "fr": "Étape 2 : Pourcentage Mitochondrial & Ribosomal",
+      "en": "Step 2: Mitochondrial & Ribosomal %"
+    },
+    {
+      "fr": "Max % Mitochondrial",
+      "en": "Max Mitochondrial %"
+    },
+    {
+      "fr": "Max % Ribosomal",
+      "en": "Max Ribosomal %"
+    },
+    {
+      "fr": "Étape 3 : Doublets & RNA ambiant",
+      "en": "Step 3: Doublets & Ambient RNA"
+    },
+    {
+      "fr": "Exclure les doublets détectés",
+      "en": "Exclude detected doublets"
+    },
+    {
+      "fr": "Max fraction RNA ambiant",
+      "en": "Max ambient RNA fraction"
+    },
+    {
+      "fr": "Étape 4 : Comparaison Pré vs Post & Appliquer",
+      "en": "Step 4: Pre vs Post Comparison & Apply"
+    },
+    {
+      "fr": "Appliquer le filtre QC",
+      "en": "Apply QC filter"
+    },
+    {
+      "fr": "Exporter Pré/Post CSV",
+      "en": "Export Pre/Post CSV"
+    },
+    {
+      "fr": "Métrique de distribution",
+      "en": "Distribution metric"
+    },
+    {
+      "fr": "Gènes détectés (nFeature_RNA)",
+      "en": "Detected genes (nFeature_RNA)"
+    },
+    {
+      "fr": "UMIs totaux (nCount_RNA)",
+      "en": "Total UMIs (nCount_RNA)"
+    },
+    {
+      "fr": "Pré-filtre",
+      "en": "Pre-filter"
+    },
+    {
+      "fr": "Post-filtre",
+      "en": "Post-filter"
+    },
+    {
+      "fr": "Écartées",
+      "en": "Dropped"
+    },
+    {
+      "fr": "Erreur assistant QC:",
+      "en": "QC wizard error:"
+    },
+    {
+      "fr": "Filtre QC assistant appliqué",
+      "en": "QC wizard filter applied"
+    },
+    {
+      "fr": "CellVote — Consensus multi-annotateurs",
+      "en": "CellVote — Multi-annotator consensus"
+    },
+    {
+      "fr": "Colonnes d'annotation (>= 2)",
+      "en": "Annotation columns (>= 2)"
+    },
+    {
+      "fr": "Poids (optionnel, ex: 1,1,2)",
+      "en": "Weights (optional, e.g. 1,1,2)"
+    },
+    {
+      "fr": "Alias d'étiquettes (optionnel, src=cible)",
+      "en": "Label aliases (optional, src=target)"
+    },
+    {
+      "fr": "Calculer le consensus CellVote",
+      "en": "Compute CellVote consensus"
+    },
+    {
+      "fr": "CellVote (Consensus)",
+      "en": "CellVote (Consensus)"
+    },
+    {
+      "fr": "Exporter consensus CSV",
+      "en": "Export consensus CSV"
+    },
+    {
+      "fr": "Confiance par cluster (CellVote)",
+      "en": "Per-cluster confidence (CellVote)"
+    },
+    {
+      "fr": "Accord inter-annotateurs (Kappa de Cohen)",
+      "en": "Inter-annotator agreement (Cohen's kappa)"
+    },
+    {
+      "fr": "Table consensus par cluster",
+      "en": "Per-cluster consensus table"
+    },
+    {
+      "fr": "Sélectionnez >= 2 colonnes d'annotation et cliquez sur 'Calculer le consensus CellVote'.",
+      "en": "Select >= 2 annotation columns and click 'Compute CellVote consensus'."
+    },
+    {
+      "fr": "Lancez 'Calculer le consensus CellVote' pour afficher les résultats.",
+      "en": "Run 'Compute CellVote consensus' to display results."
+    },
+    {
+      "fr": "Consensus",
+      "en": "Consensus"
+    },
+    {
+      "fr": "Accord global %",
+      "en": "Global agreement %"
+    },
+    {
+      "fr": "Confiance médiane",
+      "en": "Median confidence"
+    },
+    {
+      "fr": "Poids invalides : fournissez un nombre par colonne sélectionnée.",
+      "en": "Invalid weights: provide one number per selected column."
+    },
+    {
+      "fr": "Sélectionnez au moins 2 colonnes d'annotation pour CellVote.",
+      "en": "Select at least 2 annotation columns for CellVote."
+    },
+    {
+      "fr": "Aucun consensus CellVote.",
+      "en": "No CellVote consensus."
+    },
+    {
+      "fr": "UMAP Circulaire Concentrique (plot1cell)",
+      "en": "Circular Concentric UMAP (plot1cell)"
+    },
+    {
+      "fr": "Réduction (plot1cell)",
+      "en": "Reduction (plot1cell)"
+    },
+    {
+      "fr": "Anneaux métadonnées (0–3)",
+      "en": "Metadata rings (0–3)"
+    },
+    {
+      "fr": "Afficher labels clusters",
+      "en": "Show cluster labels"
+    },
+    {
+      "fr": "Espacement des anneaux",
+      "en": "Ring gap"
+    },
+    {
+      "fr": "Sources & Contexte RAG récupérés",
+      "en": "Retrieved RAG Sources & Context"
+    },
+    {
+      "fr": "Exporter sources RAG (.json)",
+      "en": "Export RAG Sources (.json)"
+    },
+    {
+      "fr": "Termes correspondants",
+      "en": "Matched terms"
+    },
+    {
+      "fr": "Aucune source de contexte agrégé disponible pour cette réponse.",
+      "en": "No aggregated context source available for this response."
+    },
+    {
+      "fr": "Gestion Mémoire & Chargement Paresseux (TissUUmaps 4)",
+      "en": "Memory Management & Lazy Loading (TissUUmaps 4)"
+    },
+    {
+      "fr": "Échantillon cible",
+      "en": "Target sample"
+    },
+    {
+      "fr": "Décharger en disque",
+      "en": "Unload to disk"
+    },
+    {
+      "fr": "Recharger en RAM",
+      "en": "Reload to RAM"
+    },
+    {
+      "fr": "déchargé sur disque",
+      "en": "unloaded on disk"
+    },
+    {
+      "fr": "Intégration impossible : '%s' est déchargé et le rechargement a échoué (%s).",
+      "en": "Integration impossible: '%s' is unloaded and reload failed (%s)."
+    },
+    {
+      "fr": "Échantillon '%s' rechargé depuis le disque pour l'intégration.",
+      "en": "Sample '%s' reloaded from disk for integration."
+    },
+    {
+      "fr": "Intégration impossible : '%s' est déchargé sur disque.",
+      "en": "Integration impossible: '%s' is unloaded on disk."
+    },
+    {
+      "fr": "Échantillon déchargé sur disque (TissUUmaps 4) — rechargez-le depuis l'onglet Résumé ou activez-le pour afficher la carte.",
+      "en": "Sample unloaded on disk (TissUUmaps 4) — reload it from the Summary tab or set it active to display the map."
+    },
+    {
+      "fr": "Aucun échantillon spatial importé.",
+      "en": "No spatial sample imported."
+    },
+    {
+      "fr": "Échantillons : %d total | %d en RAM | %d déchargé(s) sur disque | RAM sketches ~%.2f Mo (libérable inactif : ~%.2f Mo)",
+      "en": "Samples: %d total | %d in RAM | %d unloaded on disk | Sketch RAM ~%.2f MB (reclaimable inactive: ~%.2f MB)"
+    },
+    {
+      "fr": "Sélectionnez un échantillon spatial valide.",
+      "en": "Select a valid spatial sample."
+    },
+    {
+      "fr": "Échantillon '%s' déchargé sur disque (~%.2f Mo libérés).",
+      "en": "Sample '%s' unloaded to disk (~%.2f MB freed)."
+    },
+    {
+      "fr": "Échantillon '%s' rechargé en RAM (%s).",
+      "en": "Sample '%s' reloaded to RAM (%s)."
+    },
+    {
+      "fr": "Échantillon '{name}' rechargé automatiquement en RAM ({src}).",
+      "en": "Sample '{name}' automatically reloaded to RAM ({src})."
+    },
+    {
+      "fr": "Rechargement automatique impossible pour '%s' : %s",
+      "en": "Automatic reload failed for '%s': %s"
+    },
+    {
+      "fr": "— {loaded}/{total} en RAM ({unloaded} sur disque)",
+      "en": "— {loaded}/{total} in RAM ({unloaded} on disk)"
+    },
+    {
+      "fr": "Mode App (Présentation)",
+      "en": "App Mode (Presentation)"
+    },
+    {
+      "fr": "Thème App Mode",
+      "en": "App Mode Theme"
+    },
+    {
+      "fr": "Mode App actif",
+      "en": "App Mode active"
+    },
+    {
+      "fr": "Quitter Mode App",
+      "en": "Exit App Mode"
+    },
+    {
+      "fr": "Mode App (Présentation) activé",
+      "en": "App Mode (Presentation) enabled"
+    },
+    {
+      "fr": "Mode App désactivé",
+      "en": "App Mode disabled"
+    },
+    {
+      "fr": "Clair épuré",
+      "en": "Clean Light"
+    },
+    {
+      "fr": "Publication nette",
+      "en": "Publication Crisp"
+    },
+    {
+      "fr": "Ardoise Bio",
+      "en": "Bio Slate"
+    },
+    {
+      "fr": "Contraste élevé",
+      "en": "High Contrast"
+    },
+    {
+      "fr": "Papier chaud",
+      "en": "Warm Paper"
+    },
+    {
+      "fr": "Experiment Canvas & Storyboard (Pluto Bio)",
+      "en": "Experiment Canvas & Storyboard (Pluto Bio)"
+    },
+    {
+      "fr": "Export SVG",
+      "en": "Export SVG"
+    },
+    {
+      "fr": "Storyboard HTML",
+      "en": "Storyboard HTML"
+    },
+    {
+      "fr": "Exporter JSON",
+      "en": "Export JSON"
+    },
+    {
+      "fr": "Titre du Storyboard",
+      "en": "Storyboard title"
+    },
+    {
+      "fr": "Mise en page",
+      "en": "Grid layout"
+    },
+    {
+      "fr": "Palette Studio",
+      "en": "Studio palette"
+    },
+    {
+      "fr": "Importer JSON",
+      "en": "Import JSON"
+    },
+    {
+      "fr": "Type de panneau",
+      "en": "Panel type"
+    },
+    {
+      "fr": "Volcano DE (Bulk)",
+      "en": "Volcano DE (Bulk)"
+    },
+    {
+      "fr": "MA Plot DE (Bulk)",
+      "en": "MA Plot DE (Bulk)"
+    },
+    {
+      "fr": "UMAP (Single-Cell)",
+      "en": "UMAP (Single-Cell)"
+    },
+    {
+      "fr": "QC Funnel (Single-Cell)",
+      "en": "QC Funnel (Single-Cell)"
+    },
+    {
+      "fr": "Carte Spatiale",
+      "en": "Spatial Map"
+    },
+    {
+      "fr": "Grille Pathways",
+      "en": "Pathway Grid"
+    },
+    {
+      "fr": "Métriques Session",
+      "en": "Session Metrics"
+    },
+    {
+      "fr": "Note Narrative",
+      "en": "Narrative Note"
+    },
+    {
+      "fr": "Titre du panneau",
+      "en": "Panel title"
+    },
+    {
+      "fr": "Légende / Note scientifique",
+      "en": "Caption / Scientific note"
+    },
+    {
+      "fr": "Ajouter au Storyboard",
+      "en": "Add to Storyboard"
+    },
+    {
+      "fr": "Panneaux du Storyboard",
+      "en": "Storyboard Panels"
+    },
+    {
+      "fr": "Aperçu Canvas multi-panneaux",
+      "en": "Multi-Panel Canvas Preview"
+    },
+    {
+      "fr": "Panneau ajouté au Storyboard",
+      "en": "Panel added to Storyboard"
+    },
+    {
+      "fr": "Aucun panneau dans le Storyboard — ajoutez un panneau ci-dessus pour composer votre figure.",
+      "en": "No panels in Storyboard — add a panel above to compose your figure."
+    },
+    {
+      "fr": "Monter",
+      "en": "Move Up"
+    },
+    {
+      "fr": "Descendre",
+      "en": "Move Down"
+    },
+    {
+      "fr": "Storyboard importé",
+      "en": "Storyboard imported"
+    },
+    {
+      "fr": "Thème Curtain",
+      "en": "Curtain Theme"
+    },
+    {
+      "fr": "Curtain par défaut",
+      "en": "Curtain Default"
+    },
+    {
+      "fr": "Nature épuré",
+      "en": "Nature Clean"
+    },
+    {
+      "fr": "Ardoise sombre",
+      "en": "Dark Slate"
+    },
+    {
+      "fr": "Contraste élevé (daltonisme)",
+      "en": "High Contrast (Colorblind)"
+    },
+    {
+      "fr": "Pastel minimal",
+      "en": "Pastel Minimal"
+    },
+    {
+      "fr": "Gènes surlignés (Curtain)",
+      "en": "Highlighted Genes (Curtain)"
+    },
+    {
+      "fr": "Gènes surlignés",
+      "en": "Highlighted Genes"
+    },
+    {
+      "fr": "Exporter Volcano JSON",
+      "en": "Export Volcano JSON"
+    },
+    {
+      "fr": "Importer Volcano JSON",
+      "en": "Import Volcano JSON"
+    },
+    {
+      "fr": "Session Volcano JSON restaurée : ",
+      "en": "Volcano JSON session restored: "
+    },
+    {
+      "fr": "Appliqué :",
+      "en": "Applied:"
+    },
+    {
+      "fr": "Ignoré :",
+      "en": "Skipped:"
+    },
+    {
+      "fr": "Session Volcano JSON restaurée — appliqués :",
+      "en": "Volcano JSON session restored — applied:"
+    },
+    {
+      "fr": "ignorés :",
+      "en": "skipped:"
+    },
+    {
+      "fr": "Pattern Hunter (Corrélation)",
+      "en": "Pattern Hunter (Correlation)"
+    },
+    {
+      "fr": "Mode Pattern Hunter",
+      "en": "Pattern Hunter Mode"
+    },
+    {
+      "fr": "Modèle prédéfini / personnalisé",
+      "en": "Preset / Custom Template"
+    },
+    {
+      "fr": "Par entité cible",
+      "en": "By Target Feature"
+    },
+    {
+      "fr": "Modèle prédéfini",
+      "en": "Preset Template"
+    },
+    {
+      "fr": "Croissance linéaire (1 -> K)",
+      "en": "Linear Up (1 -> K)"
+    },
+    {
+      "fr": "Décroissance linéaire (K -> 1)",
+      "en": "Linear Down (K -> 1)"
+    },
+    {
+      "fr": "Pic médian",
+      "en": "Mid-Point Peak"
+    },
+    {
+      "fr": "Creux médian",
+      "en": "Mid-Point Valley"
+    },
+    {
+      "fr": "Poussée tardive",
+      "en": "Late Surge"
+    },
+    {
+      "fr": "Chute précoce",
+      "en": "Early Drop"
+    },
+    {
+      "fr": "Séquence personnalisée (ex: 1-2-3-4)",
+      "en": "Custom Pattern (e.g. 1-2-3-4)"
+    },
+    {
+      "fr": "Entité cible (mode Feature)",
+      "en": "Target Feature (Feature mode)"
+    },
+    {
+      "fr": "Choisir une entité...",
+      "en": "Choose a feature..."
+    },
+    {
+      "fr": "Top N",
+      "en": "Top N"
+    },
+    {
+      "fr": "Matrice insuffisante pour Pattern Hunter (min 2 variables × 3 échantillons).",
+      "en": "Insufficient matrix for Pattern Hunter (min 2 features × 3 samples)."
+    },
+    {
+      "fr": "Aucun résultat Pattern Hunter disponible.",
+      "en": "No Pattern Hunter results available."
+    },
+    {
+      "fr": "Harmonisation RefMet / Lipides",
+      "en": "RefMet / Lipid Harmonization"
+    },
+    {
+      "fr": "Politique de collision",
+      "en": "Collision Policy"
+    },
+    {
+      "fr": "Conserver le premier",
+      "en": "Keep First"
+    },
+    {
+      "fr": "Ajouter suffixe",
+      "en": "Add Suffix"
+    },
+    {
+      "fr": "Moyenne agrégée",
+      "en": "Aggregate Mean"
+    },
+    {
+      "fr": "Analyser RefMet",
+      "en": "Run RefMet"
+    },
+    {
+      "fr": "Aucune entité disponible pour l'harmonisation RefMet.",
+      "en": "No features available for RefMet harmonization."
+    },
+    {
+      "fr": "RefMet harmonisé :",
+      "en": "RefMet harmonized:"
+    },
+    {
+      "fr": "Mappés RefMet :",
+      "en": "RefMet Mapped:"
+    },
+    {
+      "fr": "Collisions",
+      "en": "Collisions"
+    },
+    {
+      "fr": "Lignes après résolution",
+      "en": "Rows after resolution"
     }
   ]
 }

@@ -10,6 +10,15 @@
 TS_PERSONAS <- c("guided", "expert", "reviewer")
 TS_DEFAULT_PERSONA <- "expert"
 
+TS_APP_MODE_THEMES <- c(
+  "clean_light",
+  "publication_crisp",
+  "bio_slate",
+  "high_contrast",
+  "warm_paper"
+)
+TS_DEFAULT_APP_MODE_THEME <- "clean_light"
+
 #' Normalize a persona identifier to one of TS_PERSONAS
 #' @param x Character scalar (or NULL).
 #' @return One of "guided", "expert", "reviewer".
@@ -202,6 +211,202 @@ ts_persona_css <- function() {
     "body[data-persona=\"guided\"][data-persona-adaptive-nav=\"true\"] #main_nav a.dropdown-toggle[data-value=\"nav_cross_omics\"] {",
     "  opacity: 0.85;",
     "}",
+    sep = "\n"
+  )
+}
+
+#' Theme presets metadata for LatchBio-style code-hidden App Mode (A-AI-09)
+#' @return data.frame with id, label_fr, label_en, bg, card_bg, text_color, accent, border, font_stack.
+ts_app_mode_themes <- function() {
+  data.frame(
+    id = TS_APP_MODE_THEMES,
+    label_fr = c(
+      "Clair \u00e9pur\u00e9",
+      "Publication nette",
+      "Ardoise Bio",
+      "Contraste \u00e9lev\u00e9",
+      "Papier chaud"
+    ),
+    label_en = c(
+      "Clean Light",
+      "Publication Crisp",
+      "Bio Slate",
+      "High Contrast",
+      "Warm Paper"
+    ),
+    bg = c(
+      "#F8FAFC",
+      "#FFFFFF",
+      "#0F172A",
+      "#FFFFFF",
+      "#FAF7F2"
+    ),
+    card_bg = c(
+      "#FFFFFF",
+      "#FFFFFF",
+      "#1E293B",
+      "#FFFFFF",
+      "#FFFDF9"
+    ),
+    text_color = c(
+      "#0F172A",
+      "#111827",
+      "#F1F5F9",
+      "#000000",
+      "#1C1917"
+    ),
+    accent = c(
+      "#2563EB",
+      "#0F766E",
+      "#38BDF8",
+      "#0000CC",
+      "#B45309"
+    ),
+    border = c(
+      "#E2E8F0",
+      "#D1D5DB",
+      "#334155",
+      "#000000",
+      "#E7E0D6"
+    ),
+    font_stack = c(
+      "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
+      "'Helvetica Neue', Arial, 'Liberation Sans', sans-serif",
+      "'Inter', 'Segoe UI', system-ui, sans-serif",
+      "'Segoe UI', Arial, sans-serif",
+      "'Georgia', 'Source Serif 4', 'Times New Roman', serif"
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' Normalize an App Mode theme preset ID to one of TS_APP_MODE_THEMES
+#' @param theme_id Character scalar (or NULL).
+#' @return One of TS_APP_MODE_THEMES (defaults to "clean_light").
+ts_app_mode_normalize <- function(theme_id) {
+  if (is.null(theme_id) || length(theme_id) == 0L || !is.character(theme_id)) {
+    return(TS_DEFAULT_APP_MODE_THEME)
+  }
+  val <- tolower(trimws(theme_id[[1L]]))
+  if (is.na(val) || !(val %in% TS_APP_MODE_THEMES)) {
+    return(TS_DEFAULT_APP_MODE_THEME)
+  }
+  val
+}
+
+#' Declarative CSS driving <body data-app-mode="on|off" data-app-theme="<id>">
+#' @return Character scalar CSS block.
+ts_app_mode_css <- function() {
+  themes <- ts_app_mode_themes()
+  theme_blocks <- vapply(seq_len(nrow(themes)), function(i) {
+    sprintf(
+      paste(
+        "body[data-app-mode=\"on\"][data-app-theme=\"%s\"] {",
+        "  --ts-app-bg: %s;",
+        "  --ts-app-card-bg: %s;",
+        "  --ts-app-text: %s;",
+        "  --ts-app-accent: %s;",
+        "  --ts-app-border: %s;",
+        "  --ts-app-font: %s;",
+        "  --bs-body-bg: %s;",
+        "  --bs-body-color: %s;",
+        "  --bs-card-bg: %s;",
+        "  --bs-border-color: %s;",
+        "  --bs-primary: %s;",
+        "}",
+        sep = "\n"
+      ),
+      themes$id[i],
+      themes$bg[i],
+      themes$card_bg[i],
+      themes$text_color[i],
+      themes$accent[i],
+      themes$border[i],
+      themes$font_stack[i],
+      themes$bg[i],
+      themes$text_color[i],
+      themes$card_bg[i],
+      themes$border[i],
+      themes$accent[i]
+    )
+  }, character(1L))
+
+  paste(
+    "#ts-app-mode-exit-pill { display: none !important; }",
+    "body[data-app-mode=\"off\"] #ts-app-mode-exit-pill { display: none !important; }",
+    "body[data-app-mode=\"on\"] #drive_badge,",
+    "body[data-app-mode=\"on\"] #drive_not_selected_note,",
+    "body[data-app-mode=\"on\"] #ts-utility-dock,",
+    "body[data-app-mode=\"on\"] .ts-dev-chrome,",
+    "body[data-app-mode=\"on\"] #conc_repro_code_pre,",
+    "body[data-app-mode=\"on\"] #conc_r_history_pre,",
+    "body[data-app-mode=\"on\"] .ts-dev-only {",
+    "  display: none !important;",
+    "}",
+    "body[data-app-mode=\"on\"] #app_mode_enabled {",
+    "  display: inline-block !important;",
+    "  visibility: visible !important;",
+    "  pointer-events: auto !important;",
+    "}",
+    "body[data-app-mode=\"on\"] #ts-app-mode-exit-pill {",
+    "  display: inline-flex !important;",
+    "  align-items: center;",
+    "  gap: 0.45rem;",
+    "  position: fixed;",
+    "  bottom: 14px;",
+    "  right: 18px;",
+    "  z-index: 1055;",
+    "  padding: 0.3rem 0.7rem;",
+    "  border-radius: 999px;",
+    "  background: var(--ts-app-card-bg, #ffffff);",
+    "  color: var(--ts-app-text, #0f172a);",
+    "  border: 1px solid var(--ts-app-accent, #2563eb);",
+    "  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);",
+    "  font-size: 0.82rem;",
+    "  font-family: var(--ts-app-font, inherit);",
+    "}",
+    "body[data-app-mode=\"on\"] {",
+    "  background-color: var(--ts-app-bg, #F8FAFC) !important;",
+    "  color: var(--ts-app-text, #0F172A) !important;",
+    "  font-family: var(--ts-app-font, inherit);",
+    "}",
+    "body[data-app-mode=\"on\"] .bslib-page-main,",
+    "body[data-app-mode=\"on\"] .tab-pane > .bslib-sidebar-layout > .main {",
+    "  background-color: var(--ts-app-bg, #F8FAFC);",
+    "}",
+    "body[data-app-mode=\"on\"] .card,",
+    "body[data-app-mode=\"on\"] .bslib-card {",
+    "  background-color: var(--ts-app-card-bg, #FFFFFF);",
+    "  color: var(--ts-app-text, #0F172A);",
+    "  border-color: var(--ts-app-border, #E2E8F0);",
+    "  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);",
+    "}",
+    "body[data-app-mode=\"on\"] .card > .card-header {",
+    "  border-bottom-color: var(--ts-app-border, #E2E8F0);",
+    "}",
+    "body[data-app-mode=\"on\"] .shiny-plot-output,",
+    "body[data-app-mode=\"on\"] .plotly.html-widget {",
+    "  border-radius: 6px;",
+    "}",
+    "body[data-app-mode=\"on\"][data-app-theme=\"bio_slate\"] .navbar,",
+    "body[data-app-mode=\"on\"][data-app-theme=\"bio_slate\"] .bslib-sidebar-layout > .sidebar {",
+    "  background-color: #1E293B !important;",
+    "  color: #F1F5F9 !important;",
+    "  border-color: #334155 !important;",
+    "}",
+    "body[data-app-mode=\"on\"][data-app-theme=\"bio_slate\"] .form-control,",
+    "body[data-app-mode=\"on\"][data-app-theme=\"bio_slate\"] .form-select,",
+    "body[data-app-mode=\"on\"][data-app-theme=\"bio_slate\"] .selectize-input {",
+    "  background-color: #0F172A;",
+    "  color: #F1F5F9;",
+    "  border-color: #475569;",
+    "}",
+    "body[data-app-mode=\"on\"][data-app-theme=\"high_contrast\"] .card,",
+    "body[data-app-mode=\"on\"][data-app-theme=\"high_contrast\"] .bslib-card {",
+    "  border-width: 2px;",
+    "  box-shadow: none;",
+    "}",
+    paste(theme_blocks, collapse = "\n"),
     sep = "\n"
   )
 }

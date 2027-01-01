@@ -1200,3 +1200,635 @@ bio_ai_benchmark_mcp_calls <- function(
 
   do.call(rbind, rows)
 }
+
+# ==============================================================================
+# A-AI-13 (BioChatter): Transparent RAG Source-Context Engine
+# ==============================================================================
+
+.BIO_AI_RAG_STOPWORDS <- c(
+  "the", "and", "for", "with", "what", "which", "that", "this", "from", "into",
+  "about", "are", "was", "were", "have", "has", "had", "how", "why", "who",
+  "can", "could", "would", "should", "will", "their", "there", "these", "those",
+  "les", "des", "une", "dans", "pour", "avec", "quel", "quels", "quelle",
+  "quelles", "est", "sont", "sur", "par", "qui", "que", "quoi", "comment",
+  "aux", "du", "de", "la", "le", "et", "en", "au", "ou", "un", "of", "in",
+  "to", "is", "on", "at", "by", "as", "an", "or", "it", "be", "se", "ce"
+)
+
+.bio_ai_rag_raw_terms <- function(text) {
+  txt <- paste(as.character(text %||% ""), collapse = " ")
+  if (!nzchar(trimws(txt))) return(character(0))
+  m <- gregexpr("[A-Za-z0-9_.-]+", txt, perl = TRUE)[[1L]]
+  if (length(m) == 1L && m[1L] == -1L) return(character(0))
+  raw <- regmatches(txt, list(m))[[1L]]
+  raw <- gsub("^[.-]+|[.-]+$", "", raw, perl = TRUE)
+  raw <- raw[nzchar(raw)]
+  unique(raw)
+}
+
+.bio_ai_rag_tokenize <- function(text, drop_stopwords = TRUE) {
+  raw <- .bio_ai_rag_raw_terms(text)
+  if (!length(raw)) return(character(0))
+  low <- tolower(raw)
+  parts <- unlist(strsplit(low, "[-_]+", perl = TRUE), use.names = FALSE)
+  all_tok <- c(low, parts)
+  all_tok <- gsub("^[.]+|[.]+$", "", all_tok, perl = TRUE)
+  all_tok <- all_tok[nzchar(all_tok)]
+  keep <- nchar(all_tok) >= 2L | grepl("^[0-9]+$", all_tok, perl = TRUE)
+  all_tok <- all_tok[keep]
+  if (isTRUE(drop_stopwords)) {
+    all_tok <- all_tok[!all_tok %in% .BIO_AI_RAG_STOPWORDS]
+  }
+  unique(all_tok)
+}
+
+.bio_ai_rag_clean_symbols <- function(x) {
+  vals <- trimws(as.character(unlist(x, use.names = FALSE)))
+  vals <- vals[!is.na(vals) & nzchar(vals)]
+  vals <- bio_ai_sanitize_data_field(vals)
+  unique(vals[nzchar(vals)])
+}
+
+.bio_ai_rag_format_gene_rows <- function(df, gene_col, lfc_col, padj_col, cluster_col = NA_character_) {
+  vapply(seq_len(nrow(df)), function(i) {
+    g <- if (!is.na(gene_col)) as.character(df[[gene_col]][i]) else as.character(rownames(df)[i] %||% paste0("row_", i))
+    extras <- character(0)
+    if (!is.na(cluster_col)) {
+      cl <- as.character(df[[cluster_col]][i])
+      if (!is.na(cl) && nzchar(cl)) extras <- c(extras, paste0("cluster=", cl))
+    }
+    if (!is.na(lfc_col)) {
+      v <- suppressWarnings(as.numeric(df[[lfc_col]][i]))
+      if (!is.na(v) && is.finite(v)) extras <- c(extras, sprintf("logFC=%.2f", v))
+    }
+    if (!is.na(padj_col)) {
+      p <- suppressWarnings(as.numeric(df[[padj_col]][i]))
+      if (!is.na(p) && is.finite(p)) extras <- c(extras, sprintf("padj=%.2e", p))
+    }
+    if (length(extras)) sprintf("%s (%s)", g, paste(extras, collapse = ", ")) else g
+  }, character(1))
+}
+
+.bio_ai_rag_append_chunk <- function(chunks, domain, source_table, title, snippet, symbols = character(0), is_overview = FALSE) {
+  dom <- as.character(domain)[1L]
+  src <- as.character(source_table)[1L]
+  ttl <- as.character(bio_ai_sanitize_data_field(as.character(title %||% "")[1L]))[1L]
+  snp <- as.character(bio_ai_sanitize_data_field(as.character(snippet %||% "")[1L]))[1L]
+  syms <- .bio_ai_rag_clean_symbols(symbols)
+  if (!nzchar(trimws(snp))) return(chunks)
+  idx <- length(chunks) + 1L
+  tok <- .bio_ai_rag_tokenize(paste(dom, src, ttl, snp, paste(syms, collapse = " ")), drop_stopwords = TRUE)
+  chunks[[idx]] <- list(
+    chunk_id = sprintf("%s_%02d_%s", dom, idx, src),
+    citation_idx = idx,
+    domain = dom,
+    source_table = src,
+    title = ttl,
+    snippet = snp,
+    tokens = tok,
+    symbols = syms,
+    is_overview = isTRUE(is_overview)
+  )
+  chunks
+}
+
+#' Decompose a redacted Bio AI summary context into numbered RAG evidence chunks
+#'
+#' @param context_summary List returned by `bio_ai_redact_summary_context()`.
+#' @return List of structured chunk lists (`chunk_id`, `citation_idx`, `domain`,
+#'   `source_table`, `title`, `snippet`, `tokens`, `symbols`, `is_overview`).
+bio_ai_extract_context_chunks <- function(context_summary = list()) {
+  if (is.null(context_summary) || !is.list(context_summary) || !length(context_summary)) {
+    return(list())
+  }
+  ctx <- bio_ai_sanitize_data_field(context_summary)
+  chunks <- list()
+
+  # 1. Bulk RNA-seq / Omics DE
+  if (!is.null(ctx$bulk) && is.list(ctx$bulk)) {
+    b <- ctx$bulk
+    contrast <- as.character(b$contrast %||% "N/A")[1L]
+    n_up <- suppressWarnings(as.integer(b$n_up %||% 0L)[1L])
+    n_down <- suppressWarnings(as.integer(b$n_down %||% 0L)[1L])
+    if (is.na(n_up)) n_up <- 0L
+    if (is.na(n_down)) n_down <- 0L
+
+    tg <- if (!is.null(b$top_genes) && is.data.frame(b$top_genes) && nrow(b$top_genes) > 0L) b$top_genes else NULL
+    gene_col <- if (!is.null(tg)) intersect(c("gene", "symbol", "Gene"), colnames(tg))[1L] else NA_character_
+    lfc_col <- if (!is.null(tg)) intersect(c("logFC", "log2FoldChange", "avg_log2FC"), colnames(tg))[1L] else NA_character_
+    padj_col <- if (!is.null(tg)) intersect(c("padj", "adj.P.Val", "p_val_adj"), colnames(tg))[1L] else NA_character_
+
+    top_syms <- if (!is.null(tg)) {
+      if (!is.na(gene_col)) as.character(tg[[gene_col]]) else as.character(rownames(tg))
+    } else {
+      character(0)
+    }
+
+    chunks <- .bio_ai_rag_append_chunk(
+      chunks,
+      domain = "bulk",
+      source_table = "bulk_de_overview",
+      title = sprintf("Bulk DE Overview (%s)", contrast),
+      snippet = sprintf(
+        "Contrast %s: %d up-regulated genes, %d down-regulated genes; %d top genes attached.",
+        contrast, n_up, n_down, length(top_syms)
+      ),
+      symbols = c(contrast),
+      is_overview = TRUE
+    )
+
+    if (!is.null(tg)) {
+      batch_size <- 5L
+      groups <- if (!is.na(lfc_col)) {
+        lfc_vals <- suppressWarnings(as.numeric(tg[[lfc_col]]))
+        list(
+          up = which(!is.na(lfc_vals) & lfc_vals > 0),
+          down = which(!is.na(lfc_vals) & lfc_vals < 0),
+          other = which(is.na(lfc_vals) | lfc_vals == 0)
+        )
+      } else {
+        list(all = seq_len(nrow(tg)))
+      }
+      for (grp_nm in names(groups)) {
+        idxs <- groups[[grp_nm]]
+        if (!length(idxs)) next
+        batches <- split(idxs, ceiling(seq_along(idxs) / batch_size))
+        for (bi in seq_along(batches)) {
+          sub_df <- tg[batches[[bi]], , drop = FALSE]
+          rows_txt <- .bio_ai_rag_format_gene_rows(sub_df, gene_col, lfc_col, padj_col)
+          batch_syms <- if (!is.na(gene_col)) as.character(sub_df[[gene_col]]) else as.character(rownames(sub_df))
+          dir_lbl <- switch(grp_nm, up = "Up-regulated", down = "Down-regulated", other = "Neutral", "Top")
+          chunks <- .bio_ai_rag_append_chunk(
+            chunks,
+            domain = "bulk",
+            source_table = "bulk_top_genes",
+            title = sprintf("Bulk DE %s Genes (%s #%d)", dir_lbl, contrast, bi),
+            snippet = paste(rows_txt, collapse = "; "),
+            symbols = c(contrast, batch_syms),
+            is_overview = FALSE
+          )
+        }
+      }
+    }
+  }
+
+  # 2. Single-Cell RNA-seq
+  if (!is.null(ctx$single_cell) && is.list(ctx$single_cell)) {
+    sc <- ctx$single_cell
+    n_cells <- suppressWarnings(as.integer(sc$n_cells %||% 0L)[1L])
+    n_genes <- suppressWarnings(as.integer(sc$n_genes %||% 0L)[1L])
+    if (is.na(n_cells)) n_cells <- 0L
+    if (is.na(n_genes)) n_genes <- 0L
+    cl_names <- if (!is.null(sc$clusters) && length(sc$clusters) > 0L) {
+      names(unlist(sc$clusters)) %||% as.character(seq_along(sc$clusters))
+    } else {
+      character(0)
+    }
+
+    chunks <- .bio_ai_rag_append_chunk(
+      chunks,
+      domain = "single_cell",
+      source_table = "sc_overview",
+      title = "Single-Cell Dataset Overview",
+      snippet = sprintf(
+        "Single-cell object: %d cells x %d genes across %d cluster(s).",
+        n_cells, n_genes, length(cl_names)
+      ),
+      symbols = character(0),
+      is_overview = TRUE
+    )
+
+    if (!is.null(sc$clusters) && length(sc$clusters) > 0L) {
+      cl_vec <- unlist(sc$clusters)
+      cl_nms <- names(cl_vec)
+      if (is.null(cl_nms)) cl_nms <- as.character(seq_along(cl_vec))
+      cl_batches <- split(seq_along(cl_vec), ceiling(seq_along(cl_vec) / 8L))
+      for (bi in seq_along(cl_batches)) {
+        idx_b <- cl_batches[[bi]]
+        cl_txt <- vapply(idx_b, function(k) {
+          sprintf("Cluster %s: %s cells", cl_nms[k], as.character(cl_vec[k]))
+        }, character(1))
+        chunks <- .bio_ai_rag_append_chunk(
+          chunks,
+          domain = "single_cell",
+          source_table = "sc_clusters",
+          title = sprintf("Single-Cell Clusters (#%d)", bi),
+          snippet = paste(cl_txt, collapse = "; "),
+          symbols = cl_nms[idx_b],
+          is_overview = FALSE
+        )
+      }
+    }
+
+    mk <- if (!is.null(sc$top_markers) && is.data.frame(sc$top_markers) && nrow(sc$top_markers) > 0L) sc$top_markers else NULL
+    if (!is.null(mk)) {
+      gene_col <- intersect(c("gene", "symbol", "Gene"), colnames(mk))[1L]
+      lfc_col <- intersect(c("avg_log2FC", "logFC", "log2FoldChange"), colnames(mk))[1L]
+      padj_col <- intersect(c("p_val_adj", "padj", "adj.P.Val"), colnames(mk))[1L]
+      cl_col <- intersect(c("cluster"), colnames(mk))[1L]
+
+      if (!is.na(cl_col)) {
+        cl_order <- unique(as.character(mk[[cl_col]]))
+        for (cl_val in cl_order) {
+          sub_mk <- mk[as.character(mk[[cl_col]]) == cl_val, , drop = FALSE]
+          batches <- split(seq_len(nrow(sub_mk)), ceiling(seq_len(nrow(sub_mk)) / 6L))
+          for (bi in seq_along(batches)) {
+            b_df <- sub_mk[batches[[bi]], , drop = FALSE]
+            rows_txt <- .bio_ai_rag_format_gene_rows(b_df, gene_col, lfc_col, padj_col, cl_col)
+            batch_syms <- if (!is.na(gene_col)) as.character(b_df[[gene_col]]) else as.character(rownames(b_df))
+            chunks <- .bio_ai_rag_append_chunk(
+              chunks,
+              domain = "single_cell",
+              source_table = "sc_top_markers",
+              title = sprintf("Single-Cell Markers (Cluster %s #%d)", cl_val, bi),
+              snippet = paste(rows_txt, collapse = "; "),
+              symbols = c(cl_val, paste0("cluster_", cl_val), batch_syms),
+              is_overview = FALSE
+            )
+          }
+        }
+      } else {
+        batches <- split(seq_len(nrow(mk)), ceiling(seq_len(nrow(mk)) / 5L))
+        for (bi in seq_along(batches)) {
+          b_df <- mk[batches[[bi]], , drop = FALSE]
+          rows_txt <- .bio_ai_rag_format_gene_rows(b_df, gene_col, lfc_col, padj_col)
+          batch_syms <- if (!is.na(gene_col)) as.character(b_df[[gene_col]]) else as.character(rownames(b_df))
+          chunks <- .bio_ai_rag_append_chunk(
+            chunks,
+            domain = "single_cell",
+            source_table = "sc_top_markers",
+            title = sprintf("Single-Cell Top Markers (#%d)", bi),
+            snippet = paste(rows_txt, collapse = "; "),
+            symbols = batch_syms,
+            is_overview = FALSE
+          )
+        }
+      }
+    }
+
+    if (!is.null(sc$communication) && is.list(sc$communication)) {
+      cm <- sc$communication
+      pw_nms <- names(unlist(cm$top_pathways %||% list()))
+      pw_txt <- if (length(pw_nms) > 0L) {
+        pw_vals <- unlist(cm$top_pathways)
+        paste(sprintf("%s (%s)", pw_nms, as.character(pw_vals)), collapse = ", ")
+      } else {
+        "none"
+      }
+      chunks <- .bio_ai_rag_append_chunk(
+        chunks,
+        domain = "single_cell",
+        source_table = "sc_communication",
+        title = "Cell-Cell Communication Summary",
+        snippet = sprintf(
+          "Source %s: %d interactions across %d pathways. Top pathways: %s",
+          as.character(cm$source %||% "imported")[1L],
+          as.integer(cm$n_interactions %||% 0L)[1L],
+          as.integer(cm$n_pathways %||% 0L)[1L],
+          pw_txt
+        ),
+        symbols = pw_nms,
+        is_overview = FALSE
+      )
+    }
+  }
+
+  # 3. Spatial Transcriptomics
+  if (!is.null(ctx$spatial) && is.list(ctx$spatial)) {
+    sp <- ctx$spatial
+    plat <- as.character(sp$platform %||% "spatial")[1L]
+    n_spots <- suppressWarnings(as.integer(sp$n_spots %||% 0L)[1L])
+    n_genes <- suppressWarnings(as.integer(sp$n_genes %||% 0L)[1L])
+    if (is.na(n_spots)) n_spots <- 0L
+    if (is.na(n_genes)) n_genes <- 0L
+
+    chunks <- .bio_ai_rag_append_chunk(
+      chunks,
+      domain = "spatial",
+      source_table = "spatial_overview",
+      title = sprintf("Spatial Overview (%s)", plat),
+      snippet = sprintf("Spatial dataset (%s): %d spots x %d genes.", plat, n_spots, n_genes),
+      symbols = c(plat),
+      is_overview = TRUE
+    )
+
+    if (!is.null(sp$domains) && length(sp$domains) > 0L) {
+      flat_dom <- unlist(sp$domains)
+      dom_nms <- names(flat_dom)
+      if (is.null(dom_nms)) dom_nms <- as.character(seq_along(flat_dom))
+      dom_txt <- paste(sprintf("%s: %s", dom_nms, as.character(flat_dom)), collapse = "; ")
+      dom_syms <- unique(c(dom_nms, sub("^.*\\.", "", dom_nms)))
+      chunks <- .bio_ai_rag_append_chunk(
+        chunks,
+        domain = "spatial",
+        source_table = "spatial_domains",
+        title = sprintf("Spatial Domains / Niches (%s)", plat),
+        snippet = dom_txt,
+        symbols = dom_syms,
+        is_overview = FALSE
+      )
+    }
+  }
+
+  # 4. Biostat Orientation
+  if (!is.null(ctx$biostat) && length(ctx$biostat) > 0L) {
+    bio_vals <- as.character(unlist(ctx$biostat, use.names = TRUE))
+    bio_nms <- names(bio_vals)
+    bio_txt <- if (!is.null(bio_nms) && any(nzchar(bio_nms))) {
+      paste(ifelse(nzchar(bio_nms), paste0(bio_nms, ": ", bio_vals), bio_vals), collapse = " | ")
+    } else {
+      paste(bio_vals, collapse = " | ")
+    }
+    if (nzchar(trimws(bio_txt))) {
+      chunks <- .bio_ai_rag_append_chunk(
+        chunks,
+        domain = "biostat",
+        source_table = "biostat_decision",
+        title = "Biostatistical Design & Orientation",
+        snippet = bio_txt,
+        symbols = .bio_ai_rag_raw_terms(bio_txt),
+        is_overview = TRUE
+      )
+    }
+  }
+
+  chunks
+}
+
+#' Retrieve top-k evidence chunks using BM25-lite + exact gene/cluster symbol match
+#'
+#' @param user_prompt Non-empty character question from the user.
+#' @param context_summary List returned by `bio_ai_redact_summary_context()`.
+#' @param top_k Positive integer maximum number of chunks to return.
+#' @return List with `chunks` (ranked list), `match_mode`, `query_tokens`, and `total_chunks`.
+bio_ai_retrieve_rag_chunks <- function(user_prompt, context_summary = list(), top_k = 5L) {
+  q <- trimws(as.character(user_prompt %||% "")[1L])
+  if (!nzchar(q)) {
+    stop(errorCondition(paste0("La requête utilisateur (user_prompt) doit être une chaîne non vide."), class = "bio_ai_error"))
+  }
+  if (is.null(top_k) || length(top_k) == 0L || !is.numeric(top_k) || is.na(top_k[1L]) || top_k[1L] < 1) {
+    stop(errorCondition(paste0("top_k doit être un entier positif."), class = "bio_ai_error"))
+  }
+  top_k <- as.integer(top_k[1L])
+
+  all_chunks <- bio_ai_extract_context_chunks(context_summary)
+  q_tokens <- .bio_ai_rag_tokenize(q, drop_stopwords = TRUE)
+  q_raw <- .bio_ai_rag_raw_terms(q)
+  q_raw_low <- tolower(q_raw)
+
+  if (!length(all_chunks)) {
+    return(list(
+      chunks = list(),
+      match_mode = "empty_context",
+      query_tokens = q_tokens,
+      total_chunks = 0L
+    ))
+  }
+
+  n_docs <- length(all_chunks)
+  doc_lens <- vapply(all_chunks, function(ch) max(1L, length(ch$tokens %||% character(0))), integer(1))
+  avg_dl <- mean(doc_lens)
+  k1 <- 1.2
+  b_param <- 0.75
+
+  # Document frequencies for query tokens
+  df_map <- stats::setNames(numeric(length(q_tokens)), q_tokens)
+  if (length(q_tokens) > 0L) {
+    for (qt in q_tokens) {
+      df_map[[qt]] <- sum(vapply(all_chunks, function(ch) qt %in% (ch$tokens %||% character(0)), logical(1)))
+    }
+  }
+
+  domain_hints <- list(
+    bulk = c("bulk", "deseq2", "limma", "edger", "contrast", "contraste", "volcano", "logfc"),
+    single_cell = c("sc", "single", "cell", "seurat", "cluster", "clusters", "marker", "markers", "marqueur", "marqueurs", "umap"),
+    spatial = c("spatial", "spatiale", "visium", "xenium", "spot", "spots", "niche", "niches", "domain", "domaines"),
+    biostat = c("biostat", "biostatistique", "stat", "test", "modele", "model", "design", "orientation")
+  )
+
+  scores <- numeric(n_docs)
+  matched_list <- vector("list", n_docs)
+  any_symbol_hit <- logical(n_docs)
+  any_bm25_hit <- logical(n_docs)
+
+  for (i in seq_len(n_docs)) {
+    ch <- all_chunks[[i]]
+    ch_toks <- ch$tokens %||% character(0)
+    ch_syms <- ch$symbols %||% character(0)
+    dl <- doc_lens[i]
+
+    bm25_score <- 0
+    tok_hits <- character(0)
+    for (qt in q_tokens) {
+      tf <- sum(ch_toks == qt)
+      if (tf > 0) {
+        df_t <- df_map[[qt]]
+        idf <- log((n_docs - df_t + 0.5) / (df_t + 0.5) + 1)
+        bm25_score <- bm25_score + idf * (tf * (k1 + 1)) / (tf + k1 * (1 - b_param + b_param * (dl / avg_dl)))
+        tok_hits <- c(tok_hits, qt)
+      }
+    }
+
+    sym_score <- 0
+    sym_hits <- character(0)
+    for (sym in ch_syms) {
+      if (!nzchar(sym)) next
+      if (sym %in% q_raw) {
+        sym_score <- sym_score + 3.5
+        sym_hits <- c(sym_hits, sym)
+      } else if (tolower(sym) %in% q_raw_low) {
+        sym_score <- sym_score + 2.2
+        sym_hits <- c(sym_hits, sym)
+      }
+    }
+
+    dom_score <- 0
+    hints <- domain_hints[[ch$domain]] %||% character(0)
+    dom_matched <- intersect(q_raw_low, hints)
+    if (length(dom_matched) > 0L) {
+      dom_score <- 0.8 + if (isTRUE(ch$is_overview)) 0.15 else 0
+    }
+
+    total_sc <- round(bm25_score + sym_score + dom_score, 4)
+    scores[i] <- total_sc
+    any_symbol_hit[i] <- length(sym_hits) > 0L
+    any_bm25_hit[i] <- bm25_score > 0
+    matched_list[[i]] <- unique(c(sym_hits, tok_hits, dom_matched))
+  }
+
+  pos_idx <- which(scores > 0)
+  if (length(pos_idx) > 0L) {
+    ord <- pos_idx[order(-scores[pos_idx], pos_idx)]
+    sel_idx <- utils::head(ord, top_k)
+    has_sym <- any(any_symbol_hit[sel_idx])
+    has_bm25 <- any(any_bm25_hit[sel_idx])
+    match_mode <- if (has_sym && has_bm25) {
+      "hybrid_bm25_symbol"
+    } else if (has_sym) {
+      "exact_symbol"
+    } else {
+      "bm25_overlap"
+    }
+  } else {
+    is_ov <- vapply(all_chunks, function(ch) isTRUE(ch$is_overview), logical(1))
+    ord <- order(!is_ov, seq_len(n_docs))
+    sel_idx <- utils::head(ord, top_k)
+    match_mode <- "context_fallback"
+  }
+
+  selected <- lapply(seq_along(sel_idx), function(rank_i) {
+    idx <- sel_idx[rank_i]
+    ch <- all_chunks[[idx]]
+    ch$citation_idx <- as.integer(rank_i)
+    ch$score <- scores[idx]
+    ch$matched_terms <- matched_list[[idx]]
+    ch
+  })
+
+  list(
+    chunks = selected,
+    match_mode = match_mode,
+    query_tokens = q_tokens,
+    total_chunks = n_docs
+  )
+}
+
+#' Format retrieved RAG evidence chunks as inline `[1]` citations and a data.frame
+#'
+#' @param chunks List of retrieved chunk objects (or full return list from `bio_ai_retrieve_rag_chunks()`).
+#' @param lang Language code (`"en"` or `"fr"`).
+#' @return List with `inline_text` (character scalar), `table` (`data.frame`), and `n_citations` (integer).
+bio_ai_format_rag_citations <- function(chunks, lang = "en") {
+  if (is.list(chunks) && !is.null(chunks$chunks) && is.null(chunks$chunk_id)) {
+    chunks <- chunks$chunks
+  }
+  empty_tbl <- data.frame(
+    citation_idx = integer(0),
+    chunk_id = character(0),
+    domain = character(0),
+    source_table = character(0),
+    title = character(0),
+    score = numeric(0),
+    matched_terms = character(0),
+    snippet = character(0),
+    stringsAsFactors = FALSE
+  )
+  if (is.null(chunks) || !is.list(chunks) || !length(chunks)) {
+    return(list(inline_text = "", table = empty_tbl, n_citations = 0L))
+  }
+
+  is_en <- identical(tolower(as.character(lang %||% "en")[1L]), "en")
+  rows <- lapply(seq_along(chunks), function(i) {
+    ch <- chunks[[i]]
+    c_idx <- as.integer(ch$citation_idx %||% i)[1L]
+    m_terms <- as.character(ch$matched_terms %||% character(0))
+    data.frame(
+      citation_idx = c_idx,
+      chunk_id = as.character(ch$chunk_id %||% paste0("chunk_", i))[1L],
+      domain = as.character(ch$domain %||% "context")[1L],
+      source_table = as.character(ch$source_table %||% "summary")[1L],
+      title = as.character(bio_ai_sanitize_data_field(as.character(ch$title %||% "")[1L]))[1L],
+      score = as.numeric(ch$score %||% 0)[1L],
+      matched_terms = paste(m_terms, collapse = ", "),
+      snippet = as.character(bio_ai_sanitize_data_field(as.character(ch$snippet %||% "")[1L]))[1L],
+      stringsAsFactors = FALSE
+    )
+  })
+  tbl <- do.call(rbind, rows)
+  rownames(tbl) <- NULL
+
+  hdr <- if (is_en) "**Retrieved RAG Sources:**" else "**Sources RAG récupérées :**"
+  lines <- vapply(seq_len(nrow(tbl)), function(i) {
+    r <- tbl[i, , drop = FALSE]
+    sprintf(
+      "[%d] **[%s · %s]** %s — %s",
+      r$citation_idx,
+      toupper(r$domain),
+      r$source_table,
+      r$title,
+      r$snippet
+    )
+  }, character(1))
+
+  list(
+    inline_text = paste(c(hdr, lines), collapse = "\n"),
+    table = tbl,
+    n_citations = nrow(tbl)
+  )
+}
+
+#' Query the Bio AI Assistant with transparent RAG source retrieval & citations
+#'
+#' @param user_prompt Non-empty question string.
+#' @param provider One of `"local_offline"`, `"ollama"`, `"lm_studio"`, `"gemini"`, `"openai"`, `"anthropic"`.
+#' @param model Optional model ID; defaults to the provider's default model.
+#' @param api_key Optional session API key (falls back to environment variable).
+#' @param context_summary Aggregated summary list from `bio_ai_redact_summary_context()`.
+#' @param lang `"fr"` or `"en"`.
+#' @param temperature Numeric sampling temperature.
+#' @param max_tokens Integer max output tokens.
+#' @param generate_fn Optional test seam `function(model, prompt, system, temperature, max_tokens)`.
+#' @param endpoint Optional loopback URL override for `ollama` / `lm_studio`.
+#' @param allow_external Logical; explicit opt-in required for external APIs.
+#' @param offline_strict Optional logical override for `BIOMENTAT_OFFLINE_STRICT`.
+#' @param http_post_fn Optional test seam `function(url, body, timeout_sec)` for local LLM calls.
+#' @param audit_path Optional path to `agent_audit.jsonl`.
+#' @param top_k Positive integer maximum number of RAG evidence chunks to retrieve.
+#' @return Response list from `bio_ai_ask()` augmented with `rag_chunks`,
+#'   `rag_table`, `rag_match_mode`, `rag_citations_text`, and citation-annotated `text`.
+bio_ai_ask_with_rag <- function(
+  user_prompt,
+  provider = "local_offline",
+  model = NULL,
+  api_key = NULL,
+  context_summary = list(),
+  lang = "fr",
+  temperature = 0.3,
+  max_tokens = 1200L,
+  generate_fn = NULL,
+  endpoint = NULL,
+  allow_external = FALSE,
+  offline_strict = NULL,
+  http_post_fn = NULL,
+  audit_path = NULL,
+  top_k = 5L
+) {
+  rag_res <- bio_ai_retrieve_rag_chunks(
+    user_prompt = user_prompt,
+    context_summary = context_summary,
+    top_k = top_k
+  )
+  cit <- bio_ai_format_rag_citations(rag_res$chunks, lang = lang)
+
+  ask_res <- bio_ai_ask(
+    user_prompt = user_prompt,
+    provider = provider,
+    model = model,
+    api_key = api_key,
+    context_summary = context_summary,
+    lang = lang,
+    temperature = temperature,
+    max_tokens = max_tokens,
+    generate_fn = generate_fn,
+    endpoint = endpoint,
+    allow_external = allow_external,
+    offline_strict = offline_strict,
+    http_post_fn = http_post_fn,
+    audit_path = audit_path
+  )
+
+  raw_txt <- ask_res$text %||% ""
+  if (isTRUE(ask_res$ok) && nzchar(cit$inline_text)) {
+    ask_res$text <- if (nzchar(trimws(raw_txt))) {
+      paste0(raw_txt, "\n\n---\n", cit$inline_text)
+    } else {
+      cit$inline_text
+    }
+  }
+  ask_res$raw_text <- raw_txt
+  ask_res$rag_chunks <- rag_res$chunks
+  ask_res$rag_table <- cit$table
+  ask_res$rag_match_mode <- rag_res$match_mode
+  ask_res$rag_citations_text <- cit$inline_text
+  ask_res
+}

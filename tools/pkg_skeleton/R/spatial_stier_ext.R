@@ -586,3 +586,459 @@ ts_plot_spatial_intensity_hist <- function(values,
   attr(p, "ts_window") <- list(low = window_low, high = window_high)
   p
 }
+
+# =============================================================================
+# A-SP-09 — Lazy Load / Manual Unload Heavy Spatial Objects (TissUUmaps 4)
+# =============================================================================
+
+#' Inventory spatial datasets and their RAM / lazy-unload state (A-SP-09)
+#'
+#' @param spatial_datasets Named list of spatial dataset objects (each containing
+#'   `sketch`, `bpcells_dir`, `coords`, etc.).
+#' @param active_name Optional character name of the currently active dataset.
+#' @return A `data.frame` summarizing each dataset's state, RAM footprint,
+#'   sketch cell count, total cell count, disk backing, and reloadability.
+ts_spatial_object_inventory <- function(spatial_datasets, active_name = NULL) {
+  empty_df <- data.frame(
+    dataset = character(0),
+    is_active = logical(0),
+    state = character(0),
+    ram_mb = numeric(0),
+    sketch_cells = integer(0),
+    n_total = integer(0),
+    has_bpcells_dir = logical(0),
+    has_histology = logical(0),
+    reloadable = logical(0),
+    stringsAsFactors = FALSE
+  )
+  if (is.null(spatial_datasets) || length(spatial_datasets) == 0L) {
+    return(empty_df)
+  }
+  if (!is.list(spatial_datasets)) {
+    stop(errorCondition(
+      paste0("'spatial_datasets' doit être une liste nommée."),
+      class = "spatial_lazy_error"
+    ))
+  }
+
+  nms <- names(spatial_datasets)
+  if (is.null(nms)) {
+    nms <- paste0("dataset_", seq_along(spatial_datasets))
+  } else {
+    bad <- is.na(nms) | !nzchar(nms)
+    if (any(bad)) nms[bad] <- paste0("dataset_", which(bad))
+  }
+
+  eff_active <- if (!is.null(active_name) && length(active_name) >= 1L &&
+                    !is.na(active_name[1L]) && nzchar(as.character(active_name[1L]))) {
+    as.character(active_name[1L])
+  } else {
+    attr(spatial_datasets, "active_name")
+  }
+
+  rows <- lapply(seq_along(spatial_datasets), function(i) {
+    nm <- nms[i]
+    ds <- spatial_datasets[[i]]
+    if (!is.list(ds)) {
+      stop(errorCondition(
+        paste0("Entrée spatiale invalide pour '", nm, "'."),
+        class = "spatial_lazy_error"
+      ))
+    }
+    has_sketch <- !is.null(ds$sketch)
+    is_unloaded <- isTRUE(ds$unloaded)
+    has_bp <- !is.null(ds$bpcells_dir) && is.character(ds$bpcells_dir) &&
+      length(ds$bpcells_dir) == 1L && !is.na(ds$bpcells_dir) &&
+      nzchar(ds$bpcells_dir) && dir.exists(ds$bpcells_dir)
+    has_snap <- !is.null(ds$lazy_snapshot_path) && is.character(ds$lazy_snapshot_path) &&
+      length(ds$lazy_snapshot_path) == 1L && !is.na(ds$lazy_snapshot_path) &&
+      nzchar(ds$lazy_snapshot_path) && file.exists(ds$lazy_snapshot_path)
+    has_hist <- !is.null(ds$histology) && length(ds$histology) > 0L
+
+    state <- if (has_sketch && !is_unloaded) {
+      "loaded"
+    } else if (has_snap || has_bp) {
+      "unloaded_disk"
+    } else {
+      "metadata_only"
+    }
+
+    sk_cells <- if (has_sketch) {
+      val <- tryCatch(as.integer(ncol(ds$sketch))[1L], error = function(e) 0L)
+      if (is.na(val)) 0L else val
+    } else {
+      0L
+    }
+    n_tot <- if (!is.null(ds$n_total) && length(ds$n_total) >= 1L &&
+                 suppressWarnings(is.finite(as.numeric(ds$n_total[1L])))) {
+      as.integer(ds$n_total[1L])
+    } else {
+      sk_cells
+    }
+    ram_mb <- round(as.numeric(utils::object.size(ds)) / (1024^2), 4)
+    is_act <- (!is.null(eff_active) && identical(nm, eff_active)) || isTRUE(ds$is_active)
+
+    data.frame(
+      dataset = nm,
+      is_active = is_act,
+      state = state,
+      ram_mb = ram_mb,
+      sketch_cells = sk_cells,
+      n_total = n_tot,
+      has_bpcells_dir = isTRUE(has_bp),
+      has_histology = isTRUE(has_hist),
+      reloadable = isTRUE(has_snap || has_bp),
+      stringsAsFactors = FALSE
+    )
+  })
+
+  do.call(rbind, rows)
+}
+
+#' Manually unload heavy RAM fields from an inactive spatial dataset (A-SP-09)
+#'
+#' Saves an optional compressed lazy-reload snapshot of `sketch` and `histology`
+#' into a confined `cache_dir` (or alongside `bpcells_dir`), drops heavy RAM
+#' fields (`sketch <- NULL`, clears `histology` pixel arrays), sets
+#' `unloaded = TRUE`, and preserves lightweight metadata (`n_total`,
+#' `bpcells_dir`, `raw_dir`, `coords`, `sample_name`).
+#'
+#' @param spatial_datasets Named list of spatial dataset objects.
+#' @param name Character scalar naming the dataset to unload.
+#' @param cache_dir Optional directory path for storing compressed lazy
+#'   snapshots. Must not contain `..` path traversal.
+#' @param allow_active Logical; if `FALSE` (default), refuses to unload the
+#'   active dataset.
+#' @param active_name Optional active dataset name override.
+#' @return List with `spatial_datasets`, `freed_mb_est`, `state`,
+#'   `snapshot_path`, and `dataset`.
+.sp_lazy_get_dataset <- function(spatial_datasets, name, action_label = "décharger") {
+  if (!is.list(spatial_datasets)) {
+    stop(errorCondition(
+      paste0("'spatial_datasets' doit être une liste nommée."),
+      class = "spatial_lazy_error"
+    ))
+  }
+  if (is.null(name) || !is.character(name) ||
+      length(name) != 1L || is.na(name) || !nzchar(name)) {
+    stop(errorCondition(
+      paste0("Le nom du jeu de données spatial à ", action_label, " est requis."),
+      class = "spatial_lazy_error"
+    ))
+  }
+  if (!(name %in% names(spatial_datasets))) {
+    stop(errorCondition(
+      paste0("Jeu de données spatial introuvable : '", name, "'."),
+      class = "spatial_lazy_error"
+    ))
+  }
+  ds <- spatial_datasets[[name]]
+  if (!is.list(ds)) {
+    stop(errorCondition(
+      paste0("Entrée spatiale invalide pour '", name, "'."),
+      class = "spatial_lazy_error"
+    ))
+  }
+  ds
+}
+
+ts_spatial_unload_dataset <- function(spatial_datasets,
+                                      name,
+                                      cache_dir = NULL,
+                                      allow_active = FALSE,
+                                      active_name = NULL) {
+  if (missing(name)) name <- NULL
+  ds <- .sp_lazy_get_dataset(spatial_datasets, name, action_label = "décharger")
+
+  eff_active <- if (!is.null(active_name) && length(active_name) >= 1L &&
+                    !is.na(active_name[1L]) && nzchar(as.character(active_name[1L]))) {
+    as.character(active_name[1L])
+  } else {
+    attr(spatial_datasets, "active_name")
+  }
+  is_act <- (!is.null(eff_active) && identical(name, eff_active)) || isTRUE(ds$is_active)
+  if (is_act && !isTRUE(allow_active)) {
+    stop(errorCondition(
+      paste0("Impossible de décharger l'échantillon spatial actif '", name, "' (activez allow_active = TRUE ou changez d'échantillon actif)."),
+      class = "spatial_lazy_error"
+    ))
+  }
+
+  snap_dir <- NULL
+  if (!is.null(cache_dir)) {
+    if (!is.character(cache_dir) || length(cache_dir) != 1L ||
+        is.na(cache_dir) || !nzchar(cache_dir)) {
+      stop(errorCondition(
+        paste0("'cache_dir' doit être un chemin de répertoire non vide."),
+        class = "spatial_lazy_error"
+      ))
+    }
+    if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", cache_dir)) {
+      stop(errorCondition(
+        paste0("Chemin 'cache_dir' non autorisé (traversée '..' interdite) : ", cache_dir),
+        class = "spatial_lazy_error"
+      ))
+    }
+    dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(cache_dir)) {
+      stop(errorCondition(
+        paste0("Impossible de créer le répertoire de cache paresseux : ", cache_dir),
+        class = "spatial_lazy_error"
+      ))
+    }
+    snap_dir <- normalizePath(cache_dir, winslash = "/", mustWork = TRUE)
+  } else if (!is.null(ds$bpcells_dir) && is.character(ds$bpcells_dir) &&
+             length(ds$bpcells_dir) == 1L && !is.na(ds$bpcells_dir) &&
+             nzchar(ds$bpcells_dir) &&
+             !grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", ds$bpcells_dir) &&
+             dir.exists(dirname(ds$bpcells_dir))) {
+    snap_dir <- normalizePath(dirname(ds$bpcells_dir), winslash = "/", mustWork = TRUE)
+  }
+
+  if (isTRUE(ds$unloaded) && is.null(ds$sketch)) {
+    has_disk <- (!is.null(ds$lazy_snapshot_path) && file.exists(ds$lazy_snapshot_path)) ||
+      (!is.null(ds$bpcells_dir) && dir.exists(ds$bpcells_dir))
+    return(list(
+      spatial_datasets = spatial_datasets,
+      freed_mb_est = 0,
+      state = if (has_disk) "unloaded_disk" else "metadata_only",
+      snapshot_path = ds$lazy_snapshot_path,
+      dataset = name
+    ))
+  }
+
+  has_bpcells <- !is.null(ds$bpcells_dir) && is.character(ds$bpcells_dir) &&
+    length(ds$bpcells_dir) == 1L && !is.na(ds$bpcells_dir) &&
+    nzchar(ds$bpcells_dir) &&
+    !grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", ds$bpcells_dir) &&
+    dir.exists(ds$bpcells_dir)
+  has_existing_snap <- !is.null(ds$lazy_snapshot_path) && is.character(ds$lazy_snapshot_path) &&
+    length(ds$lazy_snapshot_path) == 1L && !is.na(ds$lazy_snapshot_path) &&
+    nzchar(ds$lazy_snapshot_path) && file.exists(ds$lazy_snapshot_path)
+
+  if (is.null(snap_dir) && !has_bpcells && !has_existing_snap) {
+    stop(errorCondition(
+      paste0("Impossible de décharger '", name, "' sans copie sur disque : fournissez un 'cache_dir' valide ou un répertoire BPCells existant."),
+      class = "spatial_lazy_error"
+    ))
+  }
+  if (is.null(ds$sketch) && is.null(ds$histology) && !has_bpcells && !has_existing_snap) {
+    stop(errorCondition(
+      paste0("Impossible de décharger '", name, "' : aucune donnée rechargeable en RAM ni sur disque."),
+      class = "spatial_lazy_error"
+    ))
+  }
+
+  ram_before <- as.numeric(utils::object.size(ds)) / (1024^2)
+
+  snapshot_path <- NULL
+  if (!is.null(snap_dir) && (!is.null(ds$sketch) || !is.null(ds$histology))) {
+    safe_slug <- gsub("[^A-Za-z0-9_.-]", "_", name)
+    if (!nzchar(safe_slug)) safe_slug <- "spatial_dataset"
+    snapshot_path <- file.path(snap_dir, paste0("lazy_snapshot_", safe_slug, ".rds"))
+    norm_snap <- normalizePath(snapshot_path, winslash = "/", mustWork = FALSE)
+    if (!startsWith(norm_snap, paste0(snap_dir, "/")) &&
+        !identical(dirname(norm_snap), snap_dir)) {
+      stop(errorCondition(
+        paste0("Chemin de snapshot hors du répertoire confiné : ", snapshot_path),
+        class = "spatial_lazy_error"
+      ))
+    }
+    snap_payload <- list(
+      schema = "biomentat-spatial-lazy/v1",
+      name = name,
+      sketch = ds$sketch,
+      histology = ds$histology,
+      saved_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+    )
+    tryCatch(
+      saveRDS(snap_payload, file = snapshot_path, compress = TRUE),
+      error = function(e) {
+        stop(errorCondition(
+          paste0("Échec de l'écriture du snapshot paresseux pour '", name, "' : ", conditionMessage(e)),
+          class = "spatial_lazy_error"
+        ))
+      }
+    )
+  }
+
+  if (is.null(ds$n_total) && !is.null(ds$sketch)) {
+    ds$n_total <- tryCatch(as.integer(ncol(ds$sketch)), error = function(e) NULL)
+  }
+
+  ds$sketch <- NULL
+  if (!is.null(ds$histology)) ds$histology <- NULL
+  if ("raw_bg_obj" %in% names(ds)) ds$raw_bg_obj <- NULL
+
+  ds$unloaded <- TRUE
+  ds$unloaded_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  if (!is.null(snapshot_path)) ds$lazy_snapshot_path <- snapshot_path
+
+  ram_after <- as.numeric(utils::object.size(ds)) / (1024^2)
+  freed_mb_est <- max(0, round(ram_before - ram_after, 4))
+
+  spatial_datasets[[name]] <- ds
+  has_disk <- (!is.null(ds$lazy_snapshot_path) && file.exists(ds$lazy_snapshot_path)) ||
+    (!is.null(ds$bpcells_dir) && dir.exists(ds$bpcells_dir))
+
+  list(
+    spatial_datasets = spatial_datasets,
+    freed_mb_est = freed_mb_est,
+    state = if (has_disk) "unloaded_disk" else "metadata_only",
+    snapshot_path = ds$lazy_snapshot_path,
+    dataset = name
+  )
+}
+
+#' Lazy-reload an unloaded spatial dataset from snapshot or BPCells disk store (A-SP-09)
+#'
+#' @param spatial_datasets Named list of spatial dataset objects.
+#' @param name Character scalar naming the dataset to reload.
+#' @return List with `spatial_datasets`, `source` (`"already_loaded"`,
+#'   `"snapshot"`, or `"bpcells_dir"`), `state` (`"loaded"`), and `dataset`.
+ts_spatial_reload_dataset <- function(spatial_datasets, name) {
+  if (missing(name)) name <- NULL
+  ds <- .sp_lazy_get_dataset(spatial_datasets, name, action_label = "recharger")
+
+  if (!isTRUE(ds$unloaded) && !is.null(ds$sketch)) {
+    return(list(
+      spatial_datasets = spatial_datasets,
+      source = "already_loaded",
+      state = "loaded",
+      dataset = name
+    ))
+  }
+
+  snap_path <- ds$lazy_snapshot_path
+  if (!is.null(snap_path) && is.character(snap_path) &&
+      length(snap_path) == 1L && !is.na(snap_path) && nzchar(snap_path)) {
+    if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", snap_path)) {
+      stop(errorCondition(
+        paste0("Chemin de snapshot invalide (traversée '..' interdite) : ", snap_path),
+        class = "spatial_lazy_error"
+      ))
+    }
+    if (file.exists(snap_path)) {
+      snap <- tryCatch(
+        readRDS(snap_path),
+        error = function(e) {
+          stop(errorCondition(
+            paste0("Lecture du snapshot paresseux échouée pour '", name, "' : ", conditionMessage(e)),
+            class = "spatial_lazy_error"
+          ))
+        }
+      )
+      if (is.list(snap) && !is.null(snap$sketch)) {
+        ds$sketch <- snap$sketch
+        if (!is.null(snap$histology)) ds$histology <- snap$histology
+        ds$unloaded <- FALSE
+        ds$reloaded_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+        spatial_datasets[[name]] <- ds
+        return(list(
+          spatial_datasets = spatial_datasets,
+          source = "snapshot",
+          state = "loaded",
+          dataset = name
+        ))
+      }
+    }
+  }
+
+  bp_dir <- ds$bpcells_dir
+  if (!is.null(bp_dir) && is.character(bp_dir) &&
+      length(bp_dir) == 1L && !is.na(bp_dir) && nzchar(bp_dir) &&
+      !grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", bp_dir) &&
+      dir.exists(bp_dir)) {
+    if (!requireNamespace("BPCells", quietly = TRUE) ||
+        !requireNamespace("SeuratObject", quietly = TRUE)) {
+      stop(errorCondition(
+        paste0("Packages 'BPCells' et 'SeuratObject' requis pour recharger '", name, "' depuis le disque."),
+        class = "spatial_lazy_error"
+      ))
+    }
+    bp_mat <- tryCatch(
+      BPCells::open_matrix_dir(bp_dir),
+      error = function(e) {
+        stop(errorCondition(
+          paste0("Ouverture BPCells impossible pour '", name, "' : ", conditionMessage(e)),
+          class = "spatial_lazy_error"
+        ))
+      }
+    )
+    n_bp <- ncol(bp_mat)
+    if (is.null(n_bp) || n_bp < 1L) {
+      stop(errorCondition(
+        paste0("Matrice BPCells vide pour '", name, "'."),
+        class = "spatial_lazy_error"
+      ))
+    }
+    max_sk <- 50000L
+    sub_mat <- if (n_bp > max_sk) {
+      idx <- unique(as.integer(round(seq.int(1L, n_bp, length.out = max_sk))))
+      bp_mat[, idx, drop = FALSE]
+    } else {
+      bp_mat
+    }
+    counts_in <- tryCatch(methods::as(sub_mat, "dgCMatrix"), error = function(e) sub_mat)
+    proj <- if (!is.null(ds$project) && length(ds$project) >= 1L &&
+                nzchar(as.character(ds$project[1L]))) {
+      as.character(ds$project[1L])
+    } else {
+      name
+    }
+    sk_obj <- tryCatch(
+      SeuratObject::CreateSeuratObject(counts = counts_in, project = proj),
+      error = function(e) {
+        stop(errorCondition(
+          paste0("Reconstruction du sketch Seurat échouée pour '", name, "' : ", conditionMessage(e)),
+          class = "spatial_lazy_error"
+        ))
+      }
+    )
+    if (requireNamespace("Seurat", quietly = TRUE)) {
+      sk_obj <- tryCatch(Seurat::NormalizeData(sk_obj, verbose = FALSE), error = function(e) sk_obj)
+    }
+    if (is.null(ds$n_total)) ds$n_total <- as.integer(n_bp)
+    ds$sketch <- sk_obj
+    ds$unloaded <- FALSE
+    ds$reloaded_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+    spatial_datasets[[name]] <- ds
+    return(list(
+      spatial_datasets = spatial_datasets,
+      source = "bpcells_dir",
+      state = "loaded",
+      dataset = name
+    ))
+  }
+
+  stop(errorCondition(
+    paste0("Impossible de recharger '", name, "' : aucun snapshot paresseux ni répertoire BPCells valide sur disque."),
+    class = "spatial_lazy_error"
+  ))
+}
+
+#' Summarize RAM footprint and lazy-unload status across spatial datasets (A-SP-09)
+#'
+#' @param spatial_datasets Named list of spatial dataset objects.
+#' @param active_name Optional character name of the active dataset.
+#' @return List with `n_total_ds`, `n_loaded`, `n_unloaded`, `total_ram_mb`,
+#'   `reclaimable_inactive_mb`, and `inventory`.
+ts_spatial_memory_summary <- function(spatial_datasets, active_name = NULL) {
+  inv <- ts_spatial_object_inventory(spatial_datasets, active_name = active_name)
+  n_total_ds <- as.integer(nrow(inv))
+  n_loaded <- as.integer(sum(inv$state == "loaded"))
+  n_unloaded <- as.integer(sum(inv$state != "loaded"))
+  total_ram_mb <- round(sum(inv$ram_mb, na.rm = TRUE), 4)
+  reclaimable_inactive_mb <- round(
+    sum(inv$ram_mb[inv$state == "loaded" & !inv$is_active], na.rm = TRUE),
+    4
+  )
+  list(
+    n_total_ds = n_total_ds,
+    n_loaded = n_loaded,
+    n_unloaded = n_unloaded,
+    total_ram_mb = total_ram_mb,
+    reclaimable_inactive_mb = reclaimable_inactive_mb,
+    inventory = inv
+  )
+}
