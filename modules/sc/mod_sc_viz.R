@@ -509,7 +509,10 @@ mod_sc_viz_output_ui <- function(id) {
                           c(.tr_plain("Minimal"), .tr_plain("Classique"),
                             .tr_plain("BW"), .tr_plain("Vide")))),
             selectInput(ns("export_journal_preset"), i18n$t("Preset journal"),
-                        choices = sc_journal_preset_choices_ui(),
+                        choices = {
+                          jp <- sc_journal_preset_choices_ui()
+                          stats::setNames(unname(jp), vapply(names(jp), .tr_plain, character(1L)))
+                        },
                         selected = "custom"),
             numericInput(ns("plot_width"),  i18n$t("Largeur"), 800, min=200, max=2000),
             numericInput(ns("plot_height"), i18n$t("Hauteur"), 600, min=200, max=1500),

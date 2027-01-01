@@ -21360,6 +21360,234 @@
     {
       "fr": "Aucune exclusion définie.",
       "en": "No exclusions defined."
+    },
+    {
+      "fr": "Local / Hors-ligne (résumé)",
+      "en": "Local / Offline (summary)"
+    },
+    {
+      "fr": "pca2go (Pôles PC)",
+      "en": "pca2go (PC Poles)"
+    },
+    {
+      "fr": "Top N gènes / pôle",
+      "en": "Top N genes / pole"
+    },
+    {
+      "fr": "Recouvrement min.",
+      "en": "Min. overlap"
+    },
+    {
+      "fr": "Analyser pôles PC",
+      "en": "Analyze PC poles"
+    },
+    {
+      "fr": "Échange d'échantillons (SNP QC)",
+      "en": "Sample-Swap QC (SNP)"
+    },
+    {
+      "fr": "Matrice SNP / Beta (CSV/TSV, optionnel)",
+      "en": "SNP / Beta matrix (CSV/TSV, optional)"
+    },
+    {
+      "fr": "Repli sur expression filtrée si aucun fichier SNP",
+      "en": "Fallback to filtered expression if no SNP file"
+    },
+    {
+      "fr": "Seuil corrélation r",
+      "en": "Correlation threshold r"
+    },
+    {
+      "fr": "Paires attendues (ex: S1:S2, S3:S4)",
+      "en": "Expected pairs (e.g. S1:S2, S3:S4)"
+    },
+    {
+      "fr": "Filtrez et normalisez d'abord les comptes Bulk (>= 5 gènes, >= 4 échantillons).",
+      "en": "Filter and normalize Bulk counts first (>= 5 genes, >= 4 samples)."
+    },
+    {
+      "fr": "Indice PC invalide (1 à %d).",
+      "en": "Invalid PC index (1 to %d)."
+    },
+    {
+      "fr": "Banque de voies vide ou indisponible.",
+      "en": "Pathway database empty or unavailable."
+    },
+    {
+      "fr": "Cliquez sur 'Analyser pôles PC' pour enrichir les pôles positif et négatif.",
+      "en": "Click 'Analyze PC poles' to enrich positive and negative poles."
+    },
+    {
+      "fr": "Erreur pca2go.",
+      "en": "pca2go error."
+    },
+    {
+      "fr": "En attente d'analyse pca2go.",
+      "en": "Waiting for pca2go analysis."
+    },
+    {
+      "fr": "Erreur : ",
+      "en": "Error: "
+    },
+    {
+      "fr": "PC%d | Univers : %d gènes | Pôle (+) : %d terme(s) enrichi(s) | Pôle (-) : %d terme(s) enrichi(s)",
+      "en": "PC%d | Universe: %d genes | Pole (+): %d enriched term(s) | Pole (-): %d enriched term(s)"
+    },
+    {
+      "fr": "Le fichier SNP doit contenir une colonne d'identifiants et au moins 2 échantillons.",
+      "en": "SNP file must contain an ID column and at least 2 samples."
+    },
+    {
+      "fr": "Source : fichier SNP ",
+      "en": "Source: SNP file "
+    },
+    {
+      "fr": "Importez un fichier SNP ou lancez d'abord Filtrage & VST.",
+      "en": "Upload a SNP file or run Filtering & VST first."
+    },
+    {
+      "fr": "Matrice d'expression invalide (< 2x2).",
+      "en": "Invalid expression matrix (< 2x2)."
+    },
+    {
+      "fr": "Source : expression filtrée (vérification d'identité inter-échantillons)",
+      "en": "Source: filtered expression (inter-sample identity check)"
+    },
+    {
+      "fr": "Importez une matrice SNP/Beta CSV/TSV ou activez le repli sur l'expression.",
+      "en": "Upload a SNP/Beta CSV/TSV matrix or enable expression fallback."
+    },
+    {
+      "fr": "Erreur SNP swap QC.",
+      "en": "SNP swap QC error."
+    },
+    {
+      "fr": "QC Échange d'échantillons (Corrélation)",
+      "en": "Sample-Swap QC (Correlation)"
+    },
+    {
+      "fr": "paire(s) signalée(s)",
+      "en": "flagged pair(s)"
+    },
+    {
+      "fr": "Aucune anomalie détectée.",
+      "en": "No anomaly detected."
+    },
+    {
+      "fr": "Carte en camemberts de déconvolution (AM-SP-07)",
+      "en": "Deconvolution Pie-Chart Map (AM-SP-07)"
+    },
+    {
+      "fr": "Spots max. affichés",
+      "en": "Max. spots displayed"
+    },
+    {
+      "fr": "QC qualité transcrits (QV) & sondes blanches (AM-SP-11)",
+      "en": "Transcript QV & Blank Probe QC (AM-SP-11)"
+    },
+    {
+      "fr": "Transcrits CSV/TSV (qv, feature_name)",
+      "en": "Transcripts CSV/TSV (qv, feature_name)"
+    },
+    {
+      "fr": "Seuil QV min.",
+      "en": "Min. QV threshold"
+    },
+    {
+      "fr": "Motif regex sondes blanches",
+      "en": "Blank-probe regex pattern"
+    },
+    {
+      "fr": "Chargez un jeu spatial pour afficher les camemberts de déconvolution.",
+      "en": "Load a spatial dataset to display deconvolution pie charts."
+    },
+    {
+      "fr": "Lancez d'abord la déconvolution pour générer les proportions cellulaires par spot.",
+      "en": "Run deconvolution first to generate per-spot cell-type proportions."
+    },
+    {
+      "fr": "Aucune colonne numérique de type cellulaire dans deconv_props.",
+      "en": "No numeric cell-type column found in deconv_props."
+    },
+    {
+      "fr": "Aucun identifiant de spot commun entre coordonnées et déconvolution.",
+      "en": "No matching spot IDs between coordinates and deconvolution."
+    },
+    {
+      "fr": "Carte en camemberts de déconvolution",
+      "en": "Spatial Deconvolution Pie Map"
+    },
+    {
+      "fr": "Importez une table de transcrits CSV/TSV (colonnes qv et feature_name) pour le QC QV.",
+      "en": "Upload a transcript table CSV/TSV (qv and feature_name columns) for QV QC."
+    },
+    {
+      "fr": "Colonnes requises introuvables : qv et feature_name (ou gene).",
+      "en": "Required columns not found: qv and feature_name (or gene)."
+    },
+    {
+      "fr": "Erreur QC QV.",
+      "en": "QV QC error."
+    },
+    {
+      "fr": "Retenus",
+      "en": "Retained"
+    },
+    {
+      "fr": "Clusters uniquement (léger, AM-SP-17)",
+      "en": "Clusters only (lightweight, AM-SP-17)"
+    },
+    {
+      "fr": "Exporte ou réimporte uniquement la table barcode → cluster (CSV/TSV/JSON) sans dupliquer l'objet spatial complet.",
+      "en": "Export or re-import only the barcode -> cluster mapping (CSV/TSV/JSON) without duplicating the full spatial object."
+    },
+    {
+      "fr": "Format d'export clusters",
+      "en": "Cluster export format"
+    },
+    {
+      "fr": "Exporter les clusters",
+      "en": "Export clusters"
+    },
+    {
+      "fr": "Importer des clusters (CSV/TSV/JSON)",
+      "en": "Import clusters (CSV/TSV/JSON)"
+    },
+    {
+      "fr": "Fonction d'export clusters indisponible.",
+      "en": "Cluster export function unavailable."
+    },
+    {
+      "fr": "Aucun clustering calculé dans cette session — lancez d'abord l'étape Clustering.",
+      "en": "No clustering computed in this session — run the Clustering step first."
+    },
+    {
+      "fr": "Aucun clustering disponible.",
+      "en": "No clustering available."
+    },
+    {
+      "fr": "Erreur export clusters :",
+      "en": "Cluster export error:"
+    },
+    {
+      "fr": "Export clusters OK",
+      "en": "Cluster export OK"
+    },
+    {
+      "fr": "Fonction d'import clusters indisponible.",
+      "en": "Cluster import function unavailable."
+    },
+    {
+      "fr": "Erreur import clusters :",
+      "en": "Cluster import error:"
+    },
+    {
+      "fr": "Import clusters OK",
+      "en": "Cluster import OK"
+    },
+    {
+      "fr": "Aucun import/export clusters effectué.",
+      "en": "No cluster import/export performed yet."
     }
   ]
 }

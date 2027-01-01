@@ -71,7 +71,30 @@ mod_spatial_export_controls_ui <- function(id) {
           bsicons::bs_icon("database"),
           i18n$t("Export SpatialData OME-NGFF v0.4 (.zarr.zip) compatible Python spatialdata / Bioconductor / Rarr / anndataR, avec tables Parquet requêtables hors-ligne via DuckDB (filtrage spatial bbox sans charger la matrice X).")),
       downloadButton(ns("dl_spatialdata_zarr"), i18n$t("SpatialData OME-NGFF (.zarr.zip)"),
-                     class = "btn-outline-primary w-100")
+                     class = "btn-outline-primary w-100"),
+
+      hr(),
+      h6(i18n$t("Clusters uniquement (léger, AM-SP-17)"), style = "font-weight:bold;font-size:0.9rem;"),
+      div(class = "alert alert-light", style = "font-size:0.8rem;",
+          bsicons::bs_icon("tags"), " ",
+          i18n$t("Exporte ou réimporte uniquement la table barcode → cluster (CSV/TSV/JSON) sans dupliquer l'objet spatial complet.")),
+      selectInput(
+        ns("cluster_io_format"),
+        i18n$t("Format d'export clusters"),
+        choices = stats::setNames(c("csv", "tsv", "json"), c("CSV", "TSV", "JSON")),
+        selected = "csv"
+      ),
+      downloadButton(
+        ns("dl_clusters_only"),
+        i18n$t("Exporter les clusters"),
+        class = "btn-outline-secondary w-100 mb-2"
+      ),
+      fileInput(
+        ns("upload_clusters_only"),
+        i18n$t("Importer des clusters (CSV/TSV/JSON)"),
+        accept = c(".csv", ".tsv", ".txt", ".json")
+      ),
+      verbatimTextOutput(ns("cluster_io_status"), placeholder = TRUE)
   )
 }
 
@@ -265,5 +288,99 @@ mod_spatial_export_server <- function(id, global_data, shared_rv) {
         })
       }
     )
+
+    # ── AM-SP-17 : Lightweight Cluster-Only Import / Export ──────────────────
+    cluster_io_rv <- reactiveVal(NULL)
+
+    output$dl_clusters_only <- downloadHandler(
+      filename = function() {
+        nm <- gsub("[^A-Za-z0-9_.-]+", "_", global_data$spatial_obj$project %||% "spatial")
+        fmt <- input$cluster_io_format %||% "csv"
+        if (!(fmt %in% c("csv", "tsv", "json"))) fmt <- "csv"
+        paste0("clusters_", nm, "_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".", fmt)
+      },
+      content = function(file) {
+        if (!exists("ts_spatial_export_clusters", mode = "function")) {
+          showNotification(.tr("Fonction d'export clusters indisponible."), type = "error", duration = 10)
+          validate(.tr("Fonction d'export clusters indisponible."))
+          return()
+        }
+        lbls <- shared_rv$cluster_labels
+        if (is.null(lbls) || length(lbls) == 0L) {
+          showNotification(.tr("Aucun clustering calculé dans cette session — lancez d'abord l'étape Clustering."), type = "error", duration = 12)
+          validate(.tr("Aucun clustering disponible."))
+          return()
+        }
+        bcs <- names(lbls)
+        if (is.null(bcs) || anyNA(bcs) || any(!nzchar(bcs))) {
+          coords <- global_data$spatial_obj$coords
+          if (is.data.frame(coords) && "id" %in% names(coords) && nrow(coords) == length(lbls)) {
+            bcs <- as.character(coords$id)
+          } else {
+            bcs <- paste0("spot_", seq_along(lbls))
+          }
+        }
+        fmt <- input$cluster_io_format %||% "csv"
+        if (!(fmt %in% c("csv", "tsv", "json"))) fmt <- "csv"
+        res_path <- tryCatch(
+          ts_spatial_export_clusters(
+            labels = lbls,
+            barcodes = bcs,
+            path = file,
+            format = fmt,
+            metadata = list(project = global_data$spatial_obj$project %||% "spatial")
+          ),
+          error = function(e) e
+        )
+        if (inherits(res_path, "error")) {
+          showNotification(paste(.tr("Erreur export clusters :"), conditionMessage(res_path)), type = "error", duration = 12)
+          validate(conditionMessage(res_path))
+          return()
+        }
+        s <- attr(res_path, "summary")
+        cluster_io_rv(sprintf(
+          "%s (%s) : %d barcodes, %d clusters",
+          .tr("Export clusters OK"), toupper(fmt), s$n_exported, s$n_clusters
+        ))
+      }
+    )
+
+    observeEvent(input$upload_clusters_only, {
+      in_f <- input$upload_clusters_only
+      req(in_f, !is.null(in_f$datapath), file.exists(in_f$datapath))
+      if (!exists("ts_spatial_import_clusters", mode = "function")) {
+        cluster_io_rv(.tr("Fonction d'import clusters indisponible."))
+        return()
+      }
+      target_bcs <- NULL
+      if (is.data.frame(global_data$spatial_obj$coords) && "id" %in% names(global_data$spatial_obj$coords)) {
+        target_bcs <- as.character(global_data$spatial_obj$coords$id)
+      }
+      ext <- tolower(tools::file_ext(in_f$name %||% in_f$datapath))
+      fmt <- if (ext %in% c("csv", "tsv", "json")) ext else if (identical(ext, "txt")) "tsv" else NULL
+      imp <- tryCatch(
+        ts_spatial_import_clusters(in_f$datapath, target_barcodes = target_bcs, format = fmt),
+        error = function(e) e
+      )
+      if (inherits(imp, "error")) {
+        msg <- paste(.tr("Erreur import clusters :"), conditionMessage(imp))
+        cluster_io_rv(msg)
+        showNotification(msg, type = "error", duration = 12)
+        return()
+      }
+      shared_rv$cluster_labels <- imp$labels
+      msg <- sprintf(
+        "%s : %d importés | %d alignés (%.1f%%) | %d manquants | %d clusters",
+        .tr("Import clusters OK"),
+        imp$n_imported, imp$n_matched, 100 * imp$match_rate, imp$n_missing, imp$n_clusters
+      )
+      cluster_io_rv(msg)
+      showNotification(msg, type = "message", duration = 6)
+    })
+
+    output$cluster_io_status <- renderText({
+      global_data$language
+      cluster_io_rv() %||% .tr("Aucun import/export clusters effectué.")
+    })
   })
 }

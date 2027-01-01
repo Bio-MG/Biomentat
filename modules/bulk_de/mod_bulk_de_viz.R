@@ -1839,6 +1839,67 @@
             bslib::nav_panel(.trl("Loadings PC1"), plotOutput(ns("bulk_hi_loadings_plot"), height = "360px")),
             bslib::nav_panel(.trl("PC × Covariables"), plotOutput(ns("bulk_correlate_pcs_plot"), height = "360px")),
             bslib::nav_panel(
+              .trl("pca2go (Pôles PC)"),
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                selectInput(
+                  ns("bulk_pca2go_pack"),
+                  .trl("Banque de voies"),
+                  choices = stats::setNames(
+                    c("msigdb_hallmark", "msigdb_gobp", "dorothea"),
+                    c("Hallmark (MSigDB)", "GO Biological Process", "TF Regulons (DoRothEA)")
+                  ),
+                  selected = "msigdb_hallmark",
+                  width = "210px"
+                ),
+                selectInput(
+                  ns("bulk_pca2go_org"),
+                  .trl("Organisme"),
+                  choices = stats::setNames(c("human", "mouse"), c(.trl("Humain"), .trl("Souris"))),
+                  selected = "human",
+                  width = "120px"
+                ),
+                numericInput(ns("bulk_pca2go_pc"), "PC", value = 1L, min = 1L, max = 10L, step = 1L, width = "80px"),
+                numericInput(ns("bulk_pca2go_topn"), .trl("Top N gènes / pôle"), value = 50L, min = 5L, max = 500L, step = 5L, width = "140px"),
+                numericInput(ns("bulk_pca2go_min_ov"), .trl("Recouvrement min."), value = 2L, min = 1L, max = 20L, step = 1L, width = "140px"),
+                actionButton(ns("btn_pca2go_run"), .trl("Analyser pôles PC"), class = "btn-sm btn-outline-primary mb-3")
+              ),
+              plotOutput(ns("bulk_pca2go_plot"), height = "380px"),
+              verbatimTextOutput(ns("bulk_pca2go_summary"), placeholder = TRUE)
+            ),
+            bslib::nav_panel(
+              .trl("Échange d'échantillons (SNP QC)"),
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end my-1",
+                fileInput(
+                  ns("bulk_snp_file"),
+                  .trl("Matrice SNP / Beta (CSV/TSV, optionnel)"),
+                  accept = c(".csv", ".tsv", ".txt"),
+                  width = "260px"
+                ),
+                checkboxInput(
+                  ns("bulk_snp_use_expr"),
+                  .trl("Repli sur expression filtrée si aucun fichier SNP"),
+                  value = TRUE
+                ),
+                numericInput(
+                  ns("bulk_snp_thresh"),
+                  .trl("Seuil corrélation r"),
+                  value = 0.85, min = 0.0, max = 1.0, step = 0.05,
+                  width = "140px"
+                ),
+                textInput(
+                  ns("bulk_snp_pairs"),
+                  .trl("Paires attendues (ex: S1:S2, S3:S4)"),
+                  value = "",
+                  placeholder = "S1:S2, S3:S4",
+                  width = "220px"
+                )
+              ),
+              plotOutput(ns("bulk_snp_swap_plot"), height = "400px"),
+              verbatimTextOutput(ns("bulk_snp_swap_summary"), placeholder = TRUE)
+            ),
+            bslib::nav_panel(
               .trl("Volcano Perseus (s0)"),
               div(class = "d-flex flex-wrap gap-2 align-items-end my-1",
                   numericInput(ns("perseus_fdr"), "FDR", value = 0.05, min = 0.001, max = 0.5, step = 0.01, width = "110px"),
@@ -2840,6 +2901,149 @@
     validate(need(!inherits(cor_df, "error") && is.data.frame(cor_df) && nrow(cor_df) > 0L,
                   .trl("Aucune corrélation PC × covariable calculée.")))
     ts_plot_bulk_correlate_pcs(cor_df)
+  })
+
+  # ── Wave 1 A-Minus Bulk Extensions (AM-BE-08 pca2go, AM-BE-14 SNP swap) ──
+  bulk_pca2go_rv <- reactiveVal(NULL)
+
+  observeEvent(input$btn_pca2go_run, {
+    req(exists("ts_bulk_pca2go", mode = "function"),
+        exists("bulk_load_gene_sets", mode = "function"))
+    pca_obj <- tryCatch(.bulk_wave1_pca(), error = function(e) e)
+    if (inherits(pca_obj, "error") || !inherits(pca_obj, "prcomp")) {
+      bulk_pca2go_rv(list(error = .trl("Filtrez et normalisez d'abord les comptes Bulk (>= 5 gènes, >= 4 échantillons).")))
+      return()
+    }
+    pc_i <- suppressWarnings(as.integer(input$bulk_pca2go_pc %||% 1L)[1L])
+    if (!is.finite(pc_i) || pc_i < 1L || pc_i > ncol(pca_obj$rotation)) {
+      bulk_pca2go_rv(list(error = sprintf(.trl("Indice PC invalide (1 à %d)."), ncol(pca_obj$rotation))))
+      return()
+    }
+    top_n <- suppressWarnings(as.integer(input$bulk_pca2go_topn %||% 50L)[1L])
+    if (!is.finite(top_n) || top_n < 5L) top_n <- 50L
+    min_ov <- suppressWarnings(as.integer(input$bulk_pca2go_min_ov %||% 2L)[1L])
+    if (!is.finite(min_ov) || min_ov < 1L) min_ov <- 2L
+    pack <- input$bulk_pca2go_pack %||% "msigdb_hallmark"
+    org <- input$bulk_pca2go_org %||% "human"
+    gs <- tryCatch(bulk_load_gene_sets(source = pack, organism = org), error = function(e) e)
+    if (inherits(gs, "error") || !is.list(gs) || length(gs) == 0L) {
+      msg <- if (inherits(gs, "error")) conditionMessage(gs) else .trl("Banque de voies vide ou indisponible.")
+      bulk_pca2go_rv(list(error = msg))
+      return()
+    }
+    res <- tryCatch(
+      ts_bulk_pca2go(pca_obj, gene_sets = gs, pc = pc_i, top_n = top_n, min_overlap = min_ov),
+      error = function(e) e
+    )
+    if (inherits(res, "error")) {
+      bulk_pca2go_rv(list(error = conditionMessage(res)))
+    } else {
+      bulk_pca2go_rv(list(result = res, error = NULL))
+    }
+  })
+
+  output$bulk_pca2go_plot <- renderPlot({
+    global_data$language
+    req(exists("ts_plot_bulk_pca2go", mode = "function"))
+    st <- bulk_pca2go_rv()
+    validate(need(!is.null(st), .trl("Cliquez sur 'Analyser pôles PC' pour enrichir les pôles positif et négatif.")))
+    validate(need(is.null(st$error) && !is.null(st$result), st$error %||% .trl("Erreur pca2go.")))
+    ts_plot_bulk_pca2go(st$result, top_terms = 10L)
+  })
+
+  output$bulk_pca2go_summary <- renderText({
+    global_data$language
+    st <- bulk_pca2go_rv()
+    if (is.null(st)) return(.trl("En attente d'analyse pca2go."))
+    if (!is.null(st$error)) return(paste0(.trl("Erreur : "), st$error))
+    r <- st$result
+    sprintf(
+      .trl("PC%d | Univers : %d gènes | Pôle (+) : %d terme(s) enrichi(s) | Pôle (-) : %d terme(s) enrichi(s)"),
+      r$pc, r$background_size, nrow(r$pos_enrichment), nrow(r$neg_enrichment)
+    )
+  })
+
+  .bulk_snp_res <- reactive({
+    req(exists("ts_bulk_snp_swap_matrix", mode = "function"))
+    f_in <- input$bulk_snp_file
+    src_label <- NULL
+    mat <- NULL
+    if (!is.null(f_in) && !is.null(f_in$datapath) && nzchar(f_in$datapath) && file.exists(f_in$datapath)) {
+      ext <- tolower(tools::file_ext(f_in$name %||% f_in$datapath))
+      sep <- if (ext %in% c("tsv", "txt")) "\t" else ","
+      df <- tryCatch(
+        utils::read.delim(f_in$datapath, sep = sep, check.names = FALSE, stringsAsFactors = FALSE),
+        error = function(e) e
+      )
+      if (inherits(df, "error")) return(list(error = conditionMessage(df)))
+      if (ncol(df) < 3L) return(list(error = .trl("Le fichier SNP doit contenir une colonne d'identifiants et au moins 2 échantillons.")))
+      rn <- as.character(df[[1L]])
+      num_df <- df[, -1L, drop = FALSE]
+      num_mat <- suppressWarnings(apply(num_df, 2L, as.numeric))
+      if (!is.matrix(num_mat)) num_mat <- matrix(num_mat, ncol = ncol(num_df))
+      rownames(num_mat) <- make.unique(ifelse(is.na(rn) | !nzchar(rn), paste0("SNP_", seq_along(rn)), rn))
+      colnames(num_mat) <- colnames(num_df)
+      mat <- num_mat
+      src_label <- paste0(.trl("Source : fichier SNP "), basename(f_in$name %||% "upload"))
+    } else if (isTRUE(input$bulk_snp_use_expr %||% TRUE)) {
+      raw_m <- shared_rv$filtered_counts
+      if (is.null(raw_m)) return(list(error = .trl("Importez un fichier SNP ou lancez d'abord Filtrage & VST.")))
+      m <- tryCatch(as.matrix(raw_m), error = function(e) NULL)
+      if (is.null(m) || !is.numeric(m) || ncol(m) < 2L || nrow(m) < 2L) {
+        return(list(error = .trl("Matrice d'expression invalide (< 2x2).")))
+      }
+      mat <- m
+      src_label <- .trl("Source : expression filtrée (vérification d'identité inter-échantillons)")
+    } else {
+      return(list(error = .trl("Importez une matrice SNP/Beta CSV/TSV ou activez le repli sur l'expression.")))
+    }
+
+    thr <- suppressWarnings(as.numeric(input$bulk_snp_thresh %||% 0.85)[1L])
+    if (!is.finite(thr) || thr < 0 || thr > 1) thr <- 0.85
+
+    pairs_raw <- trimws(as.character(input$bulk_snp_pairs %||% "")[1L])
+    exp_pairs <- NULL
+    if (nzchar(pairs_raw)) {
+      tokens <- trimws(unlist(strsplit(pairs_raw, ",", fixed = TRUE), use.names = FALSE))
+      tokens <- tokens[nzchar(tokens)]
+      parsed <- lapply(tokens, function(tk) {
+        p <- trimws(unlist(strsplit(tk, ":", fixed = TRUE), use.names = FALSE))
+        if (length(p) >= 2L && nzchar(p[1L]) && nzchar(p[2L])) c(p[1L], p[2L]) else NULL
+      })
+      parsed <- Filter(Negate(is.null), parsed)
+      if (length(parsed) > 0L) exp_pairs <- parsed
+    }
+
+    res <- tryCatch(
+      ts_bulk_snp_swap_matrix(mat, pair_thresh = thr, expected_pairs = exp_pairs),
+      error = function(e) e
+    )
+    if (inherits(res, "error")) return(list(error = conditionMessage(res)))
+    list(result = res, source = src_label, error = NULL)
+  })
+
+  output$bulk_snp_swap_plot <- renderPlot({
+    global_data$language
+    req(exists("ts_plot_bulk_snp_heatmap", mode = "function"))
+    st <- .bulk_snp_res()
+    validate(need(is.null(st$error) && !is.null(st$result), st$error %||% .trl("Erreur SNP swap QC.")))
+    ts_plot_bulk_snp_heatmap(st$result, title = .trl("QC Échange d'échantillons (Corrélation)"))
+  })
+
+  output$bulk_snp_swap_summary <- renderText({
+    global_data$language
+    st <- .bulk_snp_res()
+    if (!is.null(st$error)) return(st$error)
+    r <- st$result
+    head_line <- sprintf(
+      "%s | %d %s | r >= %.2f | %d %s",
+      st$source, nrow(r$cor_mat), .trl("échantillons"),
+      r$pair_thresh, r$n_flagged, .trl("paire(s) signalée(s)")
+    )
+    if (r$n_flagged == 0L) return(paste(head_line, .trl("Aucune anomalie détectée."), sep = "\n"))
+    fp <- utils::head(r$flagged_pairs, 10L)
+    lines <- sprintf("  %s <-> %s : r = %.3f [%s]", fp$sample_a, fp$sample_b, fp$cor, fp$reason)
+    paste(c(head_line, lines), collapse = "\n")
   })
 
   # ── Wave 1 Perseus / GNPS2 (PM-02, PM-03, PM-14) ──────────────────────────

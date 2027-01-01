@@ -1077,6 +1077,60 @@ mod_spatial_viz_ui <- function(id) {
               verbatimTextOutput(ns("sp_ext_bookmark_output"), placeholder = TRUE)
             )
           )
+        ),
+        layout_columns(
+          col_widths = c(6, 6),
+          fill = FALSE,
+          class = "mt-3",
+          card(
+            full_screen = TRUE,
+            fill = FALSE,
+            card_header(i18n$t("Carte en camemberts de déconvolution (AM-SP-07)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                numericInput(
+                  ns("sp_ext_pie_max_spots"),
+                  i18n$t("Spots max. affichés"),
+                  value = 400L, min = 20L, max = 2000L, step = 50L,
+                  width = "160px"
+                )
+              ),
+              plotOutput(ns("sp_ext_deconv_pies_plot"), height = "380px")
+            )
+          ),
+          card(
+            full_screen = TRUE,
+            fill = FALSE,
+            card_header(i18n$t("QC qualité transcrits (QV) & sondes blanches (AM-SP-11)")),
+            card_body(
+              fillable = FALSE,
+              div(
+                class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+                fileInput(
+                  ns("sp_ext_qv_file"),
+                  i18n$t("Transcrits CSV/TSV (qv, feature_name)"),
+                  accept = c(".csv", ".tsv", ".txt"),
+                  width = "260px"
+                ),
+                numericInput(
+                  ns("sp_ext_qv_thresh"),
+                  i18n$t("Seuil QV min."),
+                  value = 20, min = 0, max = 100, step = 1,
+                  width = "120px"
+                ),
+                textInput(
+                  ns("sp_ext_qv_blank_pat"),
+                  i18n$t("Motif regex sondes blanches"),
+                  value = "(?i)^(NegControl|Blank|BLANK_|Unassigned|DEPRECATED)",
+                  width = "280px"
+                )
+              ),
+              plotOutput(ns("sp_ext_qv_qc_plot"), height = "320px"),
+              verbatimTextOutput(ns("sp_ext_qv_qc_summary"), placeholder = TRUE)
+            )
+          )
         )
       ),
       nav_panel(
@@ -3770,6 +3824,115 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
         .tr("État décodé :"),
         dec_lines,
         sep = "\n"
+      )
+    })
+
+    # ── Wave 1 A-Minus Spatial Extensions (AM-SP-07 Deconv Pies, AM-SP-11 QV) ──
+    output$sp_ext_deconv_pies_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_plot_spatial_deconv_pies", mode = "function"))
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      validate(need(
+        is.data.frame(df) && nrow(df) > 0L,
+        .tr("Chargez un jeu spatial pour afficher les camemberts de déconvolution.")
+      ))
+      props <- shared_rv$deconv_props
+      validate(need(
+        is.data.frame(props) && nrow(props) > 0L && ncol(props) >= 2L,
+        .tr("Lancez d'abord la déconvolution pour générer les proportions cellulaires par spot.")
+      ))
+      x_c <- intersect(c("x", "imagecol", "imagerow_x", "coord_x"), names(df))[1L]
+      y_c <- intersect(c("y", "imagerow", "imagerow_y", "coord_y"), names(df))[1L]
+      validate(need(!is.na(x_c) && !is.na(y_c), .tr("Coordonnées spatiales (x/y) introuvables.")))
+      id_vec <- if ("id" %in% names(df)) as.character(df$id) else rownames(df)
+      p_ids <- if ("id" %in% names(props)) as.character(props$id) else rownames(props)
+      ct_cols <- setdiff(names(props), "id")
+      ct_cols <- ct_cols[vapply(props[ct_cols], is.numeric, logical(1L))]
+      validate(need(length(ct_cols) >= 1L, .tr("Aucune colonne numérique de type cellulaire dans deconv_props.")))
+      common <- intersect(id_vec, p_ids)
+      validate(need(length(common) >= 1L, .tr("Aucun identifiant de spot commun entre coordonnées et déconvolution.")))
+      idx_c <- match(common, id_vec)
+      idx_p <- match(common, p_ids)
+      coords_sub <- data.frame(
+        x = as.numeric(df[[x_c]][idx_c]),
+        y = as.numeric(df[[y_c]][idx_c]),
+        row.names = common,
+        stringsAsFactors = FALSE
+      )
+      prop_mat <- as.matrix(props[idx_p, ct_cols, drop = FALSE])
+      rownames(prop_mat) <- common
+      max_sp <- suppressWarnings(as.integer(input$sp_ext_pie_max_spots %||% 400L)[1L])
+      if (!is.finite(max_sp) || max_sp < 20L) max_sp <- 400L
+      if (nrow(coords_sub) > max_sp) {
+        sub_i <- unique(as.integer(round(seq.int(1L, nrow(coords_sub), length.out = max_sp))))
+        coords_sub <- coords_sub[sub_i, , drop = FALSE]
+        prop_mat <- prop_mat[sub_i, , drop = FALSE]
+      }
+      ts_plot_spatial_deconv_pies(
+        coords_df = coords_sub,
+        prop_mat = prop_mat,
+        title = .tr("Carte en camemberts de déconvolution")
+      )
+    }, res = 100)
+
+    .sp_ext_qv_res <- reactive({
+      req(exists("ts_spatial_transcript_qv_qc", mode = "function"))
+      tx_df <- NULL
+      f_in <- input$sp_ext_qv_file
+      if (!is.null(f_in) && !is.null(f_in$datapath) && nzchar(f_in$datapath) && file.exists(f_in$datapath)) {
+        ext <- tolower(tools::file_ext(f_in$name %||% f_in$datapath))
+        sep <- if (ext %in% c("tsv", "txt")) "\t" else ","
+        tx_df <- tryCatch(
+          utils::read.delim(f_in$datapath, sep = sep, stringsAsFactors = FALSE, check.names = FALSE),
+          error = function(e) e
+        )
+        if (inherits(tx_df, "error")) return(list(error = conditionMessage(tx_df)))
+      } else if (!is.null(global_data$spatial_obj$transcripts) &&
+                 is.data.frame(global_data$spatial_obj$transcripts)) {
+        tx_df <- global_data$spatial_obj$transcripts
+      } else {
+        return(list(error = .tr("Importez une table de transcrits CSV/TSV (colonnes qv et feature_name) pour le QC QV.")))
+      }
+      qv_col <- intersect(c("qv", "QV", "qual", "quality"), names(tx_df))[1L]
+      gene_col <- intersect(c("feature_name", "gene", "target", "feature"), names(tx_df))[1L]
+      if (is.na(qv_col) || is.na(gene_col)) {
+        return(list(error = .tr("Colonnes requises introuvables : qv et feature_name (ou gene).")))
+      }
+      tx_df[[qv_col]] <- suppressWarnings(as.numeric(tx_df[[qv_col]]))
+      qv_thr <- suppressWarnings(as.numeric(input$sp_ext_qv_thresh %||% 20)[1L])
+      if (!is.finite(qv_thr)) qv_thr <- 20
+      b_pat <- as.character(input$sp_ext_qv_blank_pat %||% "(?i)^(NegControl|Blank|BLANK_|Unassigned|DEPRECATED)")[1L]
+      res <- tryCatch(
+        ts_spatial_transcript_qv_qc(
+          tx_df = tx_df,
+          qv_col = qv_col,
+          gene_col = gene_col,
+          qv_thresh = qv_thr,
+          blank_pattern = b_pat
+        ),
+        error = function(e) e
+      )
+      if (inherits(res, "error")) return(list(error = conditionMessage(res)))
+      list(result = res, error = NULL)
+    })
+
+    output$sp_ext_qv_qc_plot <- renderPlot({
+      global_data$language
+      req(exists("ts_plot_spatial_qv_qc", mode = "function"))
+      st <- .sp_ext_qv_res()
+      validate(need(is.null(st$error) && !is.null(st$result), st$error %||% .tr("Erreur QC QV.")))
+      ts_plot_spatial_qv_qc(st$result)
+    }, res = 100)
+
+    output$sp_ext_qv_qc_summary <- renderText({
+      global_data$language
+      st <- .sp_ext_qv_res()
+      if (!is.null(st$error)) return(st$error)
+      s <- st$result$summary
+      sprintf(
+        "n = %d | %s : %d (%.1f%%) | QV < %g : %d (%.1f%%) | Blank : %d (%.1f%%)",
+        s$n_total, .tr("Retenus"), s$n_retained, s$pct_retained,
+        s$qv_thresh, s$n_low_qv, s$pct_low_qv, s$n_blank, s$pct_blank
       )
     })
 

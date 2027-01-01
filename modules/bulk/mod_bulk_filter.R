@@ -155,13 +155,13 @@ mod_bulk_filter_pca_ui <- function(id) {
     ),
     checkboxInput(ns("pca_interactive"), i18n$t("Interactif (Plotly \u2014 survol pour identifier l'\u00e9chantillon)"), value = FALSE),
     uiOutput(ns("pca_container")),
-    downloadButton(ns("dl_pca_png"), i18n$t("Export PNG (statique)"), class = "btn-sm btn-secondary mt-2"),
+    div(class = "mt-2", downloadButton(ns("dl_pca_png"), i18n$t("Export PNG (statique)"), class = "btn-sm btn-secondary")),
 
     hr(),
     h6(i18n$t("Scree Plot \u2014 Variance Expliqu\u00e9e"), style = "font-weight:bold;"),
     helpText(i18n$t("Combien de composantes principales faut-il regarder ? Une chute nette (\"coude\") indique o\u00f9 le signal biologique s'arr\u00eate et o\u00f9 le bruit commence.")),
     plotOutput(ns("plot_scree"), height = "380px"),
-    downloadButton(ns("dl_scree_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2"),
+    div(class = "mt-2", downloadButton(ns("dl_scree_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary")),
 
     hr(),
     h6(i18n$t("Enrichissement des axes PCA (Loadings \u2192 Voies)"), style = "font-weight:bold;"),
@@ -198,7 +198,7 @@ mod_bulk_filter_qc_ui <- function(id) {
                             choices = c("Pearson" = "pearson", "Spearman" = "spearman")))
     ),
     plotOutput(ns("plot_sample_corr"), height = "620px"),
-    downloadButton(ns("dl_sample_corr_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary mt-2")
+    div(class = "mt-2", downloadButton(ns("dl_sample_corr_png"), i18n$t("Export PNG"), class = "btn-sm btn-secondary"))
   )
 }
 

@@ -32,13 +32,16 @@ mod_bio_ai_ui <- function(id) {
       selectInput(
         ns("provider"),
         .tr("Fournisseur IA"),
-        choices = c(
-          "Local / Hors-ligne (résumé)" = "local_offline",
-          "Ollama (100% local)" = "ollama",
-          "LM Studio (100% local)" = "lm_studio",
-          "Google Gemini (aisdk)" = "gemini",
-          "OpenAI (aisdk)" = "openai",
-          "Anthropic Claude (aisdk)" = "anthropic"
+        choices = stats::setNames(
+          c("local_offline", "ollama", "lm_studio", "gemini", "openai", "anthropic"),
+          c(
+            .tr_str("Local / Hors-ligne (résumé)"),
+            "Ollama (100% local)",
+            "LM Studio (100% local)",
+            "Google Gemini (aisdk)",
+            "OpenAI (aisdk)",
+            "Anthropic Claude (aisdk)"
+          )
         ),
         selected = "local_offline"
       ),
