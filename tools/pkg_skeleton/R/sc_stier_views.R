@@ -637,7 +637,10 @@ ts_plot_sc_brush_histogram <- function(brush_res,
       fill = NULL
     ) +
     .sc_st_theme("minimal", 11) +
-    ggplot2::theme(legend.position = "none")
+    ggplot2::theme(
+      legend.position = "none",
+      plot.margin = ggplot2::margin(6, 10, 12, 8)
+    )
 }
 
 #' Plot 2D SC embedding linked to histogram threshold brush selection (A-SC-01)

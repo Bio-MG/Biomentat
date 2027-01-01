@@ -3361,16 +3361,20 @@ ts_plot_multimodel_upset <- function(upset_res,
   }
 
   hi_id <- as.character(highlight_combo %||% "")[1L]
-  cdf$combo_idx <- factor(seq_len(nrow(cdf)), levels = seq_len(nrow(cdf)))
+  n_combos <- nrow(cdf)
+  cdf$x_idx <- seq_len(n_combos)
   cdf$is_hi <- nzchar(hi_id) & (cdf$combo_id == hi_id)
   cdf$bar_fill <- ifelse(cdf$is_hi, "#F59E0B", "#1E3A8A")
+  x_lim <- c(0.5, n_combos + 0.5)
 
-  ttl <- title %||% sprintf("%s (%d gènes uniques)", tr_fn("UpSet multi-modèles (filtres dynamiques)"), upset_res$total_unique)
+  ttl <- title %||% sprintf("%s (%d %s)", tr_fn("UpSet multi-modèles (filtres dynamiques)"),
+                            upset_res$total_unique, tr_fn("gènes uniques"))
   sub_txt <- paste(sprintf("%s: %d", upset_res$set_sizes$model, upset_res$set_sizes$n_genes), collapse = " · ")
 
-  p_top <- ggplot2::ggplot(cdf, ggplot2::aes(x = .data$combo_idx, y = .data$n_genes, fill = .data$bar_fill)) +
+  p_top <- ggplot2::ggplot(cdf, ggplot2::aes(x = .data$x_idx, y = .data$n_genes, fill = .data$bar_fill)) +
     ggplot2::geom_col(width = 0.65, show.legend = FALSE) +
     ggplot2::geom_text(ggplot2::aes(label = .data$n_genes), vjust = -0.35, size = 3.1, fontface = "bold") +
+    ggplot2::scale_x_continuous(breaks = seq_len(n_combos), limits = x_lim, expand = ggplot2::expansion(mult = 0)) +
     ggplot2::scale_fill_identity() +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.16))) +
     ggplot2::labs(title = ttl, subtitle = sub_txt, x = NULL, y = tr_fn("Effectif")) +
@@ -3384,22 +3388,23 @@ ts_plot_multimodel_upset <- function(upset_res,
     )
 
   mods <- upset_res$active_models
+  rev_mods <- rev(mods)
   mat_rows <- list()
   seg_rows <- list()
-  for (i in seq_len(nrow(cdf))) {
+  for (i in seq_len(n_combos)) {
     inc <- trimws(strsplit(cdf$combo_id[i], " & ", fixed = TRUE)[[1L]])
     pres <- mods %in% inc
     mat_rows[[i]] <- data.frame(
-      combo_idx = factor(i, levels = seq_len(nrow(cdf))),
-      model = factor(mods, levels = rev(mods)),
+      x_idx = i,
+      y_idx = match(mods, rev_mods),
       present = pres,
       is_hi = cdf$is_hi[i],
       stringsAsFactors = FALSE
     )
-    y_pos <- match(mods[pres], rev(mods))
+    y_pos <- match(mods[pres], rev_mods)
     if (length(y_pos) >= 2L) {
       seg_rows[[length(seg_rows) + 1L]] <- data.frame(
-        combo_idx = factor(i, levels = seq_len(nrow(cdf))),
+        x_idx = i,
         ymin = min(y_pos),
         ymax = max(y_pos),
         col = if (cdf$is_hi[i]) "#D97706" else "#1E293B",
@@ -3411,18 +3416,25 @@ ts_plot_multimodel_upset <- function(upset_res,
   mdf$pt_col <- ifelse(!mdf$present, "#CBD5E1", ifelse(mdf$is_hi, "#F59E0B", "#0F172A"))
   mdf$pt_size <- ifelse(mdf$present, 3.6, 2.2)
 
-  p_bot <- ggplot2::ggplot(mdf, ggplot2::aes(x = .data$combo_idx, y = .data$model))
+  p_bot <- ggplot2::ggplot(mdf, ggplot2::aes(x = .data$x_idx, y = .data$y_idx))
   if (length(seg_rows) > 0L) {
     sdf <- do.call(rbind, seg_rows)
     p_bot <- p_bot + ggplot2::geom_segment(
       data = sdf,
-      ggplot2::aes(x = .data$combo_idx, xend = .data$combo_idx, y = .data$ymin, yend = .data$ymax, color = .data$col),
+      ggplot2::aes(x = .data$x_idx, xend = .data$x_idx, y = .data$ymin, yend = .data$ymax, color = .data$col),
       linewidth = 1.1, inherit.aes = FALSE, show.legend = FALSE
     ) + ggplot2::scale_color_identity()
   }
   p_bot <- p_bot +
     ggplot2::geom_point(ggplot2::aes(fill = .data$pt_col, size = .data$pt_size),
                         shape = 21, color = "#334155", stroke = 0.4, show.legend = FALSE) +
+    ggplot2::scale_x_continuous(breaks = seq_len(n_combos), limits = x_lim, expand = ggplot2::expansion(mult = 0)) +
+    ggplot2::scale_y_continuous(
+      breaks = seq_along(rev_mods),
+      labels = rev_mods,
+      limits = c(0.5, length(rev_mods) + 0.5),
+      expand = ggplot2::expansion(mult = 0)
+    ) +
     ggplot2::scale_fill_identity() +
     ggplot2::scale_size_identity() +
     ggplot2::labs(x = NULL, y = NULL) +

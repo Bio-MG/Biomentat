@@ -20484,6 +20484,18 @@
     {
       "fr": "Régions GeoJSON appliquées à la sélection",
       "en": "GeoJSON regions applied to selection"
+    },
+    {
+      "fr": "Optionnel",
+      "en": "Optional"
+    },
+    {
+      "fr": "En attente d'import GEO...",
+      "en": "Waiting for GEO import..."
+    },
+    {
+      "fr": "gènes uniques",
+      "en": "unique genes"
     }
   ]
 }

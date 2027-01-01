@@ -1239,11 +1239,11 @@ mod_sc_viz_server <- function(id, global_data, shared_rv) {
         plotOutput(ns("plot_multi_umap"), height = "100%")
       } else if (identical(input$viz_type, "hist_brush")) {
         div(
-          style = "width:100%;display:flex;flex-direction:column;gap:8px;",
+          style = "width:100%;display:flex;flex-direction:column;gap:16px;padding-bottom:12px;",
           uiOutput(ns("hist_brush_summary_ui")),
           plotOutput(
             ns("plot_hist_brush"),
-            height = "210px",
+            height = "225px",
             brush = shiny::brushOpts(id = ns("hist_brush_sel"), direction = "x", resetOnNew = FALSE)
           ),
           plotOutput(ns("plot_hist_embedding"), height = "380px")

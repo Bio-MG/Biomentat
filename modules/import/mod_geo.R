@@ -155,7 +155,11 @@ mod_geo_server <- function(id, global_data) {   # FIXED: was (id, shared_rv)
     output$geo_kpi_samples <- renderText({
       if (is.null(rv$counts)) "—" else as.character(ncol(rv$counts))
     })
-    output$console_log <- renderText({ geo_logs() })
+    output$console_log <- renderText({
+      global_data$language
+      txt <- geo_logs()
+      if (identical(txt, "En attente d'import GEO...")) .tr("En attente d'import GEO...") else txt
+    })
 
     # ── ONLINE: fetch GEO ─────────────────────────────────────────────────────
     observeEvent(input$btn_fetch, {

@@ -1053,7 +1053,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
                             value = "1_pipeline",
                             mod_sc_pipeline_ui(ns("pipeline"))),
             accordion_panel(tagList(i18n$t("Performance / RAM"), " · BPCells / GPU",
-                                    span(class = "badge text-bg-secondary ms-1", "Optionnel")),
+                                    span(class = "badge text-bg-secondary ms-1", i18n$t("Optionnel"))),
                             icon = icon("microchip"),
                             value = "1b_pipeline_perf",
                             mod_sc_pipeline_perf_ui(ns("pipeline"))),
@@ -1066,7 +1066,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
             # A-vs-B (pseudobulk, Milo/scCODA, plots par condition) est
             # structurellement inaccessible (mod_sc.R:798, da_design:152).
             accordion_panel(tagList(i18n$t("Métadonnées — condition / réplicat"),
-                                    span(class = "badge text-bg-secondary ms-1", "Optionnel")),
+                                    span(class = "badge text-bg-secondary ms-1", i18n$t("Optionnel"))),
                             icon = icon("table"),
                             value = "0_metadata",
                             mod_sc_metadata_ui(ns("metadata"))),
@@ -1074,7 +1074,7 @@ mod_sc_ui <- function(id, sidebar_width = .sc_sidebar_width()) {
             # l'objet SC courant (brut ou traité) sous un label avec relation
             # déclarée (mode 1 = paramètres partagés, mode 2 = distincts).
             accordion_panel(tagList(i18n$t("Datasets SC enregistrés (double jeu)"),
-                                    span(class = "badge text-bg-secondary ms-1", "Optionnel")),
+                                    span(class = "badge text-bg-secondary ms-1", i18n$t("Optionnel"))),
                             icon = icon("database"),
                             value = "0_sc_datasets",
                             mod_sc_datasets_ui(ns("sc_datasets")))

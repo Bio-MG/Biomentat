@@ -782,13 +782,42 @@ test_that("A-BE-02 ts_multimodel_upset_filter applies per-model dynamic rules an
   expect_setequal(u_dyn$gene_sets$edgeR, c("TP53", "MYC", "KRAS"))
   expect_identical(u_dyn$genes_by_combo[["DESeq2 & edgeR"]], "TP53")
 
-  # Plot rendering (populated + empty intersections fallback)
+  # Plot rendering (populated + empty intersections fallback) — force full grob build
+  # so discrete-vs-continuous scale mismatches fail immediately in unit tests.
   skip_if_not_installed("ggplot2")
   p1 <- ts_plot_multimodel_upset(u_def, highlight_combo = "DESeq2 & edgeR & limma")
   expect_true(inherits(p1, "ggplot") || inherits(p1, "patchwork"))
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  if (inherits(p1, "patchwork") && requireNamespace("patchwork", quietly = TRUE)) {
+    expect_no_error(patchwork::patchworkGrob(p1))
+  } else {
+    expect_no_error(ggplot2::ggplotGrob(p1))
+  }
   u_empty <- ts_multimodel_upset_filter(models, default_lfc = 99)
   p_empty <- ts_plot_multimodel_upset(u_empty)
   expect_s3_class(p_empty, "ggplot")
+  expect_no_error(ggplot2::ggplotGrob(p_empty))
+
+  # Regression check: single-model combo sorted FIRST must stay aligned with bar 1
+  # (previously geom_segment reordered discrete factor levels before geom_point).
+  m_single_first <- list(
+    DESeq2 = data.frame(gene = c("G1", "G2"), log2FoldChange = c(2, 2), padj = c(0.01, 0.01), stringsAsFactors = FALSE),
+    edgeR  = data.frame(gene = c("G1", "G2", "G3"), log2FoldChange = c(2, 2, 2), padj = c(0.01, 0.01, 0.01), stringsAsFactors = FALSE),
+    limma  = data.frame(gene = c("G1", "G2", "G3", "G4", "G5", "G6"), log2FoldChange = rep(2, 6), padj = rep(0.01, 6), stringsAsFactors = FALSE)
+  )
+  u_sf <- ts_multimodel_upset_filter(m_single_first, default_lfc = 1, default_padj = 0.05)
+  expect_identical(u_sf$intersections$combo_id[1L], "limma")
+  p_sf <- ts_plot_multimodel_upset(u_sf, tr = function(x) if (identical(x, "gènes uniques")) "unique genes" else x)
+  expect_match(p_sf$labels$title %||% p_sf[[1L]]$labels$title, "unique genes", fixed = TRUE)
+  if (inherits(p_sf, "patchwork") && requireNamespace("patchwork", quietly = TRUE)) {
+    expect_no_error(patchwork::patchworkGrob(p_sf))
+    b_bot <- ggplot2::ggplot_build(p_sf[[2L]])
+    pts <- b_bot$data[[2L]]
+    # x = 1 must correspond to the single dot for "limma" (y = 1 since rev(active_models)[1] == "limma")
+    x1_pts <- pts[abs(pts$x - 1) < 1e-6, , drop = FALSE]
+    expect_identical(x1_pts$y[x1_pts$fill != "#CBD5E1"], 1)
+  }
 
   # Error guards
   expect_error(ts_multimodel_upset_filter(list(only_one = m_deseq)), class = "bulk_de_error")

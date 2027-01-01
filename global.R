@@ -479,6 +479,11 @@ if (I18N_AVAILABLE) .ts_dt_set_language(i18n)
   if (inherits(res, c("shiny.tag", "shiny.tag.list")) || length(res) > 1L) {
     flat <- paste(as.character(res), collapse = "")
     flat <- gsub("^<span[^>]*>|</span\\s*>$", "", flat)
+    flat <- gsub("&lt;", "<", flat, fixed = TRUE)
+    flat <- gsub("&gt;", ">", flat, fixed = TRUE)
+    flat <- gsub("&quot;", "\"", flat, fixed = TRUE)
+    flat <- gsub("&#39;|&apos;", "'", flat)
+    flat <- gsub("&amp;", "&", flat, fixed = TRUE)
     return(.ts_nul_free_text(flat))
   }
   if (is.character(res)) return(.ts_nul_free_text(res))

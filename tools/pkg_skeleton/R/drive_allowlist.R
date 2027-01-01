@@ -2500,9 +2500,9 @@ ts_drive_badge_ui <- function(view) {
     id = "ts_drive_badge",
     class = paste0("ts-drive-badge ts-drive-badge-", view$state),
     style = paste(
-      "position:fixed; bottom:14px; left:50%; transform:translateX(-50%); z-index:2000;",
-      "font-size:11px; line-height:1.4; padding:3px 8px; border-radius:10px;",
-      "background:rgba(33,37,41,.82); color:#f8f9fa;",
+      "position:fixed; bottom:6px; left:50%; transform:translateX(-50%); z-index:2000;",
+      "font-size:10.5px; line-height:1.3; padding:2px 8px; border-radius:10px;",
+      "background:rgba(33,37,41,.82); color:#f8f9fa; opacity:0.92;",
       "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;",
       "pointer-events:none; user-select:none; max-width:60vw;",
       "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"
