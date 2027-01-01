@@ -461,3 +461,291 @@ ts_recommend_sc_backend <- function(n_cells, n_genes = 20000L,
     eta_hint = eta
   )
 }
+
+# ==============================================================================
+# SOTA Wave 1 — Lane A (AI-08, AM-BE-03): MCP Tool Catalog Browser with
+# Capability Badges & Self-Describing Introspection Schema (23 tools synced
+# with scripts/mcp_server.R, 100% pure R, zero-dep).
+# ==============================================================================
+
+.ts_mcp_tool_row <- function(name, title, category, read_only, destructive,
+                             idempotent, risk, requires_armed, requires_session,
+                             modalities, side_effects, required_args,
+                             optional_args, description) {
+  access <- if (isTRUE(read_only)) "read" else "write"
+  data.frame(
+    name = as.character(name),
+    title = as.character(title),
+    category = as.character(category),
+    access = access,
+    read_only = isTRUE(read_only),
+    destructive = isTRUE(destructive),
+    idempotent = isTRUE(idempotent),
+    risk = as.character(risk),
+    requires_armed = isTRUE(requires_armed),
+    requires_session = isTRUE(requires_session),
+    modalities = paste(modalities, collapse = ","),
+    side_effects = as.character(side_effects),
+    required_args = paste(required_args, collapse = ","),
+    optional_args = paste(optional_args, collapse = ","),
+    badge_read_write = if (isTRUE(read_only)) "READ-ONLY" else "WRITE",
+    badge_risk = toupper(as.character(risk)),
+    badge_category = toupper(as.character(category)),
+    description = as.character(description),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' AI-08: MCP Tool Catalog Browser with capability badges (all 23 `transcripto_*` tools)
+#'
+#' @param query Optional free-text search filter (matches name, title, category, modalities, description).
+#' @param category Optional category filter (`"observation"`, `"export"`, `"data_ingestion"`,
+#'   `"configuration"`, `"execution"`, `"session_control"`).
+#' @param risk Optional risk filter (`"low"`, `"medium"`, `"high"`).
+#' @param read_only Optional logical filter (`TRUE` = read-only only, `FALSE` = write only).
+#' @return A `data.frame` of matching MCP tools with capability badges.
+ts_mcp_tool_catalog <- function(query = NULL, category = NULL, risk = NULL, read_only = NULL) {
+  rows <- list(
+    .ts_mcp_tool_row("transcripto_drive_export", "Export Declared Route Artefact", "export",
+                     FALSE, FALSE, FALSE, "medium", TRUE, TRUE,
+                     c("bulk", "sc", "spatial"), "writes_scenario_json",
+                     c("seq", "module", "expect"), character(0),
+                     "Export the artefact of ONE declared export route via scenario.json."),
+    .ts_mcp_tool_row("transcripto_drive_read", "Read Bounded Export Preview", "export",
+                     FALSE, FALSE, FALSE, "medium", TRUE, TRUE,
+                     c("bulk", "sc", "spatial"), "writes_scenario_json",
+                     c("seq", "expect"), c("max_rows"),
+                     "Bounded preview read of the current completed export verdict."),
+    .ts_mcp_tool_row("transcripto_drive_import", "Import Dataset Into Live Session", "data_ingestion",
+                     FALSE, FALSE, FALSE, "high", TRUE, TRUE,
+                     c("bulk", "sc", "spatial"), "writes_scenario_json",
+                     c("seq", "module", "import", "expect"), character(0),
+                     "Controlled dataset import for one allowlisted importer module."),
+    .ts_mcp_tool_row("transcripto_drive_status", "Read Live Session Status", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("session"), "none",
+                     character(0), character(0),
+                     "Report live drive session protocol, pid, freshness, and job state."),
+    .ts_mcp_tool_row("transcripto_drive_read_result", "Read Drive Verdict", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, TRUE,
+                     c("session", "bulk", "sc", "spatial"), "none",
+                     character(0), character(0),
+                     "Read drive verdict (result.json) for the live session."),
+    .ts_mcp_tool_row("transcripto_drive_snapshot", "Read Passive Object Snapshot", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, TRUE,
+                     c("session", "bulk", "sc", "spatial"), "none",
+                     character(0), c("expect"),
+                     "Read bounded object snapshot published by the last drive verdict."),
+    .ts_mcp_tool_row("transcripto_drive_set_inputs", "Set Module Analysis Parameters", "configuration",
+                     FALSE, FALSE, FALSE, "medium", TRUE, TRUE,
+                     c("bulk", "spatial"), "writes_scenario_json",
+                     c("seq", "module", "inputs", "expect"), c("preserve_data"),
+                     "Set allowlisted Shiny inputs for one module via scenario.json."),
+    .ts_mcp_tool_row("transcripto_drive_run", "Trigger Module Compute Pipeline", "execution",
+                     FALSE, FALSE, FALSE, "high", TRUE, TRUE,
+                     c("bulk", "sc", "spatial"), "writes_scenario_json",
+                     c("seq", "module", "expect"), c("button", "preserve_data"),
+                     "Start one allowlisted run action for one module."),
+    .ts_mcp_tool_row("transcripto_drive_wait", "Wait For Running Job Verdict", "observation",
+                     FALSE, FALSE, TRUE, "medium", FALSE, TRUE,
+                     c("session", "bulk", "sc", "spatial"), "writes_scenario_json",
+                     c("seq", "module", "expect"), c("timeout_s", "poll_ms", "observe"),
+                     "Bounded polling of result.json until terminal status or timeout."),
+    .ts_mcp_tool_row("transcripto_drive_set_armed", "Arm Or Disarm Drive Poller", "session_control",
+                     FALSE, FALSE, TRUE, "high", FALSE, TRUE,
+                     c("session"), "writes_arm_json",
+                     c("armed"), c("expect"),
+                     "Controlled arm/disarm of the live drive poller (arm.json only)."),
+    .ts_mcp_tool_row("transcripto_drive_state", "Read Passive State Digest", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, TRUE,
+                     c("session"), "none",
+                     character(0), character(0),
+                     "Read passive reactive state digest emitted by live session."),
+    .ts_mcp_tool_row("transcripto_drive_datasets", "List Discovered Datasets", "data_ingestion",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("bulk", "sc", "spatial"), "none",
+                     character(0), character(0),
+                     "Session-free listing of local datasets in datasets root."),
+    .ts_mcp_tool_row("transcripto_drive_abort_inflight", "Abort In-Flight Scenario", "session_control",
+                     FALSE, TRUE, TRUE, "high", FALSE, TRUE,
+                     c("session"), "clears_scenario_json",
+                     character(0), c("expect"),
+                     "Emergency recovery clearing a stalled scenario.json slot."),
+    .ts_mcp_tool_row("transcripto_drive_read_audit", "Read Agent Audit Log", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("session"), "none",
+                     character(0), c("max_rows"),
+                     "Read and summarize agent_audit.jsonl events."),
+    .ts_mcp_tool_row("transcripto_drive_export_audit", "Export Audit Notebook (.qmd/.rmd)", "export",
+                     FALSE, FALSE, TRUE, "medium", FALSE, FALSE,
+                     c("session"), "writes_audit_notebook",
+                     character(0), c("format", "title", "audit_path", "out_path"),
+                     "Export agent_audit.jsonl into a reproducible .qmd or .rmd notebook."),
+    .ts_mcp_tool_row("transcripto_analyze_cmap", "Analyze CMap Connectivity", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("bulk"), "none",
+                     character(0), c("up_genes", "down_genes", "top_n"),
+                     "Score gene signatures against the built-in CMap connectivity pack."),
+    .ts_mcp_tool_row("transcripto_capabilities", "Discover Capabilities & Estimate RAM", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("bulk", "sc", "spatial", "session"), "none",
+                     character(0), c("domain", "n_genes", "n_cells"),
+                     "Return declarative capability registry with optional RAM estimation."),
+    .ts_mcp_tool_row("transcripto_query_s3_store", "Query S3 Store Metadata (DuckDB)", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("sc", "spatial"), "none",
+                     c("path"), c("columns", "filter_col", "filter_values", "group_by", "limit"),
+                     "Query obs metadata from .parquet/.zarr/.h5ad via DuckDB pushdown."),
+    .ts_mcp_tool_row("transcripto_sc_summary", "Read-Only Single-Cell Summary", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("sc"), "none",
+                     character(0), c("path"),
+                     "Structured read-only Single-Cell summary from file or drive state."),
+    .ts_mcp_tool_row("transcripto_cross_omics_summary", "Read-Only Cross-Omics Summary", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("bulk", "sc", "spatial", "session"), "none",
+                     character(0), character(0),
+                     "Structured read-only Cross-Omics availability summary."),
+    .ts_mcp_tool_row("transcripto_router_search_tools", "Dynamic MCP Tool Search (A-AI-06)", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("bulk", "sc", "spatial", "session"), "none",
+                     character(0), c("query", "modality", "category", "read_only", "include_schema", "limit"),
+                     "Discover registered MCP tools by keyword, modality, category, or read-only hint."),
+    .ts_mcp_tool_row("transcripto_router_call_tool", "Dynamic MCP Tool Call Router (A-AI-06)", "session_control",
+                     FALSE, FALSE, FALSE, "high", FALSE, FALSE,
+                     c("bulk", "sc", "spatial", "session"), "writes_scenario_json",
+                     c("tool_name"), c("arguments"),
+                     "Invoke one allowlisted registered tool with typed validation."),
+    .ts_mcp_tool_row("transcripto_spatial_viewer_state", "Spatial Live Viewer State & Command Preview", "observation",
+                     TRUE, FALSE, TRUE, "low", FALSE, FALSE,
+                     c("spatial", "session"), "none",
+                     character(0), c("command_action", "command_params"),
+                     "Inspect live Spatial viewer state and preview viewer commands.")
+  )
+  df <- do.call(rbind, rows)
+  keep <- rep(TRUE, nrow(df))
+
+  if (!is.null(category) && length(category) > 0L) {
+    cat_vals <- tolower(trimws(as.character(category)))
+    cat_vals <- cat_vals[nzchar(cat_vals)]
+    if (length(cat_vals) > 0L) keep <- keep & (tolower(df$category) %in% cat_vals)
+  }
+  if (!is.null(risk) && length(risk) > 0L) {
+    risk_vals <- tolower(trimws(as.character(risk)))
+    risk_vals <- risk_vals[nzchar(risk_vals)]
+    if (length(risk_vals) > 0L) keep <- keep & (tolower(df$risk) %in% risk_vals)
+  }
+  if (!is.null(read_only) && length(read_only) == 1L && !is.na(read_only)) {
+    keep <- keep & (df$read_only == isTRUE(read_only))
+  }
+  if (!is.null(query) && length(query) == 1L && !is.na(query) && nzchar(trimws(as.character(query)))) {
+    q <- tolower(trimws(as.character(query)))
+    hay <- tolower(paste(df$name, df$title, df$category, df$modalities, df$description))
+    keep <- keep & grepl(q, hay, fixed = TRUE)
+  }
+
+  out <- df[keep, , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' AM-BE-03: Self-describing JSON-serializable tool catalog introspection
+#'
+#' Summarizes Biomentat capabilities and MCP tools including required/optional
+#' arguments, risk badges, and side effects.
+#'
+#' @param include_capabilities Logical; include entries from `ts_capability_registry()`.
+#' @param include_mcp_tools Logical; include entries from `ts_mcp_tool_catalog()`.
+#' @param domain Optional capability domain filter.
+#' @param category Optional MCP tool category filter.
+#' @return Machine-readable list conforming to `biomentat-tool-catalog/v1`.
+ts_introspect_tool_catalog <- function(
+  include_capabilities = TRUE,
+  include_mcp_tools = TRUE,
+  domain = NULL,
+  category = NULL
+) {
+  caps_list <- list()
+  if (isTRUE(include_capabilities)) {
+    cap_df <- ts_capability_list(domain = domain)
+    caps_list <- lapply(seq_len(nrow(cap_df)), function(i) {
+      r <- cap_df[i, , drop = FALSE]
+      list(
+        operation_id = as.character(r$operation_id),
+        domain = as.character(r$domain),
+        storage = as.character(r$storage),
+        materialization = as.character(r$materialization),
+        subset_strategy = as.character(r$subset_strategy),
+        worker_mode = as.character(r$worker_mode),
+        network_policy = as.character(r$network_policy),
+        max_items = if (is.na(r$max_items)) NULL else as.integer(r$max_items),
+        description = as.character(r$description)
+      )
+    })
+  }
+
+  split_csv <- function(s) {
+    s <- trimws(as.character(s %||% ""))
+    if (!nzchar(s)) return(list())
+    as.list(strsplit(s, ",", fixed = TRUE)[[1L]])
+  }
+
+  mcp_list <- list()
+  risk_counts <- list(low = 0L, medium = 0L, high = 0L)
+  n_ro <- 0L
+  n_rw <- 0L
+  if (isTRUE(include_mcp_tools)) {
+    mcp_df <- ts_mcp_tool_catalog(category = category)
+    if (nrow(mcp_df) > 0L) {
+      n_ro <- as.integer(sum(mcp_df$read_only))
+      n_rw <- as.integer(sum(!mcp_df$read_only))
+      for (rk in c("low", "medium", "high")) {
+        risk_counts[[rk]] <- as.integer(sum(mcp_df$risk == rk))
+      }
+      mcp_list <- lapply(seq_len(nrow(mcp_df)), function(i) {
+        r <- mcp_df[i, , drop = FALSE]
+        list(
+          name = as.character(r$name),
+          title = as.character(r$title),
+          category = as.character(r$category),
+          access = as.character(r$access),
+          read_only = isTRUE(r$read_only),
+          destructive = isTRUE(r$destructive),
+          idempotent = isTRUE(r$idempotent),
+          risk = as.character(r$risk),
+          requires_armed = isTRUE(r$requires_armed),
+          requires_session = isTRUE(r$requires_session),
+          modalities = split_csv(r$modalities),
+          side_effects = as.character(r$side_effects),
+          required_args = split_csv(r$required_args),
+          optional_args = split_csv(r$optional_args),
+          badges = list(
+            read_write = as.character(r$badge_read_write),
+            risk = as.character(r$badge_risk),
+            category = as.character(r$badge_category)
+          ),
+          description = as.character(r$description)
+        )
+      })
+    }
+  }
+
+  list(
+    schema = "biomentat-tool-catalog/v1",
+    offline_default = TRUE,
+    n_capabilities = as.integer(length(caps_list)),
+    n_mcp_tools = as.integer(length(mcp_list)),
+    summary = list(
+      mcp_read_only = n_ro,
+      mcp_write = n_rw,
+      mcp_risk_counts = risk_counts
+    ),
+    capabilities = caps_list,
+    mcp_tools = mcp_list,
+    enums = list(
+      capability = TS_CAPABILITY_ENUMS,
+      mcp_risk = c("low", "medium", "high"),
+      mcp_categories = c("observation", "export", "data_ingestion", "configuration", "execution", "session_control")
+    )
+  )
+}

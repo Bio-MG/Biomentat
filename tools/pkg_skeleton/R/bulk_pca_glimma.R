@@ -6,7 +6,9 @@
 #   - AM-BE-05 (GlimmaV2):    Multi-contrast switcher bundle (no full redraw)
 #   - AM-BE-06 (GlimmaV2):    Linked MA/Volcano -> per-sample expression panel
 #   - AM-BE-07 (pcaExplorer): hi_loadings() top pos/neg PC loadings barplot
+#   - AM-BE-08 (pcaExplorer): pca2go() live GO/gene-set ORA on PC poles
 #   - AM-BE-09 (pcaExplorer): correlatePCs() PC-to-covariate association heatmap
+#   - AM-BE-14 (SeSAMe):      SNP sample-swap correlation matrix & heatmap
 #
 # Zero Shiny symbols. Zero new package dependencies (base R, stats, utils, ggplot2).
 # =============================================================================
@@ -688,4 +690,446 @@ ts_plot_bulk_correlate_pcs <- function(cor_df, metric = c("neg_log10_p", "r_sq")
       fill = fill_label
     ) +
     .bulk_pg_theme()
+}
+
+# =============================================================================
+# AM-BE-08 — pca2go() live GO/gene-set enrichment on PC poles (pcaExplorer)
+# =============================================================================
+
+.bulk_pg_ora_pole <- function(query_genes, bg_genes, gene_sets, min_overlap, direction) {
+  empty_df <- data.frame(
+    term = character(0),
+    overlap = integer(0),
+    gene_set_size = integer(0),
+    query_size = integer(0),
+    bg_size = integer(0),
+    fold_enrichment = numeric(0),
+    p_value = numeric(0),
+    padj = numeric(0),
+    genes = character(0),
+    direction = character(0),
+    stringsAsFactors = FALSE
+  )
+
+  q <- unique(intersect(as.character(query_genes), bg_genes))
+  N <- length(bg_genes)
+  n <- length(q)
+  if (n < min_overlap || N < 1L || length(gene_sets) == 0L) {
+    return(empty_df)
+  }
+
+  rows <- list()
+  k_row <- 0L
+  for (term_nm in names(gene_sets)) {
+    gs <- unique(intersect(as.character(gene_sets[[term_nm]]), bg_genes))
+    M <- length(gs)
+    if (M < min_overlap) next
+    ov <- sort(intersect(q, gs))
+    k <- length(ov)
+    if (k < min_overlap) next
+    pval <- stats::phyper(q = k - 1L, m = M, n = N - M, k = n, lower.tail = FALSE)
+    expected <- (n * M) / N
+    fe <- if (expected > 0) k / expected else NA_real_
+    k_row <- k_row + 1L
+    rows[[k_row]] <- data.frame(
+      term = term_nm,
+      overlap = as.integer(k),
+      gene_set_size = as.integer(M),
+      query_size = as.integer(n),
+      bg_size = as.integer(N),
+      fold_enrichment = as.numeric(fe),
+      p_value = as.numeric(pval),
+      padj = NA_real_,
+      genes = paste(ov, collapse = ","),
+      direction = direction,
+      stringsAsFactors = FALSE
+    )
+  }
+  if (length(rows) == 0L) return(empty_df)
+  out <- do.call(rbind, rows)
+  out$padj <- stats::p.adjust(out$p_value, method = "BH")
+  out <- out[order(out$padj, out$p_value, -out$overlap, out$term), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' Run hypergeometric gene-set ORA on positive and negative PC poles (AM-BE-08)
+#'
+#' Clean-room `pca2go()`-style enrichment using `stats::phyper()` and BH FDR
+#' separately on top positive and top negative loadings of a selected PC.
+#'
+#' @param pca_loadings Either a `prcomp` object, a numeric loadings matrix
+#'   (genes x PCs), or a named numeric vector of loadings for one PC.
+#' @param gene_sets Named list of character vectors representing gene sets/GO terms.
+#' @param pc Integer PC index (default `1L`).
+#' @param top_n Integer number of top genes per pole (default `100L`).
+#' @param min_overlap Minimum overlap count to retain a term (default `2L`).
+#' @param background Optional character vector defining the ORA universe. Defaults
+#'   to all gene names in `pca_loadings`.
+#' @return A list of class `"ts_bulk_pca2go"` containing `pc`, `pos_genes`,
+#'   `neg_genes`, `pos_enrichment`, `neg_enrichment`, `background_size`,
+#'   `top_n`, and `min_overlap`.
+ts_bulk_pca2go <- function(pca_loadings,
+                           gene_sets,
+                           pc = 1L,
+                           top_n = 100L,
+                           min_overlap = 2L,
+                           background = NULL) {
+  pc_int <- suppressWarnings(as.integer(pc)[1L])
+  if (!is.finite(pc_int) || pc_int < 1L) {
+    stop(.bulk_pg_stop("'pc' must be a positive integer."))
+  }
+  top_n_int <- suppressWarnings(as.integer(top_n)[1L])
+  if (!is.finite(top_n_int) || top_n_int < 1L) {
+    stop(.bulk_pg_stop("'top_n' must be a positive integer."))
+  }
+  min_ov_int <- suppressWarnings(as.integer(min_overlap)[1L])
+  if (!is.finite(min_ov_int) || min_ov_int < 1L) {
+    stop(.bulk_pg_stop("'min_overlap' must be a positive integer."))
+  }
+  if (!is.list(gene_sets) || length(gene_sets) < 1L || is.null(names(gene_sets)) ||
+      any(!nzchar(trimws(names(gene_sets))))) {
+    stop(.bulk_pg_stop("'gene_sets' must be a non-empty named list of character vectors."))
+  }
+
+  if (inherits(pca_loadings, "prcomp")) {
+    rot <- pca_loadings$rotation
+    if (is.null(rot) || !is.matrix(rot) || pc_int > ncol(rot)) {
+      stop(.bulk_pg_stop(sprintf("'pc' (%d) out of range for prcomp rotation matrix.", pc_int)))
+    }
+    load_vec <- rot[, pc_int]
+    if (is.null(names(load_vec))) names(load_vec) <- rownames(rot)
+  } else if (is.matrix(pca_loadings) && is.numeric(pca_loadings)) {
+    if (pc_int > ncol(pca_loadings)) {
+      stop(.bulk_pg_stop(sprintf("'pc' (%d) out of range for loadings matrix.", pc_int)))
+    }
+    load_vec <- pca_loadings[, pc_int]
+    if (is.null(names(load_vec))) names(load_vec) <- rownames(pca_loadings)
+  } else if (is.numeric(pca_loadings) && is.null(dim(pca_loadings))) {
+    load_vec <- pca_loadings
+  } else {
+    stop(.bulk_pg_stop("'pca_loadings' must be a prcomp object, numeric matrix, or named numeric vector."))
+  }
+
+  gene_names <- names(load_vec)
+  if (is.null(gene_names) || length(gene_names) < 2L || anyNA(gene_names) || any(!nzchar(gene_names))) {
+    stop(.bulk_pg_stop("'pca_loadings' must carry non-empty gene names."))
+  }
+
+  ok <- is.finite(load_vec)
+  load_vec <- load_vec[ok]
+  if (length(load_vec) < 2L) {
+    stop(.bulk_pg_stop("At least 2 finite loadings are required for pca2go enrichment."))
+  }
+
+  # Deduplicate genes deterministically by largest absolute loading.
+  if (anyDuplicated(names(load_vec))) {
+    ord_abs <- order(-abs(load_vec), names(load_vec))
+    load_vec <- load_vec[ord_abs]
+    load_vec <- load_vec[!duplicated(names(load_vec))]
+  }
+
+  bg_genes <- if (!is.null(background)) {
+    unique(as.character(background[!is.na(background) & nzchar(background)]))
+  } else {
+    unique(names(load_vec))
+  }
+  if (length(bg_genes) < 2L) {
+    stop(.bulk_pg_stop("'background' must contain at least 2 unique gene identifiers."))
+  }
+
+  pos_all <- load_vec[load_vec > 0]
+  neg_all <- load_vec[load_vec < 0]
+  pos_genes <- if (length(pos_all) > 0L) {
+    head(names(pos_all)[order(-pos_all, names(pos_all))], top_n_int)
+  } else {
+    character(0)
+  }
+  neg_genes <- if (length(neg_all) > 0L) {
+    head(names(neg_all)[order(neg_all, names(neg_all))], top_n_int)
+  } else {
+    character(0)
+  }
+
+  pos_enr <- .bulk_pg_ora_pole(pos_genes, bg_genes, gene_sets, min_ov_int, "Positive")
+  neg_enr <- .bulk_pg_ora_pole(neg_genes, bg_genes, gene_sets, min_ov_int, "Negative")
+
+  res <- list(
+    pc = as.integer(pc_int),
+    pos_genes = pos_genes,
+    neg_genes = neg_genes,
+    pos_enrichment = pos_enr,
+    neg_enrichment = neg_enr,
+    background_size = as.integer(length(bg_genes)),
+    top_n = as.integer(top_n_int),
+    min_overlap = as.integer(min_ov_int)
+  )
+  class(res) <- c("ts_bulk_pca2go", "list")
+  res
+}
+
+#' Plot diverging horizontal barplot of PC pole gene-set enrichment (AM-BE-08)
+#'
+#' @param res Output list from [ts_bulk_pca2go()].
+#' @param top_terms Maximum number of terms to show per pole (default `10L`).
+#' @return A `ggplot` object.
+ts_plot_bulk_pca2go <- function(res, top_terms = 10L) {
+  if (!is.list(res) || !is.data.frame(res$pos_enrichment) || !is.data.frame(res$neg_enrichment)) {
+    stop(.bulk_pg_stop("'res' must be a valid result from ts_bulk_pca2go()."))
+  }
+  tt <- suppressWarnings(as.integer(top_terms)[1L])
+  if (!is.finite(tt) || tt < 1L) {
+    stop(.bulk_pg_stop("'top_terms' must be a positive integer."))
+  }
+
+  pc_lbl <- if (!is.null(res$pc) && is.finite(res$pc)) paste0("PC", as.integer(res$pc)[1L]) else "PC"
+  pos_df <- head(res$pos_enrichment, tt)
+  neg_df <- head(res$neg_enrichment, tt)
+
+  if (nrow(pos_df) == 0L && nrow(neg_df) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0, y = 0, label = "No enriched terms met min_overlap threshold.", size = 4) +
+        ggplot2::labs(
+          title = sprintf("pca2go Enrichment — %s Poles", pc_lbl),
+          x = "Signed -log10(padj)",
+          y = NULL
+        ) +
+        .bulk_pg_theme() +
+        ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank())
+    )
+  }
+
+  plot_df <- rbind(pos_df, neg_df)
+  score <- -log10(pmax(plot_df$padj, 1e-300))
+  score[!is.finite(score)] <- 0
+  plot_df$signed_score <- ifelse(plot_df$direction == "Positive", score, -score)
+  plot_df$term_key <- paste0(plot_df$term, ifelse(plot_df$direction == "Positive", " (+)", " (-)"))
+  plot_df <- plot_df[order(plot_df$signed_score, plot_df$term_key), , drop = FALSE]
+  plot_df$term_f <- factor(plot_df$term_key, levels = plot_df$term_key)
+
+  ggplot2::ggplot(plot_df, ggplot2::aes(x = .data$signed_score, y = .data$term_f, fill = .data$direction)) +
+    ggplot2::geom_col(width = 0.72) +
+    ggplot2::geom_vline(xintercept = 0, color = "#334155", linewidth = 0.5) +
+    ggplot2::scale_fill_manual(values = c("Positive" = "#DC2626", "Negative" = "#2563EB")) +
+    ggplot2::labs(
+      title = sprintf("pca2go Enrichment — %s Positive vs Negative Poles", pc_lbl),
+      subtitle = sprintf("Universe: %d genes | Top %d terms/pole",
+                         if (!is.null(res$background_size)) res$background_size else 0L, tt),
+      x = "Signed -log10(padj)  [Negative ← | → Positive]",
+      y = NULL,
+      fill = "PC Pole"
+    ) +
+    .bulk_pg_theme()
+}
+
+# =============================================================================
+# AM-BE-14 — sesameQC_plotHeatSNPs() SNP sample-swap heatmap (SeSAMe)
+# =============================================================================
+
+.bulk_pg_norm_expected_pairs <- function(expected_pairs) {
+  if (is.null(expected_pairs)) {
+    return(data.frame(sample_a = character(0), sample_b = character(0), stringsAsFactors = FALSE))
+  }
+  if (is.data.frame(expected_pairs) || is.matrix(expected_pairs)) {
+    if (ncol(expected_pairs) < 2L) {
+      stop(.bulk_pg_stop("'expected_pairs' must have at least 2 columns."))
+    }
+    a <- as.character(expected_pairs[, 1L])
+    b <- as.character(expected_pairs[, 2L])
+  } else if (is.list(expected_pairs)) {
+    if (length(expected_pairs) == 0L) {
+      return(data.frame(sample_a = character(0), sample_b = character(0), stringsAsFactors = FALSE))
+    }
+    ok_len <- all(vapply(expected_pairs, function(x) length(x) >= 2L, logical(1L)))
+    if (!ok_len) {
+      stop(.bulk_pg_stop("Each entry in 'expected_pairs' list must contain 2 sample names."))
+    }
+    a <- vapply(expected_pairs, function(x) as.character(x)[1L], character(1L))
+    b <- vapply(expected_pairs, function(x) as.character(x)[2L], character(1L))
+  } else {
+    stop(.bulk_pg_stop("'expected_pairs' must be NULL, a 2-column matrix/data.frame, or a list of pairs."))
+  }
+
+  keep <- !is.na(a) & !is.na(b) & nzchar(a) & nzchar(b) & (a != b)
+  if (!any(keep)) {
+    return(data.frame(sample_a = character(0), sample_b = character(0), stringsAsFactors = FALSE))
+  }
+  a <- a[keep]
+  b <- b[keep]
+  p1 <- ifelse(a <= b, a, b)
+  p2 <- ifelse(a <= b, b, a)
+  unique(data.frame(sample_a = p1, sample_b = p2, stringsAsFactors = FALSE))
+}
+
+#' Compute pairwise SNP correlation matrix and flag potential sample swaps (AM-BE-14)
+#'
+#' Computes pairwise Pearson sample correlations (`pairwise.complete.obs`) on
+#' SNP beta/genotype profiles. Unexpectedly high correlations (`>= pair_thresh`)
+#' between non-expected pairs and unexpectedly low correlations (`< pair_thresh`)
+#' between expected donor/replicate pairs are flagged.
+#'
+#' @param beta_or_snp_mat Numeric matrix (SNPs/probes x samples), >= 2x2.
+#' @param pair_thresh Correlation threshold (default `0.85`).
+#' @param expected_pairs Optional 2-column data.frame/matrix or list of length-2
+#'   character vectors listing expected matching sample pairs (e.g. technical
+#'   replicates or matched normal/tumor from the same donor).
+#' @return A list of class `"ts_bulk_snp_swap"` containing `cor_mat`,
+#'   `flagged_pairs`, `n_flagged`, `pair_thresh`, and `expected_pairs`.
+ts_bulk_snp_swap_matrix <- function(beta_or_snp_mat,
+                                    pair_thresh = 0.85,
+                                    expected_pairs = NULL) {
+  mat <- .bulk_pg_assert_mat(beta_or_snp_mat, min_rows = 2L, min_cols = 2L)
+  thr <- suppressWarnings(as.numeric(pair_thresh)[1L])
+  if (!is.finite(thr) || thr < -1 || thr > 1) {
+    stop(.bulk_pg_stop("'pair_thresh' must be a single finite number in [-1, 1]."))
+  }
+
+  cor_mat <- suppressWarnings(stats::cor(mat, use = "pairwise.complete.obs", method = "pearson"))
+  samples <- colnames(cor_mat)
+  dimnames(cor_mat) <- list(samples, samples)
+
+  exp_df <- .bulk_pg_norm_expected_pairs(expected_pairs)
+  exp_keys <- if (nrow(exp_df) > 0L) paste(exp_df$sample_a, exp_df$sample_b, sep = "||") else character(0)
+
+  flag_rows <- list()
+  k_f <- 0L
+  n_s <- length(samples)
+  for (i in seq_len(n_s - 1L)) {
+    for (j in (i + 1L):n_s) {
+      sa <- samples[i]
+      sb <- samples[j]
+      key <- if (sa <= sb) paste(sa, sb, sep = "||") else paste(sb, sa, sep = "||")
+      is_exp <- key %in% exp_keys
+      r_val <- as.numeric(cor_mat[i, j])
+      if (!is_exp && is.finite(r_val) && r_val >= thr) {
+        k_f <- k_f + 1L
+        flag_rows[[k_f]] <- data.frame(
+          sample_a = sa,
+          sample_b = sb,
+          cor = r_val,
+          expected = FALSE,
+          reason = "unexpected_high_cor",
+          stringsAsFactors = FALSE
+        )
+      } else if (is_exp && (!is.finite(r_val) || r_val < thr)) {
+        k_f <- k_f + 1L
+        flag_rows[[k_f]] <- data.frame(
+          sample_a = sa,
+          sample_b = sb,
+          cor = r_val,
+          expected = TRUE,
+          reason = "expected_pair_mismatch",
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+
+  if (length(flag_rows) > 0L) {
+    flagged_pairs <- do.call(rbind, flag_rows)
+    flagged_pairs <- flagged_pairs[order(flagged_pairs$reason, -abs(ifelse(is.finite(flagged_pairs$cor), flagged_pairs$cor, 0))), , drop = FALSE]
+    rownames(flagged_pairs) <- NULL
+  } else {
+    flagged_pairs <- data.frame(
+      sample_a = character(0),
+      sample_b = character(0),
+      cor = numeric(0),
+      expected = logical(0),
+      reason = character(0),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  res <- list(
+    cor_mat = cor_mat,
+    flagged_pairs = flagged_pairs,
+    n_flagged = as.integer(nrow(flagged_pairs)),
+    pair_thresh = thr,
+    expected_pairs = exp_df
+  )
+  class(res) <- c("ts_bulk_snp_swap", "list")
+  res
+}
+
+#' Plot SNP sample-swap correlation heatmap (AM-BE-14)
+#'
+#' @param res Output list from [ts_bulk_snp_swap_matrix()].
+#' @param title Plot title (default `"SNP Sample-Swap QC"`).
+#' @return A `ggplot` object.
+ts_plot_bulk_snp_heatmap <- function(res, title = "SNP Sample-Swap QC") {
+  if (!is.list(res) || !is.matrix(res$cor_mat) || !is.numeric(res$cor_mat) ||
+      nrow(res$cor_mat) < 2L || nrow(res$cor_mat) != ncol(res$cor_mat)) {
+    stop(.bulk_pg_stop("'res' must be a valid result from ts_bulk_snp_swap_matrix()."))
+  }
+
+  cm <- res$cor_mat
+  rn <- rownames(cm)
+  cn <- colnames(cm)
+  if (is.null(rn)) rn <- paste0("S", seq_len(nrow(cm)))
+  if (is.null(cn)) cn <- rn
+
+  long_df <- data.frame(
+    sample_x = factor(rep(cn, each = nrow(cm)), levels = cn),
+    sample_y = factor(rep(rn, times = ncol(cm)), levels = rev(rn)),
+    cor = as.numeric(cm),
+    is_diag = rep(seq_len(nrow(cm)), times = ncol(cm)) == rep(seq_len(ncol(cm)), each = nrow(cm)),
+    stringsAsFactors = FALSE
+  )
+  long_df$label <- ifelse(is.finite(long_df$cor), sprintf("%.2f", long_df$cor), "NA")
+
+  n_flagged <- if (!is.null(res$n_flagged)) as.integer(res$n_flagged)[1L] else 0L
+  thr_val <- if (!is.null(res$pair_thresh)) as.numeric(res$pair_thresh)[1L] else NA_real_
+  sub_txt <- if (is.finite(thr_val)) {
+    sprintf("%d samples | threshold = %.2f | %d flagged pair(s)", nrow(cm), thr_val, n_flagged)
+  } else {
+    sprintf("%d samples | %d flagged pair(s)", nrow(cm), n_flagged)
+  }
+
+  p <- ggplot2::ggplot(long_df, ggplot2::aes(x = .data$sample_x, y = .data$sample_y, fill = .data$cor)) +
+    ggplot2::geom_tile(color = "#FFFFFF", linewidth = 0.4) +
+    ggplot2::scale_fill_gradient2(
+      low = "#2563EB",
+      mid = "#F8FAFC",
+      high = "#DC2626",
+      midpoint = 0,
+      limits = c(-1, 1),
+      na.value = "#CBD5E1"
+    ) +
+    ggplot2::coord_fixed() +
+    ggplot2::labs(
+      title = title,
+      subtitle = sub_txt,
+      x = "Sample",
+      y = "Sample",
+      fill = "Pearson r"
+    ) +
+    .bulk_pg_theme() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+
+  if (nrow(cm) <= 20L) {
+    p <- p + ggplot2::geom_text(ggplot2::aes(label = .data$label), size = 2.9, color = "#0F172A")
+  }
+
+  # Highlight flagged off-diagonal pairs with dark outline tiles.
+  if (is.data.frame(res$flagged_pairs) && nrow(res$flagged_pairs) > 0L) {
+    fp <- res$flagged_pairs
+    flag_df <- data.frame(
+      sample_x = factor(c(fp$sample_a, fp$sample_b), levels = cn),
+      sample_y = factor(c(fp$sample_b, fp$sample_a), levels = rev(rn)),
+      stringsAsFactors = FALSE
+    )
+    flag_df <- flag_df[!is.na(flag_df$sample_x) & !is.na(flag_df$sample_y), , drop = FALSE]
+    if (nrow(flag_df) > 0L) {
+      p <- p + ggplot2::geom_tile(
+        data = flag_df,
+        ggplot2::aes(x = .data$sample_x, y = .data$sample_y),
+        fill = NA,
+        color = "#0F172A",
+        linewidth = 1.1,
+        inherit.aes = FALSE
+      )
+    }
+  }
+  p
 }

@@ -1832,3 +1832,1229 @@ bio_ai_ask_with_rag <- function(
   ask_res$rag_citations_text <- cit$inline_text
   ask_res
 }
+
+# ==============================================================================
+# SOTA Wave 1 — Lane A (AI-01, AI-02, AI-04, AI-06, AM-AI-01, AM-AI-03,
+# AM-AI-04, AM-AI-11): 100% pure R, zero-dep, offline-safe, deterministic.
+# ==============================================================================
+
+#' AI-01: Metadata table for the 4-Mode Bio AI Switcher
+#'
+#' @return A `data.frame` describing `"agent"`, `"plan"`, `"ask"`, and `"report"`.
+bio_ai_modes <- function() {
+  data.frame(
+    id = c("agent", "plan", "ask", "report"),
+    label = c(
+      "Agent (tool-assisted)",
+      "Plan (step-by-step)",
+      "Ask (read-only Q&A)",
+      "Report (narrative draft)"
+    ),
+    allows_tools = c(TRUE, FALSE, TRUE, FALSE),
+    allows_write = c(TRUE, FALSE, FALSE, FALSE),
+    requires_approval = c(TRUE, FALSE, FALSE, FALSE),
+    default_output = c("action_proposal", "numbered_checklist", "answer", "markdown_report"),
+    description = c(
+      "Proposes bounded MCP tool calls with human approval gates for write/compute actions.",
+      "Generates an ordered, checkable analysis plan without executing tools or modifying state.",
+      "Answers scientific questions strictly from read-only aggregated session summaries.",
+      "Drafts structured, citation-backed narrative sections ready for Methods or Results export."
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' AI-01: Validate and normalize a Bio AI mode identifier
+#'
+#' @param mode Character scalar (`"agent"`, `"plan"`, `"ask"`, or `"report"`).
+#' @return Normalized lowercase character scalar.
+bio_ai_validate_mode <- function(mode) {
+  if (is.null(mode) || length(mode) != 1L || is.na(mode)) {
+    stop("Invalid Bio AI mode: expected one of 'agent', 'plan', 'ask', 'report'.", call. = FALSE)
+  }
+  m <- tolower(trimws(as.character(mode)[1L]))
+  valid <- bio_ai_modes()$id
+  if (!nzchar(m) || !m %in% valid) {
+    stop(
+      sprintf("Invalid Bio AI mode '%s': expected one of %s.",
+              m, paste(sprintf("'%s'", valid), collapse = ", ")),
+      call. = FALSE
+    )
+  }
+  m
+}
+
+#' AI-01: Deterministic prompt prefix directive for a Bio AI mode
+#'
+#' @param mode One of `"agent"`, `"plan"`, `"ask"`, `"report"`.
+#' @param lang Language code (`"fr"` or `"en"`).
+#' @return Character scalar system-prompt directive.
+bio_ai_mode_prompt_prefix <- function(mode = "ask", lang = "fr") {
+  m <- bio_ai_validate_mode(mode)
+  is_en <- identical(tolower(as.character(lang %||% "fr")[1L]), "en")
+  if (is_en) {
+    switch(
+      m,
+      agent = "[MODE: AGENT] Propose bounded MCP tool calls with explicit arguments and rationale. Never execute write/compute actions without human approval.",
+      plan = "[MODE: PLAN] Produce a numbered, checkable step-by-step analysis plan. Do not execute tools or claim results have already been computed.",
+      ask = "[MODE: ASK] Answer strictly in read-only mode using the provided aggregated summary context. Do not propose state-mutating actions.",
+      report = "[MODE: REPORT] Write a structured, publication-ready narrative grounded strictly in the provided statistics and citations."
+    )
+  } else {
+    switch(
+      m,
+      agent = "[MODE: AGENT] Proposez des appels d'outils MCP born\u00e9s avec arguments explicites et justification. N'ex\u00e9cutez aucune action d'\u00e9criture/calcul sans approbation humaine.",
+      plan = "[MODE: PLAN] Produisez un plan d'analyse num\u00e9rot\u00e9 et v\u00e9rifiable \u00e9tape par \u00e9tape. N'ex\u00e9cutez aucun outil et n'affirmez pas que des r\u00e9sultats sont d\u00e9j\u00e0 calcul\u00e9s.",
+      ask = "[MODE: ASK] R\u00e9pondez strictement en lecture seule \u00e0 partir du r\u00e9sum\u00e9 agr\u00e9g\u00e9 fourni. Ne proposez aucune action modifiant l'\u00e9tat.",
+      report = "[MODE: REPORT] R\u00e9digez une synth\u00e8se structur\u00e9e pr\u00eate pour publication, strictement fond\u00e9e sur les statistiques et citations fournies."
+    )
+  }
+}
+
+#' AI-02: Build an inline MCP tool-call approval gate card (structured + safe HTML)
+#'
+#' Reuses `bio_ai_mcp_classify_tool()`, `bio_ai_sanitize_data_field()`, and
+#' `bio_ai_escape_reply_html()` so untrusted tool names, args, or reasons never
+#' introduce raw HTML/XSS.
+#'
+#' @param tool_name Character scalar MCP tool identifier.
+#' @param args Named list of arguments passed to the tool.
+#' @param reason Short rationale shown to the operator.
+#' @param action_id Optional deterministic action identifier.
+#' @param lang Language code (`"en"` or `"fr"`).
+#' @return Named list with metadata, action button ids, and escaped `html`.
+bio_ai_format_approval_card <- function(
+  tool_name,
+  args = list(),
+  reason = "",
+  action_id = NULL,
+  lang = "en"
+) {
+  tn <- trimws(as.character(tool_name %||% "")[1L])
+  if (!nzchar(tn)) {
+    stop("tool_name must be a non-empty string.", call. = FALSE)
+  }
+  cls <- bio_ai_mcp_classify_tool(tn)
+  is_en <- identical(tolower(as.character(lang %||% "en")[1L]), "en")
+
+  aid <- if (!is.null(action_id) && length(action_id) >= 1L && nzchar(trimws(as.character(action_id)[1L]))) {
+    gsub("[^A-Za-z0-9_-]", "_", trimws(as.character(action_id)[1L]))
+  } else {
+    slug <- gsub("[^A-Za-z0-9_-]", "_", tolower(tn))
+    paste0("act_", substr(slug, 1L, 32L))
+  }
+  approve_id <- paste0("approve_", aid)
+  reject_id <- paste0("reject_", aid)
+
+  risk_level <- switch(
+    cls,
+    read_only = "low",
+    write_or_compute = "high",
+    "critical"
+  )
+  badge_class <- switch(
+    risk_level,
+    low = "bg-success",
+    high = "bg-warning text-dark",
+    "bg-danger"
+  )
+  risk_badge <- if (is_en) {
+    switch(
+      risk_level,
+      low = "LOW RISK \u00b7 READ-ONLY",
+      high = "HIGH RISK \u00b7 WRITE/COMPUTE",
+      "BLOCKED \u00b7 UNKNOWN TOOL"
+    )
+  } else {
+    switch(
+      risk_level,
+      low = "RISQUE FAIBLE \u00b7 LECTURE SEULE",
+      high = "RISQUE \u00c9LEV\u00c9 \u00b7 \u00c9CRITURE/CALCUL",
+      "BLOQU\u00c9 \u00b7 OUTIL INCONNU"
+    )
+  }
+  requires_approval <- !identical(cls, "read_only")
+
+  safe_args <- if (is.list(args)) bio_ai_sanitize_data_field(args) else list(value = bio_ai_sanitize_data_field(as.character(args)))
+  args_json <- tryCatch(
+    as.character(jsonlite::toJSON(safe_args, auto_unbox = TRUE, pretty = TRUE, null = "null")),
+    error = function(e) "{}"
+  )
+  if (nchar(args_json) > 1200L) {
+    args_json <- paste0(substr(args_json, 1L, 1197L), "...")
+  }
+  safe_reason <- as.character(bio_ai_sanitize_data_field(as.character(reason %||% "")[1L]))[1L]
+
+  esc_tool <- bio_ai_escape_reply_html(tn)
+  esc_aid <- bio_ai_escape_reply_html(aid)
+  esc_badge <- bio_ai_escape_reply_html(risk_badge)
+  esc_args <- bio_ai_escape_reply_html(args_json)
+  esc_reason <- bio_ai_escape_reply_html(safe_reason)
+  esc_approve_lbl <- if (is_en) "Approve" else "Approuver"
+  esc_reject_lbl <- if (is_en) "Reject" else "Rejeter"
+  esc_args_lbl <- if (is_en) "Arguments preview" else "Aper\u00e7u des arguments"
+
+  reason_html <- if (nzchar(esc_reason)) {
+    sprintf('<p class="small text-muted mb-2">%s</p>', esc_reason)
+  } else {
+    ""
+  }
+  card_html <- paste0(
+    sprintf('<div class="card border rounded mb-2 biomentat-approval-card" data-action-id="%s" data-risk="%s">', esc_aid, risk_level),
+    '<div class="card-header d-flex justify-content-between align-items-center py-2">',
+    sprintf('<span class="font-monospace fw-semibold">%s</span>', esc_tool),
+    sprintf('<span class="badge %s">%s</span>', badge_class, esc_badge),
+    '</div>',
+    '<div class="card-body py-2">',
+    reason_html,
+    sprintf('<div class="small fw-semibold mb-1">%s</div>', esc_args_lbl),
+    sprintf('<pre class="small bg-light border rounded p-2 mb-2">%s</pre>', esc_args),
+    '<div class="d-flex gap-2">',
+    sprintf(
+      '<button type="button" id="%s" class="btn btn-sm btn-success" data-action="approve" data-action-id="%s"%s>%s</button>',
+      approve_id, esc_aid, if (identical(cls, "unknown")) ' disabled="disabled"' else "", esc_approve_lbl
+    ),
+    sprintf(
+      '<button type="button" id="%s" class="btn btn-sm btn-outline-danger" data-action="reject" data-action-id="%s">%s</button>',
+      reject_id, esc_aid, esc_reject_lbl
+    ),
+    '</div></div></div>'
+  )
+
+  list(
+    action_id = aid,
+    tool = tn,
+    classification = cls,
+    risk_level = risk_level,
+    risk_badge = risk_badge,
+    args_preview = args_json,
+    reason = safe_reason,
+    approve_id = approve_id,
+    reject_id = reject_id,
+    requires_approval = requires_approval,
+    html = card_html
+  )
+}
+
+#' AI-04: Create an empty past-analyses exclusion container
+#'
+#' @param items Optional character vector of analysis labels to pre-populate.
+#' @return Structured exclusion list (`schema = "biomentat-ai-exclusions/v1"`).
+bio_ai_exclusion_new <- function(items = NULL) {
+  exc <- list(
+    schema = "biomentat-ai-exclusions/v1",
+    items = list()
+  )
+  if (!is.null(items) && length(items) > 0L) {
+    if (is.character(items)) {
+      for (lbl in items) {
+        if (!is.na(lbl) && nzchar(trimws(lbl))) {
+          exc <- bio_ai_exclusion_add(exc, label = lbl)
+        }
+      }
+    }
+  }
+  exc
+}
+
+#' AI-04: Add a past analysis, pathway, or hypothesis to the exclusion list
+#'
+#' Deduplicates case-insensitively on `(kind, label)` and sanitizes text fields.
+#'
+#' @param exclusions Container returned by `bio_ai_exclusion_new()`.
+#' @param label Non-empty label of the already-tested item to exclude.
+#' @param kind One of `"analysis"`, `"pathway"`, `"gene_set"`, `"hypothesis"`, `"other"`.
+#' @param reason Optional short rationale (e.g., `"already tested, null result"`).
+#' @param fingerprint Optional deterministic identifier/hash.
+#' @return Updated exclusion container.
+bio_ai_exclusion_add <- function(
+  exclusions = NULL,
+  label,
+  kind = "analysis",
+  reason = "",
+  fingerprint = NULL
+) {
+  if (is.null(exclusions) || !is.list(exclusions)) {
+    exclusions <- bio_ai_exclusion_new()
+  }
+  if (is.null(exclusions$items)) exclusions$items <- list()
+  if (is.null(label) || length(label) != 1L || is.na(label) || !nzchar(trimws(as.character(label)))) {
+    stop("Exclusion 'label' must be a non-empty string.", call. = FALSE)
+  }
+  valid_kinds <- c("analysis", "pathway", "gene_set", "hypothesis", "other")
+  k <- tolower(trimws(as.character(kind %||% "analysis")[1L]))
+  if (!k %in% valid_kinds) {
+    stop(sprintf("Invalid exclusion kind '%s'. Expected one of: %s.",
+                 k, paste(valid_kinds, collapse = ", ")), call. = FALSE)
+  }
+  clean_lbl <- trimws(as.character(bio_ai_sanitize_data_field(as.character(label)[1L]))[1L])
+  clean_reason <- trimws(as.character(bio_ai_sanitize_data_field(as.character(reason %||% "")[1L]))[1L])
+  clean_fp <- if (!is.null(fingerprint) && length(fingerprint) >= 1L && nzchar(trimws(as.character(fingerprint)[1L]))) {
+    trimws(as.character(bio_ai_sanitize_data_field(as.character(fingerprint)[1L]))[1L])
+  } else {
+    sprintf("%s:%s", k, gsub("[^a-z0-9]+", "_", tolower(clean_lbl)))
+  }
+
+  existing_keys <- vapply(exclusions$items, function(it) {
+    paste0(tolower(as.character(it$kind %||% "")), "::", tolower(as.character(it$label %||% "")))
+  }, character(1))
+  new_key <- paste0(k, "::", tolower(clean_lbl))
+  if (new_key %in% existing_keys) {
+    return(exclusions)
+  }
+
+  idx <- length(exclusions$items) + 1L
+  exclusions$items[[idx]] <- list(
+    id = sprintf("exc_%03d", idx),
+    label = clean_lbl,
+    kind = k,
+    reason = clean_reason,
+    fingerprint = clean_fp
+  )
+  exclusions
+}
+
+#' AI-04: Format exclusions as a deterministic Markdown prompt block
+#'
+#' @param exclusions Container returned by `bio_ai_exclusion_new()`.
+#' @param lang Language code (`"en"` or `"fr"`).
+#' @return Character scalar (empty string when no exclusions exist).
+bio_ai_format_exclusion_block <- function(exclusions, lang = "en") {
+  if (is.null(exclusions) || !is.list(exclusions) || !length(exclusions$items)) {
+    return("")
+  }
+  is_en <- identical(tolower(as.character(lang %||% "en")[1L]), "en")
+  hdr <- if (is_en) {
+    "### Excluded Past Analyses (Do Not Re-Suggest)"
+  } else {
+    "### Analyses ant\u00e9rieures exclues (ne pas re-sugg\u00e9rer)"
+  }
+  lines <- vapply(exclusions$items, function(it) {
+    rs <- as.character(it$reason %||% "")
+    if (nzchar(rs)) {
+      sprintf("- [%s] %s (%s)", as.character(it$kind %||% "analysis"), as.character(it$label %||% ""), rs)
+    } else {
+      sprintf("- [%s] %s", as.character(it$kind %||% "analysis"), as.character(it$label %||% ""))
+    }
+  }, character(1))
+  paste(c(hdr, lines), collapse = "\n")
+}
+
+#' AI-06: Deterministic offline Team Meeting Mode (PI + Specialist + Scientific Critic)
+#'
+#' @param topic Non-empty discussion topic string.
+#' @param context_summary Aggregated summary list from `bio_ai_redact_summary_context()`.
+#' @param exclusions Optional exclusion container from `bio_ai_exclusion_new()`.
+#' @param lang Language code (`"en"` or `"fr"`).
+#' @param rounds Integer number of review rounds (1 to 3).
+#' @return Structured meeting object with role-tagged `turns`, `consensus_summary`,
+#'   and `action_items`.
+bio_ai_team_meeting <- function(
+  topic,
+  context_summary = list(),
+  exclusions = NULL,
+  lang = "en",
+  rounds = 1L
+) {
+  topic_clean <- trimws(as.character(bio_ai_sanitize_data_field(as.character(topic %||% "")[1L]))[1L])
+  if (!nzchar(topic_clean)) {
+    stop("Meeting 'topic' must be a non-empty string.", call. = FALSE)
+  }
+  n_rounds <- suppressWarnings(as.integer(rounds)[1L])
+  if (is.na(n_rounds) || n_rounds < 1L || n_rounds > 3L) {
+    stop("'rounds' must be an integer between 1 and 3.", call. = FALSE)
+  }
+  is_en <- identical(tolower(as.character(lang %||% "en")[1L]), "en")
+  taint <- bio_ai_taint_check(context_summary)
+  ctx <- taint$sanitized_context
+
+  ev_refs <- character(0)
+  spec_points <- character(0)
+  if (!is.null(ctx$bulk)) {
+    b <- ctx$bulk
+    n_up <- as.integer(b$n_up %||% 0L)
+    n_dn <- as.integer(b$n_down %||% 0L)
+    ev_refs <- c(ev_refs, sprintf("bulk:%s", as.character(b$contrast %||% "N/A")))
+    spec_points <- c(
+      spec_points,
+      if (is_en) sprintf("Bulk DE (%s): %d up, %d down.", b$contrast %||% "N/A", n_up, n_dn)
+      else sprintf("Bulk DE (%s) : %d sur-expr., %d sous-expr.", b$contrast %||% "N/A", n_up, n_dn)
+    )
+  }
+  if (!is.null(ctx$single_cell)) {
+    sc <- ctx$single_cell
+    n_cl <- if (!is.null(sc$clusters)) length(sc$clusters) else 0L
+    ev_refs <- c(ev_refs, "single_cell:summary")
+    spec_points <- c(
+      spec_points,
+      if (is_en) sprintf("Single-cell: %d cells x %d genes across %d cluster(s).", as.integer(sc$n_cells %||% 0L), as.integer(sc$n_genes %||% 0L), n_cl)
+      else sprintf("Single-cell : %d cellules x %d g\u00e8nes sur %d cluster(s).", as.integer(sc$n_cells %||% 0L), as.integer(sc$n_genes %||% 0L), n_cl)
+    )
+  }
+  if (!is.null(ctx$spatial)) {
+    sp <- ctx$spatial
+    n_dom <- if (!is.null(sp$domains)) length(sp$domains) else 0L
+    ev_refs <- c(ev_refs, sprintf("spatial:%s", as.character(sp$platform %||% "unknown")))
+    spec_points <- c(
+      spec_points,
+      if (is_en) sprintf("Spatial (%s): %d spots x %d genes, %d domain(s).", sp$platform %||% "unknown", as.integer(sp$n_spots %||% 0L), as.integer(sp$n_genes %||% 0L), n_dom)
+      else sprintf("Spatial (%s) : %d spots x %d g\u00e8nes, %d domaine(s).", sp$platform %||% "unknown", as.integer(sp$n_spots %||% 0L), as.integer(sp$n_genes %||% 0L), n_dom)
+    )
+  }
+  if (!length(spec_points)) {
+    spec_points <- if (is_en) {
+      "No omics context attached yet; recommendations are strictly methodological."
+    } else {
+      "Aucun contexte omique joint ; les recommandations restent strictement m\u00e9thodologiques."
+    }
+  }
+
+  exc_n <- if (is.list(exclusions) && length(exclusions$items)) length(exclusions$items) else 0L
+  roles_tbl <- data.frame(
+    role = c("PI", "Specialist", "Scientific Critic"),
+    role_label = if (is_en) {
+      c("Principal Investigator (PI)", "Omics Specialist", "Scientific Critic")
+    } else {
+      c("Investigateur Principal (PI)", "Sp\u00e9cialiste Omiques", "Critique Scientifique")
+    },
+    stringsAsFactors = FALSE
+  )
+
+  turns <- list()
+  for (r in seq_len(n_rounds)) {
+    pi_msg <- if (r == 1L) {
+      if (is_en) {
+        sprintf("Frame objective for '%s': prioritize testable hypotheses grounded in attached evidence%s.",
+                topic_clean, if (exc_n > 0L) sprintf(" while respecting %d excluded past analysis item(s)", exc_n) else "")
+      } else {
+        sprintf("Cadrage de l'objectif pour \u00ab %s \u00bb : prioriser des hypoth\u00e8ses testables fond\u00e9es sur les preuves jointes%s.",
+                topic_clean, if (exc_n > 0L) sprintf(" tout en respectant %d analyse(s) ant\u00e9rieure(s) exclue(s)", exc_n) else "")
+      }
+    } else {
+      if (is_en) {
+        sprintf("Round %d synthesis: lock validation checkpoints before approving any downstream compute run.", r)
+      } else {
+        sprintf("Synth\u00e8se tour %d : verrouiller les points de contr\u00f4le avant d'approuver tout calcul aval.", r)
+      }
+    }
+
+    spec_msg <- if (r == 1L) {
+      paste(spec_points, collapse = " ")
+    } else {
+      if (is_en) {
+        sprintf("Cross-check top features against primary QC, batch structure, and pathway enrichment tables for '%s'.", topic_clean)
+      } else {
+        sprintf("Recouper les entit\u00e9s de t\u00eate avec les tables primaires de QC, effet batch et enrichissement pour \u00ab %s \u00bb.", topic_clean)
+      }
+    }
+
+    critic_flags <- character(0)
+    if (!length(ev_refs)) {
+      critic_flags <- c(critic_flags, if (is_en) "missing quantitative context" else "contexte quantitatif absent")
+    }
+    if (isTRUE(taint$tainted)) {
+      critic_flags <- c(critic_flags, if (is_en) "sanitized sensitive/injection pattern in input" else "motif sensible/injection neutralis\u00e9 en entr\u00e9e")
+    }
+    if (exc_n > 0L) {
+      exc_hits <- vapply(exclusions$items, function(it) {
+        grepl(tolower(as.character(it$label %||% "")), tolower(topic_clean), fixed = TRUE)
+      }, logical(1))
+      if (any(exc_hits)) {
+        critic_flags <- c(critic_flags, if (is_en) "topic overlaps excluded past analysis" else "le sujet recoupe une analyse d\u00e9j\u00e0 exclue")
+      }
+    }
+    critic_msg <- if (length(critic_flags) > 0L) {
+      if (is_en) {
+        sprintf("Risks flagged: %s. Require independent primary-table verification before claiming causality.", paste(critic_flags, collapse = "; "))
+      } else {
+        sprintf("Risques signal\u00e9s : %s. Exiger une v\u00e9rification ind\u00e9pendante sur tables primaires avant toute inf\u00e9rence causale.", paste(critic_flags, collapse = " ; "))
+      }
+    } else {
+      if (is_en) {
+        "Verify multiple-testing correction, sample-size balance, and replicate concordance before finalizing conclusions."
+      } else {
+        "V\u00e9rifier la correction des tests multiples, l'\u00e9quilibre des effectifs et la concordance des r\u00e9plicats avant de conclure."
+      }
+    }
+
+    turns[[length(turns) + 1L]] <- list(round = as.integer(r), role = "PI", role_label = roles_tbl$role_label[1L], stance = "framing", message = pi_msg, evidence_refs = ev_refs)
+    turns[[length(turns) + 1L]] <- list(round = as.integer(r), role = "Specialist", role_label = roles_tbl$role_label[2L], stance = "evidence", message = spec_msg, evidence_refs = ev_refs)
+    turns[[length(turns) + 1L]] <- list(round = as.integer(r), role = "Scientific Critic", role_label = roles_tbl$role_label[3L], stance = if (length(critic_flags)) "caution" else "review", message = critic_msg, evidence_refs = ev_refs)
+  }
+
+  consensus <- if (is_en) {
+    sprintf("Consensus (%d round(s), %d evidence ref(s)): proceed with QC-verified validation for '%s'.",
+            n_rounds, length(ev_refs), topic_clean)
+  } else {
+    sprintf("Consensus (%d tour(s), %d r\u00e9f\u00e9rence(s)) : poursuivre par une validation QC pour \u00ab %s \u00bb.",
+            n_rounds, length(ev_refs), topic_clean)
+  }
+  action_items <- if (is_en) {
+    c(
+      "Confirm primary QC and covariate/batch diagnostics.",
+      "Cross-check candidate markers/genes against primary statistical tables.",
+      "Record approved follow-up steps in the provenance log."
+    )
+  } else {
+    c(
+      "Confirmer le QC primaire et les diagnostics batch/covariables.",
+      "Recouper les g\u00e8nes/marqueurs candidats avec les tables statistiques primaires.",
+      "Enregistrer les \u00e9tapes approuv\u00e9es dans le journal de provenance."
+    )
+  }
+
+  slug <- gsub("[^a-z0-9]+", "_", tolower(topic_clean))
+  slug <- substr(gsub("^_|_$", "", slug), 1L, 28L)
+  meeting_id <- sprintf("mtg_%s_r%d", if (nzchar(slug)) slug else "review", n_rounds)
+
+  list(
+    schema = "biomentat-team-meeting/v1",
+    meeting_id = meeting_id,
+    topic = topic_clean,
+    lang = if (is_en) "en" else "fr",
+    rounds = n_rounds,
+    roles = roles_tbl,
+    turns = turns,
+    consensus_summary = consensus,
+    action_items = action_items,
+    taint_flags = taint$flags %||% character(0),
+    created_utc = "deterministic-offline"
+  )
+}
+
+#' AI-06: Export a Team Meeting transcript in Markdown or JSON
+#'
+#' @param meeting Object returned by `bio_ai_team_meeting()`.
+#' @param format One of `"markdown"` or `"json"`.
+#' @return Character scalar transcript.
+bio_ai_export_meeting_transcript <- function(meeting, format = c("markdown", "json")) {
+  fmt <- match.arg(tolower(as.character(format)[1L]), c("markdown", "json"))
+  if (!is.list(meeting) || !is.list(meeting$turns)) {
+    stop("Invalid meeting object: expected output of bio_ai_team_meeting().", call. = FALSE)
+  }
+  if (identical(fmt, "json")) {
+    return(as.character(jsonlite::toJSON(meeting, auto_unbox = TRUE, pretty = TRUE, null = "null")))
+  }
+  is_en <- identical(tolower(as.character(meeting$lang %||% "en")[1L]), "en")
+  lines <- c(
+    sprintf("# %s: %s", if (is_en) "Team Meeting Transcript" else "Compte-rendu de r\u00e9union d'\u00e9quipe", as.character(meeting$topic %||% "")),
+    sprintf("- **ID**: `%s`", as.character(meeting$meeting_id %||% "")),
+    sprintf("- **Rounds**: %d", as.integer(meeting$rounds %||% 1L)),
+    ""
+  )
+  for (tr in meeting$turns) {
+    lines <- c(
+      lines,
+      sprintf("### [Round %d] %s (`%s`)", as.integer(tr$round %||% 1L), as.character(tr$role_label %||% tr$role), as.character(tr$stance %||% "note")),
+      as.character(tr$message %||% ""),
+      ""
+    )
+  }
+  lines <- c(
+    lines,
+    sprintf("## %s", if (is_en) "Consensus" else "Consensus"),
+    as.character(meeting$consensus_summary %||% ""),
+    "",
+    sprintf("## %s", if (is_en) "Action Items" else "Actions \u00e0 suivre"),
+    paste0("- ", as.character(meeting$action_items %||% character(0)))
+  )
+  paste(lines, collapse = "\n")
+}
+
+#' AM-AI-01: Schema-enforced validator/builder for `visualize_data` MCP dispatch
+#'
+#' Validates plot type enum, required columns/fields, gene bounds, safe
+#' aesthetic params, and rejects disallowed execution keys before dispatch.
+#'
+#' @param params Named list of visualization parameters.
+#' @param available_columns Optional character vector of columns present in the target table.
+#' @param max_genes Maximum number of genes allowed in `genes` (default `50L`).
+#' @param max_points Maximum number of points allowed in `max_points` (default `50000L`).
+#' @return Named list `list(ok, tool, errors, warnings, payload)`.
+bio_ai_validate_visualize_dispatch <- function(
+  params,
+  available_columns = NULL,
+  max_genes = 50L,
+  max_points = 50000L
+) {
+  errors <- character(0)
+  warnings <- character(0)
+  if (!is.list(params) || is.null(names(params)) || any(!nzchar(names(params)))) {
+    return(list(
+      ok = FALSE,
+      tool = "visualize_data",
+      errors = "params must be a non-empty named list.",
+      warnings = warnings,
+      payload = NULL
+    ))
+  }
+
+  forbidden_keys <- intersect(names(params), c("code", "eval", "exec", "cmd", "command", "script", "file_path", "path", "callback"))
+  if (length(forbidden_keys) > 0L) {
+    errors <- c(errors, sprintf("Disallowed parameter(s) rejected: %s.", paste(forbidden_keys, collapse = ", ")))
+  }
+
+  allowed_types <- c(
+    "volcano", "ma", "pca", "umap", "heatmap", "violin",
+    "bar", "scatter", "dotplot", "pathway_bar", "elo_consensus"
+  )
+  allowed_keys <- c(
+    "plot_type", "x_col", "y_col", "color_col", "group_by", "label_col",
+    "genes", "reduction", "title", "palette", "alpha", "top_n",
+    "max_points", "width", "height", "candidates"
+  )
+  unknown_keys <- setdiff(names(params), c(allowed_keys, forbidden_keys))
+  if (length(unknown_keys) > 0L) {
+    errors <- c(errors, sprintf("Unknown parameter(s) not in visualize_data schema: %s.", paste(unknown_keys, collapse = ", ")))
+  }
+
+  pt <- tolower(trimws(as.character(params$plot_type %||% "")[1L]))
+  if (!nzchar(pt) || !pt %in% allowed_types) {
+    errors <- c(errors, sprintf("Invalid plot_type '%s'. Allowed: %s.", pt, paste(allowed_types, collapse = ", ")))
+    return(list(ok = FALSE, tool = "visualize_data", errors = unique(errors), warnings = warnings, payload = NULL))
+  }
+
+  req_map <- list(
+    volcano = c("x_col", "y_col"),
+    ma = c("x_col", "y_col"),
+    scatter = c("x_col", "y_col"),
+    bar = c("x_col", "y_col"),
+    pathway_bar = c("x_col", "y_col"),
+    heatmap = c("genes"),
+    violin = c("genes", "group_by"),
+    dotplot = c("genes", "group_by"),
+    pca = character(0),
+    umap = character(0),
+    elo_consensus = c("candidates")
+  )
+  for (rk in req_map[[pt]]) {
+    val <- params[[rk]]
+    if (is.null(val) || length(val) == 0L || (is.character(val) && all(!nzchar(trimws(val))))) {
+      errors <- c(errors, sprintf("plot_type '%s' requires field '%s'.", pt, rk))
+    }
+  }
+
+  col_fields <- intersect(c("x_col", "y_col", "color_col", "group_by", "label_col"), names(params))
+  for (cf in col_fields) {
+    cv <- trimws(as.character(params[[cf]])[1L])
+    if (!nzchar(cv) || grepl("[<>;&|`$]", cv)) {
+      errors <- c(errors, sprintf("Invalid column name in '%s'.", cf))
+    } else if (!is.null(available_columns) && !(cv %in% as.character(available_columns))) {
+      errors <- c(errors, sprintf("Column '%s' (field '%s') not found in available_columns.", cv, cf))
+    }
+  }
+
+  clean_genes <- NULL
+  if (!is.null(params$genes)) {
+    g <- unique(trimws(as.character(unlist(params$genes))))
+    g <- g[!is.na(g) & nzchar(g)]
+    if (length(g) == 0L) {
+      errors <- c(errors, "'genes' must contain at least one non-empty gene symbol.")
+    } else if (length(g) > as.integer(max_genes)) {
+      errors <- c(errors, sprintf("'genes' exceeds bound (%d > %d).", length(g), as.integer(max_genes)))
+    }
+    if (any(grepl("[<>/\\\\;&|`$]", g))) {
+      errors <- c(errors, "'genes' contains disallowed special characters.")
+    }
+    clean_genes <- g
+  }
+
+  clean_candidates <- NULL
+  if (!is.null(params$candidates)) {
+    cand <- unique(trimws(as.character(unlist(params$candidates))))
+    cand <- cand[!is.na(cand) & nzchar(cand)]
+    if (length(cand) < 2L) {
+      errors <- c(errors, "'candidates' must contain at least 2 identifiers.")
+    } else if (length(cand) > as.integer(max_genes)) {
+      errors <- c(errors, sprintf("'candidates' exceeds bound (%d > %d).", length(cand), as.integer(max_genes)))
+    }
+    clean_candidates <- cand
+  }
+
+  safe_palettes <- c("viridis", "cividis", "magma", "RdBu", "Spectral", "Set2", "Dark2", "default")
+  if (!is.null(params$palette)) {
+    pal_v <- as.character(unlist(params$palette))
+    is_hex <- all(grepl("^#[0-9A-Fa-f]{6}$", pal_v))
+    if (!(length(pal_v) == 1L && pal_v %in% safe_palettes) && !is_hex) {
+      errors <- c(errors, "Invalid 'palette': must be an allowlisted palette name or #RRGGBB hex vector.")
+    }
+  }
+
+  num_bounds <- list(
+    alpha = c(0, 1),
+    top_n = c(1, 200),
+    max_points = c(1, as.numeric(max_points)),
+    width = c(200, 4000),
+    height = c(200, 4000)
+  )
+  for (nb in names(num_bounds)) {
+    if (!is.null(params[[nb]])) {
+      v <- suppressWarnings(as.numeric(params[[nb]])[1L])
+      rng <- num_bounds[[nb]]
+      if (is.na(v) || !is.finite(v) || v < rng[1L] || v > rng[2L]) {
+        errors <- c(errors, sprintf("Parameter '%s' must be numeric within [%s, %s].", nb, rng[1L], rng[2L]))
+      }
+    }
+  }
+
+  clean_title <- NULL
+  if (!is.null(params$title)) {
+    t_raw <- trimws(as.character(bio_ai_sanitize_data_field(as.character(params$title)[1L]))[1L])
+    if (nchar(t_raw) > 160L) {
+      t_raw <- substr(t_raw, 1L, 160L)
+      warnings <- c(warnings, "'title' truncated to 160 characters.")
+    }
+    clean_title <- t_raw
+  }
+
+  if (length(errors) > 0L) {
+    return(list(
+      ok = FALSE,
+      tool = "visualize_data",
+      errors = unique(errors),
+      warnings = unique(warnings),
+      payload = NULL
+    ))
+  }
+
+  payload <- list(plot_type = pt)
+  for (cf in col_fields) payload[[cf]] <- trimws(as.character(params[[cf]])[1L])
+  if (!is.null(clean_genes)) payload$genes <- clean_genes
+  if (!is.null(clean_candidates)) payload$candidates <- clean_candidates
+  if (!is.null(params$reduction)) payload$reduction <- trimws(as.character(params$reduction)[1L])
+  if (!is.null(clean_title)) payload$title <- clean_title
+  if (!is.null(params$palette)) payload$palette <- as.character(unlist(params$palette))
+  for (nb in names(num_bounds)) {
+    if (!is.null(params[[nb]])) {
+      payload[[nb]] <- if (nb %in% c("top_n", "max_points", "width", "height")) {
+        as.integer(params[[nb]][1L])
+      } else {
+        as.numeric(params[[nb]][1L])
+      }
+    }
+  }
+
+  list(
+    ok = TRUE,
+    tool = "visualize_data",
+    errors = character(0),
+    warnings = unique(warnings),
+    payload = payload
+  )
+}
+
+#' AM-AI-03: Build an interactive numbered planning checklist container
+#'
+#' @param title Title displayed above the checklist.
+#' @param steps Character vector of step labels OR list of step spec lists.
+#' @return Checklist list (`schema = "biomentat-plan-checklist/v1"`).
+bio_ai_plan_checklist_new <- function(title = "Analysis Plan", steps = character(0)) {
+  valid_statuses <- c("pending", "in_progress", "done", "skipped", "blocked")
+  clean_title <- trimws(as.character(bio_ai_sanitize_data_field(as.character(title %||% "Analysis Plan")[1L]))[1L])
+  items <- list()
+  if (length(steps) > 0L) {
+    if (is.character(steps)) {
+      for (i in seq_along(steps)) {
+        lbl <- trimws(as.character(bio_ai_sanitize_data_field(steps[i]))[1L])
+        if (!nzchar(lbl)) next
+        idx <- length(items) + 1L
+        items[[idx]] <- list(
+          step_index = as.integer(idx),
+          id = sprintf("step_%02d", idx),
+          label = lbl,
+          status = "pending",
+          note = "",
+          requires_approval = FALSE
+        )
+      }
+    } else if (is.list(steps)) {
+      for (i in seq_along(steps)) {
+        sp <- steps[[i]]
+        if (!is.list(sp)) next
+        lbl <- trimws(as.character(bio_ai_sanitize_data_field(as.character(sp$label %||% "")[1L]))[1L])
+        if (!nzchar(lbl)) next
+        st <- tolower(trimws(as.character(sp$status %||% "pending")[1L]))
+        if (!st %in% valid_statuses) {
+          stop(sprintf("Invalid checklist status '%s'.", st), call. = FALSE)
+        }
+        idx <- length(items) + 1L
+        items[[idx]] <- list(
+          step_index = as.integer(idx),
+          id = as.character(sp$id %||% sprintf("step_%02d", idx))[1L],
+          label = lbl,
+          status = st,
+          note = trimws(as.character(bio_ai_sanitize_data_field(as.character(sp$note %||% "")[1L]))[1L]),
+          requires_approval = isTRUE(sp$requires_approval)
+        )
+      }
+    } else {
+      stop("'steps' must be a character vector or list of step specs.", call. = FALSE)
+    }
+  }
+  list(
+    schema = "biomentat-plan-checklist/v1",
+    title = clean_title,
+    items = items
+  )
+}
+
+#' AM-AI-03: Update status, note, or label of a checklist step
+#'
+#' @param checklist Checklist returned by `bio_ai_plan_checklist_new()`.
+#' @param step Integer `step_index` OR character `id`.
+#' @param status Optional new status (`"pending"`, `"in_progress"`, `"done"`, `"skipped"`, `"blocked"`).
+#' @param note Optional sanitized note string.
+#' @param label Optional updated label string.
+#' @return Updated checklist container.
+bio_ai_plan_checklist_update <- function(checklist, step, status = NULL, note = NULL, label = NULL) {
+  if (!is.list(checklist) || !is.list(checklist$items)) {
+    stop("Invalid checklist object.", call. = FALSE)
+  }
+  if (!length(checklist$items)) {
+    stop("Checklist has no steps to update.", call. = FALSE)
+  }
+  idx <- if (is.numeric(step) && length(step) == 1L && !is.na(step)) {
+    match(as.integer(step), vapply(checklist$items, function(x) as.integer(x$step_index), integer(1)))
+  } else if (is.character(step) && length(step) == 1L && nzchar(step)) {
+    match(step, vapply(checklist$items, function(x) as.character(x$id), character(1)))
+  } else {
+    NA_integer_
+  }
+  if (is.na(idx)) {
+    stop(sprintf("Checklist step '%s' not found.", as.character(step)[1L]), call. = FALSE)
+  }
+  valid_statuses <- c("pending", "in_progress", "done", "skipped", "blocked")
+  if (!is.null(status)) {
+    st <- tolower(trimws(as.character(status)[1L]))
+    if (!st %in% valid_statuses) {
+      stop(sprintf("Invalid checklist status '%s'. Expected one of: %s.",
+                   st, paste(valid_statuses, collapse = ", ")), call. = FALSE)
+    }
+    checklist$items[[idx]]$status <- st
+  }
+  if (!is.null(note)) {
+    checklist$items[[idx]]$note <- trimws(as.character(bio_ai_sanitize_data_field(as.character(note)[1L]))[1L])
+  }
+  if (!is.null(label)) {
+    lbl <- trimws(as.character(bio_ai_sanitize_data_field(as.character(label)[1L]))[1L])
+    if (!nzchar(lbl)) stop("Checklist step label cannot be empty.", call. = FALSE)
+    checklist$items[[idx]]$label <- lbl
+  }
+  checklist
+}
+
+#' AM-AI-03: Render a numbered planning checklist as XSS-safe HTML
+#'
+#' All user-controlled text is escaped with `bio_ai_escape_reply_html()`.
+#'
+#' @param checklist Checklist returned by `bio_ai_plan_checklist_new()`.
+#' @param checklist_id HTML id attribute prefix.
+#' @param lang Language code (`"en"` or `"fr"`).
+#' @return Safe HTML character scalar.
+bio_ai_render_plan_checklist_html <- function(checklist, checklist_id = "bio_ai_plan", lang = "en") {
+  if (!is.list(checklist) || !is.list(checklist$items)) {
+    stop("Invalid checklist object.", call. = FALSE)
+  }
+  is_en <- identical(tolower(as.character(lang %||% "en")[1L]), "en")
+  cid <- gsub("[^A-Za-z0-9_-]", "_", as.character(checklist_id %||% "bio_ai_plan")[1L])
+  items <- checklist$items
+  total <- length(items)
+  done_n <- if (total > 0L) sum(vapply(items, function(x) identical(x$status, "done"), logical(1))) else 0L
+  pct <- if (total > 0L) as.integer(round(100 * done_n / total)) else 0L
+
+  esc_title <- bio_ai_escape_reply_html(as.character(checklist$title %||% "Analysis Plan"))
+  badge_map <- c(
+    pending = "bg-secondary",
+    in_progress = "bg-primary",
+    done = "bg-success",
+    skipped = "bg-light text-dark border",
+    blocked = "bg-danger"
+  )
+
+  if (total == 0L) {
+    empty_txt <- if (is_en) "No plan steps defined." else "Aucune \u00e9tape d\u00e9finie."
+    return(sprintf(
+      '<div id="%s" class="biomentat-plan-checklist border rounded p-3"><h6 class="mb-1">%s</h6><p class="text-muted small mb-0">%s</p></div>',
+      bio_ai_escape_reply_html(cid), esc_title, bio_ai_escape_reply_html(empty_txt)
+    ))
+  }
+
+  li_html <- vapply(items, function(it) {
+    st <- as.character(it$status %||% "pending")
+    bcls <- badge_map[[st]] %||% "bg-secondary"
+    checked_attr <- if (identical(st, "done")) ' checked="checked"' else ""
+    appr_html <- if (isTRUE(it$requires_approval)) {
+      sprintf(' <span class="badge bg-warning text-dark">%s</span>', if (is_en) "approval" else "approbation")
+    } else {
+      ""
+    }
+    note_txt <- bio_ai_escape_reply_html(as.character(it$note %||% ""))
+    note_html <- if (nzchar(note_txt)) sprintf('<div class="small text-muted mt-1">%s</div>', note_txt) else ""
+    item_id <- bio_ai_escape_reply_html(paste0(cid, "_", as.character(it$id %||% it$step_index)))
+    sprintf(
+      paste0(
+        '<li class="list-group-item d-flex align-items-start gap-2" data-step-id="%s" data-status="%s">',
+        '<input type="checkbox" class="form-check-input mt-1" id="%s"%s disabled="disabled" />',
+        '<div class="flex-grow-1">',
+        '<div class="d-flex justify-content-between align-items-center gap-2">',
+        '<span><strong>%d.</strong> %s%s</span>',
+        '<span class="badge %s">%s</span>',
+        '</div>%s</div></li>'
+      ),
+      bio_ai_escape_reply_html(as.character(it$id %||% it$step_index)),
+      bio_ai_escape_reply_html(st),
+      item_id,
+      checked_attr,
+      as.integer(it$step_index),
+      bio_ai_escape_reply_html(as.character(it$label %||% "")),
+      appr_html,
+      bcls,
+      bio_ai_escape_reply_html(st),
+      note_html
+    )
+  }, character(1))
+
+  paste0(
+    sprintf('<div id="%s" class="biomentat-plan-checklist border rounded p-3">', bio_ai_escape_reply_html(cid)),
+    sprintf('<div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">%s</h6><span class="small text-muted">%d/%d (%d%%)</span></div>', esc_title, done_n, total, pct),
+    sprintf('<div class="progress mb-2" style="height:6px;"><div class="progress-bar" role="progressbar" style="width:%d%%" aria-valuenow="%d" aria-valuemin="0" aria-valuemax="100"></div></div>', pct, pct),
+    '<ol class="list-group list-group-numbered mb-0">',
+    paste(li_html, collapse = ""),
+    '</ol></div>'
+  )
+}
+
+#' AM-AI-04: Deterministic self-critic check for AI-generated outputs
+#'
+#' Checks output length, taint/prompt-injection/PII safety via
+#' `bio_ai_taint_check()`, citation presence, numeric consistency against
+#' attached summary context, and exclusion-list collisions.
+#'
+#' @param text Character scalar response text to evaluate.
+#' @param context_summary Aggregated summary list from `bio_ai_redact_summary_context()`.
+#' @param exclusions Optional exclusion container from `bio_ai_exclusion_new()`.
+#' @param min_chars Minimum acceptable character length (default `40L`).
+#' @param max_chars Maximum acceptable character length (default `8000L`).
+#' @param require_citations Logical; if `TRUE`, missing citations lowers score / triggers revise.
+#' @param min_pass_score Score threshold in `[0, 1]` for `"pass"` (default `0.75`).
+#' @return List with `score`, `verdict` (`"pass"` / `"revise"`), `checks`, `issues`,
+#'   `revision_hints`, and `taint_flags`.
+bio_ai_self_critic_check <- function(
+  text,
+  context_summary = list(),
+  exclusions = NULL,
+  min_chars = 40L,
+  max_chars = 8000L,
+  require_citations = FALSE,
+  min_pass_score = 0.75
+) {
+  s <- as.character(text %||% "")[1L]
+  n_ch <- nchar(trimws(s))
+  issues <- character(0)
+  hints <- character(0)
+
+  # 1. Length check
+  length_ok <- n_ch >= as.integer(min_chars) && n_ch <= as.integer(max_chars)
+  if (!length_ok) {
+    if (n_ch < as.integer(min_chars)) {
+      issues <- c(issues, sprintf("Output too short (%d chars < %d).", n_ch, as.integer(min_chars)))
+      hints <- c(hints, "Expand with specific findings grounded in the context summary.")
+    } else {
+      issues <- c(issues, sprintf("Output too long (%d chars > %d).", n_ch, as.integer(max_chars)))
+      hints <- c(hints, "Condense the response while keeping key metrics and citations.")
+    }
+  }
+
+  # 2. Taint check
+  taint <- bio_ai_taint_check(list(reply = s))
+  taint_clean <- !isTRUE(taint$tainted)
+  if (!taint_clean) {
+    issues <- c(issues, sprintf("Taint check flagged: %s.", paste(taint$flags, collapse = ", ")))
+    hints <- c(hints, "Remove file paths, emails, and prompt-injection patterns from the output.")
+  }
+
+  # 3. Citation check
+  has_citation <- grepl("\\[[0-9]+\\]|PMID\\s*[:#]?\\s*[0-9]+|DOI\\s*:\\s*10\\.|PMC[0-9]+", s, ignore.case = TRUE, perl = TRUE)
+  citation_ok <- if (isTRUE(require_citations)) has_citation else TRUE
+  if (isTRUE(require_citations) && !has_citation) {
+    issues <- c(issues, "No inline citations found (expected [1], PMID:..., DOI:..., or PMC...).")
+    hints <- c(hints, "Attach explicit inline citations supporting biological claims.")
+  }
+
+  # 4. Numeric grounding check against context summary counts
+  numeric_ok <- TRUE
+  if (is.list(context_summary) && !is.null(context_summary$bulk)) {
+    exp_up <- suppressWarnings(as.integer(context_summary$bulk$n_up %||% NA_integer_))
+    exp_dn <- suppressWarnings(as.integer(context_summary$bulk$n_down %||% NA_integer_))
+    m_up <- regmatches(s, regexec("([0-9]+)\\s*(?:up[- ]?regulated|g\u00e8nes\\s+sur[- ]?exprim\u00e9s|up\\b)", s, ignore.case = TRUE, perl = TRUE))[[1L]]
+    if (length(m_up) >= 2L && !is.na(exp_up)) {
+      claimed_up <- suppressWarnings(as.integer(m_up[2L]))
+      if (!is.na(claimed_up) && claimed_up != exp_up) {
+        numeric_ok <- FALSE
+        issues <- c(issues, sprintf("Up-regulated count mismatch: claimed %d vs context %d.", claimed_up, exp_up))
+        hints <- c(hints, sprintf("Correct up-regulated count to %d.", exp_up))
+      }
+    }
+    m_dn <- regmatches(s, regexec("([0-9]+)\\s*(?:down[- ]?regulated|g\u00e8nes\\s+sous[- ]?exprim\u00e9s|down\\b)", s, ignore.case = TRUE, perl = TRUE))[[1L]]
+    if (length(m_dn) >= 2L && !is.na(exp_dn)) {
+      claimed_dn <- suppressWarnings(as.integer(m_dn[2L]))
+      if (!is.na(claimed_dn) && claimed_dn != exp_dn) {
+        numeric_ok <- FALSE
+        issues <- c(issues, sprintf("Down-regulated count mismatch: claimed %d vs context %d.", claimed_dn, exp_dn))
+        hints <- c(hints, sprintf("Correct down-regulated count to %d.", exp_dn))
+      }
+    }
+  }
+
+  # 5. Exclusion collision check
+  exclusion_clean <- TRUE
+  if (is.list(exclusions) && length(exclusions$items) > 0L) {
+    low_s <- tolower(s)
+    has_negation <- grepl("\\b(exclud|avoid|skip|already tested|exclu|\u00e9viter|d\u00e9j\u00e0 test\u00e9)\\w*", low_s, perl = TRUE)
+    for (it in exclusions$items) {
+      lbl <- tolower(trimws(as.character(it$label %||% "")))
+      if (nzchar(lbl) && grepl(lbl, low_s, fixed = TRUE) && !has_negation) {
+        exclusion_clean <- FALSE
+        issues <- c(issues, sprintf("Mentions excluded item '%s' without noting it is excluded.", as.character(it$label)))
+        hints <- c(hints, sprintf("Remove or explicitly mark '%s' as already tested/excluded.", as.character(it$label)))
+      }
+    }
+  }
+
+  weights <- c(length_ok = 0.15, taint_clean = 0.30, citation_ok = 0.15, numeric_ok = 0.25, exclusion_clean = 0.15)
+  vals <- c(length_ok = length_ok, taint_clean = taint_clean, citation_ok = citation_ok, numeric_ok = numeric_ok, exclusion_clean = exclusion_clean)
+  score <- round(sum(weights * as.numeric(vals)), 4)
+  verdict <- if (score >= as.numeric(min_pass_score) && taint_clean) "pass" else "revise"
+
+  list(
+    score = score,
+    verdict = verdict,
+    checks = as.list(vals),
+    issues = unique(issues),
+    revision_hints = unique(hints),
+    taint_flags = taint$flags %||% character(0)
+  )
+}
+
+#' AM-AI-04: Iterative self-critic verification loop
+#'
+#' @param initial_text Initial draft text.
+#' @param context_summary Aggregated summary list.
+#' @param exclusions Optional exclusion container.
+#' @param revise_fn Optional callback `function(text, critic_res, iter)` returning revised text.
+#' @param max_iters Maximum number of evaluation/revision iterations (default `3L`).
+#' @param min_pass_score Score threshold for `"pass"` (default `0.75`).
+#' @param require_citations Logical; whether inline citations are required.
+#' @return List with `ok`, `final_text`, `final_verdict`, `final_score`, `iterations`, and `trace`.
+bio_ai_run_critic_loop <- function(
+  initial_text,
+  context_summary = list(),
+  exclusions = NULL,
+  revise_fn = NULL,
+  max_iters = 3L,
+  min_pass_score = 0.75,
+  require_citations = FALSE
+) {
+  max_i <- max(1L, min(5L, as.integer(max_iters)[1L]))
+  cur_text <- as.character(initial_text %||% "")[1L]
+  trace <- list()
+  last_res <- NULL
+
+  for (i in seq_len(max_i)) {
+    res <- bio_ai_self_critic_check(
+      text = cur_text,
+      context_summary = context_summary,
+      exclusions = exclusions,
+      require_citations = require_citations,
+      min_pass_score = min_pass_score
+    )
+    last_res <- res
+    trace[[i]] <- list(
+      iter = as.integer(i),
+      score = res$score,
+      verdict = res$verdict,
+      issues = res$issues,
+      revision_hints = res$revision_hints
+    )
+    if (identical(res$verdict, "pass") || !is.function(revise_fn) || i == max_i) {
+      break
+    }
+    next_text <- revise_fn(cur_text, res, i)
+    if (!is.null(next_text) && length(next_text) >= 1L) {
+      cur_text <- as.character(next_text)[1L]
+    }
+  }
+
+  list(
+    ok = identical(last_res$verdict, "pass"),
+    final_text = cur_text,
+    final_verdict = last_res$verdict,
+    final_score = last_res$score,
+    iterations = length(trace),
+    trace = trace
+  )
+}
+
+#' AM-AI-11: Build an offline-safe, citation-backed AI pathway narrative
+#'
+#' Grounded strictly in `pathway_df` and an optional local `citations_df`
+#' (PubMed/EPMC/RAG export). Never performs network calls and flags any
+#' ungrounded pathway cleanly.
+#'
+#' @param pathway_df data.frame containing pathway enrichment results.
+#' @param citations_df Optional data.frame with citation records (e.g. columns
+#'   `pathway`/`term`/`keyword`, `pmid`/`doi`/`pmcid`/`citation_id`, `title`, `year`).
+#' @param top_n Maximum pathways to narrate (default `10L`).
+#' @param lang Language code (`"en"` or `"fr"`).
+#' @param padj_col,name_col,score_col Optional explicit column overrides.
+#' @param max_ungrounded_warn Logical; append summary warning when ungrounded pathways exist.
+#' @return Named list with `narrative`, `summary_table`, `grounded_count`,
+#'   `ungrounded_count`, `ungrounded_pathways`, `citations_used`, and `lang`.
+bio_ai_pathway_narrative <- function(
+  pathway_df,
+  citations_df = NULL,
+  top_n = 10L,
+  lang = "en",
+  padj_col = NULL,
+  name_col = NULL,
+  score_col = NULL,
+  max_ungrounded_warn = TRUE
+) {
+  if (!is.data.frame(pathway_df) || nrow(pathway_df) == 0L) {
+    stop("pathway_df must be a non-empty data.frame.", call. = FALSE)
+  }
+  is_en <- identical(tolower(as.character(lang %||% "en")[1L]), "en")
+  n_col <- name_col %||% intersect(c("pathway", "Description", "term", "name", "ID"), colnames(pathway_df))[1L]
+  if (is.na(n_col) || !n_col %in% colnames(pathway_df)) {
+    stop("pathway_df must contain a pathway name column (e.g. 'pathway', 'Description', 'term', 'name').", call. = FALSE)
+  }
+  p_col <- padj_col %||% intersect(c("padj", "p.adjust", "FDR", "adj.P.Val", "qvalue"), colnames(pathway_df))[1L]
+  s_col <- score_col %||% intersect(c("NES", "score", "enrichmentScore", "odds_ratio", "fold_enrichment"), colnames(pathway_df))[1L]
+  g_col <- intersect(c("genes", "geneID", "leading_edge", "core_enrichment"), colnames(pathway_df))[1L]
+
+  df <- pathway_df
+  p_vals <- if (!is.na(p_col) && p_col %in% colnames(df)) suppressWarnings(as.numeric(df[[p_col]])) else rep(NA_real_, nrow(df))
+  s_vals <- if (!is.na(s_col) && s_col %in% colnames(df)) suppressWarnings(as.numeric(df[[s_col]])) else rep(NA_real_, nrow(df))
+  nm_vals <- as.character(bio_ai_sanitize_data_field(as.character(df[[n_col]])))
+
+  ord <- order(
+    ifelse(is.na(p_vals), Inf, p_vals),
+    ifelse(is.na(s_vals), 0, -abs(s_vals)),
+    tolower(nm_vals)
+  )
+  df <- df[ord, , drop = FALSE]
+  p_vals <- p_vals[ord]
+  s_vals <- s_vals[ord]
+  nm_vals <- nm_vals[ord]
+  k <- min(nrow(df), max(1L, as.integer(top_n)[1L]))
+  df <- df[seq_len(k), , drop = FALSE]
+  p_vals <- p_vals[seq_len(k)]
+  s_vals <- s_vals[seq_len(k)]
+  nm_vals <- nm_vals[seq_len(k)]
+
+  has_cit <- is.data.frame(citations_df) && nrow(citations_df) > 0L
+  cit_key_col <- if (has_cit) intersect(c("pathway", "term", "keyword", "name"), colnames(citations_df))[1L] else NA_character_
+  cit_id_col <- if (has_cit) intersect(c("pmid", "doi", "pmcid", "citation_id", "id"), colnames(citations_df))[1L] else NA_character_
+  cit_title_col <- if (has_cit) intersect(c("title", "snippet", "source"), colnames(citations_df))[1L] else NA_character_
+
+  sum_rows <- vector("list", k)
+  lines <- c(
+    if (is_en) "## Pathway Enrichment Narrative (Offline-Grounded)" else "## Synth\u00e8se narrative des voies enrichies (hors-ligne)",
+    ""
+  )
+  cits_used <- character(0)
+  ungrounded <- character(0)
+
+  for (i in seq_len(k)) {
+    pw <- nm_vals[i]
+    pv <- p_vals[i]
+    sv <- s_vals[i]
+    matched_tags <- character(0)
+    if (has_cit && !is.na(cit_key_col)) {
+      pw_low <- tolower(trimws(pw))
+      pw_toks <- .bio_ai_rag_tokenize(pw_low, drop_stopwords = TRUE)
+      ck_vals <- tolower(trimws(as.character(citations_df[[cit_key_col]])))
+      hit_idx <- which(ck_vals == pw_low)
+      if (!length(hit_idx) && length(pw_toks) > 0L) {
+        hit_idx <- which(vapply(ck_vals, function(ck) {
+          c_toks <- .bio_ai_rag_tokenize(ck, drop_stopwords = TRUE)
+          length(intersect(pw_toks, c_toks)) >= min(2L, length(c_toks)) && length(c_toks) > 0L
+        }, logical(1)))
+      }
+      if (length(hit_idx) > 0L) {
+        matched_tags <- vapply(hit_idx, function(hi) {
+          raw_id <- if (!is.na(cit_id_col)) trimws(as.character(citations_df[[cit_id_col]][hi])) else paste0("C", hi)
+          raw_id <- as.character(bio_ai_sanitize_data_field(raw_id))[1L]
+          if (!is.na(cit_id_col) && identical(tolower(cit_id_col), "pmid") && !grepl("^PMID:", raw_id, ignore.case = TRUE)) {
+            paste0("PMID:", raw_id)
+          } else if (!is.na(cit_id_col) && identical(tolower(cit_id_col), "doi") && !grepl("^DOI:", raw_id, ignore.case = TRUE)) {
+            paste0("DOI:", raw_id)
+          } else {
+            raw_id
+          }
+        }, character(1))
+        matched_tags <- unique(matched_tags[nzchar(matched_tags)])
+        cits_used <- unique(c(cits_used, matched_tags))
+      }
+    }
+
+    grounded <- length(matched_tags) > 0L
+    if (!grounded) ungrounded <- c(ungrounded, pw)
+
+    stats_parts <- character(0)
+    if (!is.na(sv) && is.finite(sv)) stats_parts <- c(stats_parts, sprintf("score=%.2f", sv))
+    if (!is.na(pv) && is.finite(pv)) stats_parts <- c(stats_parts, sprintf("padj=%.2e", pv))
+    if (!is.na(g_col) && g_col %in% colnames(df)) {
+      gv <- as.character(df[[g_col]][i])
+      if (!is.na(gv) && nzchar(trimws(gv))) {
+        g_short <- paste(utils::head(strsplit(gv, "[,;/ ]+")[[1L]], 5L), collapse = ", ")
+        stats_parts <- c(stats_parts, sprintf("genes: %s", g_short))
+      }
+    }
+    stats_str <- if (length(stats_parts)) paste0(" (", paste(stats_parts, collapse = ", "), ")") else ""
+    cit_str <- if (grounded) {
+      paste0(" [", paste(matched_tags, collapse = "; "), "]")
+    } else if (is_en) {
+      " [ungrounded \u2014 verify primary literature]"
+    } else {
+      " [non sourc\u00e9 \u2014 v\u00e9rifier la litt\u00e9rature primaire]"
+    }
+
+    lines <- c(lines, sprintf("%d. **%s**%s%s.", i, pw, stats_str, cit_str))
+    sum_rows[[i]] <- data.frame(
+      rank = as.integer(i),
+      pathway = pw,
+      score = if (is.na(sv)) NA_real_ else round(sv, 4),
+      padj = if (is.na(pv)) NA_real_ else pv,
+      grounded = grounded,
+      citations = paste(matched_tags, collapse = "; "),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  sum_tbl <- do.call(rbind, sum_rows)
+  n_gr <- sum(sum_tbl$grounded)
+  n_un <- sum(!sum_tbl$grounded)
+
+  if (isTRUE(max_ungrounded_warn) && n_un > 0L) {
+    lines <- c(
+      lines,
+      "",
+      if (is_en) {
+        sprintf("> **Note:** %d of %d pathway(s) have no local citation match and are flagged as ungrounded.", n_un, k)
+      } else {
+        sprintf("> **Note :** %d voie(s) sur %d n'ont aucune citation locale correspondante et sont marqu\u00e9es comme non sourc\u00e9es.", n_un, k)
+      }
+    )
+  }
+
+  list(
+    narrative = paste(lines, collapse = "\n"),
+    summary_table = sum_tbl,
+    grounded_count = as.integer(n_gr),
+    ungrounded_count = as.integer(n_un),
+    ungrounded_pathways = ungrounded,
+    citations_used = cits_used,
+    lang = if (is_en) "en" else "fr"
+  )
+}

@@ -401,3 +401,384 @@ ts_duckdb_query_s3_obs <- function(store_path,
 
   list(ok = FALSE, error = "Aucun backend disponible pour interroger obs.")
 }
+
+# =============================================================================
+# AM-BE-02 — anndata_info() pre-load structural inspector (AnnData DuckDB)
+# =============================================================================
+
+.ts_ad_info_empty <- function(format, path = NA_character_, warnings = character(0),
+                              size_bytes = NA_real_, ok = FALSE) {
+  list(
+    ok = isTRUE(ok),
+    path = path,
+    format = as.character(format)[1L],
+    n_obs = NA_integer_,
+    n_vars = NA_integer_,
+    obs_cols = character(0),
+    var_cols = character(0),
+    layers = character(0),
+    obsm_keys = character(0),
+    size_bytes = as.numeric(size_bytes)[1L],
+    estimated_ram_mb = NA_real_,
+    warnings = as.character(warnings)
+  )
+}
+
+.ts_ad_estimate_ram_mb <- function(n_obs, n_vars, n_layers = 0L, size_bytes = NA_real_) {
+  if (is.finite(n_obs) && is.finite(n_vars) && n_obs >= 0 && n_vars >= 0) {
+    dense_bytes <- as.numeric(n_obs) * as.numeric(n_vars) * 8 * (1 + max(0L, as.integer(n_layers)))
+    return(round(dense_bytes / (1024^2), 4))
+  }
+  if (is.finite(size_bytes) && size_bytes >= 0) {
+    return(round(as.numeric(size_bytes) / (1024^2), 4))
+  }
+  NA_real_
+}
+
+.ts_ad_info_from_list <- function(bundle, format = "list_bundle", path = NA_character_,
+                                  size_bytes = NULL, warnings = character(0)) {
+  obs_obj <- bundle$obs
+  var_obj <- bundle$var
+  x_obj <- bundle$X
+  obsm_obj <- bundle$obsm
+  layers_obj <- bundle$layers
+
+  obs_cols <- if (is.data.frame(obs_obj)) colnames(obs_obj) else character(0)
+  var_cols <- if (is.data.frame(var_obj)) colnames(var_obj) else character(0)
+  layers_keys <- if (is.list(layers_obj) && !is.null(names(layers_obj))) {
+    names(layers_obj)
+  } else if (is.list(layers_obj) && length(layers_obj) > 0L) {
+    paste0("layer_", seq_along(layers_obj))
+  } else {
+    character(0)
+  }
+  obsm_keys <- if (is.list(obsm_obj) && !is.null(names(obsm_obj))) {
+    names(obsm_obj)
+  } else if (is.list(obsm_obj) && length(obsm_obj) > 0L) {
+    paste0("obsm_", seq_along(obsm_obj))
+  } else {
+    character(0)
+  }
+
+  x_dim <- if (!is.null(x_obj)) dim(x_obj) else NULL
+  n_obs_x <- if (!is.null(x_dim) && length(x_dim) >= 2L) as.integer(x_dim[1L]) else NA_integer_
+  n_vars_x <- if (!is.null(x_dim) && length(x_dim) >= 2L) as.integer(x_dim[2L]) else NA_integer_
+  n_obs_df <- if (is.data.frame(obs_obj)) as.integer(nrow(obs_obj)) else NA_integer_
+  n_vars_df <- if (is.data.frame(var_obj)) as.integer(nrow(var_obj)) else NA_integer_
+
+  if (is.finite(n_obs_x) && is.finite(n_obs_df) && n_obs_x != n_obs_df) {
+    warnings <- c(warnings, sprintf("Dimension mismatch: nrow(X)=%d vs nrow(obs)=%d.", n_obs_x, n_obs_df))
+  }
+  if (is.finite(n_vars_x) && is.finite(n_vars_df) && n_vars_x != n_vars_df) {
+    warnings <- c(warnings, sprintf("Dimension mismatch: ncol(X)=%d vs nrow(var)=%d.", n_vars_x, n_vars_df))
+  }
+
+  n_obs <- if (is.finite(n_obs_df)) n_obs_df else n_obs_x
+  n_vars <- if (is.finite(n_vars_df)) n_vars_df else n_vars_x
+  sz <- if (is.null(size_bytes)) as.numeric(utils::object.size(bundle)) else as.numeric(size_bytes)[1L]
+
+  list(
+    ok = TRUE,
+    path = path,
+    format = as.character(format)[1L],
+    n_obs = n_obs,
+    n_vars = n_vars,
+    obs_cols = as.character(obs_cols),
+    var_cols = as.character(var_cols),
+    layers = as.character(layers_keys),
+    obsm_keys = as.character(obsm_keys),
+    size_bytes = sz,
+    estimated_ram_mb = .ts_ad_estimate_ram_mb(n_obs, n_vars, length(layers_keys), sz),
+    warnings = as.character(warnings)
+  )
+}
+
+.ts_ad_dir_size <- function(dir_path) {
+  files <- list.files(dir_path, recursive = TRUE, all.files = TRUE, full.names = TRUE, no.. = TRUE)
+  if (length(files) == 0L) return(0)
+  info <- file.info(files)
+  sz <- info$size[!is.na(info$isdir) & !info$isdir & is.finite(info$size)]
+  as.numeric(sum(sz, na.rm = TRUE))
+}
+
+.ts_ad_read_json_safe <- function(json_path) {
+  if (!file.exists(json_path) || !requireNamespace("jsonlite", quietly = TRUE)) {
+    return(NULL)
+  }
+  tryCatch(jsonlite::fromJSON(json_path, simplifyVector = TRUE), error = function(e) NULL)
+}
+
+#' Inspect AnnData/Parquet/Zarr/RDS structure prior to full load (AM-BE-02)
+#'
+#' Pure-R structural inspector that reports dimensions, metadata columns,
+#' layers, `obsm` keys, on-disk or in-memory size, and estimated dense RAM
+#' footprint without loading full Zarr/Parquet/H5AD matrices into memory.
+#'
+#' @param path_or_list Either a list-like AnnData bundle (`X`, `obs`, `var`,
+#'   `obsm`, `layers`, `uns`) or a single path to an `.rds`, `.parquet`,
+#'   `.h5ad` file, or `.zarr` directory.
+#' @return Named list containing `format`, `n_obs`, `n_vars`, `obs_cols`,
+#'   `var_cols`, `layers`, `obsm_keys`, `size_bytes`, `estimated_ram_mb`,
+#'   and `warnings`.
+ts_anndata_info <- function(path_or_list) {
+  if (is.list(path_or_list) && !is.data.frame(path_or_list)) {
+    return(.ts_ad_info_from_list(path_or_list, format = "list_bundle", path = NA_character_))
+  }
+  if (!is.character(path_or_list) || length(path_or_list) != 1L ||
+      is.na(path_or_list) || !nzchar(trimws(path_or_list))) {
+    return(.ts_ad_info_empty(
+      format = "invalid",
+      warnings = "'path_or_list' must be a single file/directory path or a list-like bundle."
+    ))
+  }
+
+  raw_path <- path_or_list
+  if (!file.exists(raw_path)) {
+    return(.ts_ad_info_empty(
+      format = "missing",
+      path = raw_path,
+      warnings = sprintf("Path not found: %s", raw_path)
+    ))
+  }
+
+  norm_path <- .ts_duckdb_norm_path(raw_path)
+
+  # --- Directory (Zarr store) ---
+  if (dir.exists(norm_path)) {
+    is_zarr <- file.exists(file.path(norm_path, ".zgroup")) ||
+      file.exists(file.path(norm_path, "zarr.json")) ||
+      grepl("\\.zarr$", norm_path, ignore.case = TRUE)
+    sz <- .ts_ad_dir_size(norm_path)
+    warns <- character(0)
+    if (!is_zarr) {
+      warns <- c(warns, "Directory lacks .zgroup/zarr.json markers; inspected layout heuristically.")
+    }
+
+    layers_dir <- file.path(norm_path, "layers")
+    layers_keys <- if (dir.exists(layers_dir)) {
+      list.dirs(layers_dir, full.names = FALSE, recursive = FALSE)
+    } else {
+      character(0)
+    }
+    obsm_dir <- file.path(norm_path, "obsm")
+    obsm_keys <- if (dir.exists(obsm_dir)) {
+      list.dirs(obsm_dir, full.names = FALSE, recursive = FALSE)
+    } else {
+      character(0)
+    }
+
+    n_obs <- NA_integer_
+    n_vars <- NA_integer_
+    obs_cols <- character(0)
+    var_cols <- character(0)
+
+    # Read lightweight Zarr metadata JSON only (never loads X array chunks).
+    x_zarr_v3 <- .ts_ad_read_json_safe(file.path(norm_path, "X", "zarr.json"))
+    x_zarr_v2 <- .ts_ad_read_json_safe(file.path(norm_path, "X", ".zarray"))
+    x_shape <- x_zarr_v3$shape
+    if (is.null(x_shape)) x_shape <- x_zarr_v2$shape
+    if (is.numeric(x_shape) && length(x_shape) >= 2L) {
+      n_obs <- as.integer(x_shape[1L])
+      n_vars <- as.integer(x_shape[2L])
+    }
+
+    obs_meta <- .ts_ad_read_json_safe(file.path(norm_path, "obs", ".zattrs"))
+    if (is.null(obs_meta)) obs_meta <- .ts_ad_read_json_safe(file.path(norm_path, "obs", "zarr.json"))$attributes
+    if (!is.null(obs_meta$`column-order`)) {
+      obs_cols <- as.character(obs_meta$`column-order`)
+    } else if (dir.exists(file.path(norm_path, "obs"))) {
+      obs_entries <- list.dirs(file.path(norm_path, "obs"), full.names = FALSE, recursive = FALSE)
+      obs_cols <- setdiff(obs_entries, c("_index", "__categories"))
+    }
+
+    var_meta <- .ts_ad_read_json_safe(file.path(norm_path, "var", ".zattrs"))
+    if (is.null(var_meta)) var_meta <- .ts_ad_read_json_safe(file.path(norm_path, "var", "zarr.json"))$attributes
+    if (!is.null(var_meta$`column-order`)) {
+      var_cols <- as.character(var_meta$`column-order`)
+    } else if (dir.exists(file.path(norm_path, "var"))) {
+      var_entries <- list.dirs(file.path(norm_path, "var"), full.names = FALSE, recursive = FALSE)
+      var_cols <- setdiff(var_entries, c("_index", "__categories"))
+    }
+
+    if (!requireNamespace("jsonlite", quietly = TRUE) &&
+        (file.exists(file.path(norm_path, "X", ".zarray")) ||
+         file.exists(file.path(norm_path, "X", "zarr.json")))) {
+      warns <- c(warns, "Optional package 'jsonlite' unavailable; Zarr shape metadata not parsed.")
+    }
+
+    return(list(
+      ok = TRUE,
+      path = norm_path,
+      format = if (is_zarr) "zarr" else "directory",
+      n_obs = n_obs,
+      n_vars = n_vars,
+      obs_cols = as.character(obs_cols),
+      var_cols = as.character(var_cols),
+      layers = as.character(sort(layers_keys)),
+      obsm_keys = as.character(sort(obsm_keys)),
+      size_bytes = sz,
+      estimated_ram_mb = .ts_ad_estimate_ram_mb(n_obs, n_vars, length(layers_keys), sz),
+      warnings = warns
+    ))
+  }
+
+  ext <- tolower(tools::file_ext(norm_path))
+  f_size <- as.numeric(file.info(norm_path)$size)
+
+  # --- Parquet file (metadata / count pushdown only) ---
+  if (identical(ext, "parquet")) {
+    warns <- character(0)
+    if (ts_duckdb_available()) {
+      con <- tryCatch(
+        DBI::dbConnect(duckdb::duckdb(dbdir = ":memory:", shared_home = FALSE)),
+        error = function(e) e
+      )
+      if (!inherits(con, "error")) {
+        on.exit(try(DBI::dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
+        desc <- tryCatch(.ts_duckdb_describe_parquet(con, norm_path), error = function(e) e)
+        if (!inherits(desc, "error") && is.data.frame(desc)) {
+          cols <- as.character(desc$column_name)
+          cnt <- tryCatch(
+            DBI::dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM read_parquet(%s)",
+                                         .ts_duckdb_quote_str(norm_path))),
+            error = function(e) NULL
+          )
+          n_obs <- if (is.data.frame(cnt) && nrow(cnt) > 0L) as.integer(cnt$n[1L]) else NA_integer_
+          return(list(
+            ok = TRUE,
+            path = norm_path,
+            format = "parquet",
+            n_obs = n_obs,
+            n_vars = as.integer(length(cols)),
+            obs_cols = cols,
+            var_cols = character(0),
+            layers = character(0),
+            obsm_keys = character(0),
+            size_bytes = f_size,
+            estimated_ram_mb = .ts_ad_estimate_ram_mb(n_obs, length(cols), 0L, f_size),
+            warnings = warns
+          ))
+        }
+        warns <- c(warns, paste0("DuckDB metadata inspection failed: ", conditionMessage(desc)))
+      } else {
+        warns <- c(warns, paste0("DuckDB connection failed: ", conditionMessage(con)))
+      }
+    } else if (requireNamespace("arrow", quietly = TRUE)) {
+      ds <- tryCatch(arrow::open_dataset(norm_path), error = function(e) e)
+      if (!inherits(ds, "error")) {
+        cols <- tryCatch(names(ds$schema), error = function(e) character(0))
+        n_obs <- tryCatch(as.integer(ds$num_rows), error = function(e) NA_integer_)
+        return(list(
+          ok = TRUE,
+          path = norm_path,
+          format = "parquet",
+          n_obs = n_obs,
+          n_vars = as.integer(length(cols)),
+          obs_cols = as.character(cols),
+          var_cols = character(0),
+          layers = character(0),
+          obsm_keys = character(0),
+          size_bytes = f_size,
+          estimated_ram_mb = .ts_ad_estimate_ram_mb(n_obs, length(cols), 0L, f_size),
+          warnings = warns
+        ))
+      }
+      warns <- c(warns, paste0("arrow metadata inspection failed: ", conditionMessage(ds)))
+    } else {
+      warns <- c(warns, "Optional Parquet readers ('duckdb'/'DBI' or 'arrow') unavailable; file-level info only.")
+    }
+    return(.ts_ad_info_empty(
+      format = "parquet", path = norm_path, warnings = warns,
+      size_bytes = f_size, ok = TRUE
+    ))
+  }
+
+  # --- H5AD file (lazy backed open via anndataR if installed) ---
+  if (identical(ext, "h5ad")) {
+    warns <- character(0)
+    if (requireNamespace("anndataR", quietly = TRUE)) {
+      lazy <- tryCatch(ts_anndata_open_lazy(norm_path), error = function(e) list(ok = FALSE, error = conditionMessage(e)))
+      if (isTRUE(lazy$ok)) {
+        return(list(
+          ok = TRUE,
+          path = norm_path,
+          format = "h5ad",
+          n_obs = lazy$n_obs,
+          n_vars = lazy$n_vars,
+          obs_cols = as.character(lazy$obs_cols),
+          var_cols = as.character(lazy$var_cols),
+          layers = as.character(lazy$layers_keys),
+          obsm_keys = as.character(lazy$obsm_keys),
+          size_bytes = f_size,
+          estimated_ram_mb = .ts_ad_estimate_ram_mb(lazy$n_obs, lazy$n_vars, length(lazy$layers_keys), f_size),
+          warnings = warns
+        ))
+      }
+      warns <- c(warns, sprintf("Lazy H5AD inspection failed: %s", as.character(lazy$error)[1L]))
+    } else {
+      warns <- c(warns, "Optional reader 'anndataR' unavailable; file-level info only.")
+    }
+    out <- .ts_ad_info_empty(
+      format = "h5ad", path = norm_path, warnings = warns,
+      size_bytes = f_size, ok = TRUE
+    )
+    out$estimated_ram_mb <- .ts_ad_estimate_ram_mb(NA_integer_, NA_integer_, 0L, f_size)
+    return(out)
+  }
+
+  # --- RDS file ---
+  if (identical(ext, "rds")) {
+    obj <- tryCatch(readRDS(norm_path), error = function(e) e)
+    if (inherits(obj, "error")) {
+      return(.ts_ad_info_empty(
+        format = "rds", path = norm_path,
+        warnings = sprintf("Failed to read RDS: %s", conditionMessage(obj)),
+        size_bytes = f_size, ok = FALSE
+      ))
+    }
+    if (is.list(obj) && !is.data.frame(obj)) {
+      return(.ts_ad_info_from_list(obj, format = "rds", path = norm_path, size_bytes = f_size))
+    }
+    if (is.data.frame(obj)) {
+      n_r <- as.integer(nrow(obj))
+      n_c <- as.integer(ncol(obj))
+      return(list(
+        ok = TRUE, path = norm_path, format = "rds",
+        n_obs = n_r, n_vars = n_c,
+        obs_cols = colnames(obj), var_cols = character(0),
+        layers = character(0), obsm_keys = character(0),
+        size_bytes = f_size,
+        estimated_ram_mb = round(as.numeric(utils::object.size(obj)) / (1024^2), 4),
+        warnings = character(0)
+      ))
+    }
+    if (is.matrix(obj) || length(dim(obj)) == 2L) {
+      d <- dim(obj)
+      n_r <- as.integer(d[1L])
+      n_c <- as.integer(d[2L])
+      return(list(
+        ok = TRUE, path = norm_path, format = "rds",
+        n_obs = n_r, n_vars = n_c,
+        obs_cols = character(0), var_cols = character(0),
+        layers = character(0), obsm_keys = character(0),
+        size_bytes = f_size,
+        estimated_ram_mb = .ts_ad_estimate_ram_mb(n_r, n_c, 0L, f_size),
+        warnings = character(0)
+      ))
+    }
+    return(.ts_ad_info_empty(
+      format = "rds", path = norm_path,
+      warnings = sprintf("RDS contains object of class '%s' without AnnData slots.", paste(class(obj), collapse = ", ")),
+      size_bytes = f_size, ok = TRUE
+    ))
+  }
+
+  fmt <- if (nzchar(ext)) ext else "unknown"
+  out <- .ts_ad_info_empty(
+    format = fmt, path = norm_path,
+    warnings = sprintf("Unsupported format '%s' for structural inspection.", fmt),
+    size_bytes = f_size, ok = TRUE
+  )
+  out$estimated_ram_mb <- .ts_ad_estimate_ram_mb(NA_integer_, NA_integer_, 0L, f_size)
+  out
+}

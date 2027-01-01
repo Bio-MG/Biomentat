@@ -582,3 +582,275 @@ plot_drug_connectivity <- function(scores_df, top_n = 15L, tr = identity) {
   }
   p
 }
+
+# ==============================================================================
+# AI-07: Pairwise Tournament / Elo Candidate Ranking + Consensus Heatmap
+# Pure R + ggplot2, zero new deps, deterministic ordering & tie-breaking.
+# ==============================================================================
+
+#' AI-07: Deterministic pairwise Elo tournament across drug repurposing candidates
+#'
+#' Evaluates every pair of candidates across multi-criteria connectivity metrics
+#' (lower `connectivity_score` = better reversal, lower `spearman_rho` = stronger
+#' reversal, higher `n_overlap` = stronger support, lower `padj` = stronger
+#' significance). Input row order does not affect rankings because candidates are
+#' canonically sorted by `drug_id` before Elo updates.
+#'
+#' @param scores_df data.frame from [drug_score_connectivity()].
+#' @param k_factor Positive numeric Elo K-factor (default `32`).
+#' @param initial_rating Initial Elo rating per candidate (default `1500`).
+#' @param criteria Character vector of criteria columns to evaluate.
+#' @param weights Optional named numeric vector of positive weights per criterion.
+#' @param top_n Optional integer cap keeping the top candidates by `connectivity_score`
+#'   before running the round-robin tournament.
+#' @return Named list with `rankings`, `pairwise_matrix`, `consensus_matrix`, and `meta`.
+drug_elo_tournament <- function(
+  scores_df,
+  k_factor = 32,
+  initial_rating = 1500,
+  criteria = c("connectivity_score", "spearman_rho", "n_overlap", "padj"),
+  weights = NULL,
+  top_n = NULL
+) {
+  if (!is.data.frame(scores_df) || nrow(scores_df) == 0L) {
+    stop("scores_df must be a non-empty data.frame.", call. = FALSE)
+  }
+  req_cols <- c("drug_id", "drug_name", "connectivity_score")
+  missing_c <- setdiff(req_cols, colnames(scores_df))
+  if (length(missing_c) > 0L) {
+    stop(sprintf("scores_df is missing required column(s): %s.", paste(missing_c, collapse = ", ")), call. = FALSE)
+  }
+  k_val <- suppressWarnings(as.numeric(k_factor)[1L])
+  init_r <- suppressWarnings(as.numeric(initial_rating)[1L])
+  if (is.na(k_val) || !is.finite(k_val) || k_val <= 0) {
+    stop("k_factor must be a positive finite number.", call. = FALSE)
+  }
+  if (is.na(init_r) || !is.finite(init_r)) {
+    stop("initial_rating must be a finite number.", call. = FALSE)
+  }
+
+  df <- scores_df
+  df$drug_id <- as.character(df$drug_id)
+  df$drug_name <- as.character(df$drug_name)
+  df <- df[!duplicated(df$drug_id), , drop = FALSE]
+
+  if (!is.null(top_n) && is.numeric(top_n) && !is.na(top_n[1L]) && top_n[1L] >= 1) {
+    ord_pre <- order(
+      ifelse(is.na(df$connectivity_score), Inf, as.numeric(df$connectivity_score)),
+      df$drug_id
+    )
+    df <- df[utils::head(ord_pre, as.integer(top_n[1L])), , drop = FALSE]
+  }
+
+  # Canonical input order ensures 100% determinism regardless of caller row order
+  df <- df[order(df$drug_id), , drop = FALSE]
+  rownames(df) <- NULL
+  n <- nrow(df)
+
+  # Direction: TRUE means HIGHER is BETTER
+  higher_is_better <- c(
+    connectivity_score = FALSE,
+    cos_sim = FALSE,
+    spearman_rho = FALSE,
+    n_overlap = TRUE,
+    padj = FALSE,
+    p_value = FALSE
+  )
+  crit_use <- intersect(as.character(criteria), colnames(df))
+  crit_use <- crit_use[crit_use %in% names(higher_is_better)]
+  if (!length(crit_use)) crit_use <- "connectivity_score"
+
+  if (is.null(weights)) {
+    w_vec <- stats::setNames(rep(1.0, length(crit_use)), crit_use)
+  } else {
+    w_vec <- stats::setNames(numeric(length(crit_use)), crit_use)
+    for (cr in crit_use) {
+      wv <- if (!is.null(names(weights)) && cr %in% names(weights)) suppressWarnings(as.numeric(weights[[cr]])) else 1.0
+      w_vec[[cr]] <- if (is.na(wv) || !is.finite(wv) || wv <= 0) 0 else wv
+    }
+    if (sum(w_vec) <= 0) stop("Criterion weights must sum to a positive value.", call. = FALSE)
+  }
+  w_vec <- w_vec / sum(w_vec)
+
+  ratings <- rep(init_r, n)
+  wins <- integer(n)
+  draws <- integer(n)
+  losses <- integer(n)
+  matches <- integer(n)
+  pair_mat <- matrix(0.5, nrow = n, ncol = n, dimnames = list(df$drug_id, df$drug_id))
+
+  if (n >= 2L) {
+    for (i in seq_len(n - 1L)) {
+      for (j in (i + 1L):n) {
+        s_ij <- 0.0
+        for (cr in crit_use) {
+          vi <- suppressWarnings(as.numeric(df[[cr]][i]))
+          vj <- suppressWarnings(as.numeric(df[[cr]][j]))
+          c_ij <- if (is.na(vi) || is.na(vj) || !is.finite(vi) || !is.finite(vj) || vi == vj) {
+            0.5
+          } else if (isTRUE(higher_is_better[[cr]])) {
+            if (vi > vj) 1.0 else 0.0
+          } else {
+            if (vi < vj) 1.0 else 0.0
+          }
+          s_ij <- s_ij + w_vec[[cr]] * c_ij
+        }
+        pair_mat[i, j] <- round(s_ij, 4)
+        pair_mat[j, i] <- round(1.0 - s_ij, 4)
+
+        e_i <- 1.0 / (1.0 + 10^((ratings[j] - ratings[i]) / 400.0))
+        e_j <- 1.0 - e_i
+        ratings[i] <- ratings[i] + k_val * (s_ij - e_i)
+        ratings[j] <- ratings[j] + k_val * ((1.0 - s_ij) - e_j)
+
+        matches[i] <- matches[i] + 1L
+        matches[j] <- matches[j] + 1L
+        if (s_ij > 0.5 + 1e-9) {
+          wins[i] <- wins[i] + 1L
+          losses[j] <- losses[j] + 1L
+        } else if (s_ij < 0.5 - 1e-9) {
+          wins[j] <- wins[j] + 1L
+          losses[i] <- losses[i] + 1L
+        } else {
+          draws[i] <- draws[i] + 1L
+          draws[j] <- draws[j] + 1L
+        }
+      }
+    }
+  }
+
+  # Normalized [0, 1] consensus score per criterion (higher = better)
+  norm_mat <- matrix(0.5, nrow = n, ncol = length(crit_use), dimnames = list(df$drug_id, crit_use))
+  for (cr in crit_use) {
+    vals <- suppressWarnings(as.numeric(df[[cr]]))
+    fin <- is.finite(vals)
+    if (sum(fin) >= 2L && diff(range(vals[fin])) > 0) {
+      rk <- rank(if (isTRUE(higher_is_better[[cr]])) vals[fin] else -vals[fin], ties.method = "average")
+      norm_mat[fin, cr] <- (rk - 1.0) / (sum(fin) - 1.0)
+    }
+  }
+  consensus_score <- as.numeric(norm_mat %*% unname(w_vec))
+
+  moa_col <- if ("moa" %in% colnames(df)) as.character(df$moa) else rep("", n)
+  dir_col <- if ("direction" %in% colnames(df)) as.character(df$direction) else rep("", n)
+  ov_col <- if ("n_overlap" %in% colnames(df)) as.integer(df$n_overlap) else rep(NA_integer_, n)
+
+  rankings <- data.frame(
+    drug_id = df$drug_id,
+    drug_name = df$drug_name,
+    moa = moa_col,
+    direction = dir_col,
+    elo_rating = round(ratings, 2),
+    wins = wins,
+    draws = draws,
+    losses = losses,
+    matches = matches,
+    win_rate = round(ifelse(matches > 0L, (wins + 0.5 * draws) / matches, 0.5), 4),
+    consensus_score = round(consensus_score, 4),
+    connectivity_score = as.numeric(df$connectivity_score),
+    n_overlap = ov_col,
+    stringsAsFactors = FALSE
+  )
+
+  ord_final <- order(-rankings$elo_rating, rankings$connectivity_score, rankings$drug_id)
+  rankings <- rankings[ord_final, , drop = FALSE]
+  rankings$rank <- seq_len(nrow(rankings))
+  rankings <- rankings[, c("rank", setdiff(colnames(rankings), "rank")), drop = FALSE]
+  rownames(rankings) <- NULL
+
+  ord_ids <- rankings$drug_id
+  pair_mat <- pair_mat[ord_ids, ord_ids, drop = FALSE]
+  elo_norm <- if (n >= 2L && diff(range(rankings$elo_rating)) > 0) {
+    (rankings$elo_rating - min(rankings$elo_rating)) / (max(rankings$elo_rating) - min(rankings$elo_rating))
+  } else {
+    rep(0.5, n)
+  }
+  consensus_mat <- cbind(norm_mat[ord_ids, , drop = FALSE], elo_rating = elo_norm)
+  consensus_mat <- round(consensus_mat, 4)
+
+  list(
+    rankings = rankings,
+    pairwise_matrix = pair_mat,
+    consensus_matrix = consensus_mat,
+    meta = list(
+      k_factor = k_val,
+      initial_rating = init_r,
+      criteria = crit_use,
+      weights = as.list(round(w_vec, 4)),
+      n_candidates = as.integer(n),
+      n_matches = as.integer(n * (n - 1L) / 2L)
+    )
+  )
+}
+
+#' AI-07: Pure ggplot2 consensus / pairwise win-rate heatmap for Elo tournament
+#'
+#' @param tournament Output list from [drug_elo_tournament()].
+#' @param top_n Maximum top candidates to display (default `12L`).
+#' @param view Either `"consensus"` (candidates x criteria) or `"pairwise"` (win fractions).
+#' @param tr Optional translation function.
+#' @return A `ggplot` object.
+plot_drug_elo_consensus <- function(
+  tournament,
+  top_n = 12L,
+  view = c("consensus", "pairwise"),
+  tr = identity
+) {
+  view <- match.arg(view)
+  if (!is.list(tournament) || !is.data.frame(tournament$rankings) || nrow(tournament$rankings) == 0L) {
+    return(
+      ggplot2::ggplot() +
+        ggplot2::annotate("text", x = 0, y = 0, label = tr("Aucun candidat \u00e0 afficher")) +
+        ggplot2::theme_void()
+    )
+  }
+  k <- min(nrow(tournament$rankings), max(1L, as.integer(top_n)[1L]))
+  top_ids <- tournament$rankings$drug_id[seq_len(k)]
+  label_map <- stats::setNames(
+    sprintf("#%d %s", tournament$rankings$rank[seq_len(k)], tournament$rankings$drug_name[seq_len(k)]),
+    top_ids
+  )
+
+  if (identical(view, "pairwise")) {
+    mat <- tournament$pairwise_matrix[top_ids, top_ids, drop = FALSE]
+    long_df <- expand.grid(row_id = top_ids, col_id = top_ids, stringsAsFactors = FALSE)
+    long_df$score <- as.numeric(mat)
+    long_df$row_lbl <- factor(unname(label_map[long_df$row_id]), levels = rev(unname(label_map[top_ids])))
+    long_df$col_lbl <- factor(long_df$col_id, levels = top_ids)
+
+    p <- ggplot2::ggplot(long_df, ggplot2::aes(x = .data$col_lbl, y = .data$row_lbl, fill = .data$score)) +
+      ggplot2::geom_tile(color = "#ffffff", linewidth = 0.4) +
+      ggplot2::geom_text(ggplot2::aes(label = sprintf("%.2f", .data$score)), size = 2.8, color = "#0f172a") +
+      ggplot2::scale_fill_gradient2(low = "#dc3545", mid = "#f8f9fa", high = "#198754", midpoint = 0.5, limits = c(0, 1)) +
+      ggplot2::labs(
+        x = tr("Adversaire"),
+        y = NULL,
+        fill = tr("Taux de victoire"),
+        title = tr("Matrice Elo de victoires par paires")
+      ) +
+      ggplot2::theme_minimal(base_size = 11) +
+      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 35, hjust = 1))
+    return(p)
+  }
+
+  cmat <- tournament$consensus_matrix[top_ids, , drop = FALSE]
+  crits <- colnames(cmat)
+  long_df <- expand.grid(drug_id = top_ids, criterion = crits, stringsAsFactors = FALSE)
+  long_df$score <- as.numeric(cmat)
+  long_df$label <- factor(unname(label_map[long_df$drug_id]), levels = rev(unname(label_map[top_ids])))
+  long_df$criterion <- factor(long_df$criterion, levels = crits)
+
+  p <- ggplot2::ggplot(long_df, ggplot2::aes(x = .data$criterion, y = .data$label, fill = .data$score)) +
+    ggplot2::geom_tile(color = "#ffffff", linewidth = 0.4) +
+    ggplot2::geom_text(ggplot2::aes(label = sprintf("%.2f", .data$score)), size = 3.0, color = "#0f172a") +
+    ggplot2::scale_fill_gradient2(low = "#e2e8f0", mid = "#93c5fd", high = "#1d4ed8", midpoint = 0.5, limits = c(0, 1)) +
+    ggplot2::labs(
+      x = tr("Crit\u00e8re"),
+      y = NULL,
+      fill = tr("Score normalis\u00e9"),
+      title = tr("Consensus Elo multi-crit\u00e8res")
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 25, hjust = 1))
+  p
+}

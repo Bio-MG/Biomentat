@@ -2432,3 +2432,263 @@ ts_volcano_session_apply <- function(session_obj,
     highlight_genes_missing = missing
   )
 }
+
+# =============================================================================
+# AM-PM-11 (TidyMass2) : Self-logging mass_dataset audit provenance object
+# Pure R, zero new dependencies, immutable copy-on-modify provenance chain.
+# =============================================================================
+
+.ts_md_hash_matrix <- function(mat) {
+  if (requireNamespace("digest", quietly = TRUE)) {
+    unname(digest::digest(mat, algo = "sha256"))
+  } else {
+    NA_character_
+  }
+}
+
+.ts_md_validate <- function(obj) {
+  if (!inherits(obj, "ts_mass_dataset") || !is.list(obj) ||
+      !is.matrix(obj$expr_mat) || !is.numeric(obj$expr_mat) ||
+      !is.data.frame(obj$sample_meta) || !is.data.frame(obj$feature_meta) ||
+      !is.list(obj$process_info)) {
+    stop(.proteo_qc_stop("obj must be a valid ts_mass_dataset object."))
+  }
+  invisible(obj)
+}
+
+.ts_md_make_entry <- function(step_id, step, mat, params = list(), summary = "") {
+  list(
+    step_id = as.integer(step_id),
+    step = as.character(step)[1L],
+    timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+    nrow = as.integer(nrow(mat)),
+    ncol = as.integer(ncol(mat)),
+    n_na = as.integer(sum(is.na(mat))),
+    matrix_sha256 = .ts_md_hash_matrix(mat),
+    params = if (is.list(params)) params else list(),
+    summary = if (is.null(summary) || length(summary) == 0L || is.na(summary[1L])) {
+      ""
+    } else {
+      as.character(summary[1L])
+    }
+  )
+}
+
+#' Create a self-logging `ts_mass_dataset` provenance container (AM-PM-11)
+#'
+#' Clean-room TidyMass2-inspired S3 object coupling an expression matrix with
+#' aligned sample/feature metadata and an immutable timestamped `process_info`
+#' audit log.
+#'
+#' @param expr_mat Non-empty numeric matrix (features x samples).
+#' @param sample_meta Optional `data.frame` with `nrow == ncol(expr_mat)`.
+#' @param feature_meta Optional `data.frame` with `nrow == nrow(expr_mat)`.
+#' @param name Non-empty dataset label (default `"dataset"`).
+#' @return S3 object of class `c("ts_mass_dataset", "list")`.
+ts_mass_dataset_new <- function(expr_mat,
+                                sample_meta = NULL,
+                                feature_meta = NULL,
+                                name = "dataset") {
+  mat <- as.matrix(expr_mat)
+  if (!is.numeric(mat) || nrow(mat) < 1L || ncol(mat) < 1L) {
+    stop(.proteo_qc_stop("expr_mat must be a non-empty numeric matrix."))
+  }
+  if (!is.character(name) || length(name) != 1L || is.na(name) || !nzchar(trimws(name))) {
+    stop(.proteo_qc_stop("name must be a non-empty character string."))
+  }
+  if (is.null(rownames(mat))) rownames(mat) <- paste0("F", seq_len(nrow(mat)))
+  if (is.null(colnames(mat))) colnames(mat) <- paste0("S", seq_len(ncol(mat)))
+
+  if (is.null(sample_meta)) {
+    s_meta <- data.frame(
+      sample_id = colnames(mat),
+      row.names = colnames(mat),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    if (!is.data.frame(sample_meta) || nrow(sample_meta) != ncol(mat)) {
+      stop(.proteo_qc_stop("sample_meta must be a data.frame with nrow == ncol(expr_mat)."))
+    }
+    s_meta <- as.data.frame(sample_meta, stringsAsFactors = FALSE)
+  }
+
+  if (is.null(feature_meta)) {
+    f_meta <- data.frame(
+      feature_id = rownames(mat),
+      row.names = rownames(mat),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    if (!is.data.frame(feature_meta) || nrow(feature_meta) != nrow(mat)) {
+      stop(.proteo_qc_stop("feature_meta must be a data.frame with nrow == nrow(expr_mat)."))
+    }
+    f_meta <- as.data.frame(feature_meta, stringsAsFactors = FALSE)
+  }
+
+  entry0 <- .ts_md_make_entry(
+    step_id = 1L,
+    step = "init",
+    mat = mat,
+    params = list(name = trimws(name)),
+    summary = sprintf("Created dataset '%s' (%d x %d)", trimws(name), nrow(mat), ncol(mat))
+  )
+
+  structure(
+    list(
+      name = trimws(name),
+      expr_mat = mat,
+      sample_meta = s_meta,
+      feature_meta = f_meta,
+      process_info = list(entry0)
+    ),
+    class = c("ts_mass_dataset", "list")
+  )
+}
+
+#' Append a timestamped provenance entry to a `ts_mass_dataset` (AM-PM-11)
+#'
+#' Returns an immutable copy with an appended `process_info` record capturing
+#' current dimensions, missing-value count, and optional SHA-256 hash.
+#'
+#' @param obj A `ts_mass_dataset` object.
+#' @param step Non-empty step label.
+#' @param params Optional list of parameters used in this step.
+#' @param summary Optional human-readable summary string.
+#' @return Updated `ts_mass_dataset` copy.
+ts_mass_dataset_log <- function(obj, step, params = list(), summary = "") {
+  .ts_md_validate(obj)
+  if (!is.character(step) || length(step) != 1L || is.na(step) || !nzchar(trimws(step))) {
+    stop(.proteo_qc_stop("step must be a non-empty character string."))
+  }
+  if (is.null(params)) params <- list()
+  if (!is.list(params)) {
+    stop(.proteo_qc_stop("params must be a list or NULL."))
+  }
+  next_id <- length(obj$process_info) + 1L
+  entry <- .ts_md_make_entry(
+    step_id = next_id,
+    step = trimws(step),
+    mat = obj$expr_mat,
+    params = params,
+    summary = summary
+  )
+  obj$process_info[[next_id]] <- entry
+  obj
+}
+
+#' Filter features in a `ts_mass_dataset` with automatic provenance logging (AM-PM-11)
+#'
+#' @param obj A `ts_mass_dataset` object.
+#' @param keep Logical vector of length `nrow(expr_mat)`, numeric row indices,
+#'   or character vector of feature names in `rownames(expr_mat)`.
+#' @param step_name Provenance step label (default `"filter_features"`).
+#' @param summary Optional custom summary string.
+#' @return Updated `ts_mass_dataset` copy.
+ts_mass_dataset_filter_features <- function(obj,
+                                            keep,
+                                            step_name = "filter_features",
+                                            summary = NULL) {
+  .ts_md_validate(obj)
+  n_before <- nrow(obj$expr_mat)
+  rnames <- rownames(obj$expr_mat)
+
+  if (is.logical(keep)) {
+    if (length(keep) != n_before) {
+      stop(.proteo_qc_stop("Logical 'keep' must have length equal to nrow(expr_mat)."))
+    }
+    idx <- which(!is.na(keep) & keep)
+  } else if (is.numeric(keep)) {
+    idx <- as.integer(keep)
+    if (any(is.na(idx) | idx < 1L | idx > n_before)) {
+      stop(.proteo_qc_stop("Numeric 'keep' indices are out of bounds."))
+    }
+  } else if (is.character(keep)) {
+    idx <- match(keep, rnames)
+    idx <- idx[!is.na(idx)]
+  } else {
+    stop(.proteo_qc_stop("'keep' must be logical, numeric indices, or character feature names."))
+  }
+
+  out <- obj
+  out$expr_mat <- obj$expr_mat[idx, , drop = FALSE]
+  out$feature_meta <- obj$feature_meta[idx, , drop = FALSE]
+  n_after <- nrow(out$expr_mat)
+  sum_txt <- summary %||% sprintf("Filtered features: %d -> %d (%d removed)",
+                                  n_before, n_after, n_before - n_after)
+  ts_mass_dataset_log(
+    out,
+    step = step_name,
+    params = list(n_before = n_before, n_after = n_after, n_removed = n_before - n_after),
+    summary = sum_txt
+  )
+}
+
+#' Transform expression matrix of a `ts_mass_dataset` with provenance logging (AM-PM-11)
+#'
+#' @param obj A `ts_mass_dataset` object.
+#' @param fn Function taking a numeric matrix and returning a numeric matrix
+#'   of identical dimensions.
+#' @param step_name Non-empty provenance step label (default `"transform"`).
+#' @param params Optional list of transformation parameters to log.
+#' @return Updated `ts_mass_dataset` copy.
+ts_mass_dataset_transform <- function(obj,
+                                      fn,
+                                      step_name = "transform",
+                                      params = list()) {
+  .ts_md_validate(obj)
+  if (!is.function(fn)) {
+    stop(.proteo_qc_stop("fn must be a function."))
+  }
+  if (!is.character(step_name) || length(step_name) != 1L || is.na(step_name) || !nzchar(trimws(step_name))) {
+    stop(.proteo_qc_stop("step_name must be a non-empty character string."))
+  }
+  new_mat <- fn(obj$expr_mat)
+  if (!is.matrix(new_mat) || !is.numeric(new_mat) || !identical(dim(new_mat), dim(obj$expr_mat))) {
+    stop(.proteo_qc_stop("fn(expr_mat) must return a numeric matrix with unchanged dimensions."))
+  }
+  if (is.null(rownames(new_mat))) rownames(new_mat) <- rownames(obj$expr_mat)
+  if (is.null(colnames(new_mat))) colnames(new_mat) <- colnames(obj$expr_mat)
+
+  out <- obj
+  out$expr_mat <- new_mat
+  ts_mass_dataset_log(
+    out,
+    step = trimws(step_name),
+    params = if (is.list(params)) params else list(),
+    summary = sprintf("Applied transform '%s' (%d x %d)", trimws(step_name), nrow(new_mat), ncol(new_mat))
+  )
+}
+
+#' Extract the full provenance audit log as a tidy `data.frame` (AM-PM-11)
+#'
+#' @param obj A `ts_mass_dataset` object.
+#' @return `data.frame` with one row per logged step.
+ts_mass_dataset_audit_df <- function(obj) {
+  .ts_md_validate(obj)
+  fmt_params <- function(p) {
+    if (!is.list(p) || length(p) == 0L) return("")
+    nms <- names(p) %||% paste0("arg", seq_along(p))
+    paste(vapply(seq_along(p), function(i) {
+      val <- p[[i]]
+      vstr <- if (length(val) == 1L) as.character(val) else paste(as.character(val), collapse = ",")
+      paste0(nms[i], "=", vstr)
+    }, character(1)), collapse = "; ")
+  }
+  rows <- lapply(obj$process_info, function(e) {
+    data.frame(
+      step_id = as.integer(e$step_id),
+      step = as.character(e$step),
+      timestamp_utc = as.character(e$timestamp_utc),
+      nrow = as.integer(e$nrow),
+      ncol = as.integer(e$ncol),
+      n_na = as.integer(e$n_na),
+      matrix_sha256 = as.character(e$matrix_sha256 %||% NA_character_),
+      params_text = fmt_params(e$params),
+      summary = as.character(e$summary %||% ""),
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}

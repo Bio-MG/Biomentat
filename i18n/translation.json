@@ -21168,6 +21168,34 @@
     {
       "fr": "Lignes après résolution",
       "en": "Rows after resolution"
+    },
+    {
+      "fr": "Adversaire",
+      "en": "Opponent"
+    },
+    {
+      "fr": "Aucun candidat à afficher",
+      "en": "No candidates to display"
+    },
+    {
+      "fr": "Consensus Elo multi-critères",
+      "en": "Multi-criterion Elo consensus"
+    },
+    {
+      "fr": "Critère",
+      "en": "Criterion"
+    },
+    {
+      "fr": "Matrice Elo de victoires par paires",
+      "en": "Pairwise Elo win-rate matrix"
+    },
+    {
+      "fr": "Score normalisé",
+      "en": "Normalized score"
+    },
+    {
+      "fr": "Taux de victoire",
+      "en": "Win rate"
     }
   ]
 }

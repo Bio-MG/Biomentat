@@ -5,6 +5,8 @@
 #   - SC-09 (Mixscape): Perturbation score density (KO vs NP vs NT)
 #   - SC-10 (Pertpy DistanceTest): Pairwise energy distance matrix & heatmap
 #   - SC-11 (PAGA abstraction): Coarse cluster-connectivity kNN graph
+#   - SC-12 (Split View): Side-by-side faceted scatter with ghost context
+#   - SC-13 (Subcluster Workspace): PCA/kmeans subclustering & merge-back
 #   - SC-16 (Adaptive ColumnDataPlot): Auto scatter / violin-box / tile plot
 #   - SC-17 (OncoPrint matrix): Discrete alteration waterfall heatmap
 #
@@ -1200,4 +1202,499 @@ ts_plot_sc_cellvote_agreement <- function(vote_res, title = NULL) {
     ) +
     .sc_w1b_theme() +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 30, hjust = 1))
+}
+
+# =============================================================================
+# SC-12 — Side-by-Side Split View by Category (Loupe / BBrowserX)
+# =============================================================================
+
+.sc_w1b_pick_xy_cols <- function(df) {
+  nms <- names(df)
+  nms_lc <- tolower(nms)
+  pairs <- list(
+    c("x", "y"),
+    c("umap_1", "umap_2"),
+    c("umap1", "umap2"),
+    c("tsne_1", "tsne_2"),
+    c("tsne1", "tsne2"),
+    c("pc1", "pc2"),
+    c("pc_1", "pc_2"),
+    c("dim_1", "dim_2"),
+    c("dim1", "dim2")
+  )
+  for (pr in pairs) {
+    i1 <- match(pr[1L], nms_lc)
+    i2 <- match(pr[2L], nms_lc)
+    if (!is.na(i1) && !is.na(i2) && is.numeric(df[[i1]]) && is.numeric(df[[i2]])) {
+      return(c(nms[i1], nms[i2]))
+    }
+  }
+  num_cols <- nms[vapply(df, is.numeric, logical(1L))]
+  if (length(num_cols) < 2L) {
+    stop(.sc_w1b_stop("'coords_df' must contain at least 2 numeric coordinate columns."))
+  }
+  num_cols[1:2]
+}
+
+#' Build shared-axis split-view specification by category (SC-12)
+#'
+#' Validates 2D coordinates and grouping category, caps/groups rare levels
+#' deterministically into `"Other"` when distinct levels exceed `max_facets`,
+#' and computes shared `xlim`/`ylim` bounds for synchronized facet zoom/pan.
+#'
+#' @param coords_df A non-empty `data.frame` with at least 2 numeric coordinate columns.
+#' @param category_col Single column name in `coords_df` used to split facets.
+#' @param max_facets Maximum number of facets to display (default `8L`).
+#' @return A list of class `"ts_sc_split_view"` containing `coords`, `x_col`,
+#'   `y_col`, `category_col`, `xlim`, `ylim`, `n_cells`, `n_facets`,
+#'   `facet_levels`, `facet_counts`, and `grouped_levels`.
+ts_sc_split_view_spec <- function(coords_df, category_col, max_facets = 8) {
+  if (!is.data.frame(coords_df) || nrow(coords_df) < 1L) {
+    stop(.sc_w1b_stop("'coords_df' must be a non-empty data.frame."))
+  }
+  if (!is.character(category_col) || length(category_col) != 1L ||
+      is.na(category_col) || !(category_col %in% names(coords_df))) {
+    stop(.sc_w1b_stop("'category_col' must be a single column name present in 'coords_df'."))
+  }
+  mf <- suppressWarnings(as.integer(max_facets)[1L])
+  if (!is.finite(mf) || mf < 1L) {
+    stop(.sc_w1b_stop("'max_facets' must be a positive integer."))
+  }
+
+  xy_cols <- .sc_w1b_pick_xy_cols(coords_df)
+  x_vals <- as.numeric(coords_df[[xy_cols[1L]]])
+  y_vals <- as.numeric(coords_df[[xy_cols[2L]]])
+  ok <- is.finite(x_vals) & is.finite(y_vals)
+  if (!any(ok)) {
+    stop(.sc_w1b_stop("No rows with finite x/y coordinates found in 'coords_df'."))
+  }
+
+  df_ok <- coords_df[ok, , drop = FALSE]
+  cat_chr <- trimws(as.character(df_ok[[category_col]]))
+  cat_chr[is.na(cat_chr) | !nzchar(cat_chr)] <- "Unknown"
+
+  tab <- table(cat_chr)
+  lvl_names <- names(tab)
+  lvl_counts <- as.integer(tab)
+  ord <- order(-lvl_counts, lvl_names)
+  sorted_lvls <- lvl_names[ord]
+
+  grouped_levels <- character(0)
+  if (length(sorted_lvls) > mf) {
+    if (mf == 1L) {
+      other_lbl <- "All"
+      grouped_levels <- sorted_lvls
+      facet_chr <- rep(other_lbl, length(cat_chr))
+      facet_lvls <- other_lbl
+    } else {
+      keep_lvls <- sorted_lvls[seq_len(mf - 1L)]
+      grouped_levels <- sorted_lvls[seq.int(mf, length(sorted_lvls))]
+      other_lbl <- if ("Other" %in% keep_lvls) "Other (grouped)" else "Other"
+      facet_chr <- ifelse(cat_chr %in% keep_lvls, cat_chr, other_lbl)
+      facet_lvls <- c(keep_lvls, other_lbl)
+    }
+  } else {
+    facet_chr <- cat_chr
+    facet_lvls <- sorted_lvls
+  }
+
+  facet_f <- factor(facet_chr, levels = facet_lvls)
+  facet_tab <- table(facet_f)
+  facet_counts <- data.frame(
+    facet = names(facet_tab),
+    n = as.integer(facet_tab),
+    stringsAsFactors = FALSE
+  )
+
+  out_df <- df_ok
+  out_df$.ts_x <- as.numeric(x_vals[ok])
+  out_df$.ts_y <- as.numeric(y_vals[ok])
+  out_df$.ts_facet <- facet_f
+
+  xlim <- range(out_df$.ts_x, finite = TRUE)
+  ylim <- range(out_df$.ts_y, finite = TRUE)
+
+  res <- list(
+    coords = out_df,
+    x_col = xy_cols[1L],
+    y_col = xy_cols[2L],
+    category_col = category_col,
+    xlim = xlim,
+    ylim = ylim,
+    n_cells = as.integer(nrow(out_df)),
+    n_facets = as.integer(length(facet_lvls)),
+    facet_levels = facet_lvls,
+    facet_counts = facet_counts,
+    grouped_levels = grouped_levels
+  )
+  class(res) <- c("ts_sc_split_view", "list")
+  res
+}
+
+#' Plot side-by-side split view with ghost context points (SC-12)
+#'
+#' Facets a 2D embedding by `category_col` with synchronized shared axes and
+#' draws all cells as faint gray background ghost points in every facet.
+#'
+#' @param coords_df A non-empty `data.frame` with at least 2 numeric coordinate columns.
+#' @param category_col Single column name in `coords_df` used to split facets.
+#' @param color_col Optional column name in `coords_df` used to color foreground points.
+#' @param max_facets Maximum number of facets to display (default `8L`).
+#' @param point_size Point size for foreground and ghost layers (default `0.8`).
+#' @return A `ggplot` object.
+ts_plot_sc_split_view <- function(coords_df,
+                                  category_col,
+                                  color_col = NULL,
+                                  max_facets = 8,
+                                  point_size = 0.8) {
+  spec <- ts_sc_split_view_spec(coords_df, category_col = category_col, max_facets = max_facets)
+  pt_sz <- as.numeric(point_size)[1L]
+  if (!is.finite(pt_sz) || pt_sz <= 0) {
+    stop(.sc_w1b_stop("'point_size' must be a positive finite number."))
+  }
+
+  fg <- spec$coords
+  # Drop facet column on ghost layer so ggplot2 renders all cells in every facet.
+  bg <- data.frame(.ts_x = fg$.ts_x, .ts_y = fg$.ts_y, stringsAsFactors = FALSE)
+
+  p <- ggplot2::ggplot() +
+    ggplot2::geom_point(
+      data = bg,
+      ggplot2::aes(x = .data$.ts_x, y = .data$.ts_y),
+      color = "#CBD5E1",
+      alpha = 0.45,
+      size = pt_sz * 0.85,
+      inherit.aes = FALSE
+    )
+
+  if (!is.null(color_col)) {
+    if (!is.character(color_col) || length(color_col) != 1L || !(color_col %in% names(fg))) {
+      stop(.sc_w1b_stop("'color_col' must be NULL or a column name present in 'coords_df'."))
+    }
+    p <- p + ggplot2::geom_point(
+      data = fg,
+      ggplot2::aes(x = .data$.ts_x, y = .data$.ts_y, color = .data[[color_col]]),
+      size = pt_sz,
+      alpha = 0.9
+    ) +
+      ggplot2::labs(color = color_col)
+    if (is.numeric(fg[[color_col]])) {
+      p <- p + ggplot2::scale_color_gradient(low = "#DBEAFE", high = "#DC2626", na.value = "#94A3B8")
+    }
+  } else {
+    p <- p + ggplot2::geom_point(
+      data = fg,
+      ggplot2::aes(x = .data$.ts_x, y = .data$.ts_y, color = .data$.ts_facet),
+      size = pt_sz,
+      alpha = 0.9,
+      show.legend = FALSE
+    )
+  }
+
+  sub_txt <- if (length(spec$grouped_levels) > 0L) {
+    sprintf("%d cells | %d facets (%d rare levels grouped)", spec$n_cells, spec$n_facets, length(spec$grouped_levels))
+  } else {
+    sprintf("%d cells | %d facets | shared axes", spec$n_cells, spec$n_facets)
+  }
+
+  p +
+    ggplot2::facet_wrap(~ .ts_facet) +
+    ggplot2::coord_cartesian(xlim = spec$xlim, ylim = spec$ylim) +
+    ggplot2::labs(
+      title = sprintf("Split View by %s", category_col),
+      subtitle = sub_txt,
+      x = spec$x_col,
+      y = spec$y_col
+    ) +
+    .sc_w1b_theme()
+}
+
+# =============================================================================
+# SC-13 — Subcluster & Recluster Workspace with Merge-Back Labels
+# =============================================================================
+
+#' Prepare a subclustering workspace for selected parent clusters (SC-13)
+#'
+#' Extracts cell indices/ids for `target_clusters` and optionally subsets
+#' `feature_mat` (accepts either features x cells or cells x features layout).
+#'
+#' @param parent_labels Vector of parent cluster labels (optionally named by cell id).
+#' @param target_clusters Vector of parent cluster label(s) to isolate.
+#' @param feature_mat Optional numeric matrix or data.frame of features.
+#' @return A list of class `"ts_sc_subcluster_workspace"`.
+ts_sc_subcluster_prepare <- function(parent_labels, target_clusters, feature_mat = NULL) {
+  if (is.null(parent_labels) || length(parent_labels) < 1L) {
+    stop(.sc_w1b_stop("'parent_labels' must be a non-empty vector."))
+  }
+  if (is.null(target_clusters) || length(target_clusters) < 1L) {
+    stop(.sc_w1b_stop("'target_clusters' must be a non-empty vector."))
+  }
+
+  n_total <- length(parent_labels)
+  pl_chr <- as.character(parent_labels)
+  targets <- unique(as.character(target_clusters))
+  targets <- targets[!is.na(targets)]
+  if (length(targets) < 1L) {
+    stop(.sc_w1b_stop("'target_clusters' must contain at least one non-NA value."))
+  }
+
+  cell_ids <- names(parent_labels)
+  if (is.null(cell_ids) || length(cell_ids) != n_total || anyNA(cell_ids) || any(!nzchar(cell_ids))) {
+    if (!is.null(feature_mat) && (is.matrix(feature_mat) || is.data.frame(feature_mat))) {
+      if (!is.null(colnames(feature_mat)) && ncol(feature_mat) == n_total && !anyDuplicated(colnames(feature_mat))) {
+        cell_ids <- colnames(feature_mat)
+      } else if (!is.null(rownames(feature_mat)) && nrow(feature_mat) == n_total && !anyDuplicated(rownames(feature_mat))) {
+        cell_ids <- rownames(feature_mat)
+      } else {
+        cell_ids <- paste0("Cell_", seq_len(n_total))
+      }
+    } else {
+      cell_ids <- paste0("Cell_", seq_len(n_total))
+    }
+  }
+  if (anyDuplicated(cell_ids)) {
+    stop(.sc_w1b_stop("Cell identifiers derived from 'parent_labels' must be unique."))
+  }
+
+  sel_idx <- which(!is.na(pl_chr) & pl_chr %in% targets)
+  if (length(sel_idx) < 1L) {
+    stop(.sc_w1b_stop(sprintf(
+      "No cells found matching target_clusters: %s.",
+      paste(targets, collapse = ", ")
+    )))
+  }
+  sel_ids <- cell_ids[sel_idx]
+
+  feat_sub <- NULL
+  if (!is.null(feature_mat)) {
+    if (is.data.frame(feature_mat)) {
+      num_ok <- vapply(feature_mat, is.numeric, logical(1L))
+      feature_mat <- as.matrix(feature_mat[, num_ok, drop = FALSE])
+    }
+    if (!is.matrix(feature_mat) || !is.numeric(feature_mat) || nrow(feature_mat) < 1L || ncol(feature_mat) < 1L) {
+      stop(.sc_w1b_stop("'feature_mat' must be a non-empty numeric matrix or data.frame."))
+    }
+    cn <- colnames(feature_mat)
+    rn <- rownames(feature_mat)
+    if (!is.null(cn) && all(sel_ids %in% cn)) {
+      feat_sub <- t(feature_mat[, sel_ids, drop = FALSE])
+    } else if (!is.null(rn) && all(sel_ids %in% rn)) {
+      feat_sub <- feature_mat[sel_ids, , drop = FALSE]
+    } else if (ncol(feature_mat) == n_total) {
+      feat_sub <- t(feature_mat[, sel_idx, drop = FALSE])
+      rownames(feat_sub) <- sel_ids
+    } else if (nrow(feature_mat) == n_total) {
+      feat_sub <- feature_mat[sel_idx, , drop = FALSE]
+      rownames(feat_sub) <- sel_ids
+    } else {
+      stop(.sc_w1b_stop("'feature_mat' dimensions/names do not match 'parent_labels'."))
+    }
+  }
+
+  named_parent <- stats::setNames(pl_chr, cell_ids)
+  res <- list(
+    cell_indices = as.integer(sel_idx),
+    cell_ids = sel_ids,
+    parent_labels = named_parent,
+    parent_labels_subset = named_parent[sel_idx],
+    target_clusters = targets,
+    feature_subset = feat_sub,
+    n_total = as.integer(n_total),
+    n_selected = as.integer(length(sel_idx))
+  )
+  class(res) <- c("ts_sc_subcluster_workspace", "list")
+  res
+}
+
+#' Run deterministic PCA + k-means subclustering on a workspace (SC-13)
+#'
+#' Pure-R implementation using `stats::prcomp()` and `stats::kmeans()`. Zero
+#' Seurat requirement.
+#'
+#' @param workspace Output list from [ts_sc_subcluster_prepare()].
+#' @param k Integer number of subclusters to identify (default `3L`).
+#' @param seed Integer random seed for deterministic k-means (default `42L`).
+#' @return A list of class `"ts_sc_subcluster_result"`.
+ts_sc_subcluster_run <- function(workspace, k = 3L, seed = 42L) {
+  if (!is.list(workspace) || is.null(workspace$cell_ids) || length(workspace$cell_ids) < 1L) {
+    stop(.sc_w1b_stop("'workspace' must be a valid result from ts_sc_subcluster_prepare()."))
+  }
+  mat <- workspace$feature_subset
+  if (is.null(mat) || !is.matrix(mat) || !is.numeric(mat) || nrow(mat) != length(workspace$cell_ids)) {
+    stop(.sc_w1b_stop("'workspace' must include a numeric 'feature_subset' matrix aligned to 'cell_ids'."))
+  }
+  k_int <- suppressWarnings(as.integer(k)[1L])
+  if (!is.finite(k_int) || k_int < 1L) {
+    stop(.sc_w1b_stop("'k' must be a positive integer."))
+  }
+  seed_int <- suppressWarnings(as.integer(seed)[1L])
+  if (!is.finite(seed_int)) {
+    stop(.sc_w1b_stop("'seed' must be a finite integer."))
+  }
+
+  n_sel <- nrow(mat)
+  if (k_int > n_sel) {
+    stop(.sc_w1b_stop(sprintf("'k' (%d) cannot exceed the number of selected cells (%d).", k_int, n_sel)))
+  }
+
+  # Impute non-finite entries per feature column; drop zero-variance columns.
+  clean_mat <- mat
+  for (j in seq_len(ncol(clean_mat))) {
+    col_v <- clean_mat[, j]
+    bad <- !is.finite(col_v)
+    if (any(bad)) {
+      fill_v <- if (any(!bad)) mean(col_v[!bad]) else 0
+      col_v[bad] <- fill_v
+      clean_mat[, j] <- col_v
+    }
+  }
+  col_var <- apply(clean_mat, 2L, stats::var)
+  keep_cols <- is.finite(col_var) & col_var > 0
+
+  if (k_int == 1L) {
+    sub_lbl <- stats::setNames(rep("1", n_sel), workspace$cell_ids)
+    pca_coords <- if (any(keep_cols)) clean_mat[, keep_cols, drop = FALSE] else clean_mat[, 1L, drop = FALSE]
+    res <- list(
+      cell_ids = workspace$cell_ids,
+      cell_indices = workspace$cell_indices,
+      sublabels = sub_lbl,
+      pca_coords = pca_coords,
+      var_exp = numeric(0),
+      k = 1L,
+      seed = seed_int,
+      cluster_counts = data.frame(subcluster = "1", n = as.integer(n_sel), stringsAsFactors = FALSE),
+      tot_withinss = 0
+    )
+    class(res) <- c("ts_sc_subcluster_result", "list")
+    return(res)
+  }
+
+  if (!any(keep_cols)) {
+    stop(.sc_w1b_stop("All features have zero variance within the selected cluster subset."))
+  }
+  clean_mat <- clean_mat[, keep_cols, drop = FALSE]
+
+  pca_fit <- stats::prcomp(clean_mat, center = TRUE, scale. = FALSE)
+  n_pcs <- min(10L, ncol(pca_fit$x), max(1L, n_sel - 1L))
+  pca_coords <- pca_fit$x[, seq_len(n_pcs), drop = FALSE]
+  rownames(pca_coords) <- workspace$cell_ids
+  sdev_sq <- pca_fit$sdev^2
+  var_exp <- if (sum(sdev_sq) > 0) 100 * sdev_sq[seq_len(n_pcs)] / sum(sdev_sq) else rep(0, n_pcs)
+
+  n_unique <- nrow(unique(round(pca_coords, 12)))
+  if (n_unique < k_int) {
+    stop(.sc_w1b_stop(sprintf(
+      "Only %d distinct cell profiles available in subset; cannot run k-means with k = %d.",
+      n_unique, k_int
+    )))
+  }
+
+  has_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  if (has_seed) old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  on.exit({
+    if (has_seed) {
+      assign(".Random.seed", old_seed, envir = .GlobalEnv)
+    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      rm(".Random.seed", envir = .GlobalEnv)
+    }
+  }, add = TRUE)
+  set.seed(seed_int)
+
+  km <- stats::kmeans(pca_coords, centers = k_int, nstart = 10L)
+  raw_cl <- as.integer(km$cluster)
+  # Canonicalize subcluster numbering by descending PC1 centroid for determinism.
+  pc1_means <- vapply(seq_len(k_int), function(ci) mean(pca_coords[raw_cl == ci, 1L]), numeric(1L))
+  cl_order <- order(pc1_means, seq_len(k_int))
+  remap <- match(raw_cl, cl_order)
+  sub_lbl <- stats::setNames(as.character(remap), workspace$cell_ids)
+
+  tab <- table(factor(sub_lbl, levels = as.character(seq_len(k_int))))
+  counts_df <- data.frame(
+    subcluster = names(tab),
+    n = as.integer(tab),
+    stringsAsFactors = FALSE
+  )
+
+  res <- list(
+    cell_ids = workspace$cell_ids,
+    cell_indices = workspace$cell_indices,
+    sublabels = sub_lbl,
+    pca_coords = pca_coords,
+    var_exp = as.numeric(var_exp),
+    k = as.integer(k_int),
+    seed = seed_int,
+    cluster_counts = counts_df,
+    tot_withinss = as.numeric(km$tot.withinss)
+  )
+  class(res) <- c("ts_sc_subcluster_result", "list")
+  res
+}
+
+#' Merge subcluster labels back into parent cluster label vector (SC-13)
+#'
+#' Validates `cell_ids` for duplicates and unknown identifiers, replaces only
+#' the selected cells with formatted subcluster labels, and preserves all
+#' non-selected parent cluster labels.
+#'
+#' @param parent_labels Vector of parent cluster labels (optionally named by cell id).
+#' @param cell_ids Character vector of cell IDs corresponding to `sublabels`.
+#' @param sublabels Vector of subcluster labels of length `length(cell_ids)`.
+#' @param prefix Optional character prefix (e.g. `"Tcell"` -> `"Tcell_1"`). When
+#'   `NULL`, each cell uses `<parent_label>_sub<sublabel>`.
+#' @return Character vector of length `length(parent_labels)` with merged labels.
+ts_sc_subcluster_merge_back <- function(parent_labels, cell_ids, sublabels, prefix = NULL) {
+  if (is.null(parent_labels) || length(parent_labels) < 1L) {
+    stop(.sc_w1b_stop("'parent_labels' must be a non-empty vector."))
+  }
+  if (is.null(cell_ids) || is.null(sublabels) || length(cell_ids) < 1L) {
+    stop(.sc_w1b_stop("'cell_ids' and 'sublabels' must be non-empty vectors."))
+  }
+  if (length(cell_ids) != length(sublabels)) {
+    stop(.sc_w1b_stop("length(cell_ids) must equal length(sublabels)."))
+  }
+
+  cid_chr <- as.character(cell_ids)
+  sub_chr <- as.character(sublabels)
+  if (anyNA(cid_chr) || any(!nzchar(cid_chr))) {
+    stop(.sc_w1b_stop("'cell_ids' must not contain NA or empty strings."))
+  }
+  if (anyDuplicated(cid_chr)) {
+    stop(.sc_w1b_stop("'cell_ids' contains duplicate identifiers."))
+  }
+  if (anyNA(sub_chr) || any(!nzchar(sub_chr))) {
+    stop(.sc_w1b_stop("'sublabels' must not contain NA or empty strings."))
+  }
+
+  orig_names <- names(parent_labels)
+  master_ids <- if (!is.null(orig_names) && length(orig_names) == length(parent_labels) &&
+                    !anyNA(orig_names) && !any(!nzchar(orig_names))) {
+    orig_names
+  } else {
+    paste0("Cell_", seq_len(length(parent_labels)))
+  }
+
+  if (anyDuplicated(master_ids)) {
+    stop(.sc_w1b_stop("Names of 'parent_labels' must be unique for merge-back."))
+  }
+  unknown_ids <- setdiff(cid_chr, master_ids)
+  if (length(unknown_ids) > 0L) {
+    stop(.sc_w1b_stop(sprintf(
+      "Unknown cell_id(s) not present in 'parent_labels': %s.",
+      paste(utils::head(unknown_ids, 5L), collapse = ", ")
+    )))
+  }
+
+  merged <- as.character(parent_labels)
+  idx <- match(cid_chr, master_ids)
+  if (!is.null(prefix) && nzchar(trimws(as.character(prefix)[1L]))) {
+    pfx <- trimws(as.character(prefix)[1L])
+    merged[idx] <- paste0(pfx, "_", sub_chr)
+  } else {
+    merged[idx] <- paste0(merged[idx], "_sub", sub_chr)
+  }
+
+  if (!is.null(orig_names)) {
+    names(merged) <- orig_names
+  }
+  merged
 }

@@ -1100,3 +1100,116 @@ ts_storyboard_load_json <- function(file, max_bytes = 2097152L, allowed_roots = 
   }
   sb
 }
+
+# ==============================================================================
+# AM-PM-06 (AlphaPeptStats) : Programmatic .plotting_data tidy data access
+# Pure R, zero new dependencies, preserves plotly/ggplot rendering safely.
+# ==============================================================================
+
+#' Attach a validated tidy data.frame and metadata to a plot object (AM-PM-06)
+#'
+#' Inspired by AlphaPeptStats `.plotting_data`: stores a clean base
+#' `data.frame` and provenance metadata as R attributes (`"plotting_data"` and
+#' `"plotting_data_meta"`) without mutating internal `plotly` or `ggplot`
+#' rendering slots.
+#'
+#' @param fig A `plotly`, `ggplot`, `patchwork`, or list plot object.
+#' @param data A tidy `data.frame` backing the figure.
+#' @param meta Optional named list of additional metadata (title, source, params).
+#' @return The input `fig` with `"plotting_data"` and `"plotting_data_meta"` attributes attached.
+ts_attach_plotting_data <- function(fig, data, meta = list()) {
+  if (!is.data.frame(data)) {
+    stop(errorCondition("data must be a data.frame.", class = "plotting_data_error"))
+  }
+  if (is.null(meta)) meta <- list()
+  if (!is.list(meta)) {
+    stop(errorCondition("meta must be a list or NULL.", class = "plotting_data_error"))
+  }
+  tidy_df <- as.data.frame(data, stringsAsFactors = FALSE)
+  meta_out <- utils::modifyList(
+    list(
+      attached_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+      nrow = as.integer(nrow(tidy_df)),
+      ncol = as.integer(ncol(tidy_df)),
+      colnames = colnames(tidy_df)
+    ),
+    meta
+  )
+  attr(fig, "plotting_data") <- tidy_df
+  attr(fig, "plotting_data_meta") <- meta_out
+  fig
+}
+
+#' Extract tidy plotting data from a figure object (AM-PM-06)
+#'
+#' Returns the attached `plotting_data` attribute when present (preserving its
+#' `plotting_data_meta` attribute). Otherwise falls back to best-effort
+#' extraction of `x`, `y`, `text` from raw plotly `fig$x$data` traces, or
+#' `fig$data` for `ggplot` objects.
+#'
+#' @param fig A `plotly`, `ggplot`, or list figure object.
+#' @return A tidy `data.frame`, or `NULL` if no plotting data can be extracted.
+ts_get_plotting_data <- function(fig) {
+  if (is.null(fig)) return(NULL)
+
+  att <- attr(fig, "plotting_data", exact = TRUE)
+  if (is.data.frame(att)) {
+    meta <- attr(fig, "plotting_data_meta", exact = TRUE)
+    if (!is.null(meta)) attr(att, "plotting_data_meta") <- meta
+    return(att)
+  }
+
+  if (is.list(fig) && is.data.frame(fig$plotting_data)) {
+    return(as.data.frame(fig$plotting_data, stringsAsFactors = FALSE))
+  }
+
+  # Best-effort extraction from raw plotly structure (fig$x$data)
+  if (is.list(fig) && is.list(fig$x) && is.list(fig$x$data) && length(fig$x$data) > 0L) {
+    rows <- list()
+    for (i in seq_along(fig$x$data)) {
+      tr <- fig$x$data[[i]]
+      if (!is.list(tr)) next
+      tr_x <- if (!is.null(tr$x)) unlist(tr$x, use.names = FALSE) else NULL
+      tr_y <- if (!is.null(tr$y)) unlist(tr$y, use.names = FALSE) else NULL
+      tr_t <- if (!is.null(tr$text)) as.character(unlist(tr$text, use.names = FALSE)) else NULL
+      n_x <- length(tr_x)
+      n_y <- length(tr_y)
+      n_t <- length(tr_t)
+      n_max <- max(n_x, n_y)
+      if (n_max == 0L) next
+
+      tr_name <- as.character(tr$name %||% paste0("trace_", i))[1L]
+      tr_type <- as.character(tr$type %||% "scatter")[1L]
+
+      pad_vec <- function(v, n, fill = NA) {
+        if (length(v) == 0L) return(rep(fill, n))
+        if (length(v) == n) return(v)
+        if (length(v) == 1L) return(rep(v, n))
+        c(utils::head(v, n), rep(fill, max(0L, n - length(v))))
+      }
+      x_col <- pad_vec(tr_x, n_max, fill = NA)
+      y_col <- pad_vec(tr_y, n_max, fill = NA)
+      t_col <- if (n_t > 0L) pad_vec(tr_t, n_max, fill = NA_character_) else rep(NA_character_, n_max)
+
+      rows[[length(rows) + 1L]] <- data.frame(
+        trace = rep(tr_name, n_max),
+        trace_type = rep(tr_type, n_max),
+        x = x_col,
+        y = y_col,
+        text = t_col,
+        stringsAsFactors = FALSE
+      )
+    }
+    if (length(rows) > 0L) {
+      out <- do.call(rbind, rows)
+      rownames(out) <- NULL
+      return(out)
+    }
+  }
+
+  if (inherits(fig, "ggplot") && is.data.frame(fig$data)) {
+    return(as.data.frame(fig$data, stringsAsFactors = FALSE))
+  }
+
+  NULL
+}

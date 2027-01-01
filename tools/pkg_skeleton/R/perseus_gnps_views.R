@@ -947,3 +947,984 @@ ts_plot_pattern_hunter <- function(ph_res,
       panel.grid.major.y = ggplot2::element_blank()
     )
 }
+
+# ── Helper: typed error condition for Wave 1 PM additions ────────────────────
+.pg_stop <- function(msg, cls = "perseus_gnps_error") {
+  errorCondition(msg, class = c(cls, "perseus_gnps_error"))
+}
+
+# ── PM-01: Interactive Matrix-Processing Workflow DAG (Perseus) ──────────────
+#' Create a new non-destructive matrix-processing workflow DAG (PM-01)
+#'
+#' Initializes a Perseus-style branching provenance tree rooted at `"root"`.
+#'
+#' @param name Non-empty workflow label.
+#' @param data_summary Optional short description of the starting matrix.
+#' @return S3 object of class `c("ts_matrix_dag", "list")`.
+ts_matrix_dag_new <- function(name = "matrix_workflow", data_summary = "") {
+  if (!is.character(name) || length(name) != 1L || is.na(name) || !nzchar(trimws(name))) {
+    stop(.pg_stop("name must be a non-empty character string.", "matrix_dag_error"))
+  }
+  sum_txt <- if (is.null(data_summary) || length(data_summary) == 0L || is.na(data_summary[1L])) {
+    ""
+  } else {
+    as.character(data_summary[1L])
+  }
+  ts_now <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  root_node <- list(
+    step_id = "root",
+    parent_id = NA_character_,
+    op = "input",
+    params = list(),
+    summary = sum_txt,
+    depth = 0L,
+    branch_id = "root",
+    created_utc = ts_now
+  )
+  structure(
+    list(
+      name = trimws(name),
+      root_id = "root",
+      nodes = list(root = root_node),
+      edges = data.frame(
+        from = character(0),
+        to = character(0),
+        op = character(0),
+        stringsAsFactors = FALSE
+      ),
+      created_utc = ts_now
+    ),
+    class = c("ts_matrix_dag", "list")
+  )
+}
+
+.pg_dag_validate <- function(dag) {
+  if (!inherits(dag, "ts_matrix_dag") || !is.list(dag) ||
+      !is.list(dag$nodes) || length(dag$nodes) == 0L ||
+      !is.data.frame(dag$edges)) {
+    stop(.pg_stop("dag must be a valid ts_matrix_dag object.", "matrix_dag_error"))
+  }
+  invisible(dag)
+}
+
+#' Add a branching processing step to a matrix workflow DAG (PM-01)
+#'
+#' Allows forking multiple child steps from any existing node while rejecting
+#' duplicate `step_id` values or missing `parent_id` references.
+#'
+#' @param dag A `ts_matrix_dag` object from [ts_matrix_dag_new()].
+#' @param parent_id Existing node identifier to branch from.
+#' @param step_id Unique identifier for the new step.
+#' @param op Operation name (e.g. `"log2"`, `"filter"`, `"impute"`, `"normalize"`).
+#' @param params Optional named list of operation parameters.
+#' @param summary Optional short description of the output matrix.
+#' @return Updated `ts_matrix_dag` object (immutable copy).
+ts_matrix_dag_add_step <- function(dag,
+                                   parent_id,
+                                   step_id,
+                                   op,
+                                   params = list(),
+                                   summary = "") {
+  .pg_dag_validate(dag)
+  if (!is.character(parent_id) || length(parent_id) != 1L ||
+      is.na(parent_id) || !nzchar(trimws(parent_id))) {
+    stop(.pg_stop("parent_id must be a non-empty character string.", "matrix_dag_error"))
+  }
+  parent_id <- trimws(parent_id)
+  if (!(parent_id %in% names(dag$nodes))) {
+    stop(.pg_stop(sprintf("parent_id '%s' does not exist in DAG.", parent_id), "matrix_dag_error"))
+  }
+  if (!is.character(step_id) || length(step_id) != 1L ||
+      is.na(step_id) || !nzchar(trimws(step_id))) {
+    stop(.pg_stop("step_id must be a non-empty character string.", "matrix_dag_error"))
+  }
+  step_id <- trimws(step_id)
+  if (step_id %in% names(dag$nodes)) {
+    stop(.pg_stop(sprintf("Duplicate step_id '%s' already exists in DAG.", step_id), "matrix_dag_error"))
+  }
+  if (!is.character(op) || length(op) != 1L || is.na(op) || !nzchar(trimws(op))) {
+    stop(.pg_stop("op must be a non-empty character string.", "matrix_dag_error"))
+  }
+  op <- trimws(op)
+  if (is.null(params)) params <- list()
+  if (!is.list(params)) {
+    stop(.pg_stop("params must be a list or NULL.", "matrix_dag_error"))
+  }
+  sum_txt <- if (is.null(summary) || length(summary) == 0L || is.na(summary[1L])) {
+    ""
+  } else {
+    as.character(summary[1L])
+  }
+
+  parent_node <- dag$nodes[[parent_id]]
+  existing_children <- sum(dag$edges$from == parent_id)
+  branch_id <- if (identical(parent_id, dag$root_id) || existing_children >= 1L) {
+    step_id
+  } else {
+    parent_node$branch_id
+  }
+
+  new_node <- list(
+    step_id = step_id,
+    parent_id = parent_id,
+    op = op,
+    params = params,
+    summary = sum_txt,
+    depth = as.integer(parent_node$depth) + 1L,
+    branch_id = branch_id,
+    created_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+  )
+  dag$nodes[[step_id]] <- new_node
+  dag$edges <- rbind(
+    dag$edges,
+    data.frame(from = parent_id, to = step_id, op = op, stringsAsFactors = FALSE)
+  )
+  rownames(dag$edges) <- NULL
+  dag
+}
+
+#' Return root-to-node lineage path in a matrix workflow DAG (PM-01)
+#'
+#' @param dag A `ts_matrix_dag` object.
+#' @param node_id Target node identifier.
+#' @return Character vector of `step_id`s ordered from root to `node_id`.
+ts_matrix_dag_lineage <- function(dag, node_id) {
+  .pg_dag_validate(dag)
+  if (!is.character(node_id) || length(node_id) != 1L ||
+      is.na(node_id) || !(node_id %in% names(dag$nodes))) {
+    stop(.pg_stop(sprintf("node_id '%s' does not exist in DAG.",
+                          paste(as.character(node_id), collapse = "")),
+                  "matrix_dag_error"))
+  }
+  path <- character(0)
+  cur <- node_id
+  visited <- character(0)
+  while (!is.na(cur) && nzchar(cur)) {
+    if (cur %in% visited) {
+      stop(.pg_stop("Cycle detected in matrix DAG.", "matrix_dag_error"))
+    }
+    visited <- c(visited, cur)
+    path <- c(cur, path)
+    cur <- dag$nodes[[cur]]$parent_id
+  }
+  path
+}
+
+#' Return nodes table of a matrix workflow DAG (PM-01)
+#'
+#' @param dag A `ts_matrix_dag` object.
+#' @return A `data.frame` describing all nodes in the DAG.
+ts_matrix_dag_nodes <- function(dag) {
+  .pg_dag_validate(dag)
+  ids <- names(dag$nodes)
+  rows <- lapply(ids, function(id) {
+    nd <- dag$nodes[[id]]
+    data.frame(
+      step_id = nd$step_id,
+      parent_id = nd$parent_id,
+      op = nd$op,
+      summary = nd$summary,
+      depth = as.integer(nd$depth),
+      branch_id = nd$branch_id,
+      n_children = as.integer(sum(dag$edges$from == id)),
+      n_params = as.integer(length(nd$params)),
+      created_utc = nd$created_utc,
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+#' Return edges table of a matrix workflow DAG (PM-01)
+#'
+#' @param dag A `ts_matrix_dag` object.
+#' @return A `data.frame` with columns `from`, `to`, `op`.
+ts_matrix_dag_edges <- function(dag) {
+  .pg_dag_validate(dag)
+  out <- dag$edges[, c("from", "to", "op"), drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' Plot a Perseus-style branching matrix workflow DAG (PM-01)
+#'
+#' @param dag A `ts_matrix_dag` object.
+#' @param highlight_id Optional node identifier whose root-to-node lineage is highlighted.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_matrix_dag <- function(dag, highlight_id = NULL, title = NULL) {
+  .pg_dag_validate(dag)
+  nodes_df <- ts_matrix_dag_nodes(dag)
+  edges_df <- ts_matrix_dag_edges(dag)
+
+  lineage_ids <- character(0)
+  if (!is.null(highlight_id)) {
+    lineage_ids <- ts_matrix_dag_lineage(dag, highlight_id)
+  }
+
+  # Deterministic post-order tree layout: leaves get sequential integer y,
+  # parents center at mean(y of children).
+  children_map <- split(edges_df$to, edges_df$from)
+  y_pos <- numeric(0)
+  next_y <- 1.0
+  assign_y <- function(nid) {
+    ch <- children_map[[nid]]
+    if (is.null(ch) || length(ch) == 0L) {
+      y_pos[[nid]] <<- next_y
+      next_y <<- next_y + 1.0
+      return(y_pos[[nid]])
+    }
+    cy <- vapply(ch, assign_y, numeric(1))
+    y_pos[[nid]] <<- mean(cy)
+    y_pos[[nid]]
+  }
+  assign_y(dag$root_id)
+
+  nodes_df$x <- as.numeric(nodes_df$depth)
+  nodes_df$y <- as.numeric(y_pos[nodes_df$step_id])
+  nodes_df$label <- ifelse(
+    nzchar(nodes_df$op) & nodes_df$step_id != "root",
+    sprintf("%s\n(%s)", nodes_df$step_id, nodes_df$op),
+    nodes_df$step_id
+  )
+  nodes_df$in_lineage <- nodes_df$step_id %in% lineage_ids
+  nodes_df$is_highlight <- if (!is.null(highlight_id)) {
+    nodes_df$step_id == highlight_id
+  } else {
+    rep(FALSE, nrow(nodes_df))
+  }
+
+  if (nrow(edges_df) > 0L) {
+    pos_idx_from <- match(edges_df$from, nodes_df$step_id)
+    pos_idx_to <- match(edges_df$to, nodes_df$step_id)
+    edges_df$x <- nodes_df$x[pos_idx_from]
+    edges_df$y <- nodes_df$y[pos_idx_from]
+    edges_df$xend <- nodes_df$x[pos_idx_to]
+    edges_df$yend <- nodes_df$y[pos_idx_to]
+    edges_df$in_lineage <- (edges_df$from %in% lineage_ids) & (edges_df$to %in% lineage_ids)
+  }
+
+  p <- ggplot2::ggplot()
+  if (nrow(edges_df) > 0L) {
+    ed_bg <- edges_df[!edges_df$in_lineage, , drop = FALSE]
+    ed_hi <- edges_df[edges_df$in_lineage, , drop = FALSE]
+    if (nrow(ed_bg) > 0L) {
+      p <- p + ggplot2::geom_segment(
+        data = ed_bg,
+        ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend),
+        color = "#94A3B8", linewidth = 0.7,
+        arrow = ggplot2::arrow(length = ggplot2::unit(0.16, "cm"), type = "closed")
+      )
+    }
+    if (nrow(ed_hi) > 0L) {
+      p <- p + ggplot2::geom_segment(
+        data = ed_hi,
+        ggplot2::aes(x = .data$x, y = .data$y, xend = .data$xend, yend = .data$yend),
+        color = "#0F172A", linewidth = 1.35,
+        arrow = ggplot2::arrow(length = ggplot2::unit(0.18, "cm"), type = "closed")
+      )
+    }
+  }
+
+  p <- p +
+    ggplot2::geom_point(
+      data = nodes_df,
+      ggplot2::aes(x = .data$x, y = .data$y, fill = .data$branch_id),
+      shape = 21, size = 6.5, color = ifelse(nodes_df$in_lineage, "#0F172A", "#475569"),
+      stroke = ifelse(nodes_df$is_highlight, 1.8, ifelse(nodes_df$in_lineage, 1.2, 0.7))
+    ) +
+    ggplot2::geom_text(
+      data = nodes_df,
+      ggplot2::aes(x = .data$x, y = .data$y, label = .data$label),
+      vjust = -1.15, size = 3.0, color = "#0F172A",
+      fontface = ifelse(nodes_df$is_highlight, "bold", "plain")
+    ) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0.22, 0.25))) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.25, 0.35))) +
+    ggplot2::labs(
+      title = title %||% sprintf("Matrix Processing DAG — %s", dag$name),
+      subtitle = sprintf("Nodes: %d | Edges: %d%s",
+                         nrow(nodes_df), nrow(edges_df),
+                         if (!is.null(highlight_id)) sprintf(" | Highlight: %s", highlight_id) else ""),
+      x = "Processing Depth",
+      y = NULL,
+      fill = "Branch"
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(
+      legend.position = "bottom",
+      axis.text.y = ggplot2::element_blank(),
+      axis.ticks.y = ggplot2::element_blank(),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major.y = ggplot2::element_blank()
+    )
+  p
+}
+
+# ── PM-05: Guided Processing Wizard (mzwizard concept) ───────────────────────
+#' Recommend deterministic processing parameters for an omics matrix (PM-05)
+#'
+#' Clean-room `mzwizard`-style rule engine returning transform, normalization,
+#' filtering, imputation, and statistical test recommendations with concise
+#' rationales tailored to modality, sample count, missingness, QC pool, and design.
+#'
+#' @param modality Omics modality (`"proteomics"`, `"metabolomics"`, `"lipidomics"`,
+#'   `"transcriptomics"`, or common aliases such as `"dia"`, `"dda"`, `"lfq"`, `"tmt"`, `"lcms"`, `"rnaseq"`).
+#' @param n_samples Integer total sample count (`>= 2`).
+#' @param missing_pct Overall missing-value percentage in `[0, 100]`.
+#' @param has_qc_pool Logical; whether pooled QC injections are present.
+#' @param design Experimental design (`"two_group"`, `"multi_group"`, `"paired"`,
+#'   `"time_series"`, `"continuous"`, or `"single_group"`).
+#' @return Named list of recommendations plus `$warnings` and `$steps_summary`.
+ts_processing_wizard_params <- function(modality,
+                                        n_samples,
+                                        missing_pct,
+                                        has_qc_pool = FALSE,
+                                        design = "two_group") {
+  if (!is.character(modality) || length(modality) != 1L || is.na(modality) || !nzchar(trimws(modality))) {
+    stop(.pg_stop("modality must be a non-empty character string.", "processing_wizard_error"))
+  }
+  mod_raw <- tolower(trimws(modality))
+  mod_norm <- switch(
+    mod_raw,
+    proteomics = "proteomics",
+    dia = "proteomics",
+    dda = "proteomics",
+    lfq = "proteomics",
+    tmt = "proteomics",
+    metabolomics = "metabolomics",
+    metab = "metabolomics",
+    lcms = "metabolomics",
+    gcms = "metabolomics",
+    lipidomics = "lipidomics",
+    lipid = "lipidomics",
+    transcriptomics = "transcriptomics",
+    rnaseq = "transcriptomics",
+    bulk = "transcriptomics",
+    NULL
+  )
+  if (is.null(mod_norm)) {
+    stop(.pg_stop(sprintf("Unsupported modality '%s'.", modality), "processing_wizard_error"))
+  }
+
+  if (!is.numeric(n_samples) || length(n_samples) != 1L || !is.finite(n_samples) || n_samples < 2) {
+    stop(.pg_stop("n_samples must be a finite numeric value >= 2.", "processing_wizard_error"))
+  }
+  n_samp <- as.integer(round(n_samples))
+
+  if (!is.numeric(missing_pct) || length(missing_pct) != 1L || !is.finite(missing_pct) ||
+      missing_pct < 0 || missing_pct > 100) {
+    stop(.pg_stop("missing_pct must be a finite numeric value in [0, 100].", "processing_wizard_error"))
+  }
+  miss_p <- as.numeric(missing_pct)
+
+  if (!is.logical(has_qc_pool) || length(has_qc_pool) != 1L || is.na(has_qc_pool)) {
+    stop(.pg_stop("has_qc_pool must be a single non-NA logical value.", "processing_wizard_error"))
+  }
+  qc_pool <- isTRUE(has_qc_pool)
+
+  valid_designs <- c("two_group", "multi_group", "paired", "time_series", "continuous", "single_group")
+  if (!is.character(design) || length(design) != 1L || is.na(design) ||
+      !(tolower(trimws(design)) %in% valid_designs)) {
+    stop(.pg_stop(sprintf("design must be one of: %s.", paste(valid_designs, collapse = ", ")),
+                  "processing_wizard_error"))
+  }
+  des_norm <- tolower(trimws(design))
+
+  # 1. Transform
+  log_rec <- if (identical(mod_norm, "transcriptomics")) {
+    list(apply = TRUE, method = "log2_cpm_or_vst",
+         rationale = "Stabilizes count-scale mean-variance dependence prior to linear modeling.")
+  } else {
+    list(apply = TRUE, method = "log2",
+         rationale = "Stabilizes heteroscedastic MS intensities and symmetrizes fold-change distributions.")
+  }
+
+  # 2. Normalization
+  norm_rec <- if (identical(mod_norm, "transcriptomics")) {
+    list(method = "tmm_or_deseq2_size_factor", qc_drift_correction = FALSE,
+         rationale = "Accounts for sequencing depth and compositional library-size bias.")
+  } else if (qc_pool && mod_norm %in% c("metabolomics", "lipidomics")) {
+    list(method = "pqn_plus_qc_lowess", qc_drift_correction = TRUE,
+         rationale = "Uses pooled QC injections to remove run-order signal drift, then PQN for sample dilution.")
+  } else if (qc_pool && identical(mod_norm, "proteomics") && n_samp >= 12L) {
+    list(method = "median_centering_plus_qc_lowess", qc_drift_correction = TRUE,
+         rationale = "Combines sample median centering with QC-LOWESS correction for long proteomics queues.")
+  } else if (identical(mod_norm, "proteomics")) {
+    if (n_samp >= 20L) {
+      list(method = "quantile", qc_drift_correction = FALSE,
+           rationale = "Larger proteomics cohort (n >= 20) benefits from full distribution alignment.")
+    } else {
+      list(method = "median_centering", qc_drift_correction = FALSE,
+           rationale = "Robust to outliers and preserves variance structure in small/moderate proteomics cohorts.")
+    }
+  } else {
+    if (n_samp >= 6L) {
+      list(method = "pqn", qc_drift_correction = FALSE,
+           rationale = "Probabilistic Quotient Normalization adjusts sample-specific dilution without QC pools.")
+    } else {
+      list(method = "tic_median", qc_drift_correction = FALSE,
+           rationale = "Simple total-intensity / median scaling avoids unstable quotient estimates at very small n.")
+    }
+  }
+
+  # 3. Feature Filtering
+  min_valid_frac <- if (n_samp <= 6L) {
+    0.67
+  } else if (miss_p >= 40) {
+    0.50
+  } else if (miss_p >= 15) {
+    0.60
+  } else {
+    0.70
+  }
+  filt_rec <- list(
+    min_valid_fraction = min_valid_frac,
+    max_missing_pct = round(100 * (1 - min_valid_frac), 1),
+    remove_zero_var = TRUE,
+    rationale = sprintf(
+      "Retain features observed in >= %.0f%% of samples (adapted to n=%d and %.1f%% missingness) and drop zero-variance rows.",
+      100 * min_valid_frac, n_samp, miss_p
+    )
+  )
+
+  # 4. Imputation
+  imp_rec <- if (miss_p == 0) {
+    list(method = "none", params = list(),
+         rationale = "Matrix is complete; no imputation required.")
+  } else if (miss_p > 50) {
+    list(method = "none_or_presence_absence", params = list(),
+         rationale = "Extreme missingness (>50%) makes continuous imputation unreliable; consider presence/absence testing.")
+  } else if (identical(mod_norm, "proteomics") && miss_p >= 10) {
+    list(method = "left_shifted_normal", params = list(width = 0.3, downshift = 1.8),
+         rationale = "Proteomics missingness >= 10% is typically MNAR below the detection limit; Perseus-style tail draw fits best.")
+  } else if (mod_norm %in% c("metabolomics", "lipidomics") && miss_p >= 15) {
+    list(method = "lod_half_min", params = list(factor = 0.5),
+         rationale = "Replaces below-LOD dropouts conservatively at half the minimum observed feature intensity.")
+  } else if (n_samp >= 10L) {
+    k_val <- min(10L, max(3L, as.integer(floor(n_samp / 3L))))
+    list(method = "knn", params = list(k = k_val),
+         rationale = sprintf("Low/moderate missingness with n >= 10 suits kNN imputation (k=%d) preserving local correlations.", k_val))
+  } else {
+    list(method = "min_det_or_median", params = list(quantile = 0.01),
+         rationale = "Conservative deterministic fallback suited to small sample counts (n < 10).")
+  }
+
+  # 5. Statistical test
+  stat_rec <- switch(
+    des_norm,
+    two_group = list(method = "moderated_ttest",
+                     rationale = "Empirical Bayes moderation stabilizes variance estimates for two-group contrasts."),
+    multi_group = list(method = "limma_anova",
+                       rationale = "Global moderated F-test across groups followed by BH-adjusted pairwise contrasts."),
+    paired = list(method = "paired_moderated_ttest",
+                  rationale = "Blocking by subject removes inter-individual baseline variance."),
+    time_series = list(method = "spline_or_trend_lm",
+                       rationale = "Models smooth temporal trajectories rather than isolated pairwise timepoints."),
+    continuous = list(method = "linear_regression",
+                      rationale = "Tests continuous covariate slopes directly without artificial binning."),
+    single_group = list(method = "descriptive_only",
+                        rationale = "Single-group cohort supports QC, clustering, and ranking without differential testing.")
+  )
+
+  # Warnings
+  warns <- character(0)
+  if (n_samp < 6L) {
+    warns <- c(warns, "Small cohort (n < 6): statistical power is limited; interpret nominal p-values cautiously.")
+  }
+  if (miss_p > 40) {
+    warns <- c(warns, sprintf("High missingness (%.1f%%): inspect MNAR vs MAR diagnostic before differential analysis.", miss_p))
+  }
+  if (!qc_pool && mod_norm %in% c("metabolomics", "lipidomics") && n_samp >= 20L) {
+    warns <- c(warns, "No QC pool supplied for a large LC-MS queue (n >= 20): signal drift cannot be directly estimated.")
+  }
+
+  steps_summary <- data.frame(
+    step = c("transform", "normalization", "filtering", "imputation", "stat_test"),
+    recommendation = c(log_rec$method, norm_rec$method,
+                       sprintf("min_valid >= %.0f%%", 100 * filt_rec$min_valid_fraction),
+                       imp_rec$method, stat_rec$method),
+    rationale = c(log_rec$rationale, norm_rec$rationale, filt_rec$rationale,
+                  imp_rec$rationale, stat_rec$rationale),
+    stringsAsFactors = FALSE
+  )
+
+  list(
+    modality = mod_norm,
+    n_samples = n_samp,
+    missing_pct = miss_p,
+    has_qc_pool = qc_pool,
+    design = des_norm,
+    log_transform = log_rec,
+    normalization = norm_rec,
+    filtering = filt_rec,
+    imputation = imp_rec,
+    stat_test = stat_rec,
+    warnings = warns,
+    steps_summary = steps_summary
+  )
+}
+
+# ── PM-06: Single-Sample Acquisition QC Strip (DIA-NN concept) ───────────────
+#' Summarize single-sample acquisition QC metrics with robust z-scores (PM-06)
+#'
+#' Computes median/MAD robust z-scores across acquisition runs (e.g. DIA-NN
+#' `Total.Quantity`, `FWHM`, `Precursors.Identified`) and flags low-injection,
+#' drift, and outlier runs.
+#'
+#' @param qc_df Data frame with one row per acquisition run.
+#' @param sample_col Column name containing sample/run identifiers.
+#' @param metric_cols Character vector of numeric metric columns. If `NULL`,
+#'   auto-detects numeric columns prioritizing DIA-NN QC metrics.
+#' @param z_thresh Positive numeric robust z-score cutoff (default `3`).
+#' @return List with `long_df`, `sample_summary`, `metric_summary`,
+#'   `flagged_samples`, and `params`.
+ts_acquisition_qc_summary <- function(qc_df,
+                                      sample_col = "sample",
+                                      metric_cols = NULL,
+                                      z_thresh = 3) {
+  if (!is.data.frame(qc_df) || nrow(qc_df) == 0L) {
+    stop(.pg_stop("qc_df must be a non-empty data.frame.", "acquisition_qc_error"))
+  }
+  if (!is.character(sample_col) || length(sample_col) != 1L || !(sample_col %in% colnames(qc_df))) {
+    stop(.pg_stop(sprintf("sample_col '%s' not found in qc_df.",
+                          paste(as.character(sample_col), collapse = "")),
+                  "acquisition_qc_error"))
+  }
+  if (!is.numeric(z_thresh) || length(z_thresh) != 1L || !is.finite(z_thresh) || z_thresh <= 0) {
+    stop(.pg_stop("z_thresh must be a single positive finite number.", "acquisition_qc_error"))
+  }
+
+  if (is.null(metric_cols)) {
+    num_cols <- setdiff(colnames(qc_df)[vapply(qc_df, is.numeric, logical(1))], sample_col)
+    if (length(num_cols) == 0L) {
+      stop(.pg_stop("No numeric metric columns found in qc_df.", "acquisition_qc_error"))
+    }
+    preferred <- c("Total.Quantity", "Precursors.Identified", "Proteins.Identified",
+                   "FWHM", "MS1.Signal", "MS2.Signal", "RT.Drift", "Mass.Accuracy")
+    pref_hit <- intersect(preferred, num_cols)
+    metric_cols <- if (length(pref_hit) > 0L) c(pref_hit, setdiff(num_cols, pref_hit)) else num_cols
+  } else {
+    if (!is.character(metric_cols) || length(metric_cols) == 0L) {
+      stop(.pg_stop("metric_cols must be a non-empty character vector.", "acquisition_qc_error"))
+    }
+    miss_c <- setdiff(metric_cols, colnames(qc_df))
+    if (length(miss_c) > 0L) {
+      stop(.pg_stop(sprintf("Missing metric_cols in qc_df: %s.", paste(miss_c, collapse = ", ")),
+                    "acquisition_qc_error"))
+    }
+    non_num <- metric_cols[!vapply(qc_df[, metric_cols, drop = FALSE], is.numeric, logical(1))]
+    if (length(non_num) > 0L) {
+      stop(.pg_stop(sprintf("metric_cols must be numeric (non-numeric: %s).", paste(non_num, collapse = ", ")),
+                    "acquisition_qc_error"))
+    }
+  }
+
+  snames <- as.character(qc_df[[sample_col]])
+  s_order <- seq_len(nrow(qc_df))
+
+  long_list <- vector("list", length(metric_cols))
+  msum_list <- vector("list", length(metric_cols))
+
+  for (mi in seq_along(metric_cols)) {
+    mc <- metric_cols[mi]
+    vals <- as.numeric(qc_df[[mc]])
+    ok <- is.finite(vals)
+    med <- if (any(ok)) stats::median(vals[ok]) else NA_real_
+    mad_v <- if (sum(ok) >= 2L) stats::mad(vals[ok], constant = 1.4826) else 0
+
+    rz <- rep(NA_real_, length(vals))
+    if (is.finite(med)) {
+      if (is.finite(mad_v) && mad_v > 0) {
+        rz[ok] <- (vals[ok] - med) / mad_v
+      } else {
+        # Constant series -> z=0 for values matching median; Inf-free outlier if any differ
+        rz[ok] <- ifelse(vals[ok] == med, 0, sign(vals[ok] - med) * (z_thresh + 1))
+      }
+    }
+
+    is_out <- is.finite(rz) & (abs(rz) > z_thresh)
+    dir_v <- ifelse(!is_out, "ok", ifelse(rz < 0, "low", "high"))
+    is_signal <- grepl("quantity|signal|precursor|protein|ident|count", mc, ignore.case = TRUE)
+    is_drift <- grepl("fwhm|rt|drift|mass|shift|width", mc, ignore.case = TRUE)
+    flag_lbl <- ifelse(
+      !is_out, "ok",
+      ifelse(is_signal & rz < -z_thresh, "low_injection",
+             ifelse(is_drift & rz > z_thresh, "drift", "outlier"))
+    )
+
+    long_list[[mi]] <- data.frame(
+      sample = snames,
+      sample_order = s_order,
+      metric = mc,
+      value = vals,
+      median = med,
+      mad = mad_v,
+      robust_z = rz,
+      is_outlier = is_out,
+      direction = dir_v,
+      flag_label = flag_lbl,
+      stringsAsFactors = FALSE
+    )
+    msum_list[[mi]] <- data.frame(
+      metric = mc,
+      median = med,
+      mad = mad_v,
+      n_valid = as.integer(sum(ok)),
+      n_outliers = as.integer(sum(is_out)),
+      low_cutoff = if (is.finite(med) && is.finite(mad_v)) med - z_thresh * mad_v else NA_real_,
+      high_cutoff = if (is.finite(med) && is.finite(mad_v)) med + z_thresh * mad_v else NA_real_,
+      stringsAsFactors = FALSE
+    )
+  }
+
+  long_df <- do.call(rbind, long_list)
+  long_df$metric <- factor(long_df$metric, levels = metric_cols)
+  rownames(long_df) <- NULL
+  metric_summary <- do.call(rbind, msum_list)
+  rownames(metric_summary) <- NULL
+
+  ssum_rows <- lapply(s_order, function(i) {
+    sub <- long_df[long_df$sample_order == i, , drop = FALSE]
+    fl <- as.character(sub$metric[sub$is_outlier])
+    max_z <- if (any(is.finite(sub$robust_z))) max(abs(sub$robust_z), na.rm = TRUE) else NA_real_
+    data.frame(
+      sample = snames[i],
+      sample_order = i,
+      n_metrics = as.integer(sum(is.finite(sub$value))),
+      n_flagged = as.integer(length(fl)),
+      max_abs_z = max_z,
+      flagged_metrics = if (length(fl) > 0L) paste(fl, collapse = ", ") else "",
+      is_flagged = length(fl) > 0L,
+      stringsAsFactors = FALSE
+    )
+  })
+  sample_summary <- do.call(rbind, ssum_rows)
+  rownames(sample_summary) <- NULL
+
+  list(
+    long_df = long_df,
+    sample_summary = sample_summary,
+    metric_summary = metric_summary,
+    flagged_samples = sample_summary$sample[sample_summary$is_flagged],
+    params = list(sample_col = sample_col, metric_cols = metric_cols, z_thresh = z_thresh)
+  )
+}
+
+#' Plot faceted single-sample acquisition QC strip highlighting outliers (PM-06)
+#'
+#' @param qc_df Data frame of QC metrics or result list from [ts_acquisition_qc_summary()].
+#' @param sample_col Sample column name (used when `qc_df` is a data frame).
+#' @param metric_cols Metric column names (used when `qc_df` is a data frame).
+#' @param z_thresh Robust z-score threshold (default `3`).
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_acquisition_qc_strip <- function(qc_df,
+                                         sample_col = "sample",
+                                         metric_cols = NULL,
+                                         z_thresh = 3,
+                                         title = NULL) {
+  qc_res <- if (is.list(qc_df) && !is.data.frame(qc_df) &&
+                is.data.frame(qc_df$long_df) && is.data.frame(qc_df$metric_summary)) {
+    qc_df
+  } else {
+    ts_acquisition_qc_summary(qc_df, sample_col = sample_col,
+                              metric_cols = metric_cols, z_thresh = z_thresh)
+  }
+
+  df <- qc_res$long_df
+  df <- df[is.finite(df$value), , drop = FALSE]
+  df$flag_label <- factor(
+    df$flag_label,
+    levels = c("ok", "low_injection", "drift", "outlier")
+  )
+  ms <- qc_res$metric_summary
+  ms$metric <- factor(ms$metric, levels = levels(df$metric))
+
+  pal <- c(
+    "ok" = "#475569",
+    "low_injection" = "#D97706",
+    "drift" = "#7C3AED",
+    "outlier" = "#DC2626"
+  )
+  sample_lvls <- unique(qc_res$sample_summary$sample)
+  df$sample_fac <- factor(df$sample, levels = sample_lvls)
+
+  n_fl <- length(qc_res$flagged_samples)
+  z_used <- qc_res$params$z_thresh %||% z_thresh
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$sample_fac, y = .data$value)) +
+    ggplot2::geom_hline(
+      data = ms[is.finite(ms$median), , drop = FALSE],
+      ggplot2::aes(yintercept = .data$median),
+      linetype = "solid", color = "#94A3B8", linewidth = 0.5
+    ) +
+    ggplot2::geom_hline(
+      data = ms[is.finite(ms$low_cutoff), , drop = FALSE],
+      ggplot2::aes(yintercept = .data$low_cutoff),
+      linetype = "dashed", color = "#CBD5E1", linewidth = 0.45
+    ) +
+    ggplot2::geom_hline(
+      data = ms[is.finite(ms$high_cutoff), , drop = FALSE],
+      ggplot2::aes(yintercept = .data$high_cutoff),
+      linetype = "dashed", color = "#CBD5E1", linewidth = 0.45
+    ) +
+    ggplot2::geom_segment(
+      ggplot2::aes(xend = .data$sample_fac, y = .data$median, yend = .data$value, color = .data$flag_label),
+      linewidth = 0.65, alpha = 0.75
+    ) +
+    ggplot2::geom_point(
+      ggplot2::aes(color = .data$flag_label, size = .data$is_outlier),
+      alpha = 0.92
+    ) +
+    ggplot2::scale_color_manual(values = pal, drop = FALSE, name = "QC Status") +
+    ggplot2::scale_size_manual(values = c("FALSE" = 2.0, "TRUE" = 3.2), guide = "none") +
+    ggplot2::facet_wrap(~ metric, scales = "free_y", ncol = 1L) +
+    ggplot2::labs(
+      title = title %||% "Single-Sample Acquisition QC Strip (DIA-NN Style)",
+      subtitle = sprintf("Robust z threshold = %.1f | Runs: %d | Flagged: %d%s",
+                         z_used, nrow(qc_res$sample_summary), n_fl,
+                         if (n_fl > 0L) paste0(" (", paste(utils::head(qc_res$flagged_samples, 5L), collapse = ", "), ")") else ""),
+      x = "Acquisition Run",
+      y = "Metric Value"
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(
+      legend.position = "top",
+      axis.text.x = ggplot2::element_text(angle = 45, hjust = 1)
+    )
+  p
+}
+
+# ── PM-07: QC-LOWESS Signal Drift Correction (MS-DIAL 5 concept) ────────────
+#' Apply QC-LOWESS run-order signal drift correction (PM-07)
+#'
+#' Fits `stats::lowess()` strictly on pooled QC injections per feature and
+#' corrects sample intensities across the injection order using safe flat-clamped
+#' boundary interpolation for edge injections. Uses multiplicative correction
+#' for strictly non-negative raw intensities and additive correction if negative
+#' (log/centered) values are detected.
+#'
+#' @param mat Numeric matrix (features x samples).
+#' @param run_order Finite numeric vector of length `ncol(mat)` giving injection order.
+#' @param is_qc Logical vector of length `ncol(mat)` marking pooled QC injections (>= 3).
+#' @param span LOWESS smoother span in `(0, 1]` (default `0.75`).
+#' @return List with `corrected_mat`, `raw_mat`, `fit_mat`, `run_order`, `is_qc`,
+#'   `span`, `mode`, `raw_qc_cv`, `corrected_qc_cv`, `cv_reduction`, and `feature_diagnostics`.
+ts_qc_lowess_correct <- function(mat, run_order, is_qc, span = 0.75) {
+  m <- as.matrix(mat)
+  if (!is.numeric(m) || nrow(m) < 1L || ncol(m) < 4L) {
+    stop(.pg_stop("mat must be a numeric matrix with >= 1 feature and >= 4 samples.", "qc_lowess_error"))
+  }
+  if (!is.numeric(run_order) || length(run_order) != ncol(m) || any(!is.finite(run_order))) {
+    stop(.pg_stop("run_order must be a finite numeric vector of length ncol(mat).", "qc_lowess_error"))
+  }
+  if (length(unique(run_order)) != length(run_order)) {
+    stop(.pg_stop("run_order values must be unique.", "qc_lowess_error"))
+  }
+  if (!is.logical(is_qc) || length(is_qc) != ncol(m) || any(is.na(is_qc))) {
+    stop(.pg_stop("is_qc must be a logical vector without NAs of length ncol(mat).", "qc_lowess_error"))
+  }
+  if (sum(is_qc) < 3L) {
+    stop(.pg_stop("At least 3 QC samples (is_qc == TRUE) are required for LOWESS drift correction.",
+                  "qc_lowess_error"))
+  }
+  if (!is.numeric(span) || length(span) != 1L || !is.finite(span) || span <= 0 || span > 1) {
+    stop(.pg_stop("span must be a single numeric value in (0, 1].", "qc_lowess_error"))
+  }
+
+  fids <- rownames(m) %||% paste0("F", seq_len(nrow(m)))
+  rownames(m) <- fids
+  if (is.null(colnames(m))) colnames(m) <- paste0("S", seq_len(ncol(m)))
+
+  fin_vals <- m[is.finite(m)]
+  mode <- if (length(fin_vals) > 0L && any(fin_vals < 0)) "additive" else "multiplicative"
+
+  corr_mat <- m
+  fit_mat <- matrix(NA_real_, nrow = nrow(m), ncol = ncol(m), dimnames = dimnames(m))
+  raw_cv <- rep(NA_real_, nrow(m))
+  corr_cv <- rep(NA_real_, nrow(m))
+  cv_red <- rep(NA_real_, nrow(m))
+  cv_red_pct <- rep(NA_real_, nrow(m))
+  n_qc_valid <- integer(nrow(m))
+  qc_meds <- rep(NA_real_, nrow(m))
+  statuses <- rep("ok", nrow(m))
+
+  qc_idx <- which(is_qc)
+  calc_cv <- function(v) {
+    v <- v[is.finite(v)]
+    if (length(v) < 2L) return(NA_real_)
+    mu <- mean(v)
+    if (!is.finite(mu) || abs(mu) <= 1e-12) return(NA_real_)
+    stats::sd(v) / abs(mu)
+  }
+
+  for (i in seq_len(nrow(m))) {
+    row_v <- m[i, ]
+    qc_v <- row_v[qc_idx]
+    qc_x <- run_order[qc_idx]
+    ok_qc <- is.finite(qc_v) & is.finite(qc_x)
+    n_qc_valid[i] <- as.integer(sum(ok_qc))
+
+    if (n_qc_valid[i] < 3L) {
+      statuses[i] <- "skipped_insufficient_qc"
+      raw_cv[i] <- calc_cv(qc_v)
+      corr_cv[i] <- raw_cv[i]
+      cv_red[i] <- 0
+      next
+    }
+
+    ord_q <- order(qc_x[ok_qc])
+    qx <- qc_x[ok_qc][ord_q]
+    qy <- qc_v[ok_qc][ord_q]
+    qc_med <- stats::median(qy)
+    qc_meds[i] <- qc_med
+    raw_cv[i] <- calc_cv(qy)
+
+    if (!is.finite(qc_med) || (identical(mode, "multiplicative") && qc_med <= 0)) {
+      statuses[i] <- "skipped_nonpositive_qc_median"
+      corr_cv[i] <- raw_cv[i]
+      cv_red[i] <- 0
+      next
+    }
+
+    lo <- stats::lowess(x = qx, y = qy, f = span)
+    # Safe flat-clamped interpolation (rule = 2) prevents explosive edge extrapolation
+    fit_all <- stats::approx(x = lo$x, y = lo$y, xout = run_order, method = "linear", rule = 2)$y
+    fit_mat[i, ] <- fit_all
+
+    ok_all <- is.finite(row_v) & is.finite(fit_all)
+    if (identical(mode, "multiplicative")) {
+      floor_val <- max(0.1 * qc_med, 1e-12)
+      fit_safe <- pmax(fit_all, floor_val)
+      corr_mat[i, ok_all] <- row_v[ok_all] * (qc_med / fit_safe[ok_all])
+    } else {
+      corr_mat[i, ok_all] <- row_v[ok_all] - (fit_all[ok_all] - qc_med)
+    }
+
+    corr_cv[i] <- calc_cv(corr_mat[i, qc_idx])
+    if (is.finite(raw_cv[i]) && is.finite(corr_cv[i])) {
+      cv_red[i] <- raw_cv[i] - corr_cv[i]
+      cv_red_pct[i] <- if (raw_cv[i] > 0) 100 * cv_red[i] / raw_cv[i] else NA_real_
+    }
+  }
+
+  names(raw_cv) <- fids
+  names(corr_cv) <- fids
+  names(cv_red) <- fids
+
+  feat_diag <- data.frame(
+    feature = fids,
+    n_qc_valid = n_qc_valid,
+    qc_median = qc_meds,
+    raw_qc_cv = unname(raw_cv),
+    corrected_qc_cv = unname(corr_cv),
+    cv_reduction = unname(cv_red),
+    cv_reduction_pct = cv_red_pct,
+    status = statuses,
+    stringsAsFactors = FALSE
+  )
+
+  list(
+    corrected_mat = corr_mat,
+    raw_mat = m,
+    fit_mat = fit_mat,
+    run_order = as.numeric(run_order),
+    is_qc = as.logical(is_qc),
+    span = as.numeric(span),
+    mode = mode,
+    raw_qc_cv = raw_cv,
+    corrected_qc_cv = corr_cv,
+    cv_reduction = cv_red,
+    feature_diagnostics = feat_diag
+  )
+}
+
+#' Plot before/after QC-LOWESS signal drift diagnostic for a feature (PM-07)
+#'
+#' @param res Output list from [ts_qc_lowess_correct()].
+#' @param feature Optional feature name in `rownames(res$raw_mat)`. If `NULL`,
+#'   picks the feature with the largest CV reduction.
+#' @param title Optional plot title.
+#' @return A `ggplot2` object.
+ts_plot_qc_lowess_diagnostic <- function(res, feature = NULL, title = NULL) {
+  if (!is.list(res) || !is.matrix(res$raw_mat) || !is.matrix(res$corrected_mat) ||
+      !is.matrix(res$fit_mat) || !is.data.frame(res$feature_diagnostics)) {
+    stop(.pg_stop("res must be a valid output of ts_qc_lowess_correct().", "qc_lowess_error"))
+  }
+  fids <- rownames(res$raw_mat)
+  if (is.null(feature)) {
+    ok_d <- which(res$feature_diagnostics$status == "ok" & is.finite(res$feature_diagnostics$cv_reduction))
+    idx <- if (length(ok_d) > 0L) {
+      ok_d[which.max(res$feature_diagnostics$cv_reduction[ok_d])]
+    } else {
+      1L
+    }
+    feature <- fids[idx]
+  } else {
+    idx <- match(feature, fids)
+    if (is.na(idx)) {
+      stop(.pg_stop(sprintf("feature '%s' not found in res.", as.character(feature)[1L]),
+                    "qc_lowess_error"))
+    }
+  }
+
+  diag_row <- res$feature_diagnostics[idx, ]
+  sample_grp <- ifelse(res$is_qc, "QC", "Sample")
+
+  df_raw <- data.frame(
+    run_order = res$run_order,
+    intensity = as.numeric(res$raw_mat[idx, ]),
+    fit = as.numeric(res$fit_mat[idx, ]),
+    type = sample_grp,
+    stage = "Before Correction",
+    stringsAsFactors = FALSE
+  )
+  df_cor <- data.frame(
+    run_order = res$run_order,
+    intensity = as.numeric(res$corrected_mat[idx, ]),
+    fit = rep(diag_row$qc_median, length(res$run_order)),
+    type = sample_grp,
+    stage = "After Correction",
+    stringsAsFactors = FALSE
+  )
+  df <- rbind(df_raw, df_cor)
+  df$stage <- factor(df$stage, levels = c("Before Correction", "After Correction"))
+  df$type <- factor(df$type, levels = c("Sample", "QC"))
+  df_fit <- df[order(df$stage, df$run_order), , drop = FALSE]
+
+  sub_txt <- sprintf(
+    "Mode: %s | span = %.2f | QC CV: %.1f%% -> %.1f%% (delta %.1f%%)",
+    res$mode %||% "multiplicative",
+    res$span %||% NA_real_,
+    100 * (diag_row$raw_qc_cv %||% NA_real_),
+    100 * (diag_row$corrected_qc_cv %||% NA_real_),
+    100 * (diag_row$cv_reduction %||% NA_real_)
+  )
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$run_order, y = .data$intensity, color = .data$type)) +
+    ggplot2::geom_hline(
+      yintercept = diag_row$qc_median,
+      linetype = "dashed", color = "#64748B", linewidth = 0.5
+    ) +
+    ggplot2::geom_point(ggplot2::aes(shape = .data$type), size = 2.4, alpha = 0.88) +
+    ggplot2::geom_line(
+      data = df_fit[is.finite(df_fit$fit), , drop = FALSE],
+      ggplot2::aes(x = .data$run_order, y = .data$fit),
+      inherit.aes = FALSE,
+      color = "#0F172A", linewidth = 0.85
+    ) +
+    ggplot2::scale_color_manual(values = c("Sample" = "#3B82F6", "QC" = "#DC2626"), name = NULL) +
+    ggplot2::scale_shape_manual(values = c("Sample" = 16, "QC" = 17), name = NULL) +
+    ggplot2::facet_wrap(~ stage, ncol = 2L) +
+    ggplot2::labs(
+      title = title %||% sprintf("QC-LOWESS Drift Correction — %s", feature),
+      subtitle = sub_txt,
+      x = "Injection Run Order",
+      y = "Intensity"
+    ) +
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(legend.position = "top")
+}
