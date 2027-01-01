@@ -10,6 +10,10 @@
 
 mod_bio_ai_ui <- function(id) {
   ns <- NS(id)
+  .tr_str <- function(k) {
+    if (exists(".tr_plain", mode = "function")) return(.tr_plain(k))
+    as.character(k)[1L]
+  }
   bslib::layout_sidebar(
     fillable = TRUE,
     sidebar = bslib::sidebar(
@@ -84,10 +88,10 @@ mod_bio_ai_ui <- function(id) {
         .tr("Mode assistant"),
         choices = stats::setNames(
           c("ask", "plan", "agent", "report"),
-          c(.tr("Ask (lecture seule)"),
-            .tr("Plan (liste d'étapes)"),
-            .tr("Agent (outils MCP)"),
-            .tr("Rapport (synthèse)"))
+          c(.tr_str("Ask (lecture seule)"),
+            .tr_str("Plan (liste d'étapes)"),
+            .tr_str("Agent (outils MCP)"),
+            .tr_str("Rapport (synthèse)"))
         ),
         selected = "ask"
       ),
@@ -103,7 +107,7 @@ mod_bio_ai_ui <- function(id) {
           textInput(
             ns("exc_label"),
             label = NULL,
-            placeholder = .tr("Ex. : Voie p53 déjà testée")
+            placeholder = .tr_str("Ex. : Voie p53 déjà testée")
           ),
           div(
             class = "d-flex gap-1 mb-2",
