@@ -372,7 +372,33 @@ mod_spatial_viz_ui <- function(id) {
     navset_card_underline(
       nav_panel(
         i18n$t("Carte spatiale"),
-        uiOutput(ns("carte_spatiale_layout_ui"))
+        uiOutput(ns("carte_spatiale_layout_ui")),
+        tags$details(
+          class = "mt-2 border rounded p-2 bg-light",
+          tags$summary(
+            style = "cursor:pointer;font-weight:600;font-size:0.85rem;",
+            i18n$t("Inspecteur de spot (Patch & Canaux)")
+          ),
+          div(
+            class = "mt-2",
+            div(
+              class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+              selectizeInput(
+                ns("spot_inspector_id"),
+                i18n$t("Spot à inspecter"),
+                choices = NULL,
+                options = list(maxOptions = 1500, placeholder = "Spot ID..."),
+                width = "260px"
+              ),
+              downloadButton(
+                ns("dl_spot_inspector_csv"),
+                i18n$t("Export canaux (CSV)"),
+                class = "btn-sm btn-outline-info mb-3"
+              )
+            ),
+            plotOutput(ns("spot_inspector_plot"), height = "340px")
+          )
+        )
       ),
       
       nav_panel(
@@ -1127,14 +1153,67 @@ mod_spatial_viz_ui <- function(id) {
           class = "mt-3",
           card_header(
             div(
-              class = "d-flex justify-content-between align-items-center",
+              class = "d-flex flex-wrap justify-content-between align-items-center gap-2",
               span(i18n$t("Enveloppes convexes ROI par groupe")),
-              downloadButton(ns("sp_w1b_dl_svg"), i18n$t("Exporter SVG"), class = "btn-sm btn-outline-primary")
+              div(
+                class = "d-flex gap-2",
+                downloadButton(ns("sp_w1b_dl_geojson"), i18n$t("Exporter GeoJSON"), class = "btn-sm btn-outline-success"),
+                downloadButton(ns("sp_w1b_dl_svg"), i18n$t("Exporter SVG"), class = "btn-sm btn-outline-primary")
+              )
             )
           ),
           card_body(
             fillable = FALSE,
+            div(
+              class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+              fileInput(
+                ns("sp_w1b_upload_geojson"),
+                i18n$t("Importer régions GeoJSON"),
+                accept = c(".geojson", ".json"),
+                width = "270px"
+              ),
+              actionButton(
+                ns("sp_w1b_apply_geojson_roi"),
+                i18n$t("Appliquer régions GeoJSON à la sélection"),
+                class = "btn-sm btn-outline-warning mb-3"
+              )
+            ),
+            verbatimTextOutput(ns("sp_w1b_geojson_status"), placeholder = TRUE),
             plotOutput(ns("sp_w1b_roi_hull_plot"), height = "420px")
+          )
+        )
+      ),
+      nav_panel(
+        i18n$t("Feature Space 2D/3D ↔ Tissu"),
+        div(
+          class = "d-flex flex-wrap gap-2 align-items-end mb-2",
+          selectizeInput(ns("sp_fs_x"), i18n$t("Axe X (Feature)"), choices = NULL, width = "200px"),
+          selectizeInput(ns("sp_fs_y"), i18n$t("Axe Y (Feature)"), choices = NULL, width = "200px"),
+          selectizeInput(ns("sp_fs_z"), i18n$t("Axe Z (optionnel — 3D)"), choices = NULL, width = "210px"),
+          conditionalPanel(
+            condition = sprintf("input['%s'] && input['%s'] != 'none'", ns("sp_fs_z"), ns("sp_fs_z")),
+            actionButton(ns("btn_sp_fs_apply_3d"), i18n$t("Appliquer filtre boîte 3D"),
+                         class = "btn-sm btn-outline-primary mb-3")
+          )
+        ),
+        conditionalPanel(
+          condition = sprintf("input['%s'] && input['%s'] != 'none'", ns("sp_fs_z"), ns("sp_fs_z")),
+          uiOutput(ns("sp_fs_3d_sliders_ui"))
+        ),
+        layout_columns(
+          col_widths = c(6, 6),
+          fill = FALSE,
+          card(
+            full_screen = TRUE,
+            fill = FALSE,
+            card_header(i18n$t("Carte spatiale liee")),
+            card_body(fillable = FALSE, plotly::plotlyOutput(ns("sp_fs_tissue_plot"), height = "62vh"))
+          ),
+          card(
+            full_screen = TRUE,
+            fill = FALSE,
+            card_header(i18n$t("Feature Space lié (2D/3D)")),
+            card_body(fillable = FALSE, plotly::plotlyOutput(ns("sp_fs_plot"), height = "62vh"))
           )
         )
       )
@@ -2387,6 +2466,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       }
       
       p <- plotly::event_register(p, "plotly_selected")
+      p <- plotly::event_register(p, "plotly_click")
       p
     })
     
@@ -3270,6 +3350,7 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
       }
       
       p <- plotly::event_register(p, "plotly_selected")
+      p <- plotly::event_register(p, "plotly_click")
       p
     })
 
@@ -3818,6 +3899,15 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
           inherit.aes = FALSE
         )
       }
+      gj_polys <- sp_geojson_imported_rv()
+      if (is.data.frame(gj_polys) && nrow(gj_polys) > 0L) {
+        p <- p + ggplot2::geom_polygon(
+          data = gj_polys,
+          ggplot2::aes(x = .data$x, y = .data$y, group = .data$roi_id),
+          fill = "#F59E0B", alpha = 0.20, color = "#B45309", linewidth = 0.9,
+          linetype = "dashed", inherit.aes = FALSE
+        )
+      }
       p
     }
 
@@ -3846,6 +3936,343 @@ mod_spatial_viz_server <- function(id, global_data, shared_rv) {
     # ROI
     # --------------------------------------------------------------------------
     roi_ids <- reactiveVal(NULL)
+    sp_geojson_imported_rv <- reactiveVal(NULL)
+
+    # ── A-SP-05 (TissUUmaps 3): GeoJSON region annotations I/O ──────────────
+    output$sp_w1b_dl_geojson <- downloadHandler(
+      filename = function() sprintf("biomentat_spatial_rois_%s.geojson", format(Sys.Date(), "%Y%m%d")),
+      content = function(file) {
+        req(exists("ts_spatial_roi_to_geojson", mode = "function"),
+            exists("ts_spatial_group_to_roi_polygons", mode = "function"))
+        df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+        polys <- sp_geojson_imported_rv()
+        if (is.null(polys) && is.data.frame(df) && nrow(df) >= 3L) {
+          r_ids <- roi_ids()
+          if (!is.null(r_ids) && length(r_ids) >= 3L) {
+            sub_r <- df[df$id %in% r_ids, , drop = FALSE]
+            sub_r$.ts_roi <- "Selected_ROI"
+            polys <- ts_spatial_group_to_roi_polygons(sub_r, group_col = ".ts_roi", x_col = "x", y_col = "y")
+          } else {
+            g_col <- if ("cluster" %in% colnames(df) && any(!is.na(df$cluster))) "cluster" else {
+              df$.ts_roi <- "All"; ".ts_roi"
+            }
+            polys <- ts_spatial_group_to_roi_polygons(df, group_col = g_col, x_col = "x", y_col = "y")
+          }
+        }
+        if (is.null(polys)) {
+          polys <- data.frame(roi_id = character(0), x = numeric(0), y = numeric(0), stringsAsFactors = FALSE)
+        }
+        ts_spatial_roi_to_geojson(polys, path = file)
+      }
+    )
+
+    observeEvent(input$sp_w1b_upload_geojson, {
+      fi <- input$sp_w1b_upload_geojson
+      req(fi, fi$datapath, file.exists(fi$datapath),
+          exists("ts_spatial_geojson_to_roi", mode = "function"))
+      polys <- tryCatch(
+        ts_spatial_geojson_to_roi(fi$datapath, allowed_roots = dirname(fi$datapath)),
+        error = function(e) {
+          showNotification(paste(.tr("Erreur:"), conditionMessage(e)), type = "error", duration = 8)
+          NULL
+        }
+      )
+      if (!is.null(polys)) {
+        sp_geojson_imported_rv(polys)
+        showNotification(
+          sprintf("%s (%d ROI)", .tr("Régions GeoJSON importées"), length(unique(polys$roi_id))),
+          type = "message", duration = 4
+        )
+      }
+    })
+
+    observeEvent(input$sp_w1b_apply_geojson_roi, {
+      polys <- sp_geojson_imported_rv()
+      req(is.data.frame(polys), nrow(polys) >= 3L,
+          exists("ts_spatial_points_in_roi_geojson", mode = "function"))
+      df <- tryCatch(combined_spatial_df(), error = function(e) NULL)
+      req(is.data.frame(df), nrow(df) > 0L)
+      res <- tryCatch(ts_spatial_points_in_roi_geojson(df, polys, x_col = "x", y_col = "y"), error = function(e) NULL)
+      if (!is.null(res) && length(res$matched_ids) > 0L) {
+        linked_selection(res$matched_ids)
+        roi_ids(res$matched_ids)
+        showNotification(
+          sprintf("%s (%d spots)", .tr("Régions GeoJSON appliquées à la sélection"), length(res$matched_ids)),
+          type = "message", duration = 4
+        )
+      }
+    })
+
+    output$sp_w1b_geojson_status <- renderText({
+      global_data$language
+      polys <- sp_geojson_imported_rv()
+      if (!is.data.frame(polys) || nrow(polys) == 0L) return("")
+      sprintf("%s: %d ROI (%d vertices) — %s",
+              .tr("Régions GeoJSON importées"),
+              length(unique(polys$roi_id)), nrow(polys),
+              paste(utils::head(unique(polys$roi_id), 6L), collapse = ", "))
+    })
+
+    # ── A-SP-01 (TissUUmaps 3): Spot Inspector (Raw Patch & Channel Trace) ──
+    observe({
+      req(global_data$spatial_obj$sketch)
+      ids <- colnames(global_data$spatial_obj$sketch)
+      cur <- shiny::isolate(input$spot_inspector_id) %||% ""
+      sel <- if (nzchar(cur) && cur %in% ids) cur else utils::head(ids, 1L)
+      updateSelectizeInput(session, "spot_inspector_id", choices = ids, selected = sel, server = TRUE)
+    })
+
+    observeEvent(
+      if (is.null(global_data$spatial_obj)) NULL else tryCatch(
+        suppressWarnings(plotly::event_data(
+          event = "plotly_click",
+          source = ns("spatial_preview_src"),
+          session = session,
+          priority = "event"
+        )),
+        error = function(e) NULL
+      ),
+      {
+        ev <- tryCatch(
+          suppressWarnings(plotly::event_data("plotly_click", source = ns("spatial_preview_src"), session = session)),
+          error = function(e) NULL
+        )
+        if (is.data.frame(ev) && nrow(ev) >= 1L && "key" %in% colnames(ev)) {
+          clicked_id <- as.character(ev$key[1L])
+          if (nzchar(clicked_id)) {
+            updateSelectizeInput(session, "spot_inspector_id", selected = clicked_id, server = TRUE)
+          }
+        }
+      },
+      ignoreInit = TRUE
+    )
+
+    spot_inspector_obj <- reactive({
+      sid <- as.character(input$spot_inspector_id %||% "")[1L]
+      req(nzchar(sid), global_data$spatial_obj$coords,
+          exists("ts_spatial_spot_inspector_data", mode = "function"))
+      sk <- global_data$spatial_obj$sketch
+      expr_mat <- if (!is.null(sk)) {
+        tryCatch({
+          if (!("data" %in% SeuratObject::Layers(sk))) sk <- Seurat::NormalizeData(sk, verbose = FALSE)
+          SeuratObject::LayerData(sk, layer = "data")
+        }, error = function(e) NULL)
+      } else NULL
+      hist_ov <- tryCatch(histology_overlay(), error = function(e) NULL)
+      tryCatch(
+        ts_spatial_spot_inspector_data(
+          spot_id = sid,
+          coords = global_data$spatial_obj$coords,
+          expr_mat = expr_mat,
+          qc_df = shared_rv$qc_metrics,
+          cluster_labels = shared_rv$cluster_labels,
+          niche_labels = shared_rv$niche_labels,
+          hist_ov = hist_ov,
+          top_n_genes = 12L
+        ),
+        error = function(e) NULL
+      )
+    })
+
+    output$spot_inspector_plot <- renderPlot({
+      global_data$language
+      obj <- spot_inspector_obj()
+      validate(need(
+        !is.null(obj),
+        .tr("Cliquez sur un spot de la carte interactive ou choisissez un identifiant pour inspecter son patch histologique et ses canaux.")
+      ))
+      req(exists("ts_plot_spatial_spot_inspector", mode = "function"))
+      ts_plot_spatial_spot_inspector(obj, tr = .tr)
+    }, res = 100)
+
+    output$dl_spot_inspector_csv <- downloadHandler(
+      filename = function() {
+        sid <- gsub("[^A-Za-z0-9_-]+", "_", as.character(input$spot_inspector_id %||% "spot")[1L])
+        sprintf("spot_inspector_%s_%s.csv", sid, format(Sys.Date(), "%Y%m%d"))
+      },
+      content = function(file) {
+        obj <- spot_inspector_obj()
+        df_out <- if (!is.null(obj) && is.data.frame(obj$channel_df)) obj$channel_df else {
+          data.frame(channel = character(0), spot_value = numeric(0),
+                     tissue_mean = numeric(0), log2_ratio = numeric(0))
+        }
+        utils::write.csv(df_out, file, row.names = FALSE)
+      }
+    )
+
+    # ── A-SP-04 (TissUUmaps 3): Feature Space 2D/3D <-> Tissue linked brushing
+    sp_fs_feature_choices <- reactive({
+      ch_vals <- character(0)
+      ch_labs <- character(0)
+      if (is.data.frame(shared_rv$qc_metrics)) {
+        qcols <- setdiff(colnames(shared_rv$qc_metrics), "id")
+        qcols <- qcols[vapply(shared_rv$qc_metrics[qcols], is.numeric, logical(1L))]
+        if (length(qcols) > 0L) {
+          ch_vals <- c(ch_vals, paste0("qc:", qcols))
+          ch_labs <- c(ch_labs, paste0("QC: ", qcols))
+        }
+      }
+      if (is.data.frame(shared_rv$deconv_props)) {
+        dcols <- setdiff(colnames(shared_rv$deconv_props), "id")
+        dcols <- dcols[vapply(shared_rv$deconv_props[dcols], is.numeric, logical(1L))]
+        if (length(dcols) > 0L) {
+          ch_vals <- c(ch_vals, paste0("deconv:", dcols))
+          ch_labs <- c(ch_labs, paste0("Deconv: ", dcols))
+        }
+      }
+      if (!is.null(global_data$spatial_obj$sketch)) {
+        gs <- utils::head(rownames(global_data$spatial_obj$sketch), 500L)
+        if (length(gs) > 0L) {
+          ch_vals <- c(ch_vals, paste0("gene:", gs))
+          ch_labs <- c(ch_labs, paste0("Gene: ", gs))
+        }
+      }
+      stats::setNames(ch_vals, ch_labs)
+    })
+
+    observe({
+      global_data$language
+      ch <- sp_fs_feature_choices()
+      if (length(ch) < 2L) return()
+      cur_x <- shiny::isolate(input$sp_fs_x) %||% ""
+      cur_y <- shiny::isolate(input$sp_fs_y) %||% ""
+      cur_z <- shiny::isolate(input$sp_fs_z) %||% "none"
+      sel_x <- if (cur_x %in% unname(ch)) cur_x else unname(ch)[1L]
+      sel_y <- if (cur_y %in% unname(ch)) cur_y else unname(ch)[2L]
+      ch_z <- c(stats::setNames("none", .tr("Aucun (2D)")), ch)
+      sel_z <- if (cur_z %in% unname(ch_z)) cur_z else "none"
+      updateSelectizeInput(session, "sp_fs_x", choices = ch, selected = sel_x, server = TRUE)
+      updateSelectizeInput(session, "sp_fs_y", choices = ch, selected = sel_y, server = TRUE)
+      updateSelectizeInput(session, "sp_fs_z", choices = ch_z, selected = sel_z, server = TRUE)
+    })
+
+    sp_fs_obj <- reactive({
+      req(global_data$spatial_obj$coords, input$sp_fs_x, input$sp_fs_y,
+          exists("ts_spatial_feature_space_df", mode = "function"))
+      sk <- global_data$spatial_obj$sketch
+      expr_mat <- if (!is.null(sk)) {
+        tryCatch({
+          if (!("data" %in% SeuratObject::Layers(sk))) sk <- Seurat::NormalizeData(sk, verbose = FALSE)
+          SeuratObject::LayerData(sk, layer = "data")
+        }, error = function(e) NULL)
+      } else NULL
+      tryCatch(
+        ts_spatial_feature_space_df(
+          coords = global_data$spatial_obj$coords,
+          expr_mat = expr_mat,
+          qc_df = shared_rv$qc_metrics,
+          deconv_df = shared_rv$deconv_props,
+          cluster_labels = shared_rv$cluster_labels,
+          x_feat = input$sp_fs_x,
+          y_feat = input$sp_fs_y,
+          z_feat = input$sp_fs_z %||% "none",
+          selected_ids = highlighted_ids()
+        ),
+        error = function(e) NULL
+      )
+    })
+
+    output$sp_fs_3d_sliders_ui <- renderUI({
+      fs <- sp_fs_obj()
+      req(!is.null(fs), isTRUE(fs$is_3d))
+      rx <- range(fs$df$fx, na.rm = TRUE)
+      ry <- range(fs$df$fy, na.rm = TRUE)
+      rz <- range(fs$df$fz, na.rm = TRUE)
+      div(
+        class = "d-flex flex-wrap gap-3 mb-2 p-2 border rounded bg-light",
+        sliderInput(ns("sp_fs_x_range"), fs$x_label, min = floor(rx[1L] * 100) / 100,
+                    max = ceiling(rx[2L] * 100) / 100, value = rx, width = "200px"),
+        sliderInput(ns("sp_fs_y_range"), fs$y_label, min = floor(ry[1L] * 100) / 100,
+                    max = ceiling(ry[2L] * 100) / 100, value = ry, width = "200px"),
+        sliderInput(ns("sp_fs_z_range"), fs$z_label, min = floor(rz[1L] * 100) / 100,
+                    max = ceiling(rz[2L] * 100) / 100, value = rz, width = "200px")
+      )
+    })
+
+    observeEvent(input$btn_sp_fs_apply_3d, {
+      fs <- sp_fs_obj()
+      req(!is.null(fs), exists("ts_spatial_feature_space_brush", mode = "function"))
+      ids <- ts_spatial_feature_space_brush(
+        fs,
+        x_range = input$sp_fs_x_range,
+        y_range = input$sp_fs_y_range,
+        z_range = input$sp_fs_z_range
+      )
+      linked_selection(ids)
+    })
+
+    observeEvent(
+      if (is.null(global_data$spatial_obj)) NULL else tryCatch(
+        suppressWarnings(plotly::event_data(
+          event = "plotly_selected",
+          source = ns("sp_fs_src"),
+          session = session,
+          priority = "event"
+        )),
+        error = function(e) NULL
+      ),
+      {
+        ids <- selected_event_ids(ns("sp_fs_src"))
+        if (length(ids) > 0L) linked_selection(ids)
+      },
+      ignoreInit = TRUE
+    )
+
+    observeEvent(
+      if (is.null(global_data$spatial_obj)) NULL else tryCatch(
+        suppressWarnings(plotly::event_data(
+          event = "plotly_selected",
+          source = ns("sp_fs_tissue_src"),
+          session = session,
+          priority = "event"
+        )),
+        error = function(e) NULL
+      ),
+      {
+        ids <- selected_event_ids(ns("sp_fs_tissue_src"))
+        if (length(ids) > 0L) linked_selection(ids)
+      },
+      ignoreInit = TRUE
+    )
+
+    output$sp_fs_plot <- plotly::renderPlotly({
+      fs <- sp_fs_obj()
+      validate(need(!is.null(fs), .tr("Chargez un jeu spatial pour explorer le Feature Space 2D/3D lié au tissu.")))
+      req(exists("ts_plot_spatial_feature_space_plotly", mode = "function"))
+      pal <- cluster_palette(fs$df$cluster)
+      ts_plot_spatial_feature_space_plotly(fs, palette = pal, source = ns("sp_fs_src"))
+    })
+
+    output$sp_fs_tissue_plot <- plotly::renderPlotly({
+      df <- combined_spatial_df()
+      validate(need(is.data.frame(df) && nrow(df) > 0L,
+                    .tr("Chargez un jeu spatial pour explorer le Feature Space 2D/3D lié au tissu.")))
+      df$y_display <- -df$y
+      pal <- cluster_palette(df$cluster)
+      hl <- highlighted_ids()
+      alphas <- if (length(hl) > 0L) ifelse(df$id %in% hl, 0.96, 0.14) else rep(0.85, nrow(df))
+      hex_v <- unname(pal[as.character(df$cluster)])
+      hex_v[is.na(hex_v) | !nzchar(hex_v)] <- "#475569"
+      rgb_m <- grDevices::col2rgb(hex_v, alpha = FALSE)
+      df$rgba_col <- sprintf("rgba(%d,%d,%d,%.3f)", rgb_m[1L, ], rgb_m[2L, ], rgb_m[3L, ], alphas)
+
+      p <- plotly::plot_ly(
+        data = df,
+        x = ~x, y = ~y_display, key = ~id,
+        type = "scattergl", mode = "markers",
+        marker = list(color = ~rgba_col, size = input$pt_radius %||% 6),
+        text = ~sprintf("ID: %s<br>Cluster: %s", id, cluster),
+        hoverinfo = "text",
+        source = ns("sp_fs_tissue_src")
+      ) |>
+        plotly::layout(
+          dragmode = "lasso",
+          margin = list(l = 10, r = 10, t = 10, b = 10),
+          xaxis = list(title = "", zeroline = FALSE, showgrid = FALSE),
+          yaxis = list(title = "", zeroline = FALSE, showgrid = FALSE, scaleanchor = "x", scaleratio = 1)
+        )
+      plotly::event_register(p, "plotly_selected")
+    })
     
     # FIX (audit step 3.12 -- multi-echantillons dans l'onglet 4): switching
     # the active dataset (mod_spatial.R's selector) already resets shared_rv

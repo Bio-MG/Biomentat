@@ -884,3 +884,480 @@ ts_plot_spatial_cluster_heatmap <- function(hm_obj,
       plot.subtitle = ggplot2::element_text(size = max(9, base_size - 2), color = "grey35")
     )
 }
+
+# -----------------------------------------------------------------------------
+# A-SP-01 (TissUUmaps 3) — Spot Inspector (Raw Patch & Channel Trace)
+# -----------------------------------------------------------------------------
+
+#' Crop a local histology image patch centered on spatial spot `(x, y)` (A-SP-01)
+#'
+#' Maps spatial coordinates into image pixel rows/columns using `hist_ov$bounds`
+#' and safely clamps the crop window inside the RGBA array bounds. Returns `NULL`
+#' cleanly when `hist_ov` is absent or invalid.
+#'
+#' @param hist_ov Validated histology overlay list (`rgba`, `bounds`).
+#' @param x,y Finite numeric spot coordinates in full-resolution coordinate space.
+#' @param radius_coords Positive half-width of the square crop in coordinate units.
+#' @return `NULL` or a list(`raster`, `x_bounds`, `y_bounds`, `center_x`, `center_y`, `px_dim`).
+ts_spatial_spot_patch <- function(hist_ov, x, y, radius_coords = 50) {
+  if (!is_valid_histology_overlay(hist_ov)) return(NULL)
+  if (!is.numeric(x) || length(x) != 1L || !is.finite(x) ||
+      !is.numeric(y) || length(y) != 1L || !is.finite(y)) {
+    return(NULL)
+  }
+  rad <- suppressWarnings(as.numeric(radius_coords)[1L])
+  if (!is.finite(rad) || rad <= 0) rad <- 50
+
+  rgba <- hist_ov$rgba
+  d <- dim(rgba)
+  nr <- d[1L]
+  nc <- d[2L]
+  bx <- hist_ov$bounds$x
+  by <- hist_ov$bounds$y
+  span_x <- bx[2L] - bx[1L]
+  span_y <- by[2L] - by[1L]
+  if (span_x <= 0 || span_y <= 0) return(NULL)
+
+  fx0 <- max(0, min(1, (x - rad - bx[1L]) / span_x))
+  fx1 <- max(0, min(1, (x + rad - bx[1L]) / span_x))
+  fy0 <- max(0, min(1, (y - rad - by[1L]) / span_y))
+  fy1 <- max(0, min(1, (y + rad - by[1L]) / span_y))
+
+  c0 <- max(1L, min(nc, as.integer(floor(fx0 * nc)) + 1L))
+  c1 <- max(c0, min(nc, as.integer(ceiling(fx1 * nc))))
+  r0 <- max(1L, min(nr, as.integer(floor(fy0 * nr)) + 1L))
+  r1 <- max(r0, min(nr, as.integer(ceiling(fy1 * nr))))
+
+  sub_rgba <- rgba[r0:r1, c0:c1, , drop = FALSE]
+  sd <- dim(sub_rgba)
+  if (sd[1L] < 1L || sd[2L] < 1L) return(NULL)
+
+  red <- pmin(1, pmax(0, sub_rgba[, , 1L]))
+  green <- pmin(1, pmax(0, sub_rgba[, , 2L]))
+  blue <- pmin(1, pmax(0, sub_rgba[, , 3L]))
+  alpha <- if (sd[3L] >= 4L) pmin(1, pmax(0, sub_rgba[, , 4L])) else matrix(1, nrow = sd[1L], ncol = sd[2L])
+  ras <- matrix(
+    grDevices::as.raster(grDevices::rgb(as.vector(red), as.vector(green), as.vector(blue), as.vector(alpha))),
+    nrow = sd[1L], ncol = sd[2L]
+  )
+
+  list(
+    raster = ras,
+    x_bounds = c(bx[1L] + ((c0 - 1) / nc) * span_x, bx[1L] + (c1 / nc) * span_x),
+    y_bounds = c(by[1L] + ((r0 - 1) / nr) * span_y, by[1L] + (r1 / nr) * span_y),
+    center_x = as.numeric(x),
+    center_y = as.numeric(y),
+    px_dim = c(sd[1L], sd[2L])
+  )
+}
+
+#' Assemble Spot Inspector payload (local patch, neighborhood & channel trace) (A-SP-01)
+#'
+#' @param spot_id Single character spot/cell ID present in `coords$id`.
+#' @param coords Data frame with `id`, `x`, `y` columns.
+#' @param expr_mat Optional numeric or sparse expression matrix (`genes x spots`).
+#' @param qc_df Optional QC data.frame with `id` and numeric QC columns.
+#' @param cluster_labels Optional named vector of cluster labels.
+#' @param niche_labels Optional named vector of niche labels.
+#' @param hist_ov Optional histology overlay list (`rgba`, `bounds`).
+#' @param top_n_genes Integer max top expressed channels/genes to return (default `12L`).
+#' @param patch_radius Optional half-width of crop/neighborhood window in coord units.
+#' @return A `ts_spatial_spot_inspector` list.
+ts_spatial_spot_inspector_data <- function(spot_id,
+                                           coords,
+                                           expr_mat = NULL,
+                                           qc_df = NULL,
+                                           cluster_labels = NULL,
+                                           niche_labels = NULL,
+                                           hist_ov = NULL,
+                                           top_n_genes = 12L,
+                                           patch_radius = NULL) {
+  if (!is.character(spot_id) || length(spot_id) != 1L || !nzchar(trimws(spot_id))) {
+    stop(.sp_plot_stop("'spot_id' must be a single non-empty character ID."))
+  }
+  if (!is.data.frame(coords) || !all(c("id", "x", "y") %in% colnames(coords)) || nrow(coords) < 1L) {
+    stop(.sp_plot_stop("'coords' must be a non-empty data.frame with columns 'id', 'x', 'y'."))
+  }
+  idx <- match(spot_id, as.character(coords$id))
+  if (is.na(idx)) {
+    stop(.sp_plot_stop(sprintf("Spot ID '%s' not found in 'coords$id'.", spot_id)))
+  }
+  sx <- as.numeric(coords$x[idx])
+  sy <- as.numeric(coords$y[idx])
+  if (!is.finite(sx) || !is.finite(sy)) {
+    stop(.sp_plot_stop(sprintf("Spot ID '%s' has non-finite spatial coordinates.", spot_id)))
+  }
+
+  span_x <- diff(safe_plot_range(coords$x))
+  span_y <- diff(safe_plot_range(coords$y))
+  rad <- if (is.null(patch_radius)) {
+    max(1e-3, 0.06 * max(span_x, span_y))
+  } else {
+    r_in <- suppressWarnings(as.numeric(patch_radius)[1L])
+    if (!is.finite(r_in) || r_in <= 0) max(1e-3, 0.06 * max(span_x, span_y)) else r_in
+  }
+
+  dists <- sqrt((as.numeric(coords$x) - sx)^2 + (as.numeric(coords$y) - sy)^2)
+  nb_keep <- is.finite(dists) & dists <= rad * 1.4
+  neighbors_df <- data.frame(
+    id = as.character(coords$id[nb_keep]),
+    x = as.numeric(coords$x[nb_keep]),
+    y = as.numeric(coords$y[nb_keep]),
+    dist = dists[nb_keep],
+    is_target = as.character(coords$id[nb_keep]) == spot_id,
+    stringsAsFactors = FALSE
+  )
+
+  top_k <- max(1L, min(40L, as.integer(top_n_genes)[1L]))
+  channel_df <- data.frame(
+    channel = character(0),
+    spot_value = numeric(0),
+    tissue_mean = numeric(0),
+    log2_ratio = numeric(0),
+    stringsAsFactors = FALSE
+  )
+
+  if (!is.null(expr_mat) && !is.null(dim(expr_mat)) && length(dim(expr_mat)) == 2L &&
+      nrow(expr_mat) > 0L && ncol(expr_mat) > 0L &&
+      !is.null(rownames(expr_mat)) && !is.null(colnames(expr_mat)) &&
+      (spot_id %in% colnames(expr_mat))) {
+    col_j <- match(spot_id, colnames(expr_mat))
+    vals <- as.numeric(expr_mat[, col_j])
+    vals[!is.finite(vals)] <- 0
+    ord <- utils::head(order(vals, decreasing = TRUE), top_k)
+    sub_m <- expr_mat[ord, , drop = FALSE]
+    t_mean <- as.numeric(Matrix::rowMeans(sub_m, na.rm = TRUE))
+    t_mean[!is.finite(t_mean)] <- 0
+    sp_v <- vals[ord]
+    channel_df <- data.frame(
+      channel = rownames(expr_mat)[ord],
+      spot_value = sp_v,
+      tissue_mean = t_mean,
+      log2_ratio = log2((sp_v + 0.1) / (t_mean + 0.1)),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  qc_vals <- list()
+  if (is.data.frame(qc_df) && "id" %in% colnames(qc_df)) {
+    qm <- match(spot_id, as.character(qc_df$id))
+    if (!is.na(qm)) {
+      for (col in setdiff(colnames(qc_df), "id")) {
+        qc_vals[[col]] <- qc_df[[col]][qm]
+      }
+    }
+  }
+
+  cl_val <- if (!is.null(cluster_labels) && spot_id %in% names(cluster_labels)) {
+    as.character(cluster_labels[[spot_id]])[1L]
+  } else NA_character_
+  ni_val <- if (!is.null(niche_labels) && spot_id %in% names(niche_labels)) {
+    as.character(niche_labels[[spot_id]])[1L]
+  } else NA_character_
+
+  patch <- ts_spatial_spot_patch(hist_ov, sx, sy, radius_coords = rad)
+
+  structure(
+    list(
+      spot_id = spot_id,
+      x = sx,
+      y = sy,
+      patch_radius = rad,
+      cluster = cl_val,
+      niche = ni_val,
+      qc = qc_vals,
+      patch = patch,
+      neighbors_df = neighbors_df,
+      channel_df = channel_df
+    ),
+    class = c("ts_spatial_spot_inspector", "list")
+  )
+}
+
+#' Plot composite Spot Inspector (raw patch / local neighborhood + channel trace) (A-SP-01)
+#'
+#' @param insp_obj Object returned by `ts_spatial_spot_inspector_data()`.
+#' @param theme_choice Biomentat theme identifier (default `"minimal"`).
+#' @param base_size Base font size (default `10`).
+#' @param tr Optional translation function.
+#' @return A `ggplot` or `patchwork` object.
+ts_plot_spatial_spot_inspector <- function(insp_obj,
+                                           theme_choice = "minimal",
+                                           base_size = 10,
+                                           tr = NULL) {
+  if (!inherits(insp_obj, "ts_spatial_spot_inspector")) {
+    stop(.sp_plot_stop("'insp_obj' must be created by ts_spatial_spot_inspector_data()."))
+  }
+  tr_fn <- if (is.function(tr)) tr else function(x) x
+  nb <- insp_obj$neighbors_df
+  nb$y_disp <- -nb$y
+  rad <- insp_obj$patch_radius
+  xr <- c(insp_obj$x - rad, insp_obj$x + rad)
+  yr <- c(-(insp_obj$y + rad), -(insp_obj$y - rad))
+
+  p_patch <- ggplot2::ggplot(nb, ggplot2::aes(x = .data$x, y = .data$y_disp))
+  if (!is.null(insp_obj$patch) && !is.null(insp_obj$patch$raster)) {
+    pb <- insp_obj$patch
+    p_patch <- p_patch + ggplot2::annotation_raster(
+      raster = pb$raster,
+      xmin = pb$x_bounds[1L], xmax = pb$x_bounds[2L],
+      ymin = -pb$y_bounds[2L], ymax = -pb$y_bounds[1L],
+      interpolate = TRUE
+    )
+  }
+  p_patch <- p_patch +
+    ggplot2::geom_point(
+      data = nb[!nb$is_target, , drop = FALSE],
+      color = "#64748B", alpha = 0.6, size = 2.0
+    ) +
+    ggplot2::geom_point(
+      data = nb[nb$is_target, , drop = FALSE],
+      shape = 21, fill = "#F59E0B", color = "#111827", stroke = 1.0, size = 4.2
+    ) +
+    ggplot2::geom_vline(xintercept = insp_obj$x, linetype = "dashed", color = "#EF4444", linewidth = 0.35) +
+    ggplot2::geom_hline(yintercept = -insp_obj$y, linetype = "dashed", color = "#EF4444", linewidth = 0.35) +
+    ggplot2::coord_fixed(xlim = xr, ylim = yr, expand = FALSE) +
+    ggplot2::labs(
+      title = tr_fn("Patch histologique / voisinage local"),
+      subtitle = sprintf("%s (x=%.1f, y=%.1f%s)",
+                         insp_obj$spot_id, insp_obj$x, insp_obj$y,
+                         if (!is.na(insp_obj$cluster)) paste0(" · Cl ", insp_obj$cluster) else ""),
+      x = "x", y = "-y"
+    ) +
+    .sp_plot_theme(theme_choice, base_size)
+
+  ch <- insp_obj$channel_df
+  if (is.data.frame(ch) && nrow(ch) > 0L) {
+    ch$channel_f <- factor(ch$channel, levels = rev(ch$channel))
+    p_trace <- ggplot2::ggplot(ch, ggplot2::aes(y = .data$channel_f)) +
+      ggplot2::geom_segment(
+        ggplot2::aes(x = 0, xend = .data$spot_value, yend = .data$channel_f),
+        color = "#2563EB", linewidth = 1.4, alpha = 0.85
+      ) +
+      ggplot2::geom_point(ggplot2::aes(x = .data$spot_value), color = "#1D4ED8", size = 3.0) +
+      ggplot2::geom_point(ggplot2::aes(x = .data$tissue_mean), shape = 4, color = "#DC2626", size = 2.8, stroke = 1.0) +
+      ggplot2::labs(
+        title = tr_fn("Canaux / gènes les plus exprimés"),
+        subtitle = "Spot (blue) vs tissue mean (red x)",
+        x = "Expression", y = NULL
+      ) +
+      .sp_plot_theme(theme_choice, base_size)
+  } else {
+    p_trace <- ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0.5, y = 0.5, label = "No expression channels loaded", color = "grey45") +
+      .sp_plot_theme(theme_choice, base_size) +
+      ggplot2::theme(axis.title = ggplot2::element_blank(), axis.text = ggplot2::element_blank(),
+                     axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank())
+  }
+
+  if (requireNamespace("patchwork", quietly = TRUE)) {
+    patchwork::wrap_plots(p_patch, p_trace, ncol = 2L, widths = c(1.0, 1.25))
+  } else {
+    p_trace
+  }
+}
+
+# -----------------------------------------------------------------------------
+# A-SP-04 (TissUUmaps 3) — Feature Space 2D/3D <-> Tissue Linked Brushing
+# -----------------------------------------------------------------------------
+
+.sp_resolve_feature_vec <- function(feat_key, ids, expr_mat = NULL, qc_df = NULL, deconv_df = NULL) {
+  if (!is.character(feat_key) || length(feat_key) != 1L || !nzchar(trimws(feat_key))) return(NULL)
+  k <- trimws(feat_key)
+  if (startsWith(k, "qc:") && is.data.frame(qc_df) && "id" %in% colnames(qc_df)) {
+    col <- sub("^qc:", "", k)
+    if (col %in% colnames(qc_df)) return(suppressWarnings(as.numeric(qc_df[[col]][match(ids, as.character(qc_df$id))])))
+  }
+  if (startsWith(k, "deconv:") && is.data.frame(deconv_df) && "id" %in% colnames(deconv_df)) {
+    col <- sub("^deconv:", "", k)
+    if (col %in% colnames(deconv_df)) return(suppressWarnings(as.numeric(deconv_df[[col]][match(ids, as.character(deconv_df$id))])))
+  }
+  g_key <- if (startsWith(k, "gene:")) sub("^gene:", "", k) else k
+  if (!is.null(expr_mat) && !is.null(rownames(expr_mat)) && !is.null(colnames(expr_mat)) &&
+      (g_key %in% rownames(expr_mat))) {
+    cm <- match(ids, colnames(expr_mat))
+    out <- rep(NA_real_, length(ids))
+    ok <- !is.na(cm)
+    if (any(ok)) out[ok] <- as.numeric(expr_mat[g_key, cm[ok]])
+    return(out)
+  }
+  if (is.data.frame(qc_df) && "id" %in% colnames(qc_df) && (k %in% colnames(qc_df))) {
+    return(suppressWarnings(as.numeric(qc_df[[k]][match(ids, as.character(qc_df$id))])))
+  }
+  if (is.data.frame(deconv_df) && "id" %in% colnames(deconv_df) && (k %in% colnames(deconv_df))) {
+    return(suppressWarnings(as.numeric(deconv_df[[k]][match(ids, as.character(deconv_df$id))])))
+  }
+  NULL
+}
+
+#' Build a 2D or 3D Feature Space data frame aligned with tissue spots (A-SP-04)
+#'
+#' @param coords Data frame with `id`, `x`, `y`.
+#' @param expr_mat Optional numeric/sparse expression matrix (`genes x spots`).
+#' @param qc_df Optional QC data.frame with `id` and numeric metrics.
+#' @param deconv_df Optional deconvolution data.frame with `id` and proportions.
+#' @param cluster_labels Optional named vector of cluster labels.
+#' @param x_feat,y_feat Feature identifiers (gene name, `qc:<col>`, `deconv:<col>`, `gene:<name>`).
+#' @param z_feat Optional 3rd feature identifier (`NULL` or `"none"` = 2D mode).
+#' @param selected_ids Optional character vector of currently brushed spot IDs.
+#' @return A `ts_spatial_feature_space` list.
+ts_spatial_feature_space_df <- function(coords,
+                                        expr_mat = NULL,
+                                        qc_df = NULL,
+                                        deconv_df = NULL,
+                                        cluster_labels = NULL,
+                                        x_feat,
+                                        y_feat,
+                                        z_feat = NULL,
+                                        selected_ids = character(0)) {
+  if (!is.data.frame(coords) || !all(c("id", "x", "y") %in% colnames(coords)) || nrow(coords) < 1L) {
+    stop(.sp_plot_stop("'coords' must be a non-empty data.frame with 'id', 'x', 'y'."))
+  }
+  ids <- as.character(coords$id)
+  vx <- .sp_resolve_feature_vec(x_feat, ids, expr_mat = expr_mat, qc_df = qc_df, deconv_df = deconv_df)
+  vy <- .sp_resolve_feature_vec(y_feat, ids, expr_mat = expr_mat, qc_df = qc_df, deconv_df = deconv_df)
+  if (is.null(vx)) stop(.sp_plot_stop(sprintf("Feature x '%s' could not be resolved.", as.character(x_feat)[1L])))
+  if (is.null(vy)) stop(.sp_plot_stop(sprintf("Feature y '%s' could not be resolved.", as.character(y_feat)[1L])))
+
+  use_z <- !is.null(z_feat) && is.character(z_feat) && length(z_feat) == 1L &&
+    nzchar(trimws(z_feat)) && !identical(trimws(z_feat), "none")
+  vz <- if (use_z) {
+    v <- .sp_resolve_feature_vec(z_feat, ids, expr_mat = expr_mat, qc_df = qc_df, deconv_df = deconv_df)
+    if (is.null(v)) stop(.sp_plot_stop(sprintf("Feature z '%s' could not be resolved.", as.character(z_feat)[1L])))
+    v
+  } else NULL
+
+  keep <- is.finite(coords$x) & is.finite(coords$y) & is.finite(vx) & is.finite(vy)
+  if (use_z) keep <- keep & is.finite(vz)
+  if (!any(keep)) stop(.sp_plot_stop("No spots have finite coordinates and feature values."))
+
+  sel_set <- unique(as.character(selected_ids))
+  cl_vec <- if (!is.null(cluster_labels)) as.character(cluster_labels[ids[keep]]) else rep("All", sum(keep))
+  cl_vec[is.na(cl_vec) | !nzchar(cl_vec)] <- "NA"
+
+  df <- data.frame(
+    id = ids[keep],
+    x = as.numeric(coords$x[keep]),
+    y = as.numeric(coords$y[keep]),
+    fx = vx[keep],
+    fy = vy[keep],
+    cluster = cl_vec,
+    selected = ids[keep] %in% sel_set,
+    stringsAsFactors = FALSE
+  )
+  if (use_z) df$fz <- vz[keep]
+
+  structure(
+    list(
+      df = df,
+      is_3d = use_z,
+      x_label = sub("^(qc|deconv|gene):", "", trimws(x_feat)),
+      y_label = sub("^(qc|deconv|gene):", "", trimws(y_feat)),
+      z_label = if (use_z) sub("^(qc|deconv|gene):", "", trimws(z_feat)) else NULL,
+      n_total = as.integer(nrow(df)),
+      n_selected = as.integer(sum(df$selected))
+    ),
+    class = c("ts_spatial_feature_space", "list")
+  )
+}
+
+#' Filter tissue spot IDs by a 2D or 3D axis-aligned Feature Space brush (A-SP-04)
+#'
+#' @param fs_obj Object returned by `ts_spatial_feature_space_df()`.
+#' @param x_range,y_range,z_range Optional length-2 numeric `[min, max]` intervals.
+#' @return Character vector of matched tissue spot IDs.
+ts_spatial_feature_space_brush <- function(fs_obj,
+                                           x_range = NULL,
+                                           y_range = NULL,
+                                           z_range = NULL) {
+  if (!inherits(fs_obj, "ts_spatial_feature_space") || !is.data.frame(fs_obj$df)) {
+    stop(.sp_plot_stop("'fs_obj' must be created by ts_spatial_feature_space_df()."))
+  }
+  df <- fs_obj$df
+  keep <- rep(TRUE, nrow(df))
+  if (is.numeric(x_range) && length(x_range) == 2L && all(is.finite(x_range))) {
+    xr <- sort(x_range)
+    keep <- keep & df$fx >= xr[1L] & df$fx <= xr[2L]
+  }
+  if (is.numeric(y_range) && length(y_range) == 2L && all(is.finite(y_range))) {
+    yr <- sort(y_range)
+    keep <- keep & df$fy >= yr[1L] & df$fy <= yr[2L]
+  }
+  if (isTRUE(fs_obj$is_3d) && "fz" %in% colnames(df) &&
+      is.numeric(z_range) && length(z_range) == 2L && all(is.finite(z_range))) {
+    zr <- sort(z_range)
+    keep <- keep & df$fz >= zr[1L] & df$fz <= zr[2L]
+  }
+  as.character(df$id[keep])
+}
+
+#' Render linked 2D (lasso-enabled) or 3D Plotly Feature Space plot (A-SP-04)
+#'
+#' @param fs_obj Object returned by `ts_spatial_feature_space_df()`.
+#' @param palette Optional named vector of cluster colors.
+#' @param source Plotly event source ID for `plotly_selected` brushing.
+#' @return A `plotly` htmlwidget object.
+ts_plot_spatial_feature_space_plotly <- function(fs_obj,
+                                                 palette = NULL,
+                                                 source = "sp_feat_space_src") {
+  if (!inherits(fs_obj, "ts_spatial_feature_space") || !is.data.frame(fs_obj$df)) {
+    stop(.sp_plot_stop("'fs_obj' must be created by ts_spatial_feature_space_df()."))
+  }
+  if (!requireNamespace("plotly", quietly = TRUE)) {
+    stop(.sp_plot_stop("plotly is required for ts_plot_spatial_feature_space_plotly()."))
+  }
+  df <- fs_obj$df
+  has_sel <- any(df$selected)
+  cl_lvls <- sort_cluster_labels(df$cluster)
+  pal <- if (!is.null(palette) && length(palette) > 0L) {
+    palette
+  } else {
+    stats::setNames(grDevices::hcl.colors(max(1L, length(cl_lvls)), "Dark 3"), cl_lvls)
+  }
+
+  alphas <- if (has_sel) ifelse(df$selected, 0.96, 0.14) else rep(0.82, nrow(df))
+  hex_vec <- unname(pal[as.character(df$cluster)])
+  hex_vec[is.na(hex_vec) | !nzchar(hex_vec)] <- "#475569"
+  rgb_m <- grDevices::col2rgb(hex_vec, alpha = FALSE)
+  df$rgba_col <- sprintf("rgba(%d,%d,%d,%.3f)", rgb_m[1L, ], rgb_m[2L, ], rgb_m[3L, ], alphas)
+
+  if (isTRUE(fs_obj$is_3d)) {
+    p <- plotly::plot_ly(
+      data = df,
+      x = ~fx, y = ~fy, z = ~fz, key = ~id,
+      type = "scatter3d", mode = "markers",
+      marker = list(color = ~rgba_col, size = if (has_sel) ifelse(df$selected, 5.5, 2.8) else 4.0),
+      text = ~sprintf("ID: %s<br>Cluster: %s<br>%s: %.3g<br>%s: %.3g<br>%s: %.3g",
+                      id, cluster, fs_obj$x_label, fx, fs_obj$y_label, fy, fs_obj$z_label, fz),
+      hoverinfo = "text",
+      source = source
+    ) |>
+      plotly::layout(
+        margin = list(l = 0, r = 0, t = 10, b = 0),
+        scene = list(
+          xaxis = list(title = fs_obj$x_label),
+          yaxis = list(title = fs_obj$y_label),
+          zaxis = list(title = fs_obj$z_label)
+        )
+      )
+    return(p)
+  }
+
+  p <- plotly::plot_ly(
+    data = df,
+    x = ~fx, y = ~fy, key = ~id,
+    type = "scattergl", mode = "markers",
+    marker = list(color = ~rgba_col, size = if (has_sel) ifelse(df$selected, 7, 4) else 5.5),
+    text = ~sprintf("ID: %s<br>Cluster: %s<br>%s: %.3g<br>%s: %.3g",
+                    id, cluster, fs_obj$x_label, fx, fs_obj$y_label, fy),
+    hoverinfo = "text",
+    source = source
+  ) |>
+    plotly::layout(
+      dragmode = "lasso",
+      margin = list(l = 45, r = 10, t = 10, b = 45),
+      xaxis = list(title = fs_obj$x_label, zeroline = FALSE),
+      yaxis = list(title = fs_obj$y_label, zeroline = FALSE)
+    )
+  plotly::event_register(p, "plotly_selected")
+}

@@ -20408,6 +20408,82 @@
     {
       "fr": "Épinglé dans le Panier",
       "en": "Pinned to Cart"
+    },
+    {
+      "fr": "Inspecteur de spot (Patch & Canaux)",
+      "en": "Spot Inspector (Patch & Channels)"
+    },
+    {
+      "fr": "Cliquez sur un spot de la carte interactive ou choisissez un identifiant pour inspecter son patch histologique et ses canaux.",
+      "en": "Click a spot on the interactive map or choose an ID to inspect its histology patch and top channels."
+    },
+    {
+      "fr": "Spot à inspecter",
+      "en": "Spot to inspect"
+    },
+    {
+      "fr": "Export canaux (CSV)",
+      "en": "Export channels (CSV)"
+    },
+    {
+      "fr": "Patch histologique / voisinage local",
+      "en": "Histology patch / local neighborhood"
+    },
+    {
+      "fr": "Canaux / gènes les plus exprimés",
+      "en": "Top expressed channels / genes"
+    },
+    {
+      "fr": "Feature Space 2D/3D ↔ Tissu",
+      "en": "Feature Space 2D/3D ↔ Tissue"
+    },
+    {
+      "fr": "Axe X (Feature)",
+      "en": "X Axis (Feature)"
+    },
+    {
+      "fr": "Axe Y (Feature)",
+      "en": "Y Axis (Feature)"
+    },
+    {
+      "fr": "Axe Z (optionnel — 3D)",
+      "en": "Z Axis (optional — 3D)"
+    },
+    {
+      "fr": "Aucun (2D)",
+      "en": "None (2D)"
+    },
+    {
+      "fr": "Appliquer filtre boîte 3D",
+      "en": "Apply 3D box brush"
+    },
+    {
+      "fr": "Feature Space lié (2D/3D)",
+      "en": "Linked Feature Space (2D/3D)"
+    },
+    {
+      "fr": "Chargez un jeu spatial pour explorer le Feature Space 2D/3D lié au tissu.",
+      "en": "Load a spatial dataset to explore 2D/3D Feature Space linked to tissue."
+    },
+    {
+      "fr": "Exporter GeoJSON",
+      "en": "Export GeoJSON"
+    },
+    {
+      "fr": "Importer régions GeoJSON",
+      "en": "Import GeoJSON regions"
+    },
+    {
+      "fr": "Appliquer régions GeoJSON à la sélection",
+      "en": "Apply GeoJSON regions to selection"
+    },
+    {
+      "fr": "Régions GeoJSON importées",
+      "en": "Imported GeoJSON regions"
+    },
+    {
+      "fr": "Régions GeoJSON appliquées à la sélection",
+      "en": "GeoJSON regions applied to selection"
     }
   ]
 }

@@ -475,3 +475,110 @@ test_that("render_spatial_static_map supports optional z_order_col and scale_bar
   expect_identical(p_opt$data$value, c(1, 2, 5, 9))
   expect_equal(length(p_opt$layers), length(p_def$layers) + 3L)
 })
+
+# =============================================================================
+# 16. A-SP-01 — Spot Inspector (Raw Patch Crop & Channel Trace)
+# =============================================================================
+test_that("A-SP-01 ts_spatial_spot_patch, ts_spatial_spot_inspector_data, and ts_plot_spatial_spot_inspector work end-to-end", {
+  skip_if_not_installed("ggplot2")
+  coords <- data.frame(
+    id = c("S1", "S2", "S3", "S4"),
+    x = c(10, 15, 25, 80),
+    y = c(10, 12, 20, 80),
+    stringsAsFactors = FALSE
+  )
+  expr <- matrix(
+    c(10, 2, 1, 0,
+       1, 8, 2, 1,
+       6, 3, 2, 2),
+    nrow = 3L, ncol = 4L, byrow = TRUE,
+    dimnames = list(c("CD3D", "EPCAM", "ACTB"), coords$id)
+  )
+  qc <- data.frame(id = coords$id, nCount = c(500, 300, 200, 100), stringsAsFactors = FALSE)
+  cl <- stats::setNames(c("0", "0", "1", "1"), coords$id)
+  hist_ov <- list(
+    rgba = array(0.6, dim = c(20, 20, 4)),
+    bounds = list(x = c(0, 100), y = c(0, 100))
+  )
+
+  # Direct patch crop + invalid fallback
+  patch <- ts_spatial_spot_patch(hist_ov, 15, 15, radius_coords = 10)
+  expect_type(patch, "list")
+  expect_true(is.matrix(patch$raster))
+  expect_null(ts_spatial_spot_patch(NULL, 15, 15))
+
+  insp <- ts_spatial_spot_inspector_data(
+    spot_id = "S1", coords = coords, expr_mat = expr, qc_df = qc,
+    cluster_labels = cl, hist_ov = hist_ov, top_n_genes = 3L, patch_radius = 20
+  )
+  expect_s3_class(insp, "ts_spatial_spot_inspector")
+  expect_identical(insp$spot_id, "S1")
+  expect_identical(insp$cluster, "0")
+  expect_equal(insp$qc$nCount, 500)
+  expect_false(is.null(insp$patch))
+  expect_identical(insp$channel_df$channel[1L], "CD3D")
+  expect_equal(insp$channel_df$spot_value[1L], 10)
+
+  p <- ts_plot_spatial_spot_inspector(insp)
+  expect_true(inherits(p, "ggplot") || inherits(p, "patchwork"))
+
+  expect_error(ts_spatial_spot_inspector_data("MISSING", coords), class = "spatial_plotting_error")
+  expect_error(ts_plot_spatial_spot_inspector(list()), class = "spatial_plotting_error")
+})
+
+# =============================================================================
+# 17. A-SP-04 — Feature Space 2D/3D <-> Tissue Linked Brushing
+# =============================================================================
+test_that("A-SP-04 Feature Space 2D/3D resolves features, brushes spots, and builds Plotly widgets", {
+  skip_if_not_installed("plotly")
+  coords <- data.frame(
+    id = paste0("S", 1:6),
+    x = c(0, 10, 20, 30, 40, 50),
+    y = c(0, 5, 10, 15, 20, 25),
+    stringsAsFactors = FALSE
+  )
+  expr <- matrix(
+    c(0.1, 0.2, 5.0, 6.0, 0.3, 0.4,
+      4.5, 5.2, 0.1, 0.2, 3.8, 4.1),
+    nrow = 2L, ncol = 6L, byrow = TRUE,
+    dimnames = list(c("CD3D", "EPCAM"), coords$id)
+  )
+  qc <- data.frame(id = coords$id, nCount = c(100, 200, 800, 900, 150, 250), stringsAsFactors = FALSE)
+  cl <- stats::setNames(c("0", "0", "1", "1", "2", "2"), coords$id)
+
+  expect_equal(.sp_resolve_feature_vec("gene:CD3D", coords$id, expr_mat = expr), unname(expr["CD3D", ]))
+  expect_equal(.sp_resolve_feature_vec("qc:nCount", coords$id, qc_df = qc), qc$nCount)
+
+  # 2D mode
+  fs2 <- ts_spatial_feature_space_df(coords, expr_mat = expr, qc_df = qc, cluster_labels = cl,
+                                     x_feat = "gene:CD3D", y_feat = "gene:EPCAM",
+                                     selected_ids = c("S3", "S4"))
+  expect_s3_class(fs2, "ts_spatial_feature_space")
+  expect_false(fs2$is_3d)
+  expect_equal(fs2$n_selected, 2L)
+  p2 <- ts_plot_spatial_feature_space_plotly(fs2)
+  expect_s3_class(p2, "plotly")
+
+  # 3D mode + 3D box brush
+  fs3 <- ts_spatial_feature_space_df(coords, expr_mat = expr, qc_df = qc, cluster_labels = cl,
+                                     x_feat = "gene:CD3D", y_feat = "gene:EPCAM", z_feat = "qc:nCount")
+  expect_true(fs3$is_3d)
+  br <- ts_spatial_feature_space_brush(fs3, x_range = c(4, 7), y_range = c(0, 1), z_range = c(700, 1000))
+  expect_identical(br, c("S3", "S4"))
+  p3 <- ts_plot_spatial_feature_space_plotly(fs3)
+  expect_s3_class(p3, "plotly")
+
+  expect_error(ts_spatial_feature_space_df(coords, x_feat = "NO_SUCH", y_feat = "qc:nCount", qc_df = qc),
+               class = "spatial_plotting_error")
+  expect_error(ts_spatial_feature_space_brush(list()), class = "spatial_plotting_error")
+  expect_error(ts_plot_spatial_feature_space_plotly(list()), class = "spatial_plotting_error")
+
+  # UI & server wiring check in mod_spatial_viz.R (A-SP-01, A-SP-04, A-SP-05)
+  viz_txt <- paste(readLines(file.path(ts_project_root(), "modules", "spatial", "mod_spatial_viz.R"), warn = FALSE), collapse = "\n")
+  expect_match(viz_txt, "spot_inspector_plot", fixed = TRUE)
+  expect_match(viz_txt, "plotly_click", fixed = TRUE)
+  expect_match(viz_txt, "sp_fs_plot", fixed = TRUE)
+  expect_match(viz_txt, "sp_fs_tissue_plot", fixed = TRUE)
+  expect_match(viz_txt, "sp_w1b_dl_geojson", fixed = TRUE)
+  expect_match(viz_txt, "sp_w1b_upload_geojson", fixed = TRUE)
+})

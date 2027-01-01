@@ -510,3 +510,292 @@ ts_spatial_export_svg <- function(plot_obj, path, width = 8, height = 6) {
     device = "grDevices::svg"
   ))
 }
+
+# =============================================================================
+# A-SP-05 (TissUUmaps 3): GeoJSON Region Annotations I/O & Spot Assignment
+# =============================================================================
+
+.sp_w1b_confine_path <- function(path, allowed_roots = NULL) {
+  if (!.sp_w1b_is_scalar_char(path) || grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", path)) {
+    stop(.sp_w1b_stop("Invalid path or forbidden '..' traversal segment."))
+  }
+  p <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  if (!is.null(allowed_roots)) {
+    rts <- vapply(as.character(allowed_roots), function(r) sub("/+$", "", normalizePath(r, winslash = "/", mustWork = FALSE)), character(1L))
+    cmp <- if (identical(.Platform$OS.type, "windows")) tolower else identity
+    if (!any(vapply(cmp(rts), function(r) nzchar(r) && (identical(cmp(p), r) || startsWith(cmp(p), paste0(r, "/"))), logical(1L)))) {
+      stop(.sp_w1b_stop("Path escapes allowed_roots confinement."))
+    }
+  }
+  p
+}
+
+.sp_w1b_point_in_poly <- function(px, py, poly_x, poly_y) {
+  n_v <- length(poly_x)
+  if (n_v < 3L) return(rep(FALSE, length(px)))
+  inside <- rep(FALSE, length(px))
+  j <- n_v
+  for (i in seq_len(n_v)) {
+    xi <- poly_x[i]; yi <- poly_y[i]
+    xj <- poly_x[j]; yj <- poly_y[j]
+    # Include exact vertices cleanly
+    on_v <- (abs(px - xi) < 1e-9 & abs(py - yi) < 1e-9)
+    cross <- ((yi > py) != (yj > py)) & (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-15) + xi)
+    inside <- ifelse(on_v, TRUE, ifelse(cross, !inside, inside))
+    j <- i
+  }
+  inside
+}
+
+#' Export spatial ROI polygons to RFC 7946 GeoJSON FeatureCollection (A-SP-05)
+#'
+#' Compatible with `ts_spatial_group_to_roi_polygons()` output and TissUUmaps 3 /
+#' QuPath polygon region annotations. Closes polygon rings automatically and
+#' enforces path confinement when writing to disk.
+#'
+#' @param polygons_df Data frame with columns `roi_id`, `x`, `y` (optional `group`, `vertex_id`, `n_cells`).
+#' @param path Optional destination `.geojson` file path (returns JSON string either way).
+#' @param allowed_roots Optional character vector of permitted parent directories.
+#' @param crs_name Optional metadata coordinate-space tag stored under `properties`.
+#' @return Character scalar GeoJSON string (invisibly when `path` is written).
+ts_spatial_roi_to_geojson <- function(polygons_df,
+                                      path = NULL,
+                                      allowed_roots = NULL,
+                                      crs_name = "biomentat-pixel-coords") {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(.sp_w1b_stop("jsonlite package is required for ts_spatial_roi_to_geojson()."))
+  }
+  if (!is.data.frame(polygons_df) || !all(c("roi_id", "x", "y") %in% colnames(polygons_df))) {
+    stop(.sp_w1b_stop("'polygons_df' must be a data.frame with columns 'roi_id', 'x', 'y'."))
+  }
+
+  features <- list()
+  uniq_rois <- unique(as.character(polygons_df$roi_id))
+  uniq_rois <- uniq_rois[!is.na(uniq_rois) & nzchar(trimws(uniq_rois))]
+  for (rid in uniq_rois) {
+    sub_df <- polygons_df[as.character(polygons_df$roi_id) == rid, , drop = FALSE]
+    if ("vertex_id" %in% colnames(sub_df)) {
+      sub_df <- sub_df[order(sub_df$vertex_id), , drop = FALSE]
+    }
+    xs <- as.numeric(sub_df$x)
+    ys <- as.numeric(sub_df$y)
+    ok <- is.finite(xs) & is.finite(ys)
+    xs <- xs[ok]; ys <- ys[ok]
+    if (length(xs) < 3L) next
+
+    # Ensure GeoJSON ring closure (first vertex == last vertex)
+    if (xs[1L] != xs[length(xs)] || ys[1L] != ys[length(ys)]) {
+      xs <- c(xs, xs[1L])
+      ys <- c(ys, ys[1L])
+    }
+    ring <- lapply(seq_along(xs), function(k) c(xs[k], ys[k]))
+    grp_val <- if ("group" %in% colnames(sub_df)) as.character(sub_df$group[1L]) else rid
+    nc_val <- if ("n_cells" %in% colnames(sub_df)) as.integer(sub_df$n_cells[1L]) else NA_integer_
+
+    props <- list(
+      roi_id = rid,
+      name = rid,
+      group = grp_val,
+      crs_space = as.character(crs_name)[1L]
+    )
+    if (!is.na(nc_val)) props$n_cells <- nc_val
+
+    features[[length(features) + 1L]] <- list(
+      type = "Feature",
+      properties = props,
+      geometry = list(
+        type = "Polygon",
+        coordinates = list(ring)
+      )
+    )
+  }
+
+  fc <- list(
+    type = "FeatureCollection",
+    name = "biomentat_spatial_rois",
+    features = features
+  )
+  json_txt <- as.character(jsonlite::toJSON(fc, auto_unbox = TRUE, pretty = TRUE, digits = 6))
+
+  if (!is.null(path)) {
+    dest <- .sp_w1b_confine_path(path, allowed_roots = allowed_roots)
+    parent_dir <- dirname(dest)
+    if (!dir.exists(parent_dir)) dir.create(parent_dir, recursive = TRUE, showWarnings = FALSE)
+    writeBin(charToRaw(paste0(json_txt, "\n")), dest)
+    return(invisible(json_txt))
+  }
+  json_txt
+}
+
+#' Import spatial ROI polygons from a GeoJSON file or JSON string (A-SP-05)
+#'
+#' Validates RFC 7946 `FeatureCollection` / `Feature` structure (`Polygon` and
+#' `MultiPolygon`), enforces `max_bytes` size limit and strict path confinement,
+#' and sanitizes region names against HTML/control-character injection.
+#'
+#' @param input Confined `.geojson`/`.json` file path OR raw GeoJSON JSON string.
+#' @param allowed_roots Optional character vector of permitted parent directories.
+#' @param max_bytes Maximum allowed GeoJSON payload size in bytes (default `5 MB`).
+#' @return Data frame with columns `roi_id`, `group`, `vertex_id`, `x`, `y`.
+ts_spatial_geojson_to_roi <- function(input,
+                                      allowed_roots = NULL,
+                                      max_bytes = 5 * 1024 * 1024) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(.sp_w1b_stop("jsonlite package is required for ts_spatial_geojson_to_roi()."))
+  }
+  if (!.sp_w1b_is_scalar_char(input)) {
+    stop(.sp_w1b_stop("'input' must be a single non-empty GeoJSON string or file path."))
+  }
+  raw_txt <- trimws(input)
+  is_json_literal <- startsWith(raw_txt, "{")
+  if (!is_json_literal) {
+    src <- .sp_w1b_confine_path(input, allowed_roots = allowed_roots)
+    if (!file.exists(src)) {
+      stop(.sp_w1b_stop(sprintf("GeoJSON file not found: %s", src)))
+    }
+    fsize <- file.info(src)$size
+    if (!is.na(fsize) && fsize > max_bytes) {
+      stop(.sp_w1b_stop(sprintf("GeoJSON file exceeds max_bytes limit (%d bytes).", as.integer(max_bytes))))
+    }
+    raw_txt <- paste(readLines(src, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  } else if (nchar(raw_txt, type = "bytes") > max_bytes) {
+    stop(.sp_w1b_stop(sprintf("GeoJSON string exceeds max_bytes limit (%d bytes).", as.integer(max_bytes))))
+  }
+
+  obj <- tryCatch(
+    jsonlite::fromJSON(raw_txt, simplifyVector = FALSE),
+    error = function(e) stop(.sp_w1b_stop(sprintf("Invalid GeoJSON JSON: %s", conditionMessage(e))))
+  )
+  if (!is.list(obj) || is.null(obj$type)) {
+    stop(.sp_w1b_stop("GeoJSON root must be an object with a 'type' field."))
+  }
+  feats <- if (identical(obj$type, "FeatureCollection") && is.list(obj$features)) {
+    obj$features
+  } else if (identical(obj$type, "Feature")) {
+    list(obj)
+  } else {
+    stop(.sp_w1b_stop(sprintf("Unsupported GeoJSON type '%s' (expected FeatureCollection or Feature).", obj$type)))
+  }
+
+  parts <- list()
+  for (i in seq_along(feats)) {
+    ft <- feats[[i]]
+    if (!is.list(ft) || !is.list(ft$geometry) || is.null(ft$geometry$type)) next
+    gtype <- as.character(ft$geometry$type)[1L]
+    coords_raw <- ft$geometry$coordinates
+    if (!is.list(coords_raw) || length(coords_raw) < 1L) next
+
+    props <- if (is.list(ft$properties)) ft$properties else list()
+    cand_id <- if (!is.null(props$roi_id)) props$roi_id else if (!is.null(props$name)) props$name else if (!is.null(props$id)) props$id else sprintf("GeoJSON_ROI_%d", i)
+    raw_id <- as.character(cand_id)[1L]
+    cand_grp <- if (!is.null(props$group)) props$group else if (is.list(props$classification) && !is.null(props$classification$name)) props$classification$name else if (!is.null(props$name)) props$name else raw_id
+    raw_grp <- as.character(cand_grp)[1L]
+    safe_id <- trimws(gsub("[<>\"'`[:cntrl:]]+", "", raw_id))
+    safe_grp <- trimws(gsub("[<>\"'`[:cntrl:]]+", "", raw_grp))
+    if (!nzchar(safe_id)) safe_id <- sprintf("GeoJSON_ROI_%d", i)
+    if (!nzchar(safe_grp)) safe_grp <- safe_id
+
+    rings <- if (identical(gtype, "Polygon")) {
+      list(coords_raw[[1L]])
+    } else if (identical(gtype, "MultiPolygon")) {
+      lapply(coords_raw, function(poly) if (is.list(poly) && length(poly) >= 1L) poly[[1L]] else NULL)
+    } else {
+      list()
+    }
+
+    for (r_idx in seq_along(rings)) {
+      ring <- rings[[r_idx]]
+      if (!is.list(ring) || length(ring) < 3L) next
+      xs <- vapply(ring, function(pt) if (is.list(pt) && length(pt) >= 2L) suppressWarnings(as.numeric(pt[[1L]])) else NA_real_, numeric(1L))
+      ys <- vapply(ring, function(pt) if (is.list(pt) && length(pt) >= 2L) suppressWarnings(as.numeric(pt[[2L]])) else NA_real_, numeric(1L))
+      ok <- is.finite(xs) & is.finite(ys)
+      xs <- xs[ok]; ys <- ys[ok]
+      # Drop closing duplicate vertex for clean vertex_id table
+      if (length(xs) >= 4L && xs[1L] == xs[length(xs)] && ys[1L] == ys[length(ys)]) {
+        xs <- xs[-length(xs)]
+        ys <- ys[-length(ys)]
+      }
+      if (length(xs) < 3L) next
+      rid_use <- if (length(rings) > 1L) sprintf("%s_%d", safe_id, r_idx) else safe_id
+      parts[[length(parts) + 1L]] <- data.frame(
+        roi_id = rep(rid_use, length(xs)),
+        group = rep(safe_grp, length(xs)),
+        vertex_id = seq_along(xs),
+        x = xs,
+        y = ys,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  if (length(parts) == 0L) {
+    return(data.frame(roi_id = character(0), group = character(0),
+                      vertex_id = integer(0), x = numeric(0), y = numeric(0),
+                      stringsAsFactors = FALSE))
+  }
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  out
+}
+
+#' Assign spatial spots to imported GeoJSON ROI polygons via pure-R ray casting (A-SP-05)
+#'
+#' @param coords Data frame with `id`, `x_col`, `y_col`.
+#' @param polygons_df Output of `ts_spatial_geojson_to_roi()` or `ts_spatial_group_to_roi_polygons()`.
+#' @param x_col,y_col Coordinate column names in `coords` (default `"x"`, `"y"`).
+#' @return List with `assignments` (`id`, `roi_id`, `group`), `matched_ids`, and `summary`.
+ts_spatial_points_in_roi_geojson <- function(coords,
+                                             polygons_df,
+                                             x_col = "x",
+                                             y_col = "y") {
+  .sp_w1b_check_coords(coords, x_col = x_col, y_col = y_col)
+  if (!("id" %in% colnames(coords))) {
+    stop(.sp_w1b_stop("'coords' must include an 'id' column."))
+  }
+  if (!is.data.frame(polygons_df) || !all(c("roi_id", "x", "y") %in% colnames(polygons_df))) {
+    stop(.sp_w1b_stop("'polygons_df' must be a data.frame with 'roi_id', 'x', 'y'."))
+  }
+
+  ids <- as.character(coords$id)
+  px <- as.numeric(coords[[x_col]])
+  py <- as.numeric(coords[[y_col]])
+  fin <- is.finite(px) & is.finite(py)
+
+  uniq_rois <- unique(as.character(polygons_df$roi_id))
+  assign_parts <- list()
+  sum_parts <- list()
+
+  for (rid in uniq_rois) {
+    sub_p <- polygons_df[as.character(polygons_df$roi_id) == rid, , drop = FALSE]
+    if ("vertex_id" %in% colnames(sub_p)) sub_p <- sub_p[order(sub_p$vertex_id), , drop = FALSE]
+    grp <- if ("group" %in% colnames(sub_p)) as.character(sub_p$group[1L]) else rid
+    hit <- rep(FALSE, length(ids))
+    if (any(fin)) {
+      hit[fin] <- .sp_w1b_point_in_poly(px[fin], py[fin], as.numeric(sub_p$x), as.numeric(sub_p$y))
+    }
+    n_hit <- sum(hit)
+    sum_parts[[length(sum_parts) + 1L]] <- data.frame(
+      roi_id = rid, group = grp, n_spots = as.integer(n_hit), stringsAsFactors = FALSE
+    )
+    if (n_hit > 0L) {
+      assign_parts[[length(assign_parts) + 1L]] <- data.frame(
+        id = ids[hit], roi_id = rep(rid, n_hit), group = rep(grp, n_hit), stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  assignments <- if (length(assign_parts) > 0L) do.call(rbind, assign_parts) else {
+    data.frame(id = character(0), roi_id = character(0), group = character(0), stringsAsFactors = FALSE)
+  }
+  summary_df <- if (length(sum_parts) > 0L) do.call(rbind, sum_parts) else {
+    data.frame(roi_id = character(0), group = character(0), n_spots = integer(0), stringsAsFactors = FALSE)
+  }
+  rownames(assignments) <- NULL
+  rownames(summary_df) <- NULL
+
+  list(
+    assignments = assignments,
+    matched_ids = unique(assignments$id),
+    summary = summary_df
+  )
+}

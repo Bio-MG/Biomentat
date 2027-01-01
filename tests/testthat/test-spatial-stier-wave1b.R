@@ -174,3 +174,68 @@ test_that("SP-14 vector SVG export writes valid SVG via grDevices::svg()", {
   expect_error(ts_spatial_export_svg(p, path = out_path, width = -1),
                class = "spatial_stier_wave1b_error")
 })
+
+test_that("A-SP-05 GeoJSON ROI annotations round-trip, sanitize names, enforce confinement, and assign spots", {
+  tmp_root <- tempfile("sp_geojson_root_")
+  dir.create(tmp_root, recursive = TRUE)
+  on.exit(unlink(tmp_root, recursive = TRUE, force = TRUE), add = TRUE)
+
+  polys <- data.frame(
+    roi_id = c(rep("ROI_Tumor", 4L), rep("ROI_Stroma", 4L)),
+    group = c(rep("Tumor", 4L), rep("Stroma", 4L)),
+    vertex_id = c(1:4, 1:4),
+    x = c(0, 10, 10, 0,  20, 30, 30, 20),
+    y = c(0,  0, 10, 10, 20, 20, 30, 30),
+    n_cells = c(rep(12L, 4L), rep(8L, 4L)),
+    stringsAsFactors = FALSE
+  )
+
+  gj_path <- file.path(tmp_root, "regions.geojson")
+  expect_true(nzchar(.sp_w1b_confine_path(gj_path, allowed_roots = tmp_root)))
+  gj_txt <- ts_spatial_roi_to_geojson(polys, path = gj_path, allowed_roots = tmp_root)
+  expect_true(file.exists(gj_path))
+  expect_match(gj_txt, '"FeatureCollection"', fixed = TRUE)
+
+  # Round-trip from disk and from string literal
+  back_disk <- ts_spatial_geojson_to_roi(gj_path, allowed_roots = tmp_root)
+  back_str  <- ts_spatial_geojson_to_roi(gj_txt)
+  expect_identical(back_disk, back_str)
+  expect_equal(sort(unique(back_disk$roi_id)), c("ROI_Stroma", "ROI_Tumor"))
+  expect_equal(nrow(back_disk), 8L)
+
+  # Point-in-polygon spot assignment (pure-R ray casting)
+  expect_identical(.sp_w1b_point_in_poly(c(5, 15), c(5, 5), c(0, 10, 10, 0), c(0, 0, 10, 10)), c(TRUE, FALSE))
+  coords <- data.frame(
+    id = c("c1", "c2", "c3", "c4"),
+    x = c(5, 25, 15, 50),
+    y = c(5, 25, 15, 50),
+    stringsAsFactors = FALSE
+  )
+  assigned <- ts_spatial_points_in_roi_geojson(coords, back_disk)
+  expect_identical(assigned$matched_ids, c("c1", "c2"))
+  expect_equal(assigned$summary$n_spots[assigned$summary$roi_id == "ROI_Tumor"], 1L)
+  expect_equal(assigned$summary$n_spots[assigned$summary$roi_id == "ROI_Stroma"], 1L)
+
+  # MultiPolygon + XSS HTML-tag stripping
+  mp_json <- paste0(
+    '{"type":"FeatureCollection","features":[{"type":"Feature",',
+    '"properties":{"name":"<script>ROI_Safe</script>"},',
+    '"geometry":{"type":"MultiPolygon","coordinates":[',
+    '[[[0,0],[4,0],[4,4],[0,4],[0,0]]],',
+    '[[[10,10],[14,10],[14,14],[10,14],[10,10]]]',
+    ']}}]}'
+  )
+  mp_df <- ts_spatial_geojson_to_roi(mp_json)
+  expect_equal(length(unique(mp_df$roi_id)), 2L)
+  expect_false(any(grepl("<|>", mp_df$roi_id)))
+
+  # Security & validation guards (path traversal, prefix-collision escape, max_bytes, bad JSON)
+  expect_error(ts_spatial_roi_to_geojson(polys, path = file.path(tmp_root, "..", "escape.geojson"),
+                                         allowed_roots = tmp_root), class = "spatial_stier_wave1b_error")
+  expect_error(ts_spatial_geojson_to_roi(paste0(tmp_root, "_evil/a.geojson"),
+                                         allowed_roots = tmp_root), class = "spatial_stier_wave1b_error")
+  expect_error(ts_spatial_geojson_to_roi(gj_path, allowed_roots = tmp_root, max_bytes = 10L),
+               class = "spatial_stier_wave1b_error")
+  expect_error(ts_spatial_geojson_to_roi('{"type":"Point","coordinates":[0,0]}'),
+               class = "spatial_stier_wave1b_error")
+})
