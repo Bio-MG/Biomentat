@@ -1555,7 +1555,8 @@ plot_bulk_pca <- function(vst_matrix, metadata, color_by = NULL, shape_by = NULL
 plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_label = 10,
                               up_color = "#E74C3C", down_color = "#2980B9", ns_color = "#BDC3C7",
                               engine = NULL, theme_choice = TS_THEME_DEFAULT,
-                              base_size = TS_BASE_SIZE_DEFAULT, tr = NULL) {
+                              base_size = TS_BASE_SIZE_DEFAULT, tr = NULL,
+                              highlight_genes = NULL) {
 
   tr <- tr %||% function(x) x
 
@@ -1577,7 +1578,9 @@ plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_la
 
   down_lbl <- head(res_df$gene[ord][res_df$status[ord] == "Down"], top_label)
 
-  res_df$label <- ifelse(res_df$gene %in% c(up_lbl, down_lbl), res_df$gene, NA)
+  hi_genes <- unique(trimws(as.character(highlight_genes %||% character(0))))
+  hi_genes <- hi_genes[!is.na(hi_genes) & nzchar(hi_genes)]
+  res_df$label <- ifelse(res_df$gene %in% c(up_lbl, down_lbl, hi_genes), res_df$gene, NA)
 
   # Statistical subtitle (PLOT-Q3) — counts reflect the LIVE thresholds passed
   # by the caller (reactive), so the subtitle doubles as the "which cutoffs?"
@@ -1600,6 +1603,18 @@ plot_volcano_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05, top_la
     scale_color_manual(values = c(Up = up_color, Down = down_color, NS = ns_color)) +
     geom_vline(xintercept = c(-lfc_thresh, lfc_thresh), linetype = "dashed", color = "grey40") +
     geom_hline(yintercept = -log10(padj_thresh), linetype = "dashed", color = "grey40")
+
+  if (length(hi_genes) > 0L) {
+    hi_df <- res_df[res_df$gene %in% hi_genes, , drop = FALSE]
+    if (nrow(hi_df) > 0L) {
+      p <- p + ggplot2::geom_point(
+        data = hi_df,
+        ggplot2::aes(x = .data$log2FoldChange, y = .data$neg_log10_padj),
+        shape = 21, fill = "#F59E0B", color = "#111827", stroke = 0.9, size = 3.4,
+        inherit.aes = FALSE
+      )
+    }
+  }
 
   # PLOT-Q1 — repel gene labels instead of overlapping geom_text(); the
   # >15-labelled-genes acceptance case is exactly the one geom_text() failed.
@@ -1700,7 +1715,38 @@ summarize_volcano_replicate_stats <- function(vst_mat, metadata, gene, group_col
   )
 }
 
-#' Plot per-replicate distribution drilldown for a Volcano gene (F-02 / A-PM-01)
+# Deterministic symmetric horizontal beeswarm offsets (zero-dep, A-BE-06)
+.ts_beeswarm_offsets <- function(y_vals, max_width = 0.28, n_bins = 18L) {
+  n <- length(y_vals)
+  if (n <= 1L) return(rep(0, n))
+  fin <- is.finite(y_vals)
+  offs <- rep(0, n)
+  if (sum(fin) <= 1L) return(offs)
+  yf <- y_vals[fin]
+  rng <- range(yf)
+  bins <- if (rng[2L] > rng[1L]) {
+    as.integer(cut(yf, breaks = seq(rng[1L], rng[2L], length.out = max(2L, n_bins) + 1L),
+                   include.lowest = TRUE))
+  } else {
+    rep(1L, length(yf))
+  }
+  fin_idx <- which(fin)
+  for (b in unique(bins)) {
+    pos <- which(bins == b)
+    k <- length(pos)
+    if (k <= 1L) next
+    # Symmetric centered pattern: 0, -1, +1, -2, +2, ...
+    ord_local <- pos[order(yf[pos])]
+    step <- min(0.085, (2 * max_width) / max(2, k))
+    ranks <- seq_len(k)
+    pat <- ifelse(ranks == 1L, 0, ifelse(ranks %% 2L == 0L, -(ranks / 2L), (ranks - 1L) / 2L))
+    if (k %% 2L == 0L) pat <- (seq_len(k) - (k + 1) / 2)
+    offs[fin_idx[ord_local]] <- pmax(-max_width, pmin(max_width, pat * step))
+  }
+  offs
+}
+
+#' Plot per-replicate distribution drilldown for a Volcano/DE gene (F-02 / A-PM-01 / A-BE-06)
 #'
 #' @param vst_mat Numeric matrix of normalized/VST expression.
 #' @param metadata Sample metadata data.frame.
@@ -1711,8 +1757,9 @@ summarize_volcano_replicate_stats <- function(vst_mat, metadata, gene, group_col
 #' @param theme_choice Biomentat theme identifier passed to ts_theme().
 #' @param base_size Base font size passed to ts_theme().
 #' @param tr Optional translation function.
-#' @param style Display geometry: `"violin"` (default, violin + boxplot + jitter)
-#'   or `"bar"` (group mean bar + SD error bar when `n >= 2` + replicate jitter).
+#' @param style Display geometry: `"violin"` (default, violin + boxplot + jitter),
+#'   `"box"` (boxplot + jitter), `"bar"` (group mean bar + SD error bar when `n >= 2` + jitter),
+#'   or `"beeswarm"` (deterministic symmetric beeswarm + median crossbar).
 #' @param y_label Optional y-axis label (defaults to translated VST label).
 #' @return A ggplot object.
 plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col = NULL,
@@ -1720,7 +1767,7 @@ plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col 
                                              theme_choice = TS_THEME_DEFAULT,
                                              base_size = TS_BASE_SIZE_DEFAULT,
                                              tr = NULL,
-                                             style = c("violin", "bar"),
+                                             style = c("violin", "box", "bar", "beeswarm"),
                                              y_label = NULL) {
   tr <- tr %||% function(x) x
   style <- match.arg(style)
@@ -1766,40 +1813,71 @@ plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col 
   if (identical(style, "bar") && has_small_n) cap_parts <- c(cap_parts, "SD omitted for groups with n < 2")
   cap_txt <- if (length(cap_parts) > 0L) paste(cap_parts, collapse = " | ") else NULL
 
-  p <- ggplot(df, aes(x = group, y = expr, fill = group, color = group))
-  if (identical(style, "bar")) {
-    sum_obs <- stats$summary_df[stats$summary_df$n >= 1L, , drop = FALSE]
-    sum_obs$group <- factor(sum_obs$group, levels = levels(df$group))
-    sum_sd <- sum_obs[sum_obs$n >= 2L & is.finite(sum_obs$sd), , drop = FALSE]
-    sum_sd$ymin <- sum_sd$mean - sum_sd$sd
-    sum_sd$ymax <- sum_sd$mean + sum_sd$sd
-    p <- p +
-      ggplot2::geom_col(
-        data = sum_obs,
-        ggplot2::aes(x = .data$group, y = .data$mean, fill = .data$group),
-        alpha = 0.32, width = 0.58, color = NA, inherit.aes = FALSE
-      )
-    if (nrow(sum_sd) > 0L) {
-      p <- p + ggplot2::geom_errorbar(
-        data = sum_sd,
-        ggplot2::aes(x = .data$group, ymin = .data$ymin, ymax = .data$ymax, color = .data$group),
-        width = 0.20, linewidth = 0.65, inherit.aes = FALSE
-      )
+  if (identical(style, "beeswarm")) {
+    grp_lvls <- levels(df$group)
+    df_bee <- df
+    df_bee$x_num <- as.numeric(df_bee$group)
+    for (g in grp_lvls) {
+      idx_g <- which(as.character(df_bee$group) == g)
+      if (length(idx_g) > 1L) {
+        df_bee$x_num[idx_g] <- df_bee$x_num[idx_g] + .ts_beeswarm_offsets(df_bee$expr[idx_g])
+      }
     }
-    p <- p + geom_jitter(width = 0.12, size = 2.5, alpha = 0.9)
+    sum_med <- stats$summary_df[stats$summary_df$n >= 1L, , drop = FALSE]
+    sum_med$x_num <- match(sum_med$group, grp_lvls)
+    p <- ggplot(df_bee, ggplot2::aes(x = .data$x_num, y = .data$expr, color = .data$group, fill = .data$group)) +
+      ggplot2::geom_segment(
+        data = sum_med,
+        ggplot2::aes(x = .data$x_num - 0.25, xend = .data$x_num + 0.25,
+                     y = .data$median, yend = .data$median, color = .data$group),
+        linewidth = 1.1, inherit.aes = FALSE
+      ) +
+      ggplot2::geom_point(size = 2.8, alpha = 0.92) +
+      ggplot2::scale_x_continuous(breaks = seq_along(grp_lvls), labels = grp_lvls,
+                                  limits = c(0.45, length(grp_lvls) + 0.55)) +
+      scale_fill_manual(values = cols, drop = FALSE) +
+      scale_color_manual(values = cols, drop = FALSE)
   } else {
-    if (all(stats$summary_df$n >= 3L)) {
-      p <- p + geom_violin(alpha = 0.22, trim = FALSE, width = 0.72, color = NA)
+    p <- ggplot(df, aes(x = group, y = expr, fill = group, color = group))
+    if (identical(style, "bar")) {
+      sum_obs <- stats$summary_df[stats$summary_df$n >= 1L, , drop = FALSE]
+      sum_obs$group <- factor(sum_obs$group, levels = levels(df$group))
+      sum_sd <- sum_obs[sum_obs$n >= 2L & is.finite(sum_obs$sd), , drop = FALSE]
+      sum_sd$ymin <- sum_sd$mean - sum_sd$sd
+      sum_sd$ymax <- sum_sd$mean + sum_sd$sd
+      p <- p +
+        ggplot2::geom_col(
+          data = sum_obs,
+          ggplot2::aes(x = .data$group, y = .data$mean, fill = .data$group),
+          alpha = 0.32, width = 0.58, color = NA, inherit.aes = FALSE
+        )
+      if (nrow(sum_sd) > 0L) {
+        p <- p + ggplot2::geom_errorbar(
+          data = sum_sd,
+          ggplot2::aes(x = .data$group, ymin = .data$ymin, ymax = .data$ymax, color = .data$group),
+          width = 0.20, linewidth = 0.65, inherit.aes = FALSE
+        )
+      }
+      p <- p + geom_jitter(width = 0.12, size = 2.5, alpha = 0.9)
+    } else if (identical(style, "box")) {
+      p <- p +
+        geom_boxplot(width = 0.45, alpha = 0.35, outlier.shape = NA, linewidth = 0.55) +
+        geom_jitter(width = 0.14, size = 2.5, alpha = 0.9)
+    } else {
+      if (all(stats$summary_df$n >= 3L)) {
+        p <- p + geom_violin(alpha = 0.22, trim = FALSE, width = 0.72, color = NA)
+      }
+      p <- p +
+        geom_boxplot(width = 0.22, alpha = 0.35, outlier.shape = NA, linewidth = 0.45) +
+        geom_jitter(width = 0.12, size = 2.5, alpha = 0.9)
     }
     p <- p +
-      geom_boxplot(width = 0.22, alpha = 0.35, outlier.shape = NA, linewidth = 0.45) +
-      geom_jitter(width = 0.12, size = 2.5, alpha = 0.9)
+      ggplot2::scale_x_discrete(drop = FALSE) +
+      scale_fill_manual(values = cols, drop = FALSE) +
+      scale_color_manual(values = cols, drop = FALSE)
   }
 
-  p <- p +
-    ggplot2::scale_x_discrete(drop = FALSE) +
-    scale_fill_manual(values = cols, drop = FALSE) +
-    scale_color_manual(values = cols, drop = FALSE) +
+  p +
     labs(
       title    = sprintf("%s — %s", stats$gene, tr("Distribution par réplicat")),
       subtitle = subtitle_txt,
@@ -1815,7 +1893,6 @@ plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col 
       axis.text.x     = element_text(angle = if (n_grp > 4L) 25 else 0,
                                      hjust = if (n_grp > 4L) 1 else 0.5)
     )
-  p
 }
 
 
@@ -1826,7 +1903,8 @@ plot_volcano_replicate_drilldown <- function(vst_mat, metadata, gene, group_col 
 plot_ma_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05,
                          sig_color = "#E74C3C", ns_color = "#BDC3C7",
                          engine = NULL, theme_choice = TS_THEME_DEFAULT,
-                         base_size = TS_BASE_SIZE_DEFAULT, tr = NULL) {
+                         base_size = TS_BASE_SIZE_DEFAULT, tr = NULL,
+                         highlight_genes = NULL) {
 
   tr <- tr %||% function(x) x
 
@@ -1845,14 +1923,45 @@ plot_ma_bulk <- function(res_df, lfc_thresh = 1, padj_thresh = 0.05,
   }
   stat_subtitle <- sprintf(tr("%d significatifs · %d testés%s"), n_sig, n_tot, tail_str)
 
-  ggplot(res_df, aes(x = log10(baseMean + 1), y = log2FoldChange, color = sig)) +
+  p <- ggplot(res_df, aes(x = log10(baseMean + 1), y = log2FoldChange, color = sig)) +
 
     geom_point(alpha = 0.6, size = 1.4) +
 
     scale_color_manual(values = c(`TRUE` = sig_color, `FALSE` = ns_color), guide = "none") +
 
-    geom_hline(yintercept = 0, color = "grey30") +
+    geom_hline(yintercept = 0, color = "grey30")
 
+  hi_genes <- unique(trimws(as.character(highlight_genes %||% character(0))))
+  hi_genes <- hi_genes[!is.na(hi_genes) & nzchar(hi_genes)]
+  if (length(hi_genes) > 0L && "gene" %in% names(res_df)) {
+    hi_df <- res_df[res_df$gene %in% hi_genes, , drop = FALSE]
+    if (nrow(hi_df) > 0L) {
+      hi_df$x_ma <- log10(hi_df$baseMean + 1)
+      p <- p + ggplot2::geom_point(
+        data = hi_df,
+        ggplot2::aes(x = .data$x_ma, y = .data$log2FoldChange),
+        shape = 21, fill = "#F59E0B", color = "#111827", stroke = 0.9, size = 3.4,
+        inherit.aes = FALSE
+      )
+      if (requireNamespace("ggrepel", quietly = TRUE)) {
+        p <- p + ggrepel::geom_text_repel(
+          data = hi_df,
+          ggplot2::aes(x = .data$x_ma, y = .data$log2FoldChange, label = .data$gene),
+          size = 2.9, color = "#111827", max.overlaps = 15, box.padding = 0.35,
+          inherit.aes = FALSE
+        )
+      } else {
+        p <- p + ggplot2::geom_text(
+          data = hi_df,
+          ggplot2::aes(x = .data$x_ma, y = .data$log2FoldChange, label = .data$gene),
+          size = 2.9, color = "#111827", vjust = -0.7, check_overlap = TRUE,
+          inherit.aes = FALSE
+        )
+      }
+    }
+  }
+
+  p +
     labs(title = tr("MA-Plot"), subtitle = stat_subtitle,
          x = tr("Log10(Expression Moyenne + 1)"), y = tr("Log2 Fold Change")) +
 
@@ -2706,5 +2815,321 @@ ts_bulk_tab_visibility <- function(bulk_obj = NULL,
     n_visible      = as.integer(sum(df$visible)),
     n_hidden       = as.integer(sum(!df$visible)),
     dataset_loaded = TRUE
+  )
+}
+
+# =============================================================================
+# A-BE-01 (OmicNavigator): Cross-linked sortable DE table <-> plots helper
+# =============================================================================
+
+#' Resolve bidirectional selection between a sortable Bulk DE table and plots (A-BE-01)
+#'
+#' Maps DT row indices to canonical gene symbols (and vice versa), safely
+#' ignoring out-of-range indices, deduplicating gene IDs, and supporting
+#' deterministic sorting by `padj`, `log2FoldChange`, `abs_lfc`, or `baseMean`.
+#'
+#' @param de_df Bulk DE results `data.frame` containing `gene`.
+#' @param selected_rows Optional integer vector of 1-based row indices from DT.
+#' @param selected_genes Optional character vector of gene symbols from plots.
+#' @param sort_col Optional sort key (`"none"`, `"padj"`, `"log2FoldChange"`, `"abs_lfc"`, `"baseMean"`).
+#' @param descending Logical; sort descending when `TRUE`.
+#' @param max_selected Maximum highlighted genes returned (default `25L`).
+#' @return Named list with `table`, `selected_rows`, `selected_genes`,
+#'   `primary_gene`, and `n_selected`.
+ts_bulk_de_link_selection <- function(de_df,
+                                      selected_rows = NULL,
+                                      selected_genes = NULL,
+                                      sort_col = c("none", "padj", "log2FoldChange", "abs_lfc", "baseMean"),
+                                      descending = FALSE,
+                                      max_selected = 25L) {
+  sort_col <- match.arg(sort_col)
+  empty <- list(
+    table          = if (is.data.frame(de_df)) de_df else data.frame(),
+    selected_rows  = integer(0),
+    selected_genes = character(0),
+    primary_gene   = NULL,
+    n_selected     = 0L
+  )
+  if (!is.data.frame(de_df) || nrow(de_df) == 0L) return(empty)
+  g_col <- intersect(c("gene", "Gene", "gene_symbol", "SYMBOL", "feature"), colnames(de_df))[1L]
+  if (is.na(g_col)) return(empty)
+
+  df <- de_df
+  if (!identical(sort_col, "none")) {
+    ord_vec <- if (identical(sort_col, "abs_lfc") && "log2FoldChange" %in% colnames(df)) {
+      abs(suppressWarnings(as.numeric(df$log2FoldChange)))
+    } else if (sort_col %in% colnames(df)) {
+      suppressWarnings(as.numeric(df[[sort_col]]))
+    } else NULL
+    if (!is.null(ord_vec)) {
+      ord <- order(ord_vec, decreasing = isTRUE(descending), na.last = TRUE)
+      df <- df[ord, , drop = FALSE]
+      rownames(df) <- NULL
+    }
+  }
+
+  genes_all <- as.character(df[[g_col]])
+  cap <- max(1L, as.integer(max_selected)[1L])
+  rows_valid <- integer(0)
+  if (!is.null(selected_rows) && length(selected_rows) > 0L) {
+    ri <- suppressWarnings(as.integer(selected_rows))
+    rows_valid <- unique(ri[is.finite(ri) & ri >= 1L & ri <= nrow(df)])
+  }
+  from_rows <- if (length(rows_valid) > 0L) genes_all[rows_valid] else character(0)
+
+  from_genes <- character(0)
+  if (!is.null(selected_genes) && length(selected_genes) > 0L) {
+    sg <- unique(trimws(as.character(selected_genes)))
+    sg <- sg[!is.na(sg) & nzchar(sg)]
+    from_genes <- intersect(sg, genes_all)
+  }
+
+  sel_genes <- utils::head(unique(c(from_rows, from_genes)), cap)
+  sel_genes <- sel_genes[!is.na(sel_genes) & nzchar(sel_genes)]
+  sel_rows <- if (length(sel_genes) > 0L) {
+    unique(stats::na.omit(match(sel_genes, genes_all)))
+  } else integer(0)
+
+  list(
+    table          = df,
+    selected_rows  = as.integer(sel_rows),
+    selected_genes = sel_genes,
+    primary_gene   = if (length(sel_genes) > 0L) sel_genes[1L] else NULL,
+    n_selected     = as.integer(length(sel_genes))
+  )
+}
+
+# =============================================================================
+# A-BE-05 (exploreDE): Portable JSON Session State Persistence
+# =============================================================================
+
+.bulk_state_stop <- function(msg) {
+  errorCondition(msg, class = "bulk_state_json_error")
+}
+
+.bulk_state_confine_file <- function(path, allowed_roots = NULL) {
+  if (!is.character(path) || length(path) != 1L || !nzchar(trimws(path)))
+    stop(.bulk_state_stop("State JSON file path must be a single non-empty character string."))
+  if (grepl("(^|[\\\\/])\\.\\.([\\\\/]|$)", path))
+    stop(.bulk_state_stop("State JSON file path must not contain '..' traversal segments."))
+  p <- sub("/+$", "", normalizePath(path, winslash = "/", mustWork = FALSE))
+  if (!is.null(allowed_roots)) {
+    if (!is.character(allowed_roots) || !length(allowed_roots))
+      stop(.bulk_state_stop("allowed_roots must be a non-empty character vector."))
+    rn <- vapply(allowed_roots, function(r) sub("/+$", "", normalizePath(r, winslash = "/", mustWork = FALSE)), character(1))
+    f <- if (identical(.Platform$OS.type, "windows")) tolower else identity
+    if (!any(nzchar(f(rn)) & (f(p) == f(rn) | startsWith(f(p), paste0(f(rn), "/")))))
+      stop(.bulk_state_stop("State JSON file path escapes allowed_roots confinement."))
+  }
+  p
+}
+
+#' Serialize portable Bulk UI & analysis settings to a JSON-safe list (A-BE-05)
+#'
+#' Captures lightweight, human-readable Bulk parameters (thresholds, contrast,
+#' palette, pathway DB, language, pinned Study Cart genes, and dataset shape
+#' fingerprint) without serializing binary R objects or count matrices.
+#'
+#' @param shared_rv Plain list or isolated snapshot of Bulk `shared_rv`.
+#' @param global_data Plain list or isolated snapshot of `global_data`.
+#' @param extra Optional named list of extra scalar settings (e.g. `data_aware_tabs`).
+#' @return Versioned state list (`schema = "biomentat-bulk-state/v1"`).
+ts_bulk_state_serialize <- function(shared_rv = NULL, global_data = NULL, extra = list()) {
+  sr <- if (is.list(shared_rv)) shared_rv else list()
+  gd <- if (is.list(global_data)) global_data else list()
+  ex <- if (is.list(extra)) extra else list()
+
+  scalar_chr <- function(x, default = "") {
+    if (is.null(x) || length(x) == 0L || is.na(x[1L])) return(default)
+    trimws(as.character(x)[1L])
+  }
+  scalar_num <- function(x, default) {
+    v <- suppressWarnings(as.numeric(x)[1L])
+    if (length(v) == 1L && is.finite(v)) v else default
+  }
+
+  bo <- gd$bulk_obj
+  n_genes <- if (is.list(bo) && !is.null(bo$counts) && length(dim(bo$counts)) == 2L) as.integer(nrow(bo$counts)) else 0L
+  n_samps <- if (is.list(bo) && !is.null(bo$counts) && length(dim(bo$counts)) == 2L) as.integer(ncol(bo$counts)) else 0L
+  s_names <- if (is.list(bo) && !is.null(bo$counts) && !is.null(colnames(bo$counts))) colnames(bo$counts) else character(0)
+  s_sha <- if (length(s_names) > 0L && requireNamespace("digest", quietly = TRUE)) {
+    unname(digest::digest(paste(s_names, collapse = "|"), algo = "sha256", serialize = FALSE))
+  } else ""
+
+  pad <- gd$gene_scratchpad
+  cart_genes <- if (is.list(pad) && is.character(pad$genes)) {
+    utils::head(unique(trimws(pad$genes[nzchar(trimws(pad$genes))])), 500L)
+  } else character(0)
+  contrasts_avail <- if (is.list(sr$contrasts) && !is.null(names(sr$contrasts))) {
+    as.character(names(sr$contrasts))
+  } else character(0)
+
+  list(
+    schema      = "biomentat-bulk-state/v1",
+    saved_utc   = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+    app_version = if (exists("BIOMENTAT_VERSION", inherits = TRUE)) as.character(get("BIOMENTAT_VERSION", inherits = TRUE))[1L] else "1.8.0",
+    settings = list(
+      lfc_thresh           = scalar_num(sr$lfc_thresh, 1.0),
+      padj_thresh          = scalar_num(sr$padj_thresh, 0.05),
+      heatmap_top_n        = as.integer(scalar_num(sr$heatmap_top_n, 30L)),
+      active_contrast      = scalar_chr(sr$active_contrast, ""),
+      active_condition_col = scalar_chr(sr$active_condition_col, ""),
+      bulk_palette         = scalar_chr(sr$bulk_palette, "default"),
+      pca_color_by         = scalar_chr(sr$pca_color_by, ""),
+      pathway_db           = scalar_chr(sr$pathway_db, "GOBP"),
+      language             = scalar_chr(gd$language, "en"),
+      data_aware_tabs      = isTRUE(if (is.null(ex$data_aware_tabs)) TRUE else ex$data_aware_tabs)
+    ),
+    cart_genes = cart_genes,
+    dataset_fingerprint = list(
+      n_genes             = n_genes,
+      n_samples           = n_samps,
+      sample_names_sha256 = s_sha,
+      contrasts_available = contrasts_avail
+    )
+  )
+}
+
+#' Save portable Bulk JSON state to a confined path (A-BE-05)
+#'
+#' @param state State list from [ts_bulk_state_serialize()].
+#' @param file Destination `.json` path.
+#' @param allowed_roots Optional character vector of permitted parent directories.
+#' @return Invisible list with `path`, `bytes`, `sha256`.
+ts_bulk_state_save_json <- function(state, file, allowed_roots = NULL) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(.bulk_state_stop("jsonlite package is required for ts_bulk_state_save_json()."))
+  }
+  if (!is.list(state) || !identical(state$schema, "biomentat-bulk-state/v1") || !is.list(state$settings)) {
+    stop(.bulk_state_stop("'state' must be a valid biomentat-bulk-state/v1 object."))
+  }
+  p_abs <- .bulk_state_confine_file(file, allowed_roots = allowed_roots)
+  parent <- dirname(p_abs)
+  if (!dir.exists(parent)) dir.create(parent, recursive = TRUE, showWarnings = FALSE)
+  jsonlite::write_json(state, path = p_abs, auto_unbox = TRUE, pretty = TRUE, null = "null")
+  sha <- if (requireNamespace("digest", quietly = TRUE)) {
+    unname(digest::digest(file = p_abs, algo = "sha256", serialize = FALSE))
+  } else NA_character_
+  invisible(list(path = p_abs, bytes = as.integer(file.info(p_abs)$size), sha256 = sha))
+}
+
+#' Load, confine, and schema-validate a portable Bulk JSON state file (A-BE-05)
+#'
+#' @param file Path to a `.json` state file.
+#' @param max_bytes Maximum permitted file size in bytes (default `1048576L` = 1 MB).
+#' @param allowed_roots Optional character vector of permitted parent directories.
+#' @return Validated & range-clamped `biomentat-bulk-state/v1` list.
+ts_bulk_state_load_json <- function(file, max_bytes = 1048576L, allowed_roots = NULL) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(.bulk_state_stop("jsonlite package is required for ts_bulk_state_load_json()."))
+  }
+  p_abs <- .bulk_state_confine_file(file, allowed_roots = allowed_roots)
+  if (!file.exists(p_abs)) {
+    stop(.bulk_state_stop(sprintf("Bulk state JSON not found: %s", p_abs)))
+  }
+  fsize <- as.numeric(file.info(p_abs)$size)
+  if (!is.finite(fsize) || fsize <= 0 || fsize > as.numeric(max_bytes)) {
+    stop(.bulk_state_stop(sprintf("Bulk state JSON size (%s bytes) exceeds safe bounds (1..%d).",
+                                  as.character(fsize), as.integer(max_bytes))))
+  }
+  raw <- tryCatch(jsonlite::fromJSON(p_abs, simplifyVector = TRUE), error = function(e) NULL)
+  if (!is.list(raw) || !identical(raw$schema, "biomentat-bulk-state/v1") || !is.list(raw$settings)) {
+    stop(.bulk_state_stop("Invalid or unsupported Bulk state JSON schema (expected biomentat-bulk-state/v1)."))
+  }
+
+  s <- raw$settings
+  clamp_num <- function(val, lo, hi, default) {
+    v <- suppressWarnings(as.numeric(val)[1L])
+    if (length(v) != 1L || !is.finite(v)) return(default)
+    max(lo, min(hi, v))
+  }
+  clean_chr <- function(val, default = "") {
+    if (is.null(val) || length(val) == 0L || is.na(val[1L])) return(default)
+    trimws(as.character(val)[1L])
+  }
+
+  lang <- tolower(clean_chr(s$language, "en"))
+  if (!(lang %in% c("fr", "en"))) lang <- "en"
+
+  cg <- if (!is.null(raw$cart_genes)) {
+    v <- unique(trimws(as.character(unlist(raw$cart_genes))))
+    utils::head(v[!is.na(v) & nzchar(v)], 500L)
+  } else character(0)
+
+  list(
+    schema      = "biomentat-bulk-state/v1",
+    saved_utc   = clean_chr(raw$saved_utc, ""),
+    app_version = clean_chr(raw$app_version, ""),
+    settings = list(
+      lfc_thresh           = clamp_num(s$lfc_thresh, 0, 20, 1.0),
+      padj_thresh          = clamp_num(s$padj_thresh, 1e-12, 1.0, 0.05),
+      heatmap_top_n        = as.integer(round(clamp_num(s$heatmap_top_n, 2, 500, 30))),
+      active_contrast      = clean_chr(s$active_contrast, ""),
+      active_condition_col = clean_chr(s$active_condition_col, ""),
+      bulk_palette         = clean_chr(s$bulk_palette, "default"),
+      pca_color_by         = clean_chr(s$pca_color_by, ""),
+      pathway_db           = clean_chr(s$pathway_db, "GOBP"),
+      language             = lang,
+      data_aware_tabs      = isTRUE(if (is.null(s$data_aware_tabs)) TRUE else s$data_aware_tabs)
+    ),
+    cart_genes          = cg,
+    dataset_fingerprint = if (is.list(raw$dataset_fingerprint)) raw$dataset_fingerprint else list()
+  )
+}
+
+#' Compute an honest apply/skip plan for restoring a Bulk JSON state (A-BE-05)
+#'
+#' Checks which settings from a loaded `biomentat-bulk-state/v1` object match
+#' the currently loaded session (e.g. skipping `active_contrast` cleanly if not
+#' present in `available_contrasts`, or `pca_color_by` if absent from metadata).
+#'
+#' @param state Validated list from [ts_bulk_state_load_json()].
+#' @param available_contrasts Character vector of currently computed contrast names.
+#' @param available_meta_cols Character vector of metadata column names in active `bulk_obj`.
+#' @return Named list with `applied`, `skipped`, `values`, and `cart_genes`.
+ts_bulk_state_apply <- function(state,
+                                available_contrasts = character(0),
+                                available_meta_cols = character(0)) {
+  if (!is.list(state) || !identical(state$schema, "biomentat-bulk-state/v1") || !is.list(state$settings)) {
+    stop(.bulk_state_stop("'state' must be a valid biomentat-bulk-state/v1 object."))
+  }
+  s <- state$settings
+  applied <- character(0)
+  skipped <- character(0)
+  vals <- list()
+
+  for (k in c("lfc_thresh", "padj_thresh", "heatmap_top_n", "bulk_palette",
+              "pathway_db", "language", "data_aware_tabs")) {
+    if (!is.null(s[[k]])) {
+      vals[[k]] <- s[[k]]
+      applied <- c(applied, k)
+    }
+  }
+
+  ac <- as.character(s$active_contrast %||% "")[1L]
+  if (nzchar(ac)) {
+    if (ac %in% as.character(available_contrasts)) {
+      vals$active_contrast <- ac
+      applied <- c(applied, "active_contrast")
+    } else {
+      skipped <- c(skipped, sprintf("active_contrast (%s absent)", ac))
+    }
+  }
+
+  pc <- as.character(s$pca_color_by %||% "")[1L]
+  if (nzchar(pc)) {
+    if (pc %in% as.character(available_meta_cols)) {
+      vals$pca_color_by <- pc
+      applied <- c(applied, "pca_color_by")
+    } else {
+      skipped <- c(skipped, sprintf("pca_color_by (%s absent)", pc))
+    }
+  }
+
+  list(
+    applied    = applied,
+    skipped    = skipped,
+    values     = vals,
+    cart_genes = as.character(state$cart_genes %||% character(0))
   )
 }

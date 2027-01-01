@@ -634,3 +634,106 @@ test_that("A-BE-04 ts_bulk_tab_visibility adapts Bulk tabs cleanly from loaded d
   )
   expect_equal(v_rich$n_hidden, 0L)
 })
+
+test_that("A-BE-01 ts_bulk_de_link_selection resolves rows <-> genes and highlights Volcano & MA plots", {
+  de <- data.frame(
+    gene           = c("TP53", "MYC", "EGFR", "GAPDH"),
+    baseMean       = c(500, 300, 150, 2000),
+    log2FoldChange = c(2.5, -1.9, 0.3, -0.1),
+    pvalue         = c(1e-9, 1e-6, 0.2, 0.9),
+    padj           = c(1e-7, 2e-5, 0.4, 0.95),
+    stringsAsFactors = FALSE
+  )
+
+  lk <- ts_bulk_de_link_selection(de, selected_rows = c(2L, 99L, 1L), selected_genes = "EGFR")
+  expect_equal(lk$n_selected, 3L)
+  expect_identical(lk$selected_genes, c("MYC", "TP53", "EGFR"))
+  expect_identical(lk$primary_gene, "MYC")
+  expect_identical(lk$selected_rows, c(2L, 1L, 3L))
+
+  lk_sort <- ts_bulk_de_link_selection(de, selected_genes = "TP53", sort_col = "baseMean", descending = TRUE)
+  expect_identical(lk_sort$table$gene[1L], "GAPDH")
+  expect_identical(lk_sort$selected_rows, 2L)
+
+  skip_if_not_installed("ggplot2")
+  suppressPackageStartupMessages(library(ggplot2))
+  p_vol <- plot_volcano_bulk(de, highlight_genes = c("TP53", "MYC"))
+  p_ma  <- plot_ma_bulk(de, highlight_genes = c("TP53", "MYC"))
+  expect_s3_class(p_vol, "ggplot")
+  expect_s3_class(p_ma, "ggplot")
+  expect_gte(length(p_vol$layers), 5L)
+  expect_gte(length(p_ma$layers), 4L)
+
+  # UI & server wiring check
+  ui_txt <- paste(readLines(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_ui.R"), warn = FALSE), collapse = "\n")
+  vz_txt <- paste(readLines(file.path(ts_project_root(), "modules", "bulk_de", "mod_bulk_de_viz.R"), warn = FALSE), collapse = "\n")
+  expect_match(ui_txt, "table_de_linked_panel", fixed = TRUE)
+  expect_match(vz_txt, "table_de_rows_selected", fixed = TRUE)
+  expect_match(vz_txt, "table_de_linked_volcano", fixed = TRUE)
+  expect_match(vz_txt, "table_de_linked_drilldown", fixed = TRUE)
+  expect_match(vz_txt, "ts_bulk_de_link_selection", fixed = TRUE)
+})
+
+test_that("A-BE-05 portable Bulk JSON state serializes, saves, loads, validates, clamps, and enforces confinement", {
+  root_dir <- tempfile("bulk_state_root_")
+  dir.create(root_dir, recursive = TRUE)
+  on.exit(unlink(root_dir, recursive = TRUE, force = TRUE), add = TRUE)
+
+  sr <- list(
+    lfc_thresh = 1.5, padj_thresh = 0.01, heatmap_top_n = 40L,
+    active_contrast = "Treat_vs_Ctrl", active_condition_col = "condition",
+    bulk_palette = "okabe_ito", pca_color_by = "batch", pathway_db = "KEGG",
+    contrasts = list(Treat_vs_Ctrl = data.frame(gene = "TP53"))
+  )
+  gd <- list(
+    bulk_obj = list(counts = matrix(1L, 10, 4, dimnames = list(paste0("G", 1:10), paste0("S", 1:4)))),
+    gene_scratchpad = list(genes = c("TP53", "MYC", "TP53")),
+    language = "fr"
+  )
+
+  st <- ts_bulk_state_serialize(shared_rv = sr, global_data = gd)
+  expect_identical(st$schema, "biomentat-bulk-state/v1")
+  expect_equal(st$settings$lfc_thresh, 1.5)
+  expect_equal(st$dataset_fingerprint$n_genes, 10L)
+  expect_identical(st$cart_genes, c("TP53", "MYC"))
+
+  j_path <- file.path(root_dir, "state.json")
+  sv <- ts_bulk_state_save_json(st, j_path, allowed_roots = root_dir)
+  expect_true(file.exists(sv$path))
+  expect_gt(sv$bytes, 10L)
+
+  st_back <- ts_bulk_state_load_json(j_path, allowed_roots = root_dir)
+  expect_identical(st_back$settings$active_contrast, "Treat_vs_Ctrl")
+  expect_equal(st_back$settings$padj_thresh, 0.01)
+  expect_identical(st_back$settings$language, "fr")
+  expect_identical(st_back$cart_genes, c("TP53", "MYC"))
+
+  # Apply plan: contrast present -> applied; pca_color_by absent -> skipped honestly
+  plan <- ts_bulk_state_apply(st_back,
+                              available_contrasts = c("Treat_vs_Ctrl"),
+                              available_meta_cols = c("condition"))
+  expect_true("active_contrast" %in% plan$applied)
+  expect_true(any(grepl("pca_color_by", plan$skipped)))
+  expect_identical(plan$cart_genes, c("TP53", "MYC"))
+
+  # Out-of-range numeric clamping + oversize + wrong schema + confinement refusal
+  bad_schema <- file.path(root_dir, "bad.json")
+  writeLines('{"schema":"other/v99","settings":{}}', bad_schema)
+  expect_error(ts_bulk_state_load_json(bad_schema, allowed_roots = root_dir), class = "bulk_state_json_error")
+  expect_error(ts_bulk_state_load_json(j_path, max_bytes = 5L, allowed_roots = root_dir), class = "bulk_state_json_error")
+  expect_error(
+    ts_bulk_state_save_json(st, file.path(root_dir, "..", "escape.json"), allowed_roots = root_dir),
+    class = "bulk_state_json_error"
+  )
+  expect_error(
+    ts_bulk_state_load_json(paste0(root_dir, "_evil/state.json"), allowed_roots = root_dir),
+    class = "bulk_state_json_error"
+  )
+
+  # UI & server wiring check in mod_bulk_report.R
+  rp_txt <- paste(readLines(file.path(ts_project_root(), "modules", "bulk", "mod_bulk_report.R"), warn = FALSE), collapse = "\n")
+  expect_match(rp_txt, "dl_bulk_state_json", fixed = TRUE)
+  expect_match(rp_txt, "upload_bulk_state_json", fixed = TRUE)
+  expect_match(rp_txt, "ts_bulk_state_serialize", fixed = TRUE)
+  expect_match(rp_txt, "ts_bulk_state_load_json", fixed = TRUE)
+})

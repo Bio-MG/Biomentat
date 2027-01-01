@@ -20180,6 +20180,42 @@
     {
       "fr": "Aucun gène correspondant dans cet objet.",
       "en": "No matching genes found in this object."
+    },
+    {
+      "fr": "Boîte",
+      "en": "Box"
+    },
+    {
+      "fr": "Essaim",
+      "en": "Beeswarm"
+    },
+    {
+      "fr": "Épingler sélection -> Panier",
+      "en": "Pin selection -> Cart"
+    },
+    {
+      "fr": "Sélectionnez une ou plusieurs lignes dans la table pour les surligner sur les graphiques et inspecter les réplicats.",
+      "en": "Select one or more rows in the table to highlight them on plots and inspect replicates."
+    },
+    {
+      "fr": "Liaison Table ↔ Graphiques (OmicNavigator)",
+      "en": "Cross-linked Table ↔ Plots (OmicNavigator)"
+    },
+    {
+      "fr": "💾 Sauvegarder état Bulk (.json)",
+      "en": "💾 Save Bulk State (.json)"
+    },
+    {
+      "fr": "📂 Restaurer état Bulk (.json)",
+      "en": "📂 Restore Bulk State (.json)"
+    },
+    {
+      "fr": "État Bulk JSON",
+      "en": "Bulk State JSON"
+    },
+    {
+      "fr": "État Bulk restauré",
+      "en": "Bulk state restored"
     }
   ]
 }

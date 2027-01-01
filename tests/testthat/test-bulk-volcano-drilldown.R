@@ -131,3 +131,26 @@ test_that("A-PM-01 tracks n_missing, handles n < 2 honestly, and supports style 
   expect_match(p_bar$labels$caption, "5 NA")
   expect_match(p_bar$labels$caption, "n < 2")
 })
+
+test_that("A-BE-06 supports style = 'box' and deterministic style = 'beeswarm' with median crossbars", {
+  fx <- .vd_make_fixture()
+  p_box <- plot_volcano_replicate_drilldown(
+    fx$vst, fx$meta, "TP53", group_col = "condition", style = "box"
+  )
+  expect_s3_class(p_box, "ggplot")
+  box_layers <- vapply(p_box$layers, function(l) class(l$geom)[1L], character(1))
+  expect_true("GeomBoxplot" %in% box_layers)
+  expect_false("GeomViolin" %in% box_layers)
+
+  p_bee1 <- plot_volcano_replicate_drilldown(
+    fx$vst, fx$meta, "TP53", group_col = "condition", style = "beeswarm"
+  )
+  p_bee2 <- plot_volcano_replicate_drilldown(
+    fx$vst, fx$meta, "TP53", group_col = "condition", style = "beeswarm"
+  )
+  expect_s3_class(p_bee1, "ggplot")
+  bee_layers <- vapply(p_bee1$layers, function(l) class(l$geom)[1L], character(1))
+  expect_true("GeomSegment" %in% bee_layers)
+  expect_true("GeomPoint" %in% bee_layers)
+  expect_identical(p_bee1$data$x_num, p_bee2$data$x_num)
+})

@@ -265,6 +265,13 @@ mod_bulk_report_ui <- function(id) {
                    class = "btn-outline-secondary w-100 mt-1"),
     downloadButton(ns("dl_bulk_attrition_csv"), i18n$t("📊 Table d'attrition (.csv)"),
                    class = "btn-outline-secondary w-100 mt-1"),
+    hr(),
+    # A-BE-05 (exploreDE): Portable JSON session state persistence
+    downloadButton(ns("dl_bulk_state_json"), i18n$t("💾 Sauvegarder état Bulk (.json)"),
+                   class = "btn-outline-primary w-100 mt-1"),
+    fileInput(ns("upload_bulk_state_json"), i18n$t("📂 Restaurer état Bulk (.json)"),
+              accept = c(".json")),
+    div(class = "small text-muted", textOutput(ns("bulk_state_json_status"))),
     div(class = "small text-muted mt-1", textOutput(ns("report_status")))
   )
 }
@@ -553,6 +560,80 @@ mod_bulk_report_server <- function(id, global_data, shared_rv) {
                                       at   = format(Sys.time(), "%H:%M:%S"))
       }
     )
+
+    # ── A-BE-05 (exploreDE): Portable JSON session state persistence ─────────
+    bulk_state_status_rv <- reactiveVal("")
+    output$bulk_state_json_status <- renderText({ bulk_state_status_rv() })
+
+    output$dl_bulk_state_json <- downloadHandler(
+      filename = function() paste0("biomentat_bulk_state_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".json"),
+      content = function(file) {
+        req(exists("ts_bulk_state_serialize", mode = "function"),
+            exists("ts_bulk_state_save_json", mode = "function"))
+        sr_snap <- list(
+          lfc_thresh           = shared_rv$lfc_thresh,
+          padj_thresh          = shared_rv$padj_thresh,
+          heatmap_top_n        = shared_rv$heatmap_top_n,
+          active_contrast      = shared_rv$active_contrast,
+          active_condition_col = shared_rv$active_condition_col,
+          bulk_palette         = shared_rv$bulk_palette,
+          pca_color_by         = shared_rv$pca_color_by,
+          pathway_db           = shared_rv$pathway_db,
+          contrasts            = shared_rv$contrasts
+        )
+        gd_snap <- list(
+          bulk_obj        = global_data$bulk_obj,
+          gene_scratchpad = global_data$gene_scratchpad,
+          language        = global_data$language
+        )
+        st <- ts_bulk_state_serialize(shared_rv = sr_snap, global_data = gd_snap)
+        ts_bulk_state_save_json(st, file = file, allowed_roots = dirname(file))
+        shared_rv$last_report <- list(
+          name = basename(file),
+          kind = .tr("État Bulk JSON"),
+          at   = format(Sys.time(), "%H:%M:%S")
+        )
+      }
+    )
+
+    observeEvent(input$upload_bulk_state_json, {
+      f <- input$upload_bulk_state_json
+      req(!is.null(f), nzchar(f$datapath %||% ""),
+          exists("ts_bulk_state_load_json", mode = "function"),
+          exists("ts_bulk_state_apply", mode = "function"))
+      st <- tryCatch(
+        ts_bulk_state_load_json(f$datapath, allowed_roots = dirname(f$datapath)),
+        error = function(e) e
+      )
+      if (inherits(st, "error")) {
+        bulk_state_status_rv(conditionMessage(st))
+        showNotification(conditionMessage(st), type = "error", duration = 8)
+        return()
+      }
+      avail_c <- names(shared_rv$contrasts %||% list())
+      avail_m <- if (is.list(global_data$bulk_obj) && is.data.frame(global_data$bulk_obj$metadata)) {
+        colnames(global_data$bulk_obj$metadata)
+      } else character(0)
+      plan <- ts_bulk_state_apply(st, available_contrasts = avail_c, available_meta_cols = avail_m)
+      vals <- plan$values
+      if (!is.null(vals$lfc_thresh))      shared_rv$lfc_thresh      <- vals$lfc_thresh
+      if (!is.null(vals$padj_thresh))     shared_rv$padj_thresh     <- vals$padj_thresh
+      if (!is.null(vals$heatmap_top_n))   shared_rv$heatmap_top_n   <- vals$heatmap_top_n
+      if (!is.null(vals$bulk_palette))    shared_rv$bulk_palette    <- vals$bulk_palette
+      if (!is.null(vals$pathway_db))      shared_rv$pathway_db      <- vals$pathway_db
+      if (!is.null(vals$active_contrast)) shared_rv$active_contrast <- vals$active_contrast
+      if (!is.null(vals$pca_color_by))    shared_rv$pca_color_by    <- vals$pca_color_by
+      if (length(plan$cart_genes) > 0L && exists("ts_scratchpad_add", mode = "function")) {
+        global_data$gene_scratchpad <- ts_scratchpad_add(
+          global_data$gene_scratchpad, plan$cart_genes, source = "bulk_state_json"
+        )
+      }
+      msg <- sprintf("\u2713 %s (%d applied, %d skipped, %d cart genes)",
+                     .tr("État Bulk restauré"),
+                     length(plan$applied), length(plan$skipped), length(plan$cart_genes))
+      bulk_state_status_rv(msg)
+      showNotification(msg, type = "message", duration = 5)
+    })
 
   }) # /moduleServer
 }

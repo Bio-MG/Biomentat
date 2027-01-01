@@ -337,12 +337,14 @@
     global_data$language                     # i18n trigger
     req(active_de_results())
     rc <- volcano_role_colors()
+    hi_g <- unique(c(table_de_selected_genes(), drilldown_gene() %||% character(0)))
     plot_volcano_bulk(active_de_results(), lfc_thresh = input$lfc_thresh, padj_thresh = input$padj_thresh,
                       up_color = rc[["Up"]], down_color = rc[["Down"]], ns_color = rc[["NS"]],
                       engine = .engine_label(),
                       theme_choice = input$plot_theme %||% TS_THEME_DEFAULT,
                       base_size    = input$base_size %||% TS_BASE_SIZE_DEFAULT,
-                      tr = .tr_fn(global_data))
+                      tr = .tr_fn(global_data),
+                      highlight_genes = if (length(hi_g) > 0L) hi_g else NULL)
   })
   output$plot_volcano <- renderPlot({ volcano_plot() })
 
@@ -546,7 +548,7 @@
     meta <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
     grp_col <- shared_rv$active_condition_col
     style_val <- input$volcano_drilldown_style %||% "violin"
-    if (!(style_val %in% c("violin", "bar"))) style_val <- "violin"
+    if (!(style_val %in% c("violin", "box", "bar", "beeswarm"))) style_val <- "violin"
     y_lbl <- if (isTRUE(src$is_vst)) NULL else .tr("Intensité / Comptages filtrés")
     plot_volcano_replicate_drilldown(
       vst_mat      = src$mat,
@@ -652,7 +654,10 @@
     } else NULL
 
     cur_style <- isolate(input$volcano_drilldown_style) %||% "violin"
-    style_choices <- stats::setNames(c("violin", "bar"), c(.tr("Violon"), .tr("Barres")))
+    style_choices <- stats::setNames(
+      c("violin", "box", "bar", "beeswarm"),
+      c(.tr("Violon"), .tr("Boîte"), .tr("Barres"), .tr("Essaim"))
+    )
 
     div(
       id = ns("volcano_drilldown_card_box"),
@@ -701,12 +706,14 @@
     global_data$language                     # i18n trigger
     req(active_de_results())
     rc <- volcano_role_colors()
+    hi_g <- unique(c(table_de_selected_genes(), drilldown_gene() %||% character(0)))
     plot_ma_bulk(active_de_results(), lfc_thresh = input$lfc_thresh, padj_thresh = input$padj_thresh,
                 sig_color = rc[["Up"]], ns_color = rc[["NS"]],
                 engine = .engine_label(),
                 theme_choice = input$plot_theme %||% TS_THEME_DEFAULT,
                 base_size    = input$base_size %||% TS_BASE_SIZE_DEFAULT,
-                tr = .tr_fn(global_data))
+                tr = .tr_fn(global_data),
+                highlight_genes = if (length(hi_g) > 0L) hi_g else NULL)
   })
   output$plot_ma <- renderPlot({ ma_plot() })
 
@@ -934,13 +941,176 @@
     }
   )
 
-  # ── DE Table ──────────────────────────────────────────────────────────────
+  # ── DE Table + A-BE-01 / A-BE-06 Cross-Linked Table <-> Plots ─────────────
+  table_de_link_res <- reactive({
+    df <- tryCatch(active_de_results(), error = function(e) NULL)
+    if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L ||
+        !exists("ts_bulk_de_link_selection", mode = "function")) {
+      return(list(selected_genes = character(0), primary_gene = NULL, n_selected = 0L))
+    }
+    ts_bulk_de_link_selection(df, selected_rows = input$table_de_rows_selected)
+  })
+
+  table_de_selected_genes <- reactive({
+    table_de_link_res()$selected_genes %||% character(0)
+  })
+
+  observeEvent(input$table_de_rows_selected, {
+    pg <- table_de_link_res()$primary_gene
+    if (!is.null(pg) && nzchar(pg)) {
+      drilldown_gene(pg)
+      updateSelectizeInput(session, "volcano_drilldown_gene", selected = pg)
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$table_de_clear_sel, {
+    if (requireNamespace("DT", quietly = TRUE)) {
+      try(DT::selectRows(DT::dataTableProxy("table_de", session = session), NULL), silent = TRUE)
+    }
+    drilldown_gene(NULL)
+    updateSelectizeInput(session, "volcano_drilldown_gene", selected = "")
+  })
+
+  observeEvent(input$table_de_pin_selected, {
+    gs <- table_de_selected_genes()
+    req(length(gs) > 0L)
+    if (exists("ts_scratchpad_add", mode = "function")) {
+      global_data$gene_scratchpad <- ts_scratchpad_add(
+        global_data$gene_scratchpad, gs,
+        source = "bulk_de_table_link", label = shared_rv$active_contrast %||% "DE"
+      )
+      showNotification(
+        sprintf("\U0001f4cc %d -> %s (%d)", length(gs), .tr("Panier"),
+                length(global_data$gene_scratchpad$genes)),
+        type = "message", duration = 3
+      )
+    }
+  })
+
   if (requireNamespace("DT", quietly = TRUE)) {
     output$table_de <- DT::renderDT({
       req(active_de_results())
       build_de_results_dt(active_de_results())
     })
   }
+
+  .table_de_drill_plot_obj <- reactive({
+    global_data$language
+    g <- table_de_link_res()$primary_gene %||% drilldown_gene()
+    req(g, nzchar(g))
+    df <- active_de_results()
+    de_row <- if (!is.null(df) && "gene" %in% names(df)) {
+      df[df$gene == g, , drop = FALSE][1L, , drop = FALSE]
+    } else NULL
+    src <- .drilldown_matrix_for(g)
+    meta <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
+    st <- input$table_de_drill_style %||% "box"
+    if (!(st %in% c("violin", "box", "bar", "beeswarm"))) st <- "box"
+    y_lbl <- if (isTRUE(src$is_vst)) NULL else .tr("Intensité / Comptages filtrés")
+    plot_volcano_replicate_drilldown(
+      vst_mat      = src$mat,
+      metadata     = meta,
+      gene         = g,
+      group_col    = shared_rv$active_condition_col,
+      de_row       = de_row,
+      theme_choice = input$plot_theme %||% TS_THEME_DEFAULT,
+      base_size    = input$base_size %||% TS_BASE_SIZE_DEFAULT,
+      tr           = .tr_fn(global_data),
+      style        = st,
+      y_label      = y_lbl
+    )
+  })
+
+  output$table_de_linked_volcano <- renderPlot({
+    volcano_plot()
+  })
+
+  output$table_de_linked_drilldown <- renderPlot({
+    .table_de_drill_plot_obj()
+  })
+
+  output$dl_table_de_drill_png <- downloadHandler(
+    filename = function() {
+      g <- gsub("[^A-Za-z0-9_.-]+", "_", table_de_link_res()$primary_gene %||% drilldown_gene() %||% "feature")
+      paste0("bulk_feature_drilldown_", g, "_", Sys.Date(), ".png")
+    },
+    content = function(file) {
+      ts_export_plot(file, .table_de_drill_plot_obj(), width = 7, height = 4.5, dpi = 300, format = "png")
+    }
+  )
+
+  output$dl_table_de_drill_csv <- downloadHandler(
+    filename = function() {
+      g <- gsub("[^A-Za-z0-9_.-]+", "_", table_de_link_res()$primary_gene %||% drilldown_gene() %||% "feature")
+      paste0("bulk_feature_drilldown_", g, "_", Sys.Date(), ".csv")
+    },
+    content = function(file) {
+      g <- table_de_link_res()$primary_gene %||% drilldown_gene()
+      if (is.null(g) || !nzchar(g)) {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+        return(invisible(NULL))
+      }
+      src <- .drilldown_matrix_for(g)
+      meta <- if (!is.null(global_data$bulk_obj)) global_data$bulk_obj$metadata else NULL
+      st <- summarize_volcano_replicate_stats(src$mat, meta, g, group_col = shared_rv$active_condition_col)
+      if (!is.null(st) && is.data.frame(st$samples_df)) {
+        out_df <- st$samples_df
+        out_df$feature <- g
+        utils::write.csv(out_df[, c("feature", "sample", "group", "expr"), drop = FALSE], file, row.names = FALSE)
+      } else {
+        utils::write.csv(data.frame(), file, row.names = FALSE)
+      }
+    }
+  )
+
+  output$table_de_linked_panel <- renderUI({
+    global_data$language
+    sel <- table_de_selected_genes()
+    if (length(sel) == 0L) {
+      return(div(
+        class = "small text-muted border-top mt-2 pt-2",
+        bsicons::bs_icon("link-45deg"), " ",
+        .tr("Sélectionnez une ou plusieurs lignes dans la table pour les surligner sur les graphiques et inspecter les réplicats.")
+      ))
+    }
+    cur_st <- isolate(input$table_de_drill_style) %||% "box"
+    st_ch <- stats::setNames(
+      c("box", "bar", "beeswarm", "violin"),
+      c(.tr("Boîte"), .tr("Barres"), .tr("Essaim"), .tr("Violon"))
+    )
+    div(
+      class = "card border-primary mt-2 shadow-sm",
+      div(
+        class = "card-header py-1 px-2 bg-light d-flex flex-wrap justify-content-between align-items-center gap-1",
+        div(
+          class = "d-flex align-items-center gap-1 flex-wrap small",
+          tags$strong(.tr("Liaison Table ↔ Graphiques (OmicNavigator)")),
+          lapply(utils::head(sel, 8L), function(g) tags$span(class = "badge text-bg-warning text-dark", g)),
+          if (length(sel) > 8L) tags$span(class = "badge bg-secondary", sprintf("+%d", length(sel) - 8L))
+        ),
+        div(
+          class = "d-flex align-items-center gap-1 flex-wrap",
+          tags$div(
+            style = "width:105px;margin-bottom:-14px;",
+            selectInput(ns("table_de_drill_style"), NULL, choices = st_ch, selected = cur_st, width = "105px")
+          ),
+          downloadButton(ns("dl_table_de_drill_png"), "PNG", class = "btn-xs btn-outline-secondary"),
+          downloadButton(ns("dl_table_de_drill_csv"), "CSV", class = "btn-xs btn-outline-secondary"),
+          actionButton(ns("table_de_pin_selected"), .tr("Épingler sélection -> Panier"),
+                       class = "btn-xs btn-outline-primary"),
+          actionButton(ns("table_de_clear_sel"), .tr("Effacer sélection"),
+                       class = "btn-xs btn-outline-secondary")
+        )
+      ),
+      div(
+        class = "card-body p-2",
+        fluidRow(
+          column(6, plotOutput(ns("table_de_linked_volcano"), height = "270px")),
+          column(6, plotOutput(ns("table_de_linked_drilldown"), height = "270px"))
+        )
+      )
+    )
+  })
 
   output$dl_de_csv <- downloadHandler(
     filename = function() paste0("DE_", shared_rv$active_contrast, "_", Sys.Date(), ".csv"),

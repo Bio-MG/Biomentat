@@ -326,17 +326,18 @@ mod_bulk_de_table_ui <- function(id) {
   ns <- NS(id)
   card(
     full_screen = TRUE,
-    max_height  = "850px",
+    max_height  = "1080px",
     card_header(i18n$t("Table DE")),
     div(
-      style = "display:flex;justify-content:flex-end;gap:5px;margin-bottom:5px;",
+      style = "display:flex;justify-content:flex-end;gap:5px;margin-bottom:5px;flex-wrap:wrap;",
       actionButton(ns("send_de_to_scratchpad"), i18n$t("🧬 Top DE -> Panier"), class = "btn-sm btn-outline-info"),
       downloadButton(ns("dl_de_csv"),     "CSV",     class = "btn-sm btn-primary"),
       downloadButton(ns("dl_de_excel"),   "Excel",   class = "btn-sm btn-success"),
       downloadButton(ns("dl_de_parquet"), "Parquet", class = "btn-sm btn-outline-secondary"),
       downloadButton(ns("dl_de_rnk"),     "GSEA .rnk", class = "btn-sm btn-outline-secondary")
     ),
-    DTOutput(ns("table_de"))
+    DTOutput(ns("table_de")),
+    uiOutput(ns("table_de_linked_panel"))
   )
 }
 
